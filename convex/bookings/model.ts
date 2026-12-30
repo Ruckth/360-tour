@@ -2,6 +2,7 @@
 export { type BookingSource, type StayInput, type BookingInput, PROPERTY_UNAVAILABLE, assertBookableProperty, loadProperty, assertStayFree, assertStayDates, assertCapacity, cleanGuestDetails, guestLookupFields, quoteBookableStay, createBookingRecord } from './private/bookingWrites';
 export { type RefundInput, MAX_STAY_ROWS, NOTHING_TO_REFUND, refundReplay, orderStayCharge, orderStayPayment, recordStayRefund, type CancelInput, cancelStayRecord, paymentCancelBlocker, paymentAmendBlocker, stayFinancials, stayPaymentReversalPatch } from './private/stayCorrections';
 export { bookingsByPhone } from './private/bookingPhone';
+export { arrivingStays } from './private/arrivals';
 export { OVERLAP_SCAN_LIMIT, MAX_ROWS_PER_NIGHT, STAY_TAKEN_ERROR, STAY_BLOCKED_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR, scanOverlappingBookings, scanOverlappingDateBlocks, findOverlappingBookings, assertNoBookingOverlap, findBlockingNight, nightRows, isOurs, toldFor } from './private/stayOverlap';
 export { blocksNewBookings, staysOverlap } from '../shared/overlap';
 export { blockBookingDates, releaseBookingDates, writeDateBlockRows, releaseDateBlockRows } from './private/availabilityWrites';

@@ -306,7 +306,7 @@ describe("checkout order screen", () => {
     const actions = backend.useActions();
     const { orderId } = await create(backend);
     const started: unknown[] = [];
-    backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, ((args: unknown, next: (args: never) => unknown) => { started.push(args); return next(args as never); }) as never);
+    backend.override(api.pos.commands.oneCallPayment.startAndArm, ((args: unknown, next: (args: never) => unknown) => { started.push(args); return next(args as never); }) as never);
     await showOrder(backend, orderId);
     await settle();
     await act(async () => button("Split payment").click());

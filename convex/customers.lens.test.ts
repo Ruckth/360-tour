@@ -113,6 +113,7 @@ const ENDPOINTS: Endpoint[] = [
 	['bookings/guestLinks:bookingCustomer', (c, { bookingId }) => c.query(api.bookings.guestLinks.bookingCustomer, { bookingId })],
 	['bookings/guestLinks:linkReviewQueue', c => c.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page })],
 	['bookings/guestLinks:linkReviewCount', c => c.query(api.bookings.guestLinks.linkReviewCount, {})],
+	['bookings/guestLinks:arrivalCustomers', c => c.query(api.bookings.guestLinks.arrivalCustomers, { from: '2026-01-01', to: '2026-01-02' })],
 	['bookings/guestLinks:todayCustomerLinks', (c, { bookingId }) => c.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })],
 	['bookings/guestLinks:linkGuestCustomer', (c, { bookingId, customerId }) => c.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId, customerId, expected: { customerId: null, source: null, review: false } })],
 	['bookings/guestLinks:unlinkGuestCustomer', (c, { bookingId }) => c.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: { customerId: null, source: null, review: false } })],

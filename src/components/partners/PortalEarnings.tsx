@@ -5,10 +5,8 @@ import { ItemList, ItemRow, LoadingBlock, Notice } from "@/components/account/Ac
 import { MetricChart, type MetricChartCopy } from "@/components/ui/metric-chart";
 import { StatStrip } from "@/components/ui/stat";
 import { formatNumber } from "@/shared/format/money";
+import { EARNINGS_DAYS as DAYS } from "./ask-portal";
 import { baht } from "./portal-format";
-
-/** The chart reads 7 or 30 days; the server sends twice the longest so each period has one to compare. */
-const DAYS = 30;
 
 /** Commission by day and category, clicks, bookings and earned. */
 export function PortalEarnings() {

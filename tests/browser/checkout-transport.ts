@@ -49,12 +49,14 @@ export async function createFixtureBackend(
   const lost = new Set<string>();
   const first = new Set<string>();
   /** Any write the page sends, run on the fixture database (by name, so its spies and lost answers apply), then every read again. */
-  async function send(name: string, args: Record<string, unknown>) {
+  async function send(name: string, args: Record<string, unknown>, answered?: () => Promise<void>) {
     // Another tab on this till sent the identical call a moment earlier (a race).
     if (first.delete(name)) await call("runFixtureMutation", [name, args]);
     try {
       return await call("runFixtureMutation", [name, args]);
     } finally {
+      // Counted as answered before the page shows what it changed, or a count taken at that moment misses it.
+      await answered?.();
       await refresh();
       if (lost.delete(name)) throw new Error("Connection lost");
     }
@@ -67,7 +69,7 @@ export async function createFixtureBackend(
     // Over a slow line a write is one more answer to wait for; what it changed comes with it.
     const answered = watchRead(name, args);
     await new Promise((resolve) => setTimeout(resolve, net));
-    try { return await send(name, args); } finally { await answered(); }
+    return send(name, args, answered);
   };
   registerFixtureBackend({
     // Checkout's own reads and writes; the page's other functions keep their fixture answers.

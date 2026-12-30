@@ -31,6 +31,8 @@ async function order(page: Page, taps: Taps) {
   return page.getByRole("dialog");
 }
 
+/** The panel's two calls: start and arm, then record the last part and settle. */
+const START_ARM = "pos/commands/oneCallPayment:startAndArm", RECORD_SETTLE = "pos/commands/oneCallPayment:recordAndSettle";
 const CAPTURE_SHOTS = process.env.CAPTURE_SCREENSHOTS === "1";
 
 async function shot(page: Page, name: string) {
@@ -176,11 +178,24 @@ test("a lost answer after Confirm, then a reload, settles the same payment once"
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+  // The money is on record and nothing more: the call that also saves never arrives, and the part alone gets no answer back.
+  await cutOff(page, RECORD_SETTLE);
   await page.evaluate(() => (window as unknown as { payDesk: { loseNextAnswer(name: string): void } }).payDesk.loseNextAnswer("pos/commands/recordPaymentLeg:recordPaymentLeg"));
   await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
   await expect(panel.getByTestId("pay-offline")).toContainText("No answer from the server");
   await page.reload();
   await page.locator("[data-fixture-ready]").waitFor();
+  await expect(page.getByTestId("receipt-screen")).toBeVisible();
+  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+});
+
+test("a sale saved without an answer opens its receipt by itself, once", async ({ page }) => {
+  await open(page, "landscape", "");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+  await page.evaluate((name) => (window as unknown as { payDesk: { loseNextAnswer(name: string): void } }).payDesk.loseNextAnswer(name), RECORD_SETTLE);
+  await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
   await expect(page.getByTestId("receipt-screen")).toBeVisible();
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
 });
@@ -194,6 +209,7 @@ test("offline: the banner shows, nothing is lost, and Retry sends the same step"
   await context.setOffline(true);
   await expect(panel.getByTestId("pay-offline")).toContainText("Offline");
   await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
+  await expect(panel.getByTestId("pay-offline")).toContainText("Retry once the connection is back");
   await shot(page, "offline");
   await context.setOffline(false);
   await taps.tap(panel.getByRole("button", { name: "Retry" }), "Retry");
@@ -275,9 +291,9 @@ test("another till's payment locks the order and shows who is taking it", async 
 });
 
 /** Answers the page's requests to one function with no connection until released. */
-async function cutOff(page: Page, name: string) {
+async function cutOff(page: Page, ...names: string[]) {
   let off = true;
-  await page.route("**/__checkout-fixture", (route) => off && (route.request().postData() ?? "").includes(`"${name}"`) ? route.abort() : route.continue());
+  await page.route("**/__checkout-fixture", (route) => off && names.some((name) => (route.request().postData() ?? "").includes(`"${name}"`)) ? route.abort() : route.continue());
   return () => { off = false; };
 }
 const tillId = (page: Page) => page.evaluate(() => localStorage.getItem("checkout.tillId"));
@@ -312,7 +328,6 @@ test("a till retired in Settings can't take payment, and a reload doesn't change
 });
 
 // ─── Audit round 1 (PR #92): astra B2, M4, M5, M6, m7, m8 and sol B1 ────────────────────────────
-const ARM = "pos/commands/armPaymentLeg:armPaymentLeg";
 const reopen = async (page: Page, taps: Taps) => {
   await page.reload();
   await page.locator("[data-fixture-ready]").waitFor();
@@ -462,7 +477,7 @@ test("a second tab's Charge on the same part shows Check previous payment, not a
   await taps.tap(panel.getByLabel("Payment 1 method").getByText("Card", { exact: true }), "part 1 Card");
   await taps.type(panel.getByLabel("Payment 1 amount"), "3000", "part 1 amount");
   // Another tab on this till tapped the same Charge a moment earlier: the server instructs it, not this one.
-  await page.evaluate((name) => (window as unknown as { payDesk: { raceNextCall(n: string): void } }).payDesk.raceNextCall(name), ARM);
+  await page.evaluate((name) => (window as unknown as { payDesk: { raceNextCall(n: string): void } }).payDesk.raceNextCall(name), START_ARM);
   await taps.tap(panel.getByRole("button", { name: "Charge ฿3,000" }), "Charge ฿3,000");
   await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿3,000 · \d\d:\d\d/);
   await expect(panel.getByText("Charge ฿3,000 on the terminal")).toHaveCount(0);
@@ -633,11 +648,12 @@ test.describe("the phone's order sheet", () => {
     return sheet;
   }
 
-  test("nothing closes it while a payment is confirmed and saved", async ({ page }) => {
+  for (const [how, stages] of [["in one call", ["confirming"]], ["one step at a time", ["confirming", "settling"]]] as const) test(`nothing closes it while a payment is confirmed and saved, ${how}`, async ({ page }) => {
     const sheet = await card(page, "net=1200");
+    if (stages.length > 1) await cutOff(page, RECORD_SETTLE);
     await sheet.getByRole("button", { name: "Confirm ฿1,200" }).tap();
-    // Once while the card's answer is saved, once while the order is settled.
-    for (const doing of ["confirming", "settling"]) {
+    // While the card's answer is saved, and while the order is settled where that takes a call of its own.
+    for (const doing of stages) {
       if (doing === "settling") await expect(sheet.getByText("Saving the sale…")).toBeVisible();
       await expect(sheet.getByRole("button", { name: "Close order" })).toBeDisabled();
       await page.keyboard.press("Escape");
@@ -865,7 +881,8 @@ test("the instruction waits for the server: no answer shows none, and one that n
   await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
   await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
-  const restore = await cutOff(page, ARM);
+  // The call that starts and arms, and starting alone, which is sent when that one fails.
+  const restore = await cutOff(page, START_ARM, "pos/commands/startPaymentAttempt:startPaymentAttempt");
   await panel.getByRole("button", { name: "Card", exact: true }).click();
   await expect(panel.getByTestId("pay-offline")).toContainText("No answer from the server");
   await expect(panel.getByTestId("pay-instruction")).toHaveCount(0);

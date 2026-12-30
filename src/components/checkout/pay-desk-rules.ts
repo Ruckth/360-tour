@@ -1,4 +1,4 @@
-import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
+import { everyPartTaken, MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
 import { resortTodayIso } from "convex/shared/time";
 import type { CustomerId, ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./types";
 
@@ -45,14 +45,15 @@ export function deskStep(attempt: PaymentAttemptView, armedHere: ReadonlySet<str
   const unchecked = attempt.legs.find(isUnchecked);
   if (unchecked) return showsInstruction(unchecked, armedHere) ? { kind: "instruct", leg: unchecked } : { kind: "checkPrevious", leg: unchecked };
   if (attempt.status === "refused") return { kind: "recovery" };
-  const parts = collected(attempt.legs);
-  if (attempt.status === "recovering") {
-    // A recovery child settles what the chain kept plus its own parts, all of which must be taken.
-    return parts.every((leg) => leg.state === "taken") ? { kind: "settle" } : { kind: "plan" };
-  }
-  const taken = parts.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0);
-  const vouchers = funded(attempt).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
-  return taken + vouchers === attempt.due && !parts.some((leg) => leg.state === "planned") ? { kind: "settle" } : { kind: "plan" };
+  // A recovery child settles what the chain kept plus its own parts, all of which must be taken.
+  const all = everyPartTaken({ recovering: attempt.status === "recovering", due: attempt.due, vouchers: funded(attempt), legs: collected(attempt.legs) });
+  return { kind: all ? "settle" : "plan" };
+}
+
+/** Whether taking this part is the last thing before the sale is saved. */
+export function isLastPart(attempt: PaymentAttemptView, leg: PaymentLeg) {
+  const taken = attempt.legs.map((part) => (part.direction === leg.direction && part.key === leg.key ? { ...part, state: "taken" as const } : part));
+  return leg.direction === "collect" && deskStep({ ...attempt, legs: taken }, new Set()).kind === "settle";
 }
 
 /**

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import { CONSENT_WORDING, WITHDRAWAL_WORDING } from "../../convex/shared/customerConsent";
 import type { Consent } from "@/components/account/account-types";
+import { resortTodayIso } from "convex/shared/time";
+import { askedAhead } from "../support/asked-ahead";
 import { chooseOption } from "../support/select-field";
 
 // --- Real component tree; only the Convex client, Clerk and the router are replaced. ---
@@ -27,9 +29,11 @@ const answer = (name: string, args: unknown) => {
   if (value instanceof Error) throw value;
   return typeof value === "function" ? (value as (args: unknown) => unknown)(args) : value;
 };
+const ahead = askedAhead();
+const client = { ...ahead.client, query: async (ref: unknown, args: unknown) => answer(nameOf(ref), args) };
 vi.mock("convex/react", () => ({
   useConvexAuth: () => backend.auth,
-  useConvex: () => ({ query: async (ref: unknown, args: unknown) => answer(nameOf(ref), args) }),
+  useConvex: () => client,
   useQuery: (ref: unknown, args: unknown) => answer(nameOf(ref), args),
   useQueries: (requests: Record<string, { query: unknown; args: unknown }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, answer(nameOf(request.query), request.args)])),
@@ -68,6 +72,7 @@ beforeEach(() => {
   backend.auth = { isLoading: false, isAuthenticated: true };
   backend.results.clear();
   backend.queried = [];
+  ahead.asked.length = 0;
   backend.mutations.clear();
   backend.search = "";
   backend.pathname = "/account";
@@ -130,6 +135,24 @@ describe("signed-out and sign-out", () => {
     const phone = nav[1]!;
     expect([...phone.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/account", "/account/bookings", "/account/points", "/account/wallet", "/account/settings"]);
     expect(phone.querySelector('[aria-current="page"]')?.textContent).toBe(A.tabs.bookings);
+  });
+});
+
+describe("account home in one wait", () => {
+  it("asks for the overview, the bills and the wallet together with the account, and nothing before the sign-in", async () => {
+    backend.results.delete("pos/guestAccount:account");
+    await show(createElement(AccountShell, null, createElement(AccountOverview)));
+    expect(new Set(backend.queried.map(({ name }) => name))).toEqual(new Set(["marketing/invites:mine", "pos/guestAccount:account"]));
+    const today = resortTodayIso();
+    expect(ahead.asked).toEqual([
+      ["pos/guestAccount:overview", { today }], ["pos/guestAccount:bills", { today }], ["pos/guestAccount:wallet", { today }], ["marketing/invites:myFriends", {}],
+    ]);
+    ahead.asked.length = 0;
+    backend.auth = { isLoading: false, isAuthenticated: false };
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await show(createElement(AccountShell, null, createElement(AccountOverview)));
+    expect(ahead.asked).toEqual([]);
   });
 });
 

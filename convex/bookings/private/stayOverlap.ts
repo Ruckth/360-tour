@@ -5,8 +5,10 @@ import { nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
 
-/** Rows read from each side of an overlap scan before refusing to answer. */
+/** Rows read from each side of an overlap scan in step before refusing to answer. */
 export const OVERLAP_SCAN_LIMIT = 1000;
+/** Rows its later side reads alone first: more than a villa usually has from any day on. */
+const READ_ALONE = 40;
 
 /** Availability rows one night can reasonably hold: a booking hold, a host block and one per OTA feed. */
 export const MAX_ROWS_PER_NIGHT = 20;
@@ -20,6 +22,11 @@ export const OVERLAP_INCOMPLETE_ERROR =
 
 export const NIGHT_ROWS_ERROR = 'Too many availability records on these dates to check them safely.';
 
+/**
+ * Everything overlapping a window is on both sides: it starts before the window ends and ends after it starts. So
+ * whichever side ends first has it all, however long the other one is. The side that ends after the window's start goes
+ * first, alone: usually it ends within `READ_ALONE` rows, and nothing is read twice. Past them both are read in step.
+ */
 async function lockstepOverlap<T extends { _id: string }>(
 	startsBefore: AsyncIterator<T>,
 	endsAfter: AsyncIterator<T>,
@@ -29,17 +36,18 @@ async function lockstepOverlap<T extends { _id: string }>(
 ): Promise<{ rows: T[]; complete: boolean }> {
 	const found = new Map<string, T>();
 	try {
-		if (!budget.range() || !budget.range()) return { rows: [], complete: false };
-		for (let read = 0; read < OVERLAP_SCAN_LIMIT; read++) {
-			const [before, after] = await Promise.all([startsBefore.next(), endsAfter.next()]);
-			for (const step of [before, after]) {
+		if (!budget.range()) return { rows: [], complete: false };
+		for (let read = 0; read < READ_ALONE + OVERLAP_SCAN_LIMIT; read++) {
+			if (read === READ_ALONE && !budget.range()) break;
+			const steps = await Promise.all(read < READ_ALONE ? [endsAfter.next()] : [startsBefore.next(), endsAfter.next()]);
+			for (const step of steps) {
 				if (step.done) continue;
 				if (!budget.document(step.value)) return { rows: [...found.values()], complete: false };
 				if (!overlaps(step.value)) continue;
 				found.set(step.value._id, step.value);
 				if (stopWhen?.(step.value)) return { rows: [...found.values()], complete: true };
 			}
-			if (before.done || after.done) return { rows: [...found.values()], complete: true };
+			if (steps.some(step => step.done)) return { rows: [...found.values()], complete: true };
 		}
 	} finally {
 		await Promise.all([startsBefore.return?.(), endsAfter.return?.()]);

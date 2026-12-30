@@ -40,16 +40,18 @@ async function creditBranchForPayment(ctx: MutationCtx, order: Doc<'orders'>, li
   return order.creditBranchId === branchId ? order : { ...order, creditBranchId: branchId };
 }
 
+export const startPaymentArgs = {
+  orderId: v.id('orders'), tillId: v.string(), clientKey: v.string(),
+  expectedRevision: v.number(), expectedDue: v.number(), businessDate: v.string(),
+  customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
+  // This device's till (commerce/tills acknowledge).
+  ...paymentLoadArgs, ...paymentTabArgs,
+  ...paymentPlanArgs,
+};
+
 export const startPaymentAttempt = staffMutation({
   capability: 'checkout',
-  args: {
-    orderId: v.id('orders'), tillId: v.string(), clientKey: v.string(),
-    expectedRevision: v.number(), expectedDue: v.number(), businessDate: v.string(),
-    customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
-    // This device's till (commerce/tills acknowledge).
-    ...paymentLoadArgs, ...paymentTabArgs,
-    ...paymentPlanArgs,
-  },
+  args: startPaymentArgs,
   handler: async (ctx, args) => {
     try {
       assertTillId(args.tillId);

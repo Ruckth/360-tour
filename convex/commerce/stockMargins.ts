@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { readBudget } from '../lib/readBudget';
+import { inGroups, readBudget, readOnce } from '../lib/readBudget';
 import { isMonth, MARGIN_MONTHS_MAX, marginOf, monthsThrough, resortMonthWindow } from '../shared/commerce/stockMargins';
 import { methodAt, movementValue, type CostQuality } from '../shared/commerce/stockCost';
 import { readCommerceSettings } from './private/readSettings';
@@ -144,6 +144,35 @@ export const resume = staffMutation({
   },
 });
 
+/** Movements a loss report reads side by side. */
+const LOSSES_AT_ONCE = 20;
+/** As many as have room for what they usually read: their cost rows, and a correction's original or a shortfall's transfer line. None: the report stops. */
+function lossesAtOnce(ctx: QueryCtx) {
+  let size = LOSSES_AT_ONCE;
+  while (size > 0 && !roomFor(ctx, 2 * size, (MOVEMENT_ROWS_USUAL + 2) * size)) size--;
+  return size;
+}
+
+/** What one movement lost or found; null when it is neither, `noRoom` when its cost rows don't fit in what the report may still read. */
+async function lossOf(ctx: QueryCtx, movement: Doc<'stockMovements'>, original: (id: Id<'stockMovements'>) => Promise<Doc<'stockMovements'> | null>) {
+  if (movement.kind === 'correction') {
+    // A correction counts when it undoes (part of) a loss, a find or a return.
+    const undone = movement.originalMovementId ? await original(movement.originalMovementId) : null;
+    if (!undone || !(isLossKind(undone.kind) || undone.kind === 'return')) return null;
+  }
+  const short = movement.kind === 'transfer_short';
+  if (movement.delta === 0 && !short) return null;
+  const { rows, more, outOfRoom } = await readMovementRows(ctx, movement._id);
+  if (outOfRoom) return 'noRoom';
+  const moved = movementValue(rows, movement.branchId);
+  return {
+    movement, value: moved?.value ?? 0, lost: short || movement.delta < 0,
+    units: !short ? Math.abs(movement.delta) : moved ? 0 - moved.quantity : await shortUnits(ctx, movement),
+    // A movement with more cost rows than one read takes can't be valued whole.
+    flags: qualityCount(more ? 'missing' : moved?.cost ?? 'missing'),
+  };
+}
+
 type LossRow = {
   branchId: Id<'branches'>; kind: LossKind; reasonCode: string | null;
   lostUnits: number; lostValue: number; foundUnits: number; foundValue: number; movements: number; estimated: number; missing: number;
@@ -170,7 +199,7 @@ export const losses = staffQuery({
     if (!valuation) return { started: false as const };
     const window = resortMonthWindow(month);
     const groups = new Map<string, LossRow>();
-    const originals = new Map<Id<'stockMovements'>, Promise<Doc<'stockMovements'> | null>>();
+    const original = readOnce((id: Id<'stockMovements'>) => stockRead(ctx, () => ctx.db.get('stockMovements', id)));
     const counted: string[] = [];
     let partial = false;
     scan: for (const [id, name] of branchNames) {
@@ -183,45 +212,30 @@ export const losses = staffQuery({
         const movements = await stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
           q.eq('branchId', id).eq('kind', kind).gte('createdAt', window.from).lt('createdAt', window.to)).take(LOSS_READ_LIMIT + 1));
         if (movements.length > LOSS_READ_LIMIT) whole = false;
-        for (const movement of movements.slice(0, LOSS_READ_LIMIT)) {
-          // Each movement reads its cost rows, and a correction its original or a shortfall its transfer line too.
-          if (!roomFor(ctx, 2, MOVEMENT_ROWS_USUAL + 2)) {
-            partial = true;
-            break scan;
+        const listed = movements.slice(0, LOSS_READ_LIMIT);
+        for (let from = 0, size = 0; from < listed.length; from += size) {
+          size = lossesAtOnce(ctx);
+          // Answered in the order of the log, so a report that runs out of room stops where it would have one by one.
+          const read = size > 0 ? await inGroups(listed.slice(from, from + size).map(movement => () => lossOf(ctx, movement, original)), size) : null;
+          for (const loss of read ?? ['noRoom' as const]) {
+            if (loss === 'noRoom') {
+              partial = true;
+              break scan;
+            }
+            if (!loss) continue;
+            const { movement, units, value, lost, flags } = loss;
+            const key = `${movement.branchId}:${kind}:${movement.reasonCode ?? ''}`;
+            const row = groups.get(key) ?? {
+              branchId: movement.branchId, kind, reasonCode: movement.reasonCode ?? null,
+              lostUnits: 0, lostValue: 0, foundUnits: 0, foundValue: 0, movements: 0, estimated: 0, missing: 0,
+            };
+            groups.set(key, {
+              ...row,
+              lostUnits: row.lostUnits + (lost ? units : 0), lostValue: row.lostValue + (lost ? 0 - value : 0),
+              foundUnits: row.foundUnits + (lost ? 0 : units), foundValue: row.foundValue + (lost ? 0 : value),
+              movements: row.movements + 1, estimated: row.estimated + flags.estimated, missing: row.missing + flags.missing,
+            });
           }
-          if (kind === 'correction') {
-            // A correction counts when it undoes (part of) a loss, a find or a return.
-            const originalId = movement.originalMovementId;
-            if (!originalId) continue;
-            if (!originals.has(originalId)) originals.set(originalId, stockRead(ctx, () => ctx.db.get('stockMovements', originalId)));
-            const original = await originals.get(originalId);
-            if (!original || !(isLossKind(original.kind) || original.kind === 'return')) continue;
-          }
-          const short = movement.kind === 'transfer_short';
-          if (movement.delta === 0 && !short) continue;
-          const { rows: costRows, more, outOfRoom } = await readMovementRows(ctx, movement._id);
-          // A long one this report has no room left for: it stops here, as it does before a movement it can't start.
-          if (outOfRoom) {
-            partial = true;
-            break scan;
-          }
-          const moved = movementValue(costRows, movement.branchId);
-          const key = `${movement.branchId}:${kind}:${movement.reasonCode ?? ''}`;
-          const row = groups.get(key) ?? {
-            branchId: movement.branchId, kind, reasonCode: movement.reasonCode ?? null,
-            lostUnits: 0, lostValue: 0, foundUnits: 0, foundValue: 0, movements: 0, estimated: 0, missing: 0,
-          };
-          const value = moved?.value ?? 0;
-          const units = !short ? Math.abs(movement.delta) : moved ? 0 - moved.quantity : await shortUnits(ctx, movement);
-          const lost = short || movement.delta < 0;
-          // A movement with more cost rows than one read takes can't be valued whole.
-          const flags = qualityCount(more ? 'missing' : moved?.cost ?? 'missing');
-          groups.set(key, {
-            ...row,
-            lostUnits: row.lostUnits + (lost ? units : 0), lostValue: row.lostValue + (lost ? 0 - value : 0),
-            foundUnits: row.foundUnits + (lost ? 0 : units), foundValue: row.foundValue + (lost ? 0 : value),
-            movements: row.movements + 1, estimated: row.estimated + flags.estimated, missing: row.missing + flags.missing,
-          });
         }
       }
       if (whole) counted.push(name);

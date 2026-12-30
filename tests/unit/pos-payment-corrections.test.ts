@@ -96,8 +96,10 @@ it("directs staff to refund and reissue when the membership was sold to the wron
 it("records the chosen received day and settles once after a lost answer, even when the customer is edited meanwhile", async () => {
   const { backend, actions, orderId } = await sale(true);
   const starts: { businessDate: string; customers: unknown }[] = [], settles: unknown[] = [], answers: unknown[] = [];
-  backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, ((args: never, next: (args: never) => unknown) => { starts.push(args); return next(args); }) as never);
-  backend.override(api.pos.commands.settleOrder.settlePaymentAttempt, (async (args: never, next: (args: never) => unknown) => {
+  // The part alone, sent when no answer comes to the two together, is lost as well.
+  backend.override(api.pos.commands.recordPaymentLeg.recordPaymentLeg, (() => { throw new Error("Connection lost"); }) as never);
+  backend.override(api.pos.commands.oneCallPayment.startAndArm, ((args: never, next: (args: never) => unknown) => { starts.push(args); return next(args); }) as never);
+  backend.override(api.pos.commands.oneCallPayment.recordAndSettle, (async (args: never, next: (args: never) => unknown) => {
     settles.push(args);
     answers.push(await next(args));
     if (settles.length === 1) throw new Error("Response lost");
@@ -116,7 +118,7 @@ it("records the chosen received day and settles once after a lost answer, even w
   await click("Retry"); await tick();
   expect(settles).toHaveLength(2);
   expect(settles[1]).toEqual(settles[0]);
-  expect(answers).toMatchObject([{ status: "settled", replayed: false }, { status: "settled", replayed: true }]);
+  expect(answers).toMatchObject([{ recorded: { replayed: false }, settled: { status: "settled", replayed: false } }, { recorded: { replayed: true }, settled: { status: "settled", replayed: true } }]);
   expect(onPaid).toHaveBeenCalledOnce();
   expect(current.receiptCustomer?.name).toBe("Somchai Prasert");
   expect(current.payments).toHaveLength(1);
@@ -128,7 +130,7 @@ it("records the chosen received day and settles once after a lost answer, even w
 it("takes nothing when the customer was edited a moment before the payment started, and pays after another look", async () => {
   const { backend, actions, orderId } = await sale(true);
   let edited = false;
-  backend.override(api.pos.commands.startPaymentAttempt.startPaymentAttempt, (async (args: never, next: (args: never) => unknown) => {
+  backend.override(api.pos.commands.oneCallPayment.startAndArm, (async (args: never, next: (args: never) => unknown) => {
     if (!edited) { edited = true; await actions.updateCustomer({ customerId, expectedRevision: 0, name: "Changed profile" }); }
     return next(args);
   }) as never);

@@ -189,6 +189,8 @@ type AttemptQuote = {
   credit?: { amount: Satang; customerId?: CustomerId; branchId?: Id<"branches"> };
 };
 type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
+type RecordedLeg = AttemptRef & { legKey: string; direction?: PaymentLeg["direction"]; outcome: LegOutcome; received?: Satang; reference?: string };
+type Settling = AttemptRef & { orderId: OrderId; stockReview?: InHandConfirmation[]; notifyGuest?: boolean };
 /** The order as reviewed now, sent with every recovery step. */
 type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
 /** What was verified as kept, what is still due, and the one next step (D18). */
@@ -212,6 +214,11 @@ type Keyed = { clientKey: string };
 export type PayActions = {
   /** Claims the order with the reviewed quote. Same key, same quote: the same attempt. */
   startAttempt(args: Keyed & AttemptQuote): Promise<PaymentAttemptView>;
+  /**
+   * startAttempt and the first part's armLeg in one call. `armed` is null when only the start was saved: the part is then
+   * armed on its own. A part that was refused comes as its refusal, since the payment itself has started.
+   */
+  startAndArm(args: Keyed & AttemptQuote & { legKey: string; stockReview?: InHandConfirmation[] }): Promise<{ attempt: PaymentAttemptView; armed: { instructed: boolean } | { refusal: PayRefusal } | null }>;
   /** Replaces the planned (unarmed) parts; armed and taken parts never change. */
   changePlan(args: AttemptRef & { legs: PayLegPlan[] }): Promise<PaymentAttemptView>;
   /**
@@ -221,9 +228,11 @@ export type PayActions = {
    */
   armLeg(args: AttemptRef & { legKey: string; stockReview?: InHandConfirmation[]; tendered?: Satang }): Promise<Armed>;
   saveCashTendered(args: AttemptRef & { legKey: string; tendered: Satang | null }): Promise<void>;
-  recordLeg(args: AttemptRef & { legKey: string; direction?: PaymentLeg["direction"]; outcome: LegOutcome; received?: Satang; reference?: string }): Promise<PaymentAttemptView>;
+  recordLeg(args: RecordedLeg): Promise<PaymentAttemptView>;
   /** `notifyGuest`: the cashier's choice to email the booking payment confirmation. */
-  settleAttempt(args: AttemptRef & { orderId: OrderId; stockReview?: InHandConfirmation[]; notifyGuest?: boolean }): Promise<SettleResult>;
+  settleAttempt(args: Settling): Promise<SettleResult>;
+  /** recordLeg for the last part and settleAttempt in one call. Null: the part is recorded and the sale still has to be saved, on its own. */
+  recordAndSettle(args: RecordedLeg & Settling): Promise<SettleResult | null>;
   /** Keeps the booking email choice on the attempt, so a reload or the till it is handed to settles with it. */
   setEmailChoice(args: AttemptRef & { notifyGuest: boolean }): Promise<void>;
   /** Releases the order when nothing was taken. */

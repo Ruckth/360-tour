@@ -1,13 +1,29 @@
 import { ConvexError, v } from 'convex/values';
-import { customerQuery, requireCustomerPermission } from '../auth/model';
+import { customerQuery, requireCustomerPermission, type CustomerCtx } from '../auth/model';
 import { onlyTyped, seenOnArg } from '../shared/customerToday';
+import { arrivingStays } from '../bookings/model';
 import { customerProfiles, reachReader } from '../pos/model';
+import { lateArrivalDay, resortTodayIso } from '../shared/time';
+import { visitKey } from '../shared/visitKey';
 import { requireCustomerSubject } from './private/customerSubject';
+import { seesToday, todaysAppointments } from './private/dayRows';
 import { requireVisitSubject } from './private/visits';
 
 /** For links into the customer visit page from the other desk pages. */
 
 const result = v.union(v.null(), v.object({ customerId: v.union(v.null(), v.id('customers')), name: v.union(v.null(), v.string()) }));
+
+async function visitTarget(ctx: CustomerCtx, visit: string) {
+  try {
+    const { source, customer } = await requireVisitSubject(ctx, 'any', visit);
+    if (source.kind === 'stay' && onlyTyped(source.booking)) return null;
+    return { customerId: customer?._id ?? null, name: customer?.name ?? null };
+  } catch (error) {
+    // "Not yours" and "gone" are the same answer: no link.
+    if (error instanceof ConvexError) return null;
+    throw error;
+  }
+}
 
 /**
  * Whether one visit's page, or one customer's, opens for this person now: the same rules as the page's own
@@ -19,20 +35,41 @@ export const target = customerQuery({
   args: { visit: v.optional(v.string()), customerId: v.optional(v.id('customers')), ...seenOnArg },
   returns: result,
   handler: async (ctx, args) => {
+    if (args.visit !== undefined) return await visitTarget(ctx, args.visit);
+    if (args.customerId === undefined) return null;
     try {
-      if (args.visit !== undefined) {
-        const { source, customer } = await requireVisitSubject(ctx, 'any', args.visit);
-        if (source.kind === 'stay' && onlyTyped(source.booking)) return null;
-        return { customerId: customer?._id ?? null, name: customer?.name ?? null };
-      }
-      if (args.customerId === undefined) return null;
       const { customer } = await requireCustomerSubject(ctx, 'any', args.customerId);
       return { customerId: customer._id, name: customer.name };
     } catch (error) {
-      // "Not yours" and "gone" are the same answer: no link.
       if (error instanceof ConvexError) return null;
       throw error;
     }
+  },
+});
+
+/** Visits answered of each kind: Today lists two, and as those go by the next are here already. */
+const TODAY_LINKS = 4;
+
+/**
+ * `target` for the visits Today lists: the first arrivals by name and the next open appointments by time. Asked beside
+ * the lists themselves, so a link comes with its row. A visit that is not in the answer is asked about by itself.
+ */
+export const today = customerQuery({
+  permission: 'any',
+  args: seenOnArg,
+  returns: v.array(v.object({ visit: v.string(), found: result })),
+  handler: async ctx => {
+    if (!await seesToday(ctx, await requireCustomerPermission(ctx, 'any'))) return [];
+    const date = resortTodayIso(), now = Date.now();
+    const [stays, appointments] = await Promise.all([
+      arrivingStays(ctx, lateArrivalDay(), date),
+      todaysAppointments(ctx).filter(q => q.and(q.neq(q.field('status'), 'completed'), q.gt(q.field('end'), now))).take(TODAY_LINKS),
+    ]);
+    const visits = [
+      ...stays.sort((a, b) => a.guestName.localeCompare(b.guestName)).slice(0, TODAY_LINKS).map(stay => visitKey({ kind: 'stay', bookingId: stay._id, date })),
+      ...appointments.map(({ _id }) => visitKey({ kind: 'appointment', appointmentId: _id })),
+    ];
+    return await Promise.all(visits.map(async visit => ({ visit, found: await visitTarget(ctx, visit) })));
   },
 });
 

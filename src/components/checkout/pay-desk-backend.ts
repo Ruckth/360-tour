@@ -20,8 +20,10 @@ export type Fns = {
   start: typeof api.pos.commands.startPaymentAttempt.startPaymentAttempt;
   change: typeof api.pos.commands.changePaymentPlan.changePaymentPlan;
   arm: typeof api.pos.commands.armPaymentLeg.armPaymentLeg;
+  startAndArm: typeof api.pos.commands.oneCallPayment.startAndArm;
   record: typeof api.pos.commands.recordPaymentLeg.recordPaymentLeg;
   settle: typeof api.pos.commands.settleOrder.settlePaymentAttempt;
+  recordAndSettle: typeof api.pos.commands.oneCallPayment.recordAndSettle;
   cancel: typeof api.pos.commands.cancelPaymentAttempt.cancelPaymentAttempt;
   preview: typeof api.pos.commands.recoverPaymentAttempt.previewPaymentRecovery;
   startRecovery: typeof api.pos.commands.recoverPaymentAttempt.startPaymentRecovery;
@@ -44,7 +46,7 @@ export type PayDeskActions = PayActions & {
   /** Brings the order's member prices up to date with the payer's memberships now. */
   refreshMemberPrices: Write<typeof api.pos.memberships.refreshMemberPrices>;
 };
-const ATTEMPT_ACTIONS = ["startAttempt", "changePlan", "armLeg", "saveCashTendered", "recordLeg", "settleAttempt", "cancelAttempt", "previewRecovery", "recover", "handOver", "takeOver", "payRoomFirst", "setEmailChoice"] as const satisfies readonly (keyof PayActions)[];
+const ATTEMPT_ACTIONS = ["startAttempt", "startAndArm", "changePlan", "armLeg", "saveCashTendered", "recordLeg", "settleAttempt", "recordAndSettle", "cancelAttempt", "previewRecovery", "recover", "handOver", "takeOver", "payRoomFirst", "setEmailChoice"] as const satisfies readonly (keyof PayActions)[];
 
 type Attempts = typeof import("./pay-desk-attempts");
 let attempts: Attempts | null = null;
@@ -181,8 +183,10 @@ export function usePayActions(): PayDeskActions {
   const start = useMutation(api.pos.commands.startPaymentAttempt.startPaymentAttempt);
   const change = useMutation(api.pos.commands.changePaymentPlan.changePaymentPlan);
   const arm = useMutation(api.pos.commands.armPaymentLeg.armPaymentLeg);
+  const startAndArm = useMutation(api.pos.commands.oneCallPayment.startAndArm);
   const record = useMutation(api.pos.commands.recordPaymentLeg.recordPaymentLeg);
   const settle = useMutation(api.pos.commands.settleOrder.settlePaymentAttempt);
+  const recordAndSettle = useMutation(api.pos.commands.oneCallPayment.recordAndSettle);
   const cancel = useMutation(api.pos.commands.cancelPaymentAttempt.cancelPaymentAttempt);
   const preview = useMutation(api.pos.commands.recoverPaymentAttempt.previewPaymentRecovery);
   const startRecovery = useMutation(api.pos.commands.recoverPaymentAttempt.startPaymentRecovery);
@@ -196,9 +200,9 @@ export function usePayActions(): PayDeskActions {
   const addMembershipSale = useMutation(api.pos.memberships.addMembershipSale);
   const refreshMembers = useMutation(api.pos.memberships.refreshMemberPrices);
   const actions = useMemo((): PayDeskActions => {
-    const calls: AttemptCalls = { start, change, arm, record, settle, cancel, preview, startRecovery, giveBack, swap, release, takeOver, emailChoice, split };
+    const calls: AttemptCalls = { start, change, arm, startAndArm, record, settle, recordAndSettle, cancel, preview, startRecovery, giveBack, swap, release, takeOver, emailChoice, split };
     return { ...lazyAttemptActions(calls), addCreditTopUp, addMembershipSale, refreshMemberPrices: withSwapOwner(refreshMembers) };
-  }, [start, change, arm, record, settle, cancel, preview, startRecovery, giveBack, swap, release, takeOver, emailChoice, split,
+  }, [start, change, arm, startAndArm, record, settle, recordAndSettle, cancel, preview, startRecovery, giveBack, swap, release, takeOver, emailChoice, split,
     addCreditTopUp, addMembershipSale, refreshMembers]);
   return useTimedActions(actions, "commerce.");
 }

@@ -17,6 +17,7 @@ import { ProfileView } from "./ProfileView";
 import { DeskQuickView } from "./DeskQuickView";
 import { useCustomerLens } from "./use-customer-lens";
 import { useForToday } from "./use-for-today";
+import { useAskProfile } from "./ask-profile";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { refusalData } from "@/shared/format/errors";
 
@@ -51,6 +52,7 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   const today = useResortBusinessDate();
   const { lens, status } = useCustomerLens();
   const profile = useCustomerDetail(customerId as CustomerId, desk);
+  useAskProfile(customerId as CustomerId, !desk && profile === undefined);
   const quick = useQuery(api.pos.customers.customerQuickView, desk && lens?.quickView ? { customerId: shown as CustomerId, today } : "skip");
   // Named for the customer once loaded (their h2); until then, and if not found, by a plain title.
   const named = Boolean(desk ? quick : profile);

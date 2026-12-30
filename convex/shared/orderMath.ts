@@ -317,6 +317,18 @@ export function stillToCollect(due: number, vouchers: readonly { paid: number; g
 	return roundMoney(due - sum(vouchers.map((voucher) => voucher.paid + voucher.goodwill)) - sum(legs.filter((leg) => leg.state === 'taken').map((leg) => leg.amount)));
 }
 
+/**
+ * Whether a payment has every part it asked for, so saving the sale is all that is left: nobody has to decide anything
+ * between the last part and that. The pay panel and the call that does both at once (oneCallPayment) go by it.
+ * `recovering`: what was kept before is counted by the server, so only this payment's own parts are looked at.
+ */
+export function everyPartTaken({ recovering, due, vouchers, legs }: {
+	recovering: boolean; due: number; vouchers: readonly { paid: number; goodwill: number }[]; legs: readonly { amount: number; state: string }[];
+}) {
+	if (legs.some((leg) => leg.state !== 'taken' && (recovering || leg.state !== 'declined'))) return false;
+	return recovering || stillToCollect(due, vouchers, legs) === 0;
+}
+
 export type CatalogKeyLine = {
 	kind: LineKind;
 	serviceId?: string;
