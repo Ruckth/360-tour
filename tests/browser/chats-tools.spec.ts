@@ -121,7 +121,7 @@ test("1280 → 390 → 1280: the list stays in its column and phones open the ch
   await expect(moreButton(page)).toBeFocused();
   // A chat opened from the queue opens in the dialog. (Closing it goes back in history, which the
   // fixture's router doesn't record, so this spec closes the dialog by widening the window instead.)
-  await chatList(page).getByRole("button", { name: /^Website · Anna Müller/ }).click();
+  await chatList(page).getByRole("link", { name: /^Website · Anna Müller/ }).click();
   await expect(chat).toBeVisible();
 
   // Back on desktop the open chat returns to the pane beside the list.

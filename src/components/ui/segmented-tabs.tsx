@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { cn } from "@/lib/utils";
 
 export type SegmentedTab<T extends string> = { value: T; label: ReactNode };

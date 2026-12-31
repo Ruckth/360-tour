@@ -21,7 +21,7 @@ import { BookedOnBill } from "./BookedOnBill";
 import { ArrivalExtras } from "./StayExtras";
 import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
 import { PageLink } from "./customers/PageLink";

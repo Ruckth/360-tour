@@ -7,7 +7,7 @@ import { formatWhen, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { ChatThreadSummary } from "./use-ask-ai-chat";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import type { Href } from "@/platform/href";
 
 type ChatThreadsProps = {

@@ -122,7 +122,7 @@ test("books spa from a searched stay after resolving unsaved notes", async ({ pa
   const search = page.getByRole("searchbox", { name: "Search bookings" });
   await search.click();
   await search.fill("CONF-2026-MAYA");
-  await page.getByRole("button", { name: /Maya Lin.*CONF-2026-MAYA/ }).click();
+  await page.getByRole("link", { name: /Maya Lin.*CONF-2026-MAYA/ }).click();
   const stay = page.getByRole("dialog", { name: "Maya Lin" });
   const notes = stay.getByLabel("Notes (staff only)");
   const bookSpa = stay.getByRole("button", { name: "Book spa" });
@@ -272,11 +272,11 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(today.getByRole("button", { name: /Balance due/ })).toContainText("฿47,000");
       await t.tap(today.getByRole("button", { name: /Arriving/ }), "Arriving");
       const list = today.getByRole("list", { name: "Arriving" });
-      await expect(list.getByRole("button")).toHaveText([/Ken Tanaka.*฿11,000 due/, /Maya Lin.*฿8,500 due/]);
-      await t.tap(list.getByRole("button", { name: /Ken Tanaka/ }), "Ken");
+      await expect(list.getByRole("link")).toHaveText([/Ken Tanaka.*฿11,000 due/, /Maya Lin.*฿8,500 due/]);
+      await t.tap(list.getByRole("link", { name: /Ken Tanaka/ }), "Ken");
       await expect(popover(page, "Ken Tanaka")).toBeVisible();
       await page.keyboard.press("Escape");
-      await t.tap(list.getByRole("button", { name: /Maya Lin/ }), "Maya");
+      await t.tap(list.getByRole("link", { name: /Maya Lin/ }), "Maya");
       await expect(popover(page, "Maya Lin")).toBeVisible();
       expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     });

@@ -37,7 +37,7 @@ import { useAddress, useRecordInAddress } from "@/platform/address-state";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];

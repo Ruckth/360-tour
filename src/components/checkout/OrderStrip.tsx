@@ -34,7 +34,7 @@ import { useCustomerLens } from "@/components/admin/customers/use-customer-lens"
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { orderPath } from "./checkout-source";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;

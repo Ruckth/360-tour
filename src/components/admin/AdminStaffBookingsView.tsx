@@ -11,7 +11,7 @@ import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./Staff
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes, wasUndone } from "convex/shared/appointmentWindow";
 import { format, isSameDay, isSameMonth, isSameYear, subMilliseconds } from "date-fns";
 import { Ban, BedDouble, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { minuteBlockStyle } from "@/components/reui/event-calendar/event-calendar-time-grid";
@@ -762,12 +762,15 @@ function StaffCalendar() {
       if (bar?.kind === "open") setBar(null);
     }
   }
-  // A card that made way (for a move, a new booking or nothing) takes its appointment out of the address.
-  const onShow = openedId ?? selectedId;
-  const { id: recordId, byLink: fromLink, close: closeRecord } = record;
-  useEffect(() => {
-    if (recordId && !fromLink && recordId !== onShow) closeRecord();
-  }, [recordId, fromLink, onShow, closeRecord]);
+  // The address says what is on show. A card that goes on to another appointment (the one still to be refunded)
+  // takes the address with it; one that made way for a move, a new booking or nothing takes it out.
+  const onShow = selectedId ?? openedId;
+  const followCard = useEffectEvent(() => {
+    if (!record.id || record.byLink || record.id === onShow) return;
+    if (onShow) record.open(onShow);
+    else record.close();
+  });
+  useEffect(() => followCard(), [record.id, record.byLink, onShow]);
   /** The booking on the calendar gets the focus back, when the bar had it. */
   const closeOpened = () => {
     const chip = document.activeElement?.closest("[data-in-hand]") ? openedChip() : null;

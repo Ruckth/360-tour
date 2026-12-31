@@ -49,7 +49,7 @@ import { errorText } from "@/shared/format/errors";
 import { isoWeekdayShort, staffDate, staffTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useViewInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
 import { isCalendarDate } from "convex/shared/dates";
 
 type Week = FunctionReturnType<typeof api.services.roster.getWeek>;

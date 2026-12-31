@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { staffDate, staffTime } from "@/shared/format/dates";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { staffCalendarHref } from "@/lib/staff-links";
 
 export type SearchResult = FunctionReturnType<typeof api.services.admin.searchAppointments>["results"][number];

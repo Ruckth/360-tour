@@ -53,7 +53,7 @@ import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
-import { useViewInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;

@@ -77,7 +77,7 @@ import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { firstName, useTabTitle } from "@/lib/react/use-tab-title";
 
 const PRESENCE_CLOCK_MS = 10_000;

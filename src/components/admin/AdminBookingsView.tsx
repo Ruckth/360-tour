@@ -109,7 +109,7 @@ import {
   type HotelEventData,
 } from "@/lib/admin/booking-calendar-events";
 import Link from "@/platform/link";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { around, RecordSteps } from "./RecordSteps";
 

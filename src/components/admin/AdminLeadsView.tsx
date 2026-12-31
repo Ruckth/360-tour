@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { toCsv } from "@/lib/admin/csv";
 import { errorText } from "@/shared/format/errors";
-import { useViewInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
 
 const SOURCES = {
   tour_completion: "Tour completed",

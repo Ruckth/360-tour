@@ -22,7 +22,8 @@ import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
-import { useAddress, useRecordInAddress, useViewInAddress } from "@/platform/address-state";
+import { useAddress, useRecordInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
 import { useSearchParams } from "@/platform/navigation";
 import {
   formatSignedDelta,

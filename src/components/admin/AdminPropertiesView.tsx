@@ -18,7 +18,7 @@ import { ConfigurationHistoryRecords, HistoryDisclosure } from "./RecordHistoryP
 import { StatusBadge } from "./StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Field, PROPERTY_STATUS, SaveStatus, Thumb, useSaver, type PropertyStatus } from "./property-form";
-import { useViewInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
 
 function propertyPath(propertyId: string): AppHref {
   return `/admin/properties/${propertyId}`;

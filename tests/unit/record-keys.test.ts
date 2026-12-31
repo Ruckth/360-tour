@@ -7,7 +7,7 @@ import { RecordSteps, around } from "@/components/admin/RecordSteps";
 import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { firstName } from "@/lib/react/use-tab-title";
-import { opensInPlace } from "@/platform/opens-in-place";
+import { opensInPlace } from "@/platform/href";
 
 vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
 
@@ -33,6 +33,7 @@ function Search({ scanner = false }: { scanner?: boolean }) {
 
 it('puts the cursor in the search on "/", not while typing elsewhere or with a dialog open (376)', async () => {
   await act(async () => root.render(createElement(Search)));
+  await act(async () => { await vi.dynamicImportSettled(); });
   const search = document.getElementById("search")!, other = document.getElementById("other")!;
   other.focus();
   await press("/", other);
@@ -50,6 +51,7 @@ it('puts the cursor in the search on "/", not while typing elsewhere or with a d
 it('leaves a "/" inside a scanned barcode alone at the till (376)', async () => {
   vi.useFakeTimers();
   await act(async () => root.render(createElement(Search, { scanner: true })));
+  await act(async () => { await vi.dynamicImportSettled(); });
   const search = document.getElementById("search")!;
   // A scanner's characters follow each other at once.
   for (const key of ["A", "/", "7"]) await press(key);
