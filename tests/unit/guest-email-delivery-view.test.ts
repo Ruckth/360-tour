@@ -25,6 +25,8 @@ const render = () => act(async () => root.render(createElement(DidNotArrive)));
 const sendAgain = () => act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Send again")!.click(); });
 
 beforeEach(() => {
+  // Dates below are of 2026, and a date of another year also shows its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-07T12:00:00+07:00") });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.resend.mockReset().mockResolvedValue(null);
   state.confirm.mockReset().mockResolvedValue(true);
@@ -36,6 +38,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("Messages that did not arrive: the emails that can be sent again (W5a-1)", () => {

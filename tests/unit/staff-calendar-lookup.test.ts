@@ -21,6 +21,8 @@ vi.mock('convex/react', () => {
 const start = Date.parse('2026-12-18T10:00:00+07:00');
 let root: Root;
 beforeEach(() => {
+  // Dates below are of 2026, and a date of another year also shows its year.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T10:00:00+07:00') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   state.results = {}; state.args = [];
   state.query.mockReset().mockImplementation(async (ref: FunctionReference<'query'>, args: unknown) => {
@@ -33,6 +35,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it('D14: the all-dates lookup lists bounded matches and one selection opens the appointment at its date', async () => {

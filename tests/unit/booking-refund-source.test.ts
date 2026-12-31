@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FunctionReturnType } from 'convex/server';
 import type { api } from 'convex/_generated/api';
 import { bookingRefundSources } from '@/components/admin/BookingRefundSource';
@@ -6,6 +6,10 @@ import { bookingRefundSources } from '@/components/admin/BookingRefundSource';
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 const at = (date: string) => Date.parse(`${date}T10:00:00+07:00`);
 const payment = { origin: 'manual', amount: 500000, currency: 'THB', method: 'cash', recordedAt: 0, recordedBy: 'desk', status: 'recorded', order: null, amendBlocker: null, cancelBlocker: null };
+
+// Dates below are of 2026, and a date of another year also shows its year.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: at('2026-10-25') }); });
+afterEach(() => { vi.useRealTimers(); });
 
 it('F09: equal-value refund sources show payment date and refundable remainder, plus a reference when they still collide', () => {
   const data = { payments: [

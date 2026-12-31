@@ -1243,6 +1243,8 @@ describe("Customer profile", () => {
   });
 
   it("counts a stay the guest left without paying, by name, and opens it from there", async () => {
+    // The stay is of 2026: in another year its dates also show the year.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-10-25T10:00:00+07:00") });
     const stay = { key: "stay:b1", kind: "stay", bookingId: "b1", title: "Stay at Pool Villa", checkIn: "2026-10-20", checkOut: "2026-10-22", at: Date.parse("2026-10-20T07:00:00Z"), currency: "THB", owed: 2700000, from: "2026-10-22" };
     state.unpaid = { ...oneUnpaid, unbilled: [stay], owed: 3550000 };
     await render();
