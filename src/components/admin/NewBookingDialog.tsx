@@ -63,6 +63,7 @@ import { BookedThroughField } from "./booked-through/BookedThroughField";
 import { Guess } from "./paste-booking/Guess";
 import { PasteBooking } from "./paste-booking/PasteBooking";
 import { placePasted, type PastedField } from "./paste-booking/place-pasted";
+import { extraWords, handArgs, type FromHand } from "@/lib/admin/in-hand/stay";
 
 export type NewBookingPrefill = {
   propertyId?: string; checkIn?: string; checkOut?: string;
@@ -70,6 +71,8 @@ export type NewBookingPrefill = {
   guestName?: string; guestPhone?: string; guestEmail?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom; bookedThrough?: BookedThrough; agentName?: string;
   /** "+ Another villa, same dates": only villas free on those dates are offered, and none is chosen yet. */
   another?: boolean;
+  /** A stay that was begun in the bar on the calendar. */
+  held?: FromHand;
 };
 
 /** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
@@ -118,18 +121,26 @@ export function NewBookingDialog({
     return { guest: { name: prefill?.guestName ?? "", phone: e164 ?? "", email: prefill?.guestEmail ?? "" }, phoneToCheck: e164 ? "" : phone, heardFrom: prefill?.heardFrom ?? null };
   });
   const [guest, setGuest] = useState(prefilled.guest);
-  const [guests, setGuests] = useState("2");
+  const held = prefill?.held, firstGuests = String(held?.guests ?? 2);
+  const [guests, setGuests] = useState(firstGuests);
   const [language, setLanguage] = useNewGuestLanguage(guest, prefill?.guestLocale);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [phoneToCheck, setPhoneToCheck] = useState(prefilled.phoneToCheck);
-  const [confirmed, setConfirmed] = useState(true);
+  // "held": not confirmed, and let go when it isn't paid in time. Only the calendar's bar starts one.
+  const [status, setStatus] = useState<"confirmed" | "held" | "pending">(held?.untilPaid ? "held" : "confirmed"), confirmed = status === "confirmed";
   // null = follow the default for the dates (no email for a past stay); set once staff choose.
-  const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
+  const [notifyChoice, setNotifyChoice] = useState<boolean | null>(held?.tell === false ? false : null);
   const { approve } = useStaffAccess().capabilities;
-  const [customOn, setCustom] = useState(false);
-  const [customTotal, setCustomTotal] = useState("");
-  const [typedReason, setCustomReason] = useState("");
+  // The price agreed in the bar: an agent's has its own box here, any other is the custom price.
+  const [firstPrice] = useState(() => {
+    const byAgent = prefill?.bookedThrough === "agent" && approve, nights = prefill?.checkIn && prefill.checkOut ? nightsBetweenIso(prefill.checkIn, prefill.checkOut) : 0;
+    const total = held && approve && held.agreed.text.trim() ? agreedTotal(held.agreed, nights) : null;
+    return { agreed: held && byAgent ? held.agreed : { text: "", per: "night" as const }, total: total === null || byAgent ? "" : amountText(total), reason: byAgent ? "" : held?.reason ?? "" };
+  });
+  const [customOn, setCustom] = useState(Boolean(firstPrice.total));
+  const [customTotal, setCustomTotal] = useState(firstPrice.total);
+  const [typedReason, setCustomReason] = useState(firstPrice.reason);
   const [villaReason, setVillaReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -142,17 +153,17 @@ export function NewBookingDialog({
   const [firstThrough] = useState<Through>({ through: prefill?.bookedThrough ?? null, agent: prefill?.agentName ?? "" });
   const [through, setThrough] = useState(firstThrough);
   /** The one price box while an agent booked, instead of the switch, the total and the reason. */
-  const [agreed, setAgreed] = useState<Agreed>({ text: "", per: "night" });
+  const [agreed, setAgreed] = useState<Agreed>(firstPrice.agreed);
   const agentPrice = through.through === "agent" && approve;
   /** What a pasted text filled in by a guess, until somebody looks at it. */
   const [guessed, setGuessed] = useState<ReadonlySet<PastedField>>(new Set());
   const phoneLayout = useIsMobile(640);
   /** On a phone the rest of the form is one tap away. An email there decides whether the guest is written to, so it opens itself. */
-  const [more, setMore] = useState(Boolean(prefilled.guest.email));
+  const [more, setMore] = useState(Boolean(prefilled.guest.email || held && (firstPrice.total || firstPrice.agreed.text || held.untilPaid)));
   const moreButton = useRef<HTMLButtonElement>(null);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || customOn || Boolean(customTotal || typedReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || Boolean(agreed.text);
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== firstGuests || past !== prefillPast || status !== (held?.untilPaid ? "held" : "confirmed") || notifyChoice !== (held?.tell === false ? false : null) || customOn !== Boolean(firstPrice.total) || customTotal !== firstPrice.total || typedReason !== firstPrice.reason || Boolean(villaReason || couponInput) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || agreed.text !== firstPrice.agreed.text;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -245,6 +256,8 @@ export function NewBookingDialog({
         checkOut: dates.checkOut,
         guests: Number(guests),
         confirmed: range ? false : confirmed,
+        ...(status === "held" && !range ? { holdUntilPaid: true } : {}),
+        ...(held ? handArgs(held, { guests: Number(guests), nights, villaId: property?._id, sameName }) : {}),
         // Always explicit, so the server never picks a different email choice than the one shown.
         notifyGuest: notify,
         ...(!range && custom && customAmount !== null ? { priceOverride: { total: customAmount, reason: customReason.trim() } } : {}),
@@ -277,6 +290,7 @@ export function NewBookingDialog({
   }
 
   // A phone is optional, but one we have and could not read must not be lost by accident.
+  const sameName = guest.name.trim() === prefilled.guest.name.trim(), found = Boolean(held?.customerId || held?.sameGuestAs) && sameName;
   const phoneMissing = Boolean(phoneToCheck) && !guest.phone.trim();
   const blockingReason = error || couponError || availability.dateError || problem || couponProblem || (
     couponWaiting ? "Checking the coupon…"
@@ -311,7 +325,7 @@ export function NewBookingDialog({
 
   function fillFrom(found: PastedBooking) {
     const placed = placePasted(found, {
-      ...guest, guests, guestsTouched: guests !== "2", dates, through: through.through,
+      ...guest, guests, guestsTouched: guests !== firstGuests, dates, through: through.through,
       priced: customOn || Boolean(customTotal || agreed.text || couponInput), mayPrice: approve && !rangePrice, currency: property?.currency ?? "THB",
       maxGuests: property ? capacityFor(property, { staff: true }) : undefined,
     });
@@ -337,11 +351,13 @@ export function NewBookingDialog({
   }
 
   const statusSwitch = (
-    <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={confirmed && !rangePrice ? "confirmed" : "pending"} onValueChange={value => setConfirmed(value === "confirmed")} aria-label="Booking status" disabled={saving || Boolean(rangePrice)}>
-      <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem><ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
+    <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={rangePrice ? "pending" : status} onValueChange={value => setStatus(value as typeof status)} aria-label="Booking status" disabled={saving || Boolean(rangePrice)}>
+      <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem>{held ? <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="held" disabled={Boolean(rangePrice)}>Until paid</ToggleGroupItem> : null}<ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
     </ToggleGroup>
   );
-  const pendingNote = !confirmed ? <p className="text-xs text-muted-foreground">Pending holds the dates without emailing the guest.</p> : null;
+  const pendingNote = !confirmed ? <p className="text-xs text-muted-foreground">{status === "held" ? "Holds the dates until the time to pay is over, without emailing the guest." : "Pending holds the dates without emailing the guest."}</p> : null;
+  const along = held ? [extraWords(held.extras, { guests: Number(guests), nights, villaId: property?._id }), held.notes && `Note: ${held.notes}`].filter(Boolean).join(" · ") : "";
+  const alongNote = along ? <p className="text-xs text-muted-foreground">Added to this booking: {along}</p> : null;
   const villaFields = <>
     <div className="grid content-start gap-1.5">
       <Label id="nb-villa-label" htmlFor="nb-villa">Villa</Label>
@@ -418,6 +434,7 @@ export function NewBookingDialog({
     <Guess {...guess("name")}>
       <Label htmlFor="nb-name">Guest name</Label>
       <Input id="nb-name" required {...field("name")} />
+      {found && !guest.phone && !guest.email ? <p className="text-xs text-muted-foreground">Their phone and email are on file and come along.</p> : null}
     </Guess>
   );
   const guestsField = (
@@ -427,7 +444,7 @@ export function NewBookingDialog({
       {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
     </Guess>
   );
-  const languageField = <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />;
+  const languageField = <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} own={found} emails disabled={saving} />;
   const phoneField = (
     <Guess {...guess("phone")}>
       <Label htmlFor="nb-phone">Phone (optional)</Label>
@@ -488,10 +505,11 @@ export function NewBookingDialog({
   ) : null;
   const notifyFields = <>
     {/* The email choice only matters once there is an email to send to. */}
-    {confirmed && guest.email.trim() ? (
+    {confirmed && (guest.email.trim() || found) ? (
       <NotifyGuestField
         id="nb-notify"
         guestEmail={guest.email.trim()}
+        hidden={found}
         checked={notify}
         onChange={setNotifyChoice}
         action="this booking"
@@ -639,7 +657,7 @@ export function NewBookingDialog({
                     {languageField}
                     {notifyFields}
                     {heardField}
-                    <div className="grid justify-items-start gap-2">{statusSwitch}{pendingNote}{pastSwitch}{otherWays}</div>
+                    <div className="grid justify-items-start gap-2">{statusSwitch}{pendingNote}{alongNote}{pastSwitch}{otherWays}</div>
                   </div>
                 </ExpandableContent>
               </div>
@@ -650,6 +668,7 @@ export function NewBookingDialog({
                 {datesField}
                 <div className="flex flex-wrap items-center justify-between gap-x-6">{pastSwitch}{otherWays}</div>
                 {pendingNote}
+                {alongNote}
               </section>
               <section aria-labelledby="nb-guest-title" className="grid gap-4">
                 <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>

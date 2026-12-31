@@ -10,8 +10,8 @@ import { assertValidIsoDate } from '../../shared/validation';
 import { takenDates } from '../private/stayOverlap';
 import { MAX_CALENDAR_VILLAS } from '../private/stays';
 
-/** Two months on screen, and the longest usual stay after the last day of them. */
-const MAX_OPEN_DAYS = 100;
+/** A month on screen with some days before it, and the longest stay the bar books after the last of them. */
+const MAX_OPEN_DAYS = 150;
 /** Villas read side by side. */
 const VILLAS_AT_ONCE = 10;
 

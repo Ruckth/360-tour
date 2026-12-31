@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { DESK_NOW, openDesk } from "./helpers/desk-taps";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /*
  * Bookings that were made somewhere else (booking-desk-fixture.tsx, site-calendars-fixture.tsx): a guest for another
@@ -39,7 +40,7 @@ const axe = async (page: Page, include: string) => {
 };
 async function openNew(page: Page, query = "") {
   await openDesk(page, query);
-  await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+  await openBookingForm(page);
   await expect(form(page).locator("#nb-name")).toBeVisible();
 }
 async function paste(page: Page, text: string) {

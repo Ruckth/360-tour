@@ -11,6 +11,7 @@ export const BookingSheet = lazySheet(() => import("./BookingSheet"), "BookingSh
 export const DateBlockDialog = lazySheet(() => import("./DateBlockDialog"), "DateBlockDialog", { title: "Block dates" });
 export const RecordPaymentDialog = lazySheet(() => import("./BookingFinancials"), "RecordPaymentDialog", { title: "Record a payment taken elsewhere" });
 export const CancelStayDialog = lazySheet(() => import("./BookingCorrectionDialogs"), "CancelStayDialog", { title: "Cancel this stay?" });
+export const LeavingEarlyDialog = lazySheet(() => import("./LeavingEarlyDialog"), "LeavingEarlyDialog", { title: "Leaving early" });
 export const NewAppointmentDialog = lazySheet(() => import("./NewAppointmentDialog"), "NewAppointmentDialog", { title: "Book spa", className: "lg:max-w-4xl" });
 export const IcalSourcesDialog = lazySheet(() => import("./IcalSourcesDialog"), "IcalSourcesDialog", { title: "Calendar links", className: "sm:max-w-2xl" });
 export const OtaRatesDialog = lazySheet(() => import("./OtaRatesDialog"), "OtaRatesDialog", { title: "OTA rates", className: "sm:max-w-2xl" });

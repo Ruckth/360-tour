@@ -31,7 +31,7 @@ export function Choice({ label, value, quiet = false, icon, open, onOpenChange, 
         <button
           type="button"
           disabled={disabled}
-          aria-label={typeof value === "string" ? `${label}: ${value}` : label}
+          aria-label={value && typeof value === "string" ? `${label}: ${value}` : label}
           className={cn(
             "flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg px-2 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
             quiet ? "text-muted-foreground" : "font-semibold", !value && "justify-center",

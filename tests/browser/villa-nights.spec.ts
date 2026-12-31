@@ -16,6 +16,8 @@ const grid = (page: Page) => page.getByRole("grid", { name: "Villas by nights" }
 const night = (page: Page, villa: string, day: string) => grid(page).getByRole("button", { name: `${villa}, ${day}, free` });
 const stay = (page: Page, name: string) => grid(page).getByRole("button", { name: new RegExp(`^${name}, `) });
 const newBooking = (page: Page) => page.getByRole("dialog", { name: "New booking" });
+/** What is in the hand after a night was pressed (stay-hand.spec.ts has the rest of it). */
+const holding = (page: Page) => page.getByTestId("stay-hand-main");
 const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
 const openNights = (page: Page, extra = "") => openDesk(page, `?view=hotel&nights&otherSites&${prefs()}${extra}`);
 
@@ -30,8 +32,8 @@ test.describe("on a computer", () => {
     await expect(night(page, "Tideglass Pool Residence", "14 November")).toHaveText("");
     const shapes = await grid(page).locator("[data-shape]").evaluateAll((bars) => bars.map((bar) => `${(bar as HTMLElement).dataset.shape} ${bar.getAttribute("aria-label")}`));
     expect(shapes).toEqual(expect.arrayContaining([
-      "booked Emma Wilson, Lagoon Pool Villa, Thu 12 Nov to Fri 13 Nov, Paid",
-      "held Somchai Prasert, Ocean Suite, Mon 16 Nov to Wed 18 Nov, Pending",
+      "booked Emma Wilson, Lagoon Pool Villa, Thu 12 Nov to Fri 13 Nov, 1 night, ฿12,000, Paid",
+      "held Somchai Prasert, Ocean Suite, Mon 16 Nov to Wed 18 Nov, 2 nights, ฿9,800, Pending",
       "site Airbnb, Garden Villa, Tue 17 Nov to Fri 20 Nov",
       "block Closed on Airbnb, Garden Villa, Sun 22 Nov to Tue 24 Nov",
       "block Blocked: New pool pump, Ocean Suite, Fri 20 Nov to Sun 22 Nov",
@@ -61,6 +63,10 @@ test.describe("on a computer", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openNights(page);
     await night(page, "Tideglass Pool Residence", "20 November").click();
+    await expect(holding(page)).toHaveText(/Tideglass Pool Residence, 20 to 21 Nov/);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Confirmed or held/ }).click();
+    await page.getByRole("button", { name: /^All fields/ }).click();
     await expect(newBooking(page).getByRole("button", { name: "Villa Tideglass Pool Residence" })).toBeVisible();
     await expect(newBooking(page).getByRole("button", { name: "Check-in" })).toHaveText("Fri 20 Nov");
     await expect(newBooking(page).getByRole("button", { name: "Check-out" })).toHaveText("Sat 21 Nov");
@@ -81,10 +87,9 @@ test.describe("on a computer", () => {
     await page.mouse.move((from.x + to.x) / 2, from.y, { steps: 4 });
     await page.mouse.move(to.x, to.y, { steps: 4 });
     await page.mouse.up();
-    await expect(newBooking(page).getByRole("button", { name: "Check-in" })).toHaveText("Sun 15 Nov");
-    await expect(newBooking(page).getByRole("button", { name: "Check-out" })).toHaveText("Tue 17 Nov");
-    await page.keyboard.press("Escape");
-    await expect(newBooking(page)).toHaveCount(0);
+    await expect(holding(page)).toHaveText(/Garden Villa, 15 to 17 Nov/);
+    await page.getByRole("button", { name: "Close without booking" }).click();
+    await expect(holding(page)).toHaveCount(0);
     const past = await middle(night(page, "Garden Villa", "21 November"));
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -92,7 +97,7 @@ test.describe("on a computer", () => {
     await page.mouse.move(past.x, past.y, { steps: 8 });
     await page.mouse.up();
     // It stops at the last free night, as the outline showed.
-    await expect(newBooking(page).getByRole("button", { name: "Check-out" })).toHaveText("Tue 17 Nov");
+    await expect(holding(page)).toHaveText(/Garden Villa, 15 to 17 Nov/);
   });
 
   test("a stay opens, and dragged to another villa asks before it moves", async ({ page }) => {
@@ -106,8 +111,7 @@ test.describe("on a computer", () => {
     await page.mouse.move(from.x + 8, from.y + 8, { steps: 3 });
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await page.mouse.up();
-    const move = page.getByRole("dialog").or(page.getByRole("alertdialog"));
-    await expect(move).toContainText("Tideglass Pool Residence");
+    await expect(page.getByTestId("move-stay-main")).toHaveText(/Move to Tideglass Pool Residence.*20 to 23 Nov/);
     expect((await calls(page)).filter((call) => /Booking/.test(call.name))).toEqual([]);
   });
 
@@ -132,8 +136,7 @@ test.describe("on a computer", () => {
     await page.keyboard.press("Shift+ArrowRight");
     await expect(grid(page).getByRole("button", { name: "Tideglass Pool Residence, 20 November, free, 3 nights chosen" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(newBooking(page).getByRole("button", { name: "Check-in" })).toHaveText("Wed 18 Nov");
-    await expect(newBooking(page).getByRole("button", { name: "Check-out" })).toHaveText("Sat 21 Nov");
+    await expect(holding(page)).toHaveText(/Tideglass Pool Residence, 18 to 21 Nov/);
   });
 
   test("forty villas scroll under their dates without a sideways scroll", async ({ page }) => {
@@ -162,7 +165,7 @@ for (const [name, width, nights] of [["phone", 390, 7], ["small phone", 320, 7],
     // Two nights are chosen on the way to a booking, so one may be narrower than a finger.
     expect(cell.width).toBeGreaterThanOrEqual(name === "tablet" || width === 320 ? 40 : 44);
     await night(page, "Tideglass Pool Residence", "16 November").tap();
-    await expect(newBooking(page).getByRole("button", { name: "Check-in" })).toHaveText("Mon 16 Nov");
+    await expect(holding(page)).toHaveText(/Tideglass Pool Residence, 16 to 17 Nov/);
   });
 });
 

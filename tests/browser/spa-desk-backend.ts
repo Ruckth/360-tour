@@ -121,6 +121,8 @@ export function spaDeskBackend(desk: SpaDesk) {
   const answer = (one: Appointment) => ({ appointmentId: one._id, confirmationCode: one.confirmationCode, status: one.status, staffId: one.staffId, start: one.start, revision: one.revision ?? 0, rule: null, offBill: desk.offBill.includes(one._id) });
 
   return {
+    /** Booked by createAppointment with a key for Undo. */
+    keepMade: (key: string, id: Id<"appointments">) => { saves.set(key, { made: [id], result: [] }); },
     queries: {
       "services/places:openPlaces": openPlaces,
       "services/addOns:listAddOns": () => desk.addOns,

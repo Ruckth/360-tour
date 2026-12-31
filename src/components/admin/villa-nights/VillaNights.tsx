@@ -16,6 +16,8 @@ import { formatResort } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { displayDate, stayBalance, stayRange, statusKey } from "../admin-bookings-shared";
 import { HeldShort } from "../HeldForGuest";
+import { WhenStay } from "../in-hand/stay-load";
+import { nightUnder, type StaySceneStore } from "../in-hand/stay-scene";
 import { sourceLabel } from "../labels";
 import { PartyCount, PartySpine } from "../PartyList";
 import { useScrollHold } from "./use-scroll-hold";
@@ -35,11 +37,13 @@ const share = (part: number) => `${(part * 100).toFixed(4)}%`;
  * leaves and another arrives both halves can be read. Drags, taps and drops go through the calendar around it, as in
  * the month. One Tab stop: the arrow keys go from night to night and villa to villa.
  */
-export function VillaNights({ data: answer, asked, events, villas, today, phone, parties }: {
+export function VillaNights({ data: answer, asked, events, villas, today, phone, parties, hand }: {
   data: ListData | undefined;
   /** The days `data` is about. */
   asked: { from: string; to: string };
   events: readonly CalendarEvent<HotelEventData>[]; villas: readonly EventCalendarResource[]; today: string; phone: boolean; parties: ReadonlyMap<string, Party>;
+  /** While a stay is held: the empty places it fits in stand in the rows instead of single free nights. */
+  hand?: StaySceneStore;
 }) {
   const visible = useEventCalendarSelector((state) => state.visibleRange);
   const first = isoDate(visible.start), end = isoDate(visible.end), count = nightsBetween(first, end);
@@ -59,7 +63,8 @@ export function VillaNights({ data: answer, asked, events, villas, today, phone,
   // One Tab stop. `at`: where the keys are now; the first night of today until somebody moves.
   const [at, setAt] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
-  const stops = rows.flatMap((row) => [...row.free.filter((night) => night >= today).map((night) => `${row.id} ${night}`), ...row.items.map((item) => `${row.id} ${item.event.id}`)]);
+  // While a stay is held its empty places are Tab stops of their own, and the stays share this one.
+  const stops = rows.flatMap((row) => [...(hand ? [] : row.free).filter((night) => night >= today).map((night) => `${row.id} ${night}`), ...row.items.map((item) => `${row.id} ${item.event.id}`)]);
   const stop = at && stops.includes(at) ? at : stops[0];
   const column = useRef<string | null>(null);
 
@@ -110,7 +115,7 @@ export function VillaNights({ data: answer, asked, events, villas, today, phone,
   const width = 100 / count;
   const lines: CSSProperties = { backgroundImage: "linear-gradient(to right, color-mix(in oklab, var(--color-border) 55%, transparent) 1px, transparent 1px)", backgroundSize: `${width}% 100%` };
   const names = "sm:grid sm:grid-cols-[clamp(9rem,22%,15rem)_minmax(0,1fr)]";
-  const total = all ? <NightLine words={nightWords(all.nights, all.before, true)} label="All villas" /> : null;
+  const total = all && !hand ? <NightLine words={nightWords(all.nights, all.before, true)} label="All villas" /> : null;
   return (
     <EventCalendarViewContext.Provider value={ON_ROWS}><div
       ref={grid} data-slot="event-calendar-resource-view" role="grid" aria-label="Villas by nights" aria-colcount={count + 1} aria-busy={!data}
@@ -139,9 +144,9 @@ export function VillaNights({ data: answer, asked, events, villas, today, phone,
           <div key={row.id} role="row" className={cn("border-b last:border-b-0", names)}>
             <div role="rowheader" className="flex min-w-0 flex-wrap items-baseline gap-x-3 px-3 pt-2 sm:flex-col sm:justify-center sm:gap-y-0.5 sm:py-1.5 lg:px-4">
               <span className="max-w-full text-sm font-semibold wrap-anywhere">{row.name}</span>
-              {row.nights ? <NightLine words={nightWords(row.nights, row.before)} /> : data ? <span className="text-xs text-muted-foreground">{row.status === "draft" ? "Draft" : "Archived"}</span> : null}
+              {hand ? <WhenStay store={hand}>{({ VillaAbout }) => <VillaAbout store={hand} villaId={row.id} />}</WhenStay> : row.nights ? <NightLine words={nightWords(row.nights, row.before)} /> : data ? <span className="text-xs text-muted-foreground">{row.status === "draft" ? "Draft" : "Archived"}</span> : null}
             </div>
-            <Strip row={row} index={index} first={first} count={count} today={today} stop={stop} chosen={chosen?.villa === row.id ? chosen : null} parties={parties} style={lines} />
+            <Strip row={row} index={index} first={first} count={count} today={today} stop={stop} chosen={chosen?.villa === row.id ? chosen : null} parties={parties} style={lines} hand={hand} />
           </div>
         ))}
       </div>
@@ -160,16 +165,16 @@ function NightLine({ words, label }: { words: string[]; label?: string }) {
   );
 }
 
-function Strip({ row, index, first, count, today, stop, chosen, parties, style }: {
+function Strip({ row, index, first, count, today, stop, chosen, parties, style, hand }: {
   row: VillaRow; index: number; first: string; count: number; today: string; stop: string | undefined; chosen: Chosen | null;
-  parties: ReadonlyMap<string, Party>; style: CSSProperties;
+  parties: ReadonlyMap<string, Party>; style: CSSProperties; hand: StaySceneStore | undefined;
 }) {
   const { settings } = useEventCalendar<HotelEventData>();
   const gestures = useEventCalendarGestures<HotelEventData>();
   /** Middle of a day, as a share of the strip. */
   const middle = (day: string) => Math.min(1, Math.max(0, (nightsBetween(first, day) + 0.5) / count));
   const place = (start: string, end: string): CSSProperties => ({ left: share(middle(start)), width: share(middle(end) - middle(start)) });
-  const free = new Set(row.free.filter((night) => night >= today));
+  const free = new Set(hand ? [] : row.free.filter((night) => night >= today));
 
   function onNight(night: string, event: MouseEvent) {
     if (wasRecentDrag() || wasRecentChipPress()) return;
@@ -181,7 +186,11 @@ function Strip({ row, index, first, count, today, stop, chosen, parties, style }
   }
 
   return (
-    <div role="none" className="relative touch-pan-y" style={{ ...style, minHeight: `calc(var(--ec-hour-height-override, 4rem) * ${row.lanes})` }}>
+    <div
+      role="none" className={cn("relative touch-pan-y", hand && "bg-muted/70")} style={{ ...style, minHeight: `calc(var(--ec-hour-height-override, 4rem) * ${row.lanes})` }}
+      // A night that isn't a place: the bar says why, and goes to the closest that is.
+      onClick={hand && ((event) => { const night = nightUnder(event); if (night) hand.get()?.tap(row.id, night.day); })}
+    >
       {[addDays(first, -1), ...stayDates(first, addDays(first, count))].map((night, column) => {
         const drop = { "data-ec-day": local(night).getTime(), "data-ec-resource": row.id, "data-ec-night": "", style: place(night, addDays(night)) };
         if (!free.has(night)) return <span key={night} aria-hidden className="absolute inset-y-0" {...drop} />;
@@ -210,6 +219,7 @@ function Strip({ row, index, first, count, today, stop, chosen, parties, style }
           <div role="none" className={cn("h-full bg-card", item.data.kind === "booking" && "rounded-md")}><Bar item={item} villa={row.name} row={index} stop={stop === `${row.id} ${item.event.id}`} stopKey={`${row.id} ${item.event.id}`} before={item.start < first} after={item.end > addDays(first, count - 1)} party={item.data.kind === "booking" ? parties.get(item.data.booking._id) : undefined} /></div>
         </div>
       ))}
+      {hand ? <WhenStay store={hand}>{({ VillaPlaces }) => <VillaPlaces store={hand} villaId={row.id} row={index} shown={{ from: first, to: addDays(first, count) }} place={place} />}</WhenStay> : null}
       <Ghost villa={row.id} place={place} />
     </div>
   );

@@ -273,3 +273,41 @@ describe('a cancelled stay', () => {
 		expect(await t.mutation(internal.bookings.maintenance.cleanStaySaves, {})).toBe(2);
 	});
 });
+
+describe('from the card of a stay', () => {
+	it('closes nights in several villas at once and opens them all again, or none when one of them changed since', async () => {
+		const { admin, villas, everything, book } = await desk(), { addDateBlocks } = api.bookings.calendar.addDateBlocks, { removeDateBlock } = api.bookings.calendar.removeDateBlock, { updateDateBlock } = api.bookings.calendar.updateDateBlock;
+		await book(0, day(3), day(5));
+		const before = await everything(), range = { start: day(5), end: day(7), reason: 'Repairs' };
+		const close = async () => (await admin.mutation(addDateBlocks, { propertyIds: villas, ...range })).map(({ blockId, propertyId }) => ({ blockId: blockId!, expected: { propertyId, ...range } }));
+		const [first, ...also] = await close();
+		expect((await everything()).nights).toHaveLength(before.nights.length + 6);
+		await admin.mutation(removeDateBlock, { ...first, also });
+		expect(await everything()).toEqual(before);
+		// Asked again there is nothing left to take back.
+		await admin.mutation(removeDateBlock, { ...first, also });
+		const [one, ...others] = await close();
+		await admin.mutation(updateDateBlock, { blockId: others[1].blockId, propertyId: villas[2], start: day(5), end: day(8), reason: 'Repairs' });
+		const now = await everything();
+		await expect(admin.mutation(removeDateBlock, { ...one, also: others })).rejects.toThrow('This block changed');
+		expect(await everything()).toEqual(now);
+	});
+
+	it('books a massage once for one press, and Undo takes it off the stay again', async () => {
+		const { t, admin, book, get } = await desk(), { id } = await book(0, day(3), day(5)), stay = await get(id);
+		const staffId = await t.run(ctx => ctx.db.insert('staff', { name: 'Dao', role: 'Therapist', color: '#abc', status: 'active', breaks: [], workingHours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, start: '09:00', end: '18:00' })), createdAt: NOW, updatedAt: NOW }));
+		const serviceId = await t.run(ctx => ctx.db.insert('services', { slug: 'oil', name: 'Oil', description: '', category: 'Spa', price: 100_000, currency: 'THB', status: 'active', createdAt: NOW, updatedAt: NOW, staffIds: [staffId], durationMin: 60, bufferMin: 0 }));
+		const visits = () => t.run(ctx => ctx.db.query('appointments').collect());
+		const press = { serviceId, staffId, start: NOW + 4 * 86_400_000, guestName: 'Sample Guest', guestPhone: '66911111111', bookingId: id, undoKey: 'massage-press-1' };
+		const { createAppointment } = api.services.commands.createAppointment, saved = await admin.mutation(createAppointment, press);
+		expect(await admin.mutation(createAppointment, press)).toEqual(saved);
+		expect(await visits()).toMatchObject([{ status: 'booked', bookingId: id }]);
+		await expect(admin.mutation(createAppointment, { ...press, guestName: 'Another Guest' })).rejects.toThrow();
+		await admin.mutation(api.services.commands.undoTogether.undoTogether, { key: press.undoKey });
+		expect(await visits()).toMatchObject([{ status: 'cancelled' }]);
+		expect(await get(id)).toEqual(stay);
+		// The therapist is free at that time again.
+		await admin.mutation(createAppointment, { ...press, undoKey: 'massage-press-2' });
+		expect((await visits()).filter(visit => visit.status === 'booked')).toHaveLength(1);
+	});
+});

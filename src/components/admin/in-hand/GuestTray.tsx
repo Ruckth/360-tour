@@ -17,12 +17,20 @@ import { useStill } from "./use-still";
 const WALK_IN = "walkin", NEW = "new";
 type New = Extract<HandGuest, { kind: "new" }>;
 
-/** Who it is for: a walk-in needs no name, guests staying here come first, then those who have been here before. */
-export function GuestTray({ guest, search, day, today, onSearch, onGuest, onDone }: {
+/** The list's own question: somebody typed a name that nobody here has, so it is a new guest's and nothing is left to choose. */
+export function useNobodyYet(search: string, day: string): boolean {
+  const text = search.trim(), query = useDebounced(text.length < 2 ? "" : text), answer = useQuery(api.services.guests.guestsToBook, useForToday(query && text ? { query, date: day } : "skip"));
+  return Boolean(answer && query === text && asNew(text).name) && !answer!.stays.length && !answer!.before.length;
+}
+
+/** Who it is for: a walk-in for a massage needs no name, guests staying here come first, then those who have been here before. */
+export function GuestTray({ guest, search, day, today, walkIn = true, onSearch, onGuest, onDone }: {
   guest: HandGuest | null;
   search: string;
   day: string;
   today: string;
+  /** Not for a stay: that has a name. */
+  walkIn?: boolean;
   onSearch: (search: string) => void;
   onGuest: (guest: HandGuest) => void;
   onDone: () => void;
@@ -31,7 +39,7 @@ export function GuestTray({ guest, search, day, today, onSearch, onGuest, onDone
   if (guest?.kind === "new" && !asks) return <NewGuest guest={guest} onGuest={onGuest} onDone={onDone} onOther={() => setAsks(true)} />;
   return (
     <FindGuest
-      guest={guest} search={search} day={day} today={today} onSearch={onSearch}
+      guest={guest} search={search} day={day} today={today} walkIn={walkIn} onSearch={onSearch}
       onChoose={(next) => {
         onGuest(next);
         if (next.kind === "new") setAsks(false);
@@ -41,7 +49,7 @@ export function GuestTray({ guest, search, day, today, onSearch, onGuest, onDone
   );
 }
 
-function FindGuest({ guest, search, day, today, onSearch, onChoose }: { guest: HandGuest | null; search: string; day: string; today: string; onSearch: (search: string) => void; onChoose: (guest: HandGuest) => void }) {
+function FindGuest({ guest, search, day, today, walkIn, onSearch, onChoose }: { guest: HandGuest | null; search: string; day: string; today: string; walkIn: boolean; onSearch: (search: string) => void; onChoose: (guest: HandGuest) => void }) {
   const text = search.trim(), query = useDebounced(text.length < 2 ? "" : text);
   const answer = useQuery(api.services.guests.guestsToBook, useForToday({ query, date: day }));
   // The last answer stays while the next one is on its way, and nothing moves under a finger.
@@ -51,13 +59,13 @@ function FindGuest({ guest, search, day, today, onSearch, onChoose }: { guest: H
 
   const staying = day === today ? "Staying here" : `Staying here on ${formatDate(day, { style: "short", weekday: true })}`;
   const lines: Line[] = [
-    { value: WALK_IN, label: "Walk-in", detail: "No name needed", icon: <UserRound aria-hidden className="size-4 shrink-0" /> },
+    ...(walkIn ? [{ value: WALK_IN, label: "Walk-in", detail: "No name needed", icon: <UserRound aria-hidden className="size-4 shrink-0" /> }] : []),
     ...(found?.stays ?? []).map((one): Line => ({ value: one.bookingId, label: one.name || "Guest", detail: [one.villaName, about(one)].filter(Boolean).join(" · "), group: staying })),
     ...(found?.before ?? []).map((one): Line => ({ value: one.customerId ?? one.name, label: one.name || "Guest", detail: [contactLabel(one.contact), about(one)].filter(Boolean).join(" · "), group: "Been before" })),
     ...(text ? [{ value: NEW, label: `Add “${text}” as a new guest`, icon: <UserPlus aria-hidden className="size-4 shrink-0" />, group: found?.stays.length || found?.before.length ? "Somebody else" : undefined } satisfies Line] : []),
   ];
   // While it is still looking, nobody on screen is an answer to what is typed.
-  const first = looking ? undefined : lines[1]?.value;
+  const first = looking ? undefined : lines[walkIn ? 1 : 0]?.value;
   const choose = (value: string) => {
     if (value === WALK_IN) return onChoose({ kind: "walkin" });
     if (value === NEW) return onChoose(asNew(text));

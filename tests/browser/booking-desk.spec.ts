@@ -3,6 +3,7 @@ import { census } from "./helpers/screen-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
 import { DESK_NOW, DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
 import { openForm } from "./helpers/in-hand";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /*
  * P5 bookings and the round-2 desk pass: the desk journeys, counted on the desk fixture
@@ -182,17 +183,18 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(anna).toBeVisible();
     });
 
-    test("stay popover: Take payment · Book spa · Details, the rest in ⋯", async ({ page }) => {
+    test("stay popover: Take payment, then Move · Book spa · Details, the rest in ⋯", async ({ page }) => {
       await openDeskWithMonthView(page);
       await chip(page, "Anna Schmidt").click();
       const pop = popover(page, "Anna Schmidt");
-      await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Book spa", "Details", ""]);
+      await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Move", "Book spa", "Details", "", /^1 more night/]);
       await pop.getByRole("button", { name: "More stay actions" }).click();
-      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference"]);
+      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference", /^Block nights…/]);
       // Anna is in the villa: she can leave early, never be cancelled. A guest still to come can.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await chip(page, "Maya Lin").click();
+      await expect(popover(page, "Maya Lin").getByRole("button")).toHaveText(["Take payment ฿8,500", "Move", "Book spa", "Details", "", /^1 more night/]);
       await popover(page, "Maya Lin").getByRole("button", { name: "More stay actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Cancel stay" })).toBeVisible();
     });
@@ -437,8 +439,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("guest counts stay between 1 and the villa's maximum in New and Edit booking", async ({ page }) => {
       await openDesk(page);
-      await page.getByRole("button", { name: "New booking", exact: true }).first().click();
-      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const dialog = await openBookingForm(page);
       const guests = dialog.getByLabel(/^Guests/);
       const add = dialog.getByRole("button", { name: "Add a guest" });
       const remove = dialog.getByRole("button", { name: "Remove a guest" });
@@ -580,8 +581,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("new booking: no description, no email note, no Clear on required dates, sticky Create", async ({ page }) => {
       await openDesk(page);
-      await page.getByRole("button", { name: "New booking" }).click();
-      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const dialog = await openBookingForm(page);
       await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
       await expect(dialog).not.toContainText("Holds the dates now");
       await expect(dialog).not.toContainText("Manual bookings never expire");
@@ -710,8 +710,7 @@ test.describe("a question over a dialog, on a phone", () => {
   test.use({ viewport: DESK_VIEWPORTS.phone, hasTouch: true, isMobile: true });
   test("answering it is not also a tap outside the dialog behind it", async ({ page }) => {
     await openDesk(page);
-    await page.getByRole("button", { name: "New booking", exact: true }).tap();
-    const dialog = page.getByRole("dialog", { name: "New booking", exact: true });
+    const dialog = await openBookingForm(page);
     const name = dialog.getByLabel("Guest name", { exact: true });
     await name.fill("New Guest");
     const question = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
@@ -727,8 +726,7 @@ test.describe("a question over a dialog, on a phone", () => {
 test("new booking explains disabled Create and focuses an incomplete phone number", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.phone);
   await openDesk(page);
-  await page.getByRole("button", { name: "New booking", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New booking", exact: true });
+  const dialog = await openBookingForm(page);
   await expect(dialog.getByRole("button", { name: "Create booking", exact: true })).toBeDisabled();
   await expect(dialog.getByText("Choose check-in and check-out dates.")).toBeVisible();
   await page.getByTestId("booking-check-in").click();
@@ -793,7 +791,7 @@ test("a phone opens a linked resort stay with a secondary working branch, and de
 test("N opens New booking and New appointment from a keyboard, but not while typing or with a dialog open", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openDesk(page);
-  const newBooking = page.getByRole("dialog", { name: "New booking" });
+  const newBooking = page.getByTestId("stay-hand");
   await expect(page.getByRole("button", { name: "New booking", exact: true }).first()).toHaveAttribute("aria-keyshortcuts", "N");
   // Typing an n in the search box is just typing.
   await page.getByRole("searchbox", { name: "Search bookings" }).pressSequentially("n");
@@ -808,10 +806,11 @@ test("N opens New booking and New appointment from a keyboard, but not while typ
   await expect(popover(page, "Maya Lin")).toHaveCount(0);
   await page.keyboard.press("n");
   await expect(newBooking).toBeVisible();
-  // Inside the dialog an n goes into the field, and no second form opens.
-  await newBooking.getByLabel("Guest name", { exact: true }).pressSequentially("Nan");
-  await expect(newBooking.getByLabel("Guest name", { exact: true })).toHaveValue("Nan");
-  await expect(page.getByRole("dialog")).toHaveCount(1);
+  // It is a stay in the hand (stay-hand.spec.ts): an n goes to the guest, and no second one starts.
+  await page.getByRole("searchbox", { name: "Name, phone or villa" }).pressSequentially("Nan");
+  await expect(page.getByRole("searchbox", { name: "Name, phone or villa" })).toHaveValue("Nan");
+  await expect(newBooking).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
   await openDesk(page, "?view=staff");
   await page.keyboard.press("n");
   // On the day it is a booking in the hand (in-hand.spec.ts), and typing goes to the guest.
@@ -831,7 +830,7 @@ test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ 
   // A plain n in the note is text, not the New booking shortcut.
   await notes.fill("Late arrival, around 22:00");
   await notes.press("n");
-  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  await expect(page.getByTestId("stay-hand")).toHaveCount(0);
   await page.keyboard.down("Control");
   await page.keyboard.down("Enter");
   // Holding the keys repeats keydown; only the first one saves.

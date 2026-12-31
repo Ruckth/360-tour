@@ -90,7 +90,7 @@ describe('what looks empty', () => {
 		const { t, villas, open } = await hotel();
 		await t.run(ctx => ctx.db.patch(villas[1], { status: 'archived' }));
 		expect((await open(day(0), day(7))).map(row => row.propertyId)).toEqual([villas[0], villas[2]]);
-		await expect(open(day(0), day(101))).rejects.toThrow('at most 100 days');
+		await expect(open(day(0), day(151))).rejects.toThrow('at most 150 days');
 		await expect(open(day(7), day(7))).rejects.toThrow('To date must be after from date');
 		const stranger = t.withIdentity({ email: 'nobody@example.com', emailVerified: true, tokenIdentifier: 'issuer|nobody' });
 		await expect(stranger.query(api.bookings.calendar.openStays.openStays, { from: day(0), to: day(7) })).rejects.toThrow();
