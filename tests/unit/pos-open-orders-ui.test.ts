@@ -180,3 +180,27 @@ describe("bills waiting for money", () => {
     expect(list()!.textContent).not.toContain("Order #2");
   });
 });
+
+describe("paid bills", () => {
+  it("asks for yesterday, an exact amount or a name; a cashier's list is today's", async () => {
+    const backend = await createFixtureBackend();
+    const asked: Record<string, unknown>[] = [];
+    backend.override(api.pos.orders.listPaidOrders, (args) => { asked.push(args as Record<string, unknown>); return pageOf([], { isDone: true, continueCursor: "" }); });
+    backend.override(api.pos.orders.listOpenOrders, () => pageOf([], { isDone: true, continueCursor: "" }));
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen: vi.fn() }))));
+    expect(asked.at(-1)!.date).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const box = document.querySelector<HTMLInputElement>('input[aria-label="Find a paid bill by amount or name"]')!;
+    const type = (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await type("1,250.50");
+    expect(asked.at(-1)).toMatchObject({ amount: 125050 });
+    await type("Somchai");
+    expect(asked.at(-1)).toMatchObject({ name: "Somchai" });
+    const today = asked[0].date as string;
+    await act(async () => root.render(provide(backend, createElement(OrdersBrowser, { currentId: undefined, onOpen: vi.fn(), filter: "paid" }))));
+    await act(async () => button("Yesterday")!.click());
+    expect(asked.at(-1)!.date! < today).toBe(true);
+  });
+});

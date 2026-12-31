@@ -149,6 +149,7 @@ const ROWS = table(`
   pos/orders:appointmentFees                                $     -     -     $
   pos/orders:getOrder                                       NC$   -     N$    N$
   pos/orders:listOpenOrders                                 N$    -     N$    N$
+  pos/orders:listPaidOrders                                 N$    -     -     N$
   pos/orders:listOrders                                     N$    -     -     N$
   pos/orders:ordersForBooking                               $     -     -     $
   pos/sourceReads:linkCandidates                            N$    -     -     N$
@@ -298,7 +299,7 @@ const PAYABLE = ['bookings/transferChecks:queue', 'bookings/transferChecks:waiti
 const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/calendar/siteStays:today bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue bookings/transferChecks:waiting services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
-  pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
+  pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orders:listPaidOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
   marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
   pos/guestAccount:linkStatus`.trim().split(/\s+/);

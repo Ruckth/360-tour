@@ -1,4 +1,4 @@
-import { DAY_MS } from '../shared/time';
+import { DAY_MS, resortMidnight } from '../shared/time';
 import { blocksTime } from '../shared/schedule';
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
@@ -468,6 +468,29 @@ export const listOrders = staffQuery({
 		}), whileRoom(ctx, ROWS_AT_ONCE));
 		return { ...page, page: rows.filter(row => row !== null) };
 	}
+});
+
+/**
+ * Paid bills, the latest first: all, one resort day's (by when it was recorded), or those of an exact amount or a
+ * name. A search looks through one page at a time, so "Load more" goes on looking. A cashier's same-day limit is
+ * the one every read has (canReadCheckoutOrder): the day they ask for can only narrow it.
+ */
+export const listPaidOrders = staffQuery({
+  capability: 'checkout',
+  args: { date: v.optional(v.string()), amount: v.optional(v.number()), name: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { date, amount, name, paginationOpts }) => {
+    const searching = amount !== undefined || Boolean(name);
+    const numItems = searching ? ORDERS_PAGE_MAX : Math.min(Math.max(paginationOpts.numItems, 1), ORDERS_PAGE_MAX);
+    const start = date ? resortMidnight(date) : undefined;
+    const page = await ctx.db.query('orders')
+      .withIndex('by_status_and_paidAt', (q) => start === undefined || Number.isNaN(start) ? q.eq('status', 'paid') : q.eq('status', 'paid').gte('paidAt', start).lt('paidAt', start + DAY_MS))
+      .order('desc')
+      .paginate({ ...paginationOpts, numItems });
+    const wanted = name?.trim().toLocaleLowerCase();
+    const rows = await inGroups(page.page.filter((order) => canReadCheckoutOrder(ctx.staff, order) && (amount === undefined || order.total === amount)).map((order) => async () =>
+      wanted && !(await customerName(ctx, order))?.toLocaleLowerCase().includes(wanted) ? null : orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE));
+    return { ...page, page: rows.filter((row) => row !== null) };
+  },
 });
 
 /** The order with this number, for "go to order #". */

@@ -7,6 +7,8 @@ import { adminTillOnly } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
 import { waitingWords } from "./waiting-words";
+import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -587,6 +589,10 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
       <InlineErrorBoundary message="Couldn't load orders. Check your connection and try again.">
         <OpenOrdersList currentId={currentId} onOpen={onOpen} />
       </InlineErrorBoundary>
+      <p className="text-xs text-muted-foreground">Paid today</p>
+      <InlineErrorBoundary message="Couldn't load today’s paid bills. Check your connection and try again.">
+        <PaidOrders cashier currentId={currentId} onOpen={onOpen} />
+      </InlineErrorBoundary>
       <OrderNumberLookup cashier onOpen={onOpen} />
     </div>
   );
@@ -757,7 +763,7 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
       <OrderNumberLookup onOpen={onOpen} />
       {filter === "discarded" ? <p className="text-xs text-muted-foreground">Restore… checks for rows now on another order first.</p> : null}
       <InlineErrorBoundary key={filter} message="Couldn't load orders. Check your connection and try again.">
-        <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />
+        {filter === "paid" ? <PaidOrders currentId={currentId} onOpen={onOpen} /> : <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />}
       </InlineErrorBoundary>
       </>}
     </div>
@@ -769,13 +775,47 @@ const PAGE = 20;
 /** What tells one bill from another: the label somebody gave it, then its first two items. */
 const billWords = (row: { label?: string; items?: string[] }) => [row.label ? `“${row.label}”` : "", ...row.items ?? []].filter(Boolean).join(", ");
 
-function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
+type PaidSearch = { date?: string; amount?: number; name?: string };
+
+/** What the box holds: an exact amount ("1,200" or "450.50"), else part of a name. */
+function paidSearch(text: string): PaidSearch {
+  const typed = text.trim().replace(/^฿\s*/, "").replaceAll(",", "");
+  if (/^\d{1,7}(\.\d{1,2})?$/.test(typed)) return { amount: Math.round(Number(typed) * 100) };
+  return text.trim().length >= 2 ? { name: text.trim() } : {};
+}
+
+/** Paid bills with the two days staff ask for and one box. A cashier's are today's, as every read of theirs is. */
+function PaidOrders({ cashier = false, currentId, onOpen }: { cashier?: boolean; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
+  const today = useResortBusinessDate();
+  const [day, setDay] = useState<"" | "today" | "yesterday">("");
+  const [text, setText] = useState("");
+  const search = paidSearch(useDeferredValue(text));
+  const date = cashier || day === "today" ? today : day === "yesterday" ? resortTodayIso(resortMidnight(today) - DAY_MS) : undefined;
+  const paid = date || search.amount !== undefined || search.name ? { ...search, ...(date ? { date } : {}) } : undefined;
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {cashier ? null : (
+          <ToggleGroup variant="segmented" tone="subtle" value={day} onValueChange={(next: "" | "today" | "yesterday") => setDay(next)} aria-label="Paid on">
+            <ToggleGroupItem value="today">Today</ToggleGroupItem>
+            <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        <Input value={text} onChange={(event) => setText(event.target.value)} aria-label="Find a paid bill by amount or name" placeholder="Amount or name" className="h-11 min-w-40 flex-1" />
+      </div>
+      <OrdersList filter="paid" paid={paid} currentId={currentId} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: { filter: OrderFilter; paid?: PaidSearch; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore?: (id: OrderId) => void }) {
+  // Both answer the same rows.
+  const { results, status, loadMore } = usePaginatedQuery((paid ? api.pos.orders.listPaidOrders : api.pos.orders.listOrders) as typeof api.pos.orders.listOrders, (paid ?? { filter }) as { filter: OrderFilter }, { initialNumItems: 20 });
   const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
   const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">{paid ? "No paid bill matches." : FILTERS.find((f) => f.value === filter)!.empty}</p>;
   return (
     <div className="grid gap-2">
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
