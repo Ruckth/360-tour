@@ -14,7 +14,7 @@ vi.mock("@/platform/link", () => ({
     createElement("a", { href, ...props }, children),
 }));
 
-import { VillaCard } from "@/components/home/VillaCard";
+import { HomeVillas } from "@/components/home/HomeVillas";
 
 const villa: PublicVilla = {
   id: "sky-house", slug: "sky-house", name: "Sky House", tagline: "", description: "", pricePerNight: 1_000_000,
@@ -29,10 +29,10 @@ const intl = { locale: "en", messages: en, timeZone: "Asia/Bangkok", children: n
 let root: Root;
 let host: HTMLDivElement;
 const card = (booked = false) => act(async () => root.render(
-  createElement(IntlProvider, intl, createElement(VillaCard, { property: villa, booked })),
+  createElement(IntlProvider, intl, createElement(HomeVillas, { villas: [villa], booked: () => booked })),
 ));
 const rate = () => host.querySelector('[data-testid="villa-card-rate"]')!.textContent;
-const bookLink = () => [...host.querySelectorAll("a")].find((link) => link.getAttribute("href")?.includes("/booking"))!.getAttribute("href");
+const villaLink = () => host.querySelector("h3 a")!.getAttribute("href");
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -47,16 +47,15 @@ afterEach(async () => {
 });
 
 describe("dates picked on the home page (309)", () => {
-  it("shows the total for those nights and takes them to the booking page", async () => {
+  it("shows the total for those nights; the villa page takes them on", async () => {
     await card();
     expect(rate()).toContain("฿9,000");
     expect(rate()).toContain("/night");
-    expect(bookLink()).toBe("/booking?unit=sky-house");
+    expect(villaLink()).toBe("/rooms/sky-house");
 
     await act(async () => saveStayDates({ checkIn: from, checkOut: to }));
     expect(rate()).toContain("฿18,000");
     expect(rate()).toContain("2-night total");
-    expect(bookLink()).toBe(`/booking?unit=sky-house&checkin=${from}&checkout=${to}`);
     // No photo: the calm card with the resort's mark, not a stock picture.
     expect([...host.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([expect.stringContaining("favicon.svg")]);
   });

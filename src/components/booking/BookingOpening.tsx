@@ -10,15 +10,16 @@ import type { BookingProperty } from "@/lib/booking/booking";
 /** What the opening page hands the live one: where its villa cards were swiped to, and that a card had the focus. */
 export type OpeningPlace = { left: number; focused: boolean };
 
-const cards = (root: HTMLElement | null) => root?.querySelector<HTMLElement>("[aria-roledescription=carousel] > ul");
+const cards = (root: HTMLElement | null) => root?.querySelector<HTMLElement>("[data-villa-strip]");
 
 /**
  * The booking page while its live data is on its way: the villas the server knew when it made the page, in their
  * final place. A villa tapped here is the one chosen when the live page takes over; nothing can be sent from here.
  */
-export function BookingOpening({ villas, selected, onSelect, place }: {
+export function BookingOpening({ villas, selected, named, onSelect, place }: {
   villas: BookingProperty[];
   selected: string;
+  named?: string;
   onSelect: (slug: string) => void;
   place: RefObject<OpeningPlace>;
 }) {
@@ -42,7 +43,7 @@ export function BookingOpening({ villas, selected, onSelect, place }: {
         <Card className="min-w-0 p-4 md:p-7">
           <BookingStepNav currentStep="select" highestAllowedStepIndex={0} onSelectStep={() => {}} />
           <div className="space-y-4 md:space-y-5">
-            <VillaSelector properties={villas} selectedId={selected} availablePropertyIds={new Set(villas.map((villa) => villa.slug))} onSelect={(villa) => onSelect(villa.slug)} />
+            <VillaSelector properties={villas} selectedId={selected} named={named} availablePropertyIds={new Set(villas.map((villa) => villa.slug))} onSelect={(villa) => onSelect(villa.slug)} />
             <BookingDatePickerSkeleton />
           </div>
         </Card>

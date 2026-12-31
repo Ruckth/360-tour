@@ -283,7 +283,12 @@
     "linkCopied": "लिंक कॉपी हो गया",
     "continueStay": "जारी रखें: {villa}, {dates}",
     "linkDatesPast": "इस लिंक की तारीखें निकल चुकी हैं। नई तारीखें चुनें।",
-    "linkDatesFar": "इस लिंक की तारीखें अभी बुकिंग के लिए खुली नहीं हैं। पहले की तारीखें चुनें।"
+    "linkDatesFar": "इस लिंक की तारीखें अभी बुकिंग के लिए खुली नहीं हैं। पहले की तारीखें चुनें।",
+    "changeVilla": "बदलें",
+    "needMoreRoom": "और जगह चाहिए? इस बुकिंग के बाद दूसरा विला जोड़ें।",
+    "needMoreRoomTaken": "और जगह चाहिए? इन रातों के लिए बाकी विला बुक हैं।",
+    "bookAnotherVilla": "इन्हीं तारीखों के लिए एक और विला बुक करें",
+    "anotherVillaTaken": "इन रातों के लिए बाकी विला बुक हैं।"
   },
   "Coupon": {
     "haveCode": "क्या आपके पास कोड है?",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "infinity pool के साथ private paradise",
       "description": "Tideglass Pool Residence में private infinity pool, खुला living area और tropical garden है। floor-to-ceiling windows हर कमरे में बाहर का सुंदर view लाती हैं।",
-      "storyTagline": "खुले आसमान के नीचे private pool से शुरू होने वाली सुबहें",
       "amenities": {
         "privatePool": "निजी पूल",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "प्रकृति से घिरा शांत retreat",
       "description": "Mossbell Garden Suite tropical gardens के बीच है, जिसमें spacious bedroom, modern bathroom और private terrace है। पक्षियों की आवाज़ और frangipani की खुशबू के साथ जागें।",
-      "storyTagline": "हरियाली में लिपटा island का शांत कोना",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "एयर कंडीशनिंग",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "treetop windows से घिरा boho loft living",
       "description": "Canopy Halo Loft एक bright loft-style villa है, जिसमें ऊँची grid windows, warm wood, soft neutral textiles और relaxed boho details हैं। sleeping platform, lounge और kitchenette इसे trees के ऊपर intimate hideaway बनाते हैं।",
-      "storyTagline": "soft light, warm wood और treetop windows के बीच जागना",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "एयर कंडीशनिंग",

@@ -33,15 +33,14 @@ test("@smoke home villa 360 opens the tour overlay without leaving home", async 
   });
 });
 
-test("home villa actions preserve the locale and book the selected villa directly", async ({ page }) => {
+test("a home villa opens its page in the guest's language, and booking from there keeps it", async ({ page }) => {
   await page.goto("/th");
   const card = page.getByRole("article").filter({ has: page.locator('a[href="/th/rooms/pool-villa"]') });
   const villaName = await card.getByRole("heading").innerText();
-  const book = card.locator('a[href="/th/booking?unit=pool-villa"]');
-  await expect(book).toBeVisible();
-  await book.click();
-  await expect(page).toHaveURL(/\/th\/booking\?unit=pool-villa$/);
-  await expect(page.getByRole("button", { pressed: true })).toContainText(villaName);
+  await card.locator('a[href="/th/rooms/pool-villa"]').click();
+  await expect(page).toHaveURL(/\/th\/rooms\/pool-villa$/);
+  await page.goto("/th/booking?unit=pool-villa");
+  await expect(page.getByTestId("booking-villa-row")).toContainText(villaName);
 });
 
 test("mobile villa chat trigger targets the property chat page", async ({ page }) => {

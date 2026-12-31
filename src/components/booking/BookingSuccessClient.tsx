@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { StayPass } from "@/components/booking/StayPass";
+import { NextVillaOffer } from "@/components/booking/NextVillaOffer";
 import { LineUpdates } from "@/components/booking/LineUpdates";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -247,6 +248,7 @@ export function BookingSuccessClient({
               <a href={`mailto:${contactEmail}`}>{navT("contact")}</a>
             </Button>
           ) : null}
+          {confirmed ? <InlineErrorBoundary message="" renderFallback={() => null}><NextVillaOffer bookingId={bookingId} /></InlineErrorBoundary> : null}
           <Link
             href={localizeHref("/#villas", locale)}
             className="text-sm font-medium text-muted-foreground transition hover:text-foreground"

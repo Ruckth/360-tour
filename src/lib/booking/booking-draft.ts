@@ -35,7 +35,7 @@ export function keepDraft(visit: string, stay: DraftStay, { guest, account }: Dr
 const text = (value: unknown) => typeof value === "string" && value.length <= 200;
 const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;
 const isStay = (stay?: DraftStay) => [stay?.property, stay?.checkIn, stay?.checkOut].every(text) && count(stay?.adults) && count(stay?.children);
-const isGuest = (guest?: DraftGuest) =>
+export const isGuest = (guest?: DraftGuest) =>
   [guest?.name, guest?.email, guest?.phone?.text].every(text) && text(guest?.phone.country) && isSupportedCountry(guest!.phone.country);
 
 /** The stay and the contact filled in on this `visit` of the form. */

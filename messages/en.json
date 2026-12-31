@@ -283,7 +283,12 @@
     "linkCopied": "Link copied",
     "continueStay": "Continue: {villa}, {dates}",
     "linkDatesPast": "The dates in this link have passed. Choose new ones.",
-    "linkDatesFar": "The dates in this link are not open for booking yet. Choose earlier ones."
+    "linkDatesFar": "The dates in this link are not open for booking yet. Choose earlier ones.",
+    "changeVilla": "Change",
+    "needMoreRoom": "Need more room? Add a second villa after this booking.",
+    "needMoreRoomTaken": "Need more room? The other villas are taken on these nights.",
+    "bookAnotherVilla": "Book another villa for these dates",
+    "anotherVillaTaken": "The other villas are taken on these nights."
   },
   "Coupon": {
     "haveCode": "Have a code?",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "Private paradise with infinity pool",
       "description": "Experience ultimate luxury in our spacious Tideglass Pool Residence featuring a private infinity pool, open-plan living area, and lush tropical garden. Floor-to-ceiling windows bring the outside in, with stunning views from every room.",
-      "storyTagline": "Where mornings begin with a private dip under open skies",
       "amenities": {
         "privatePool": "Private Pool",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "Serene retreat surrounded by nature",
       "description": "Nestled among tropical gardens, the Mossbell Garden Suite offers a tranquil escape with a spacious bedroom, modern bathroom, and private terrace. Wake up to birdsong and the scent of frangipani.",
-      "storyTagline": "A quiet corner of the island, wrapped in green",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Air Conditioning",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "Boho loft living framed by treetop windows",
       "description": "Our Canopy Halo Loft is a bright, loft-style villa wrapped in tall grid windows, warm wood ledges, soft neutral textiles, and relaxed boho details. A cozy sleeping platform, lounge corner, and kitchenette create an intimate hideaway above the trees.",
-      "storyTagline": "Wake among soft light, warm wood, and treetop windows",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Air Conditioning",

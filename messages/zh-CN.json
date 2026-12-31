@@ -283,7 +283,12 @@
     "linkCopied": "链接已复制",
     "continueStay": "继续：{villa}，{dates}",
     "linkDatesPast": "此链接中的日期已过，请重新选择。",
-    "linkDatesFar": "此链接中的日期尚未开放预订，请选择更早的日期。"
+    "linkDatesFar": "此链接中的日期尚未开放预订，请选择更早的日期。",
+    "changeVilla": "更换",
+    "needMoreRoom": "需要更多空间？完成本次预订后可再订一栋别墅。",
+    "needMoreRoomTaken": "需要更多空间？这几晚其他别墅已订满。",
+    "bookAnotherVilla": "为这些日期再订一栋别墅",
+    "anotherVillaTaken": "这几晚其他别墅已订满。"
   },
   "Coupon": {
     "haveCode": "有优惠码吗？",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "带无边泳池的私人天堂",
       "description": "宽敞的 Tideglass Pool Residence 配有私人无边泳池、开放式起居区和葱郁热带花园。落地窗将户外景致引入室内，每个房间都有迷人视野。",
-      "storyTagline": "清晨从露天私人泳池开始",
       "amenities": {
         "privatePool": "私人泳池",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "被自然环绕的宁静休憩地",
       "description": "Mossbell Garden Suite 隐于热带花园之中，拥有宽敞卧室、现代浴室和私人露台。伴着鸟鸣和鸡蛋花香醒来。",
-      "storyTagline": "岛上一处被绿意包围的安静角落",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "空调",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "被树梢窗景包围的波西米亚阁楼",
       "description": "Canopy Halo Loft 是明亮的阁楼式别墅，拥有高大的格窗、温暖木质、柔和中性色织物和轻松的波西米亚细节。睡眠平台、休闲角和小厨房构成树上隐居感。",
-      "storyTagline": "在柔光、温木与树梢窗边醒来",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "空调",

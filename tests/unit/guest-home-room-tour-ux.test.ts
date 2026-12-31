@@ -11,7 +11,7 @@ import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 // Loaded up front, so the quick-booking form's lazy date picker resolves within one render.
 import "@/components/booking/BookingDatePicker";
 import { LocationMapPreview } from "@/components/home/LocationMapPreview";
-import { VillaCard } from "@/components/home/VillaCard";
+import { HomeVillas } from "@/components/home/HomeVillas";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { RoomDetailClient } from "@/components/rooms/RoomDetailClient";
 import { LeadCapture } from "@/components/tour/LeadCapture";
@@ -164,7 +164,7 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
       React.createElement(
         React.Fragment,
         null,
-        React.createElement(VillaCard, { property }),
+        React.createElement(HomeVillas, { villas: [property], booked: () => false }),
         React.createElement(PriceComparison, { property }),
         React.createElement(MobileStickyBar, {
           propertyId: property.id,

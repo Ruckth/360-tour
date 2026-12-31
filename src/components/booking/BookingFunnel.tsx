@@ -53,8 +53,9 @@ import {
   stayRefusal,
   type BookingProperty,
 } from "@/lib/booking/booking";
-import { keepDraft, readDraft } from "@/lib/booking/booking-draft";
+import { isGuest, keepDraft, readDraft } from "@/lib/booking/booking-draft";
 import { dropDraft } from "@/lib/booking/drop-draft";
+import { dropNextVilla, keepNextVilla, readNextVilla } from "@/lib/booking/next-villa";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
@@ -124,7 +125,7 @@ export function BookingFunnel({ villas, ...props }: FunnelProps & OpeningProps) 
   const [link, setLink] = useState({ unit: props.initialProperty, written: undefined as string | undefined });
   if (props.initialProperty !== link.unit && props.initialProperty !== link.written) setLink({ unit: props.initialProperty, written: undefined });
   const initialProperty = link.unit;
-  const onWritten = useCallback((written: string) => setLink((current) => ({ ...current, written })), []);
+  const onWritten = useCallback((written: string) => setLink((current) => current.written === written ? current : { ...current, written }), []);
   const rows = useQuery(api.catalog.properties.list, initialProperty ? { includeSlug: initialProperty } : {});
   const t = useTranslations("Booking");
   // The pay page of a booking already written. It lives here, above the catalog guard, so no catalog
@@ -175,7 +176,7 @@ export function BookingFunnel({ villas, ...props }: FunnelProps & OpeningProps) 
   const marked = picked || returning || initialProperty || "";
   // Not for a guest who goes back to their details: a tap on a card would change the villa they are booking.
   const opening = villas?.length && rows?.length !== 0 && returning !== DETAILS
-    ? <BookingOpening villas={villas} selected={villas.some(villa => villa.slug === marked) ? marked : ""} onSelect={setPicked} place={place} />
+    ? <BookingOpening villas={villas} selected={villas.some(villa => villa.slug === marked) ? marked : ""} named={picked ? undefined : initialProperty} onSelect={setPicked} place={place} />
     : null;
   if (!preserveDraft && restoring === "checking") return opening ?? <p role="status">{t("loadingInventory")}</p>;
   return <>
@@ -249,8 +250,15 @@ function LiveBookingFunnel({
   const { step, visit, goTo, setStep, keepVisit } = useBookingSteps(submitting);
   // A refresh, or Back from another page: what was chosen on this visit goes before the link's own stay.
   const [{ stay: keptStay, contact: keptContact }] = useState(() => readDraft(visit));
+  // Asked from the confirmation page, for a second villa on the same nights: the contact typed for the first.
+  const [carried] = useState(() => {
+    const next = readNextVilla();
+    return next?.armed && next.checkIn === initialCheckIn && next.checkOut === initialCheckOut && isGuest(next.contact.guest) ? next.contact : undefined;
+  });
+  useEffect(() => { if (carried) dropNextVilla(); }, [carried]);
+  const typedBefore = keptContact ?? carried;
   // Typed next to an account: it waits for that account (useAccountDetails).
-  const keptGuest = keptContact?.account ? undefined : keptContact?.guest;
+  const keptGuest = typedBefore?.account ? undefined : typedBefore?.guest;
   const todayIso = todayIsoResort();
   const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
   // A link without dates (the header's Book button) takes the ones picked earlier on this tab. This
@@ -309,7 +317,7 @@ function LiveBookingFunnel({
   // Set once the guest has chosen a villa, dates or party: from then the address and this device keep it.
   const [chose, setChose] = useState(false);
   const contact = { name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone };
-  const { reading: readingAccount, keep: contactToKeep } = useAccountDetails(contact, keptContact);
+  const { reading: readingAccount, keep: contactToKeep } = useAccountDetails(contact, typedBefore);
   const rememberMe = useRememberMe(contact, readingAccount);
   const opened = useRef(Boolean(pickedVilla));
   useEffect(() => {
@@ -607,6 +615,7 @@ function LiveBookingFunnel({
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
       const href = paymentHref(result, result.quotedTotal ?? price.total, locale);
       forgetLastStay();
+      if (contactToKeep) keepNextVilla({ bookingId: result.bookingId, property: property.slug, checkIn, checkOut, contact: contactToKeep });
       setPriceRaise(null);
       onSaved(href);
       router.push(href);
@@ -679,6 +688,8 @@ function LiveBookingFunnel({
                 selectedId={villaMissing ? "" : property.slug}
                 availablePropertyIds={availablePropertyIds}
                 onSelect={selectProperty}
+                nights={checkOut ? nightsBetweenIso(checkIn, checkOut) : 0}
+                named={picked ? undefined : initialProperty}
               />
 
               <div className="grid gap-4">
@@ -718,6 +729,7 @@ function LiveBookingFunnel({
                 childCount={children}
                 onChangeAdults={(count) => { setChose(true); setAdults(count); }}
                 onChangeChildren={(count) => { setChose(true); setChildren(count); }}
+                otherVillas={propertyList.length < 2 ? undefined : propertyList.some((item) => item.slug !== property.slug && availablePropertyIds.has(item.slug)) ? "free" : "taken"}
               />
               {villaMissing ? null : <ShareStayButton title={property.name} className="-mt-2" path={`/booking?${staySearch({ unit: property.slug, checkIn, checkOut, adults, children })}`} />}
 

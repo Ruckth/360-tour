@@ -731,7 +731,7 @@ layoutCase("guest-header", (_vp, open) => test("guest header: the booking page u
   const header = page.getByRole("banner");
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toBeVisible();
-  await run.check("top of page", { allow: [{ check: "pane-scroll-x", selector: 'section[aria-label="Villa options"] > ul', reason: "the villa cards are a snap carousel" }] });
+  await run.check("top of page");
   // The fixed header never covers the top of the page (the first line above the title).
   const [bar, top] = await Promise.all([header.boundingBox(), heading.locator("xpath=../*[1]").boundingBox()]);
   if (!bar || !top) throw new Error("the site header and the page top must both be on screen");

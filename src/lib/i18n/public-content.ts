@@ -3,7 +3,6 @@ import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
 import { properties, type Property } from "@/lib/data/properties";
 import { resort } from "@/lib/data/resort-config";
 import { rooms, type Room } from "@/lib/data/rooms";
-import { getPropertyTagline } from "@/lib/data/stories";
 import { getConclusionForProperty, type TourConclusion } from "@/lib/data/tourflow";
 
 /**
@@ -183,11 +182,6 @@ function matchesLocaleTag(entryLocale: string, localeTag: string) {
 
 export function getLocalizedProperties(messages: PublicMessages, localeTag: string) {
   return properties.map((property) => localizePropertyLike(property, messages, localeTag));
-}
-
-export function getLocalizedPropertyTagline(propertyId: string, messages: PublicMessages) {
-  const key = propertyKeyFrom(propertyId);
-  return key ? messages.Properties[key].storyTagline : getPropertyTagline(propertyId);
 }
 
 export function localizeRooms(baseRooms: Room[], messages: PublicMessages): Room[] {

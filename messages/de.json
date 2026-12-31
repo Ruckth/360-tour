@@ -283,7 +283,12 @@
     "linkCopied": "Link kopiert",
     "continueStay": "Weiter: {villa}, {dates}",
     "linkDatesPast": "Die Daten in diesem Link sind vorbei. Wählen Sie neue.",
-    "linkDatesFar": "Die Daten in diesem Link sind noch nicht buchbar. Wählen Sie frühere."
+    "linkDatesFar": "Die Daten in diesem Link sind noch nicht buchbar. Wählen Sie frühere.",
+    "changeVilla": "Ändern",
+    "needMoreRoom": "Mehr Platz nötig? Buchen Sie danach eine zweite Villa.",
+    "needMoreRoomTaken": "Mehr Platz nötig? Die anderen Villen sind in diesen Nächten belegt.",
+    "bookAnotherVilla": "Weitere Villa für diese Daten buchen",
+    "anotherVillaTaken": "Die anderen Villen sind in diesen Nächten belegt."
   },
   "Coupon": {
     "haveCode": "Haben Sie einen Code?",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "Privates Paradies mit Infinity-Pool",
       "description": "Erleben Sie höchsten Luxus in unserer großzügigen Tideglass Pool Residence mit privatem Infinity-Pool, offenem Wohnbereich und üppigem tropischem Garten. Bodentiefe Fenster holen die Natur in jeden Raum.",
-      "storyTagline": "Wo Morgen mit einem privaten Bad unter offenem Himmel beginnen",
       "amenities": {
         "privatePool": "Privater Pool",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "Ruhiger Rückzugsort mitten in der Natur",
       "description": "Eingebettet in tropische Gärten bietet die Mossbell Garden Suite einen stillen Rückzugsort mit großzügigem Schlafzimmer, modernem Bad und privater Terrasse. Wachen Sie mit Vogelgesang und Frangipani-Duft auf.",
-      "storyTagline": "Eine ruhige Ecke der Insel, in Grün gehüllt",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Klimaanlage",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "Boho-Loftleben mit Fenstern in die Baumwipfel",
       "description": "Das Canopy Halo Loft ist eine helle Villa im Loftstil mit hohen Rasterfenstern, warmem Holz, weichen neutralen Textilien und entspannten Boho-Details. Schlafpodest, Lounge-Ecke und Kitchenette schaffen ein intimes Refugium über den Bäumen.",
-      "storyTagline": "Aufwachen zwischen weichem Licht, warmem Holz und Baumwipfelfenstern",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Klimaanlage",

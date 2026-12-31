@@ -534,8 +534,8 @@ test("the comparison card says the total beside it, with the coupon and what it 
 });
 
 test("the villa picker shows the direct price with the full one struck through", async ({ page }) => {
-  await open(page);
-  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ }).locator("visible=true").first();
+  await open(page, "?unit=");
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ });
   await expect(villa.locator("s")).toHaveText("฿8,500");
   await expect(villa).toContainText("฿7,225");
 });
@@ -547,8 +547,8 @@ for (const [lang, copy] of Object.entries({ th, de })) test(`the prices read rig
   const fits = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   const next = () => actions(page).getByRole("button", { name: copy.Booking.continue, exact: true }).click();
   const shot = async (name: string) => { if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/${name}-${lang}-390.png`, fullPage: true }); };
-  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&compare&allIn`);
-  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ }).locator("visible=true").first();
+  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&compare&allIn&unit=`);
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ });
   await expect(villa.locator("s")).toHaveText(baht("8,500"));
   await expect(villa).toContainText(baht("7,225"));
   await fits();
@@ -586,6 +586,18 @@ test.describe("a code on a price-range villa", () => {
     await expect(page.getByTestId("booking-details")).toContainText("This code ended on");
     await expect(page.getByTestId("coupon-attached")).toHaveCount(0);
   });
+});
+
+for (const width of [390, 1280]) test(`a guest who came for a villa sees one row, and Change shows the others at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await open(page, "?unit=garden-suite");
+  const row = page.getByTestId("booking-villa-row");
+  await expect(row).toContainText("Mossbell Garden Suite");
+  await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
+  await row.getByRole("button", { name: en.Booking.changeVilla }).click();
+  await expect(page.getByRole("button", { name: /Mossbell Garden Suite/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /Tideglass Pool Residence/ }).click();
+  await expect(page.getByRole("button", { name: /Tideglass Pool Residence/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
@@ -640,6 +652,7 @@ test.describe("a villa tapped before the live list", () => {
 
   test("counts once: the guest's later choice and a link come before it", async ({ page }) => {
     await open(page, "pool-villa");
+    await page.getByRole("button", { name: en.Booking.changeVilla, exact: true }).click();
     await villa(page, "Mossbell").click();
     await tell(page, "fixture-villas-live");
     await expect(page.getByTestId("booking-check-in")).toBeVisible();
@@ -647,11 +660,12 @@ test.describe("a villa tapped before the live list", () => {
     await villa(page, "Tideglass").click();
     await tell(page, "fixture-follow");
     await tell(page, "fixture-follow", "pool-villa");
-    await expect(villa(page, "Tideglass")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("booking-villa-row")).toContainText("Tideglass");
   });
 
   test("is still chosen after a refresh", async ({ page }) => {
     await open(page, "pool-villa");
+    await page.getByRole("button", { name: en.Booking.changeVilla, exact: true }).click();
     await villa(page, "Mossbell").click();
     await tell(page, "fixture-villas-live");
     await expect(page.getByTestId("booking-check-in")).toBeVisible();

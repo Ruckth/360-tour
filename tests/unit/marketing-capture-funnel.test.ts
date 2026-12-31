@@ -44,8 +44,9 @@ const fixture = vi.hoisted(() => ({
   createBooking: null as unknown as Mock<(client: unknown, args: { marketing?: unknown }) => Promise<{ bookingId: string; accessToken: string }>>,
 }));
 vi.mock("@/platform/navigation", () => ({
+  usePathname: () => "/booking", useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({
-    prefetch: () => {}, push: () => {},
+    prefetch: () => {}, push: () => {}, replaceSearch: () => {},
     pushStep: (state: object) => { fixture.below.push(window.history.state); window.history.pushState({ ...window.history.state, ...state }, ""); },
   }),
   goBack: () => fixture.back(),

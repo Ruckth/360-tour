@@ -43,7 +43,10 @@ export function GuestCountsPanel({
   childCount,
   onChangeAdults,
   onChangeChildren,
+  otherVillas,
 }: {
+  /** Whether another villa could take the rest of the party: none to offer, or all taken on the chosen nights. */
+  otherVillas?: "free" | "taken";
   property: BookingProperty;
   adults: number;
   childCount: number;
@@ -105,6 +108,7 @@ export function GuestCountsPanel({
       <p role="status" className="mt-2 text-xs text-muted-foreground">
         {t("totalGuests", { count: totalGuests })}
       </p>
+      {otherVillas && remainingCapacity === 0 ? <p className="mt-1 text-xs text-muted-foreground" data-testid="booking-more-room">{t(otherVillas === "free" ? "needMoreRoom" : "needMoreRoomTaken")}</p> : null}
     </section>
   );
 }

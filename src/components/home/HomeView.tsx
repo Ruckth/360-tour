@@ -6,17 +6,15 @@ import { Anchor, Bell, Car, Check, Heart, Sparkles, Sun, Utensils, Waves } from 
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 import { LocationMapPreview } from "@/components/home/LocationMapPreview";
-import { VillaCard } from "@/components/home/VillaCard";
+import { HomeVillas } from "@/components/home/HomeVillas";
 import { useResortContact } from "@/components/global/ResortContact";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { buildEmailHref } from "@/lib/contact-links";
 import { experiencePriceSummary, resolveExperienceService, type ExperienceServicesMap } from "@/lib/data/experience-services";
 import {
-  getLocalizedPropertyTagline,
   getLocalizedResort,
   getLocationBullets,
-  usesBundledCopy,
   type PublicMessages,
 } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
@@ -87,11 +85,6 @@ export function HomeView({
   }
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
-  const villaItems = villas.map((property) => ({
-    property,
-    // Decorative bundled line; dropped once an admin rewrites the villa copy.
-    storyTagline: usesBundledCopy(property, locale) ? getLocalizedPropertyTagline(property.id, messages) : undefined,
-  }));
   const highlights = resortHighlights(villas, messages.Resort.highlights);
   const { checkIn, checkOut } = useStayDates();
   // One batched read, only once a guest has picked both dates.
@@ -144,11 +137,7 @@ export function HomeView({
               {t("villasIntro")}
             </p>
           </div>
-          <div className="grid gap-6 md:grid-cols-2 md:gap-8 lg:gap-10 2xl:grid-cols-3">
-            {villaItems.map(({ property, storyTagline }) => (
-              <VillaCard key={property.id} property={property} storyTagline={storyTagline} booked={Boolean(property._id && blocked?.[property._id]?.length)} />
-            ))}
-          </div>
+          <HomeVillas villas={villas} booked={(villa) => Boolean(villa._id && blocked?.[villa._id]?.length)} />
         </div>
       </section>
 

@@ -283,7 +283,12 @@
     "linkCopied": "Lien copié",
     "continueStay": "Reprendre : {villa}, {dates}",
     "linkDatesPast": "Les dates de ce lien sont passées. Choisissez-en d’autres.",
-    "linkDatesFar": "Les dates de ce lien ne sont pas encore ouvertes. Choisissez des dates plus proches."
+    "linkDatesFar": "Les dates de ce lien ne sont pas encore ouvertes. Choisissez des dates plus proches.",
+    "changeVilla": "Changer",
+    "needMoreRoom": "Besoin de plus de place ? Ajoutez une seconde villa après cette réservation.",
+    "needMoreRoomTaken": "Besoin de plus de place ? Les autres villas sont prises ces nuits-là.",
+    "bookAnotherVilla": "Réserver une autre villa à ces dates",
+    "anotherVillaTaken": "Les autres villas sont prises ces nuits-là."
   },
   "Coupon": {
     "haveCode": "Vous avez un code ?",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "Paradis privé avec piscine à débordement",
       "description": "Découvrez le luxe dans notre spacieuse Tideglass Pool Residence avec piscine à débordement privée, séjour ouvert et jardin tropical luxuriant. Les baies vitrées du sol au plafond font entrer l’extérieur dans chaque pièce.",
-      "storyTagline": "Des matins qui commencent par un bain privé sous le ciel ouvert",
       "amenities": {
         "privatePool": "Piscine privée",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "Retraite paisible entourée de nature",
       "description": "Nichée dans les jardins tropicaux, la Mossbell Garden Suite offre une échappée tranquille avec chambre spacieuse, salle de bain moderne et terrasse privée. Réveillez-vous au chant des oiseaux et au parfum du frangipanier.",
-      "storyTagline": "Un coin calme de l’île, enveloppé de verdure",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Climatisation",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "Vie de loft bohème encadrée par les fenêtres des arbres",
       "description": "Le Canopy Halo Loft est une villa lumineuse de style loft, enveloppée de hautes fenêtres quadrillées, de bois chaleureux, de textiles neutres et de détails bohèmes. Plateforme de couchage, coin lounge et kitchenette créent une cachette intime au-dessus des arbres.",
-      "storyTagline": "Se réveiller entre lumière douce, bois chaleureux et fenêtres sur la canopée",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Climatisation",

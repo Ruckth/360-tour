@@ -118,3 +118,34 @@ test("the villa page's first load has no calendar until its price card is near",
   await page.getByTestId("villa-stay").getByRole("button", { name: en.Booking.checkIn }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
+
+test("at the guest limit the page says whether a second villa could take the rest", async ({ page }) => {
+  await booking(page, "?unit=garden-suite");
+  await expect(page.getByTestId("booking-more-room")).toHaveText(en.Booking.needMoreRoom);
+  await booking(page, `?unit=garden-suite&checkin=${day(30)}&checkout=${day(32)}&blocked=${day(31)}`);
+  await expect(page.getByTestId("booking-more-room")).toHaveText(en.Booking.needMoreRoomTaken);
+  await booking(page, "?unit=pool-villa");
+  await expect(page.getByTestId("booking-more-room")).toHaveCount(0);
+});
+
+test("the contact of a first villa fills the second one once, only when asked for, and never through the address", async ({ page }) => {
+  const dates = `checkin=${day(30)}&checkout=${day(32)}`;
+  const carry = (armed: boolean) => page.evaluate(([from, to, on]) => sessionStorage.setItem("booking-next-villa:v1", JSON.stringify({
+    bookingId: "fixture-booking", property: "pool-villa", checkIn: from, checkOut: to, armed: on, savedAt: Date.now(),
+    contact: { guest: { name: "Mali Somchai", email: "mali@example.com", phone: { country: "TH", text: "0812345678" } } },
+  })), [day(30), day(32), armed] as const);
+  const details = async () => {
+    await page.getByTestId("booking-actions").getByRole("button", { name: en.Booking.continue, exact: true }).click();
+    return page.getByLabel(en.Booking.fullName);
+  };
+  await booking(page, "?noDates");
+  await carry(false);
+  await booking(page, `?${dates}`);
+  await expect(await details()).toHaveValue("");
+  await page.evaluate(() => { sessionStorage.clear(); history.replaceState({}, ""); });
+  await carry(true);
+  await booking(page, `?${dates}`);
+  await expect(await details()).toHaveValue("Mali Somchai");
+  expect(page.url()).not.toContain("Mali");
+  expect(await page.evaluate(() => sessionStorage.getItem("booking-next-villa:v1"))).toBeNull();
+});

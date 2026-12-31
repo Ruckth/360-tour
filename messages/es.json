@@ -283,7 +283,12 @@
     "linkCopied": "Enlace copiado",
     "continueStay": "Seguir: {villa}, {dates}",
     "linkDatesPast": "Las fechas de este enlace ya pasaron. Elija otras.",
-    "linkDatesFar": "Las fechas de este enlace aún no se pueden reservar. Elija fechas anteriores."
+    "linkDatesFar": "Las fechas de este enlace aún no se pueden reservar. Elija fechas anteriores.",
+    "changeVilla": "Cambiar",
+    "needMoreRoom": "¿Necesita más espacio? Añada una segunda villa después de esta reserva.",
+    "needMoreRoomTaken": "¿Necesita más espacio? Las otras villas están ocupadas esas noches.",
+    "bookAnotherVilla": "Reservar otra villa para estas fechas",
+    "anotherVillaTaken": "Las otras villas están ocupadas esas noches."
   },
   "Coupon": {
     "haveCode": "¿Tienes un código?",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "Paraíso privado con piscina infinita",
       "description": "Disfrute del lujo en la amplia Tideglass Pool Residence, con piscina infinita privada, sala abierta y jardín tropical. Los ventanales de suelo a techo llevan la vista exterior a cada habitación.",
-      "storyTagline": "Mañanas que empiezan con un baño privado bajo cielo abierto",
       "amenities": {
         "privatePool": "Piscina privada",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "Retiro sereno rodeado de naturaleza",
       "description": "La Mossbell Garden Suite está entre jardines tropicales y ofrece dormitorio amplio, baño moderno y terraza privada. Despierte con canto de aves y aroma de frangipani.",
-      "storyTagline": "Un rincón tranquilo de la isla, envuelto en verde",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Aire acondicionado",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "Loft boho enmarcado por ventanas a los árboles",
       "description": "Canopy Halo Loft es una villa luminosa estilo loft con ventanales altos, madera cálida, textiles suaves y detalles boho. La plataforma para dormir, el lounge y la cocineta crean un refugio íntimo sobre los árboles.",
-      "storyTagline": "Despertar entre luz suave, madera cálida y ventanas a las copas",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Aire acondicionado",

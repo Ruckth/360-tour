@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   dateProps: null as null | { checkIn: string; checkOut: string; onChange: (range: { checkIn: string; checkOut: string }) => void },
   months: { blockedDates: [] as string[], pendingMonths: [], failedMonths: [], retry: () => {} },
 }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }), goBack: () => {} }));
+vi.mock("@/platform/navigation", () => ({ usePathname: () => "/booking", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ prefetch: () => {}, push: () => {}, replaceSearch: () => {} }), goBack: () => {} }));
 vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/components/booking/BookingDatePicker", () => ({
   BookingRangePicker: (props: typeof fixture.dateProps) => {

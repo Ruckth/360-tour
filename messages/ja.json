@@ -283,7 +283,12 @@
     "linkCopied": "リンクをコピーしました",
     "continueStay": "続きから：{villa}、{dates}",
     "linkDatesPast": "このリンクの日付は過ぎています。新しい日付を選んでください。",
-    "linkDatesFar": "このリンクの日付はまだ予約できません。もっと早い日付を選んでください。"
+    "linkDatesFar": "このリンクの日付はまだ予約できません。もっと早い日付を選んでください。",
+    "changeVilla": "変更",
+    "needMoreRoom": "もっと広さが必要ですか？この予約の後に2棟目を追加できます。",
+    "needMoreRoomTaken": "もっと広さが必要ですか？他のヴィラはこの日程では満室です。",
+    "bookAnotherVilla": "同じ日程で別のヴィラを予約",
+    "anotherVillaTaken": "他のヴィラはこの日程では満室です。"
   },
   "Coupon": {
     "haveCode": "コードをお持ちですか？",
@@ -496,7 +501,6 @@
     "pool-villa": {
       "tagline": "インフィニティプール付きのプライベートな楽園",
       "description": "広々とした Tideglass Pool Residence で、専用インフィニティプール、開放的なリビング、緑豊かなトロピカルガーデンをお楽しみください。床から天井までの窓が景色を室内へ招きます。",
-      "storyTagline": "開放的な空の下、専用プールから始まる朝",
       "amenities": {
         "privatePool": "プライベートプール",
         "wifi": "WiFi",
@@ -509,7 +513,6 @@
     "garden-suite": {
       "tagline": "自然に包まれた静かな隠れ家",
       "description": "Mossbell Garden Suite はトロピカルガーデンに囲まれ、広いベッドルーム、モダンなバスルーム、専用テラスを備えています。鳥の声とフランジパニの香りで目覚めます。",
-      "storyTagline": "緑に包まれた島の静かな一角",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "エアコン",
@@ -521,7 +524,6 @@
     "penthouse": {
       "tagline": "木々の窓に囲まれたボーホーなロフト滞在",
       "description": "Canopy Halo Loft は高い格子窓、温かな木、柔らかなニュートラルの布地、ボーホーなディテールに包まれた明るいロフトヴィラです。",
-      "storyTagline": "柔らかな光、温かな木、木々の窓のそばで目覚める",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "エアコン",
