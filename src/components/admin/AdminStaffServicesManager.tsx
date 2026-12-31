@@ -6,6 +6,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { Archive, ArchiveRestore, CalendarOff, Pencil, PlusIcon, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
+import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
 import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
@@ -80,8 +81,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const [editing, setEditing] = useState<{ kind: "staff"; staff?: Staff } | { kind: "service"; service?: Service } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState({ staff: "", services: "" });
-  const [view, setView] = useViewInAddress<"list" | "matrix">("view", "list", (value) => value === "matrix");
-  const [matrixDirty, setMatrixDirty] = useState(false);
+  const [view, setView] = useViewInAddress<"list" | "matrix" | "prices">("view", "list", (value) => value === "matrix" || value === "prices");
+  const [viewDirty, setViewDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
   const archiveStaff = useMutation(api.services.commands.archiveStaff.archiveStaff);
   const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
@@ -98,14 +99,16 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const caps = useStaffAccess().capabilities;
   const canManageTeam = caps.operations && caps.manageTeam;
   // Staff tabs ask via hasDirtyUnsavedGuard(); navigations and reloads are guarded here.
-  const { confirmDiscard } = useUnsavedGuard(matrixDirty && section === "services" && view === "matrix");
+  const { confirmDiscard } = useUnsavedGuard(viewDirty && section === "services" && view !== "list");
+  /** Who does what and Prices stand in place of the list, with their own Save and none of its tools. */
+  const bulk = section === "services" && view !== "list";
 
-  if (view === "list" && matrixDirty) setMatrixDirty(false);
+  if (view === "list" && viewDirty) setViewDirty(false);
 
-  async function switchView(next: "list" | "matrix") {
+  async function switchView(next: "list" | "matrix" | "prices") {
     if (next === view) return;
     if (!(await confirmDiscard())) return;
-    setMatrixDirty(false);
+    setViewDirty(false);
     setView(next);
   }
 
@@ -240,7 +243,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
             "What guests can book, how long it takes, and who can do it."
           )}
         </p>
-        {!(section === "services" && view === "matrix") ? (
+        {!bulk ? (
           <Input
             type="search"
             aria-label={section === "staff" ? "Search staff" : "Search services"}
@@ -257,9 +260,10 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={view} onValueChange={(next) => void switchView(next)} aria-label="Services view">
             <ToggleGroupItem value="list">List</ToggleGroupItem>
             <ToggleGroupItem value="matrix">Who does what</ToggleGroupItem>
+            <ToggleGroupItem value="prices">Prices</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
-        {archivedCount && !(section === "services" && view === "matrix") ? (
+        {archivedCount && !bulk ? (
           <Button
             size="sm"
             variant={showArchived ? "secondary" : "outline"}
@@ -280,6 +284,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <DisabledReason reason={section === "services" && !hasActiveStaff && "Add staff first: every service needs someone to perform it."}>
           <Button
             size="sm"
+            variant={bulk ? "ghost" : "default"}
             disabled={section === "services" && !hasActiveStaff}
             onClick={() => setEditing(section === "staff" ? { kind: "staff" } : { kind: "service" })}
           >
@@ -298,8 +303,10 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <ServiceStaffMatrix
           services={services.filter((s) => s.status === "active")}
           staff={staff.filter((s) => s.status === "active")}
-          onDirtyChange={setMatrixDirty}
+          onDirtyChange={setViewDirty}
         />
+      ) : section === "services" && view === "prices" ? (
+        <ServicePrices services={services.filter((s) => s.status === "active")} onDirtyChange={setViewDirty} />
       ) : (
         <ul className="divide-y divide-border">
           {section === "staff"

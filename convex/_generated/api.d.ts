@@ -731,6 +731,7 @@ import type * as services_commands_removeTimeOff from "../services/commands/remo
 import type * as services_commands_rescheduleAppointment from "../services/commands/rescheduleAppointment.js";
 import type * as services_commands_setAppointmentAttendee from "../services/commands/setAppointmentAttendee.js";
 import type * as services_commands_setAppointmentWhatsapp from "../services/commands/setAppointmentWhatsapp.js";
+import type * as services_commands_setServicePrices from "../services/commands/setServicePrices.js";
 import type * as services_commands_setServiceStaffMatrix from "../services/commands/setServiceStaffMatrix.js";
 import type * as services_commands_undoTogether from "../services/commands/undoTogether.js";
 import type * as services_commands_updateAppointmentDetails from "../services/commands/updateAppointmentDetails.js";
@@ -1817,6 +1818,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/rescheduleAppointment": typeof services_commands_rescheduleAppointment;
   "services/commands/setAppointmentAttendee": typeof services_commands_setAppointmentAttendee;
   "services/commands/setAppointmentWhatsapp": typeof services_commands_setAppointmentWhatsapp;
+  "services/commands/setServicePrices": typeof services_commands_setServicePrices;
   "services/commands/setServiceStaffMatrix": typeof services_commands_setServiceStaffMatrix;
   "services/commands/undoTogether": typeof services_commands_undoTogether;
   "services/commands/updateAppointmentDetails": typeof services_commands_updateAppointmentDetails;

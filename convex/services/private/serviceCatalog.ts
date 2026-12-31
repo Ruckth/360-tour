@@ -20,10 +20,13 @@ export function resolveServiceOption(service: Service, durationMin?: number) {
 	return option;
 }
 
+/** A service price as a refusal names it. */
+export const servicePriceText = (price: number, currency: string) =>
+	`${currency === 'THB' ? '฿' : `${currency} `}${satangToBaht(price).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+
 export function assertServicePrice(price: number, currency: string, expectedPrice?: number) {
 	if (expectedPrice === undefined || expectedPrice === price) return;
-	const amount = satangToBaht(price).toLocaleString('en-US', { maximumFractionDigits: 2 });
-	throw new ConvexError({ code: 'SERVICE_PRICE_CHANGED', message: `The price changed to ${currency === 'THB' ? '฿' : `${currency} `}${amount}. Review and try again.` });
+	throw new ConvexError({ code: 'SERVICE_PRICE_CHANGED', message: `The price changed to ${servicePriceText(price, currency)}. Review and try again.` });
 }
 
 export function assertServiceOptionMatch(option: ServiceOption, currency: string, expectedPrice?: number, expectedRange?: RangedPrice | null) {
