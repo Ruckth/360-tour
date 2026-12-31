@@ -125,7 +125,7 @@ export function Lines({ label, lines, value, onChoose, searchable = false, searc
           </button>
         </div>
       ))}
-      {!shown.length ? <p className="px-2.5 py-3 text-sm text-muted-foreground">{empty}</p> : null}
+      {!shown.length && empty ? <p className="px-2.5 py-3 text-sm text-muted-foreground">{empty}</p> : null}
     </div>
   );
 }

@@ -77,6 +77,7 @@ function FindGuest({ guest, search, day, today, walkIn, onSearch, onChoose }: { 
     <>
       <Lines
         label="Guest" lines={lines} onChoose={choose} search={{ words: "Name, phone or villa", value: search, onChange: onSearch, first }}
+        empty={looking ? "" : "Nobody is staying here. Type a name."}
         value={guest?.kind === "walkin" ? WALK_IN : guest?.kind === "stay" ? guest.bookingId : guest?.kind === "before" ? guest.customerId ?? guest.name : undefined}
       />
       <p role="status" className="px-2.5 pt-1 text-xs text-muted-foreground empty:hidden">

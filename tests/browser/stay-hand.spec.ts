@@ -14,7 +14,7 @@ test("somebody at the desk for tonight: New, the name, Book; a name that is know
   const t = new Taps(page);
   await t.tap(page.getByRole("button", { name: "New booking", exact: true }).first(), "New");
   await t.type(page.getByRole("searchbox", { name: "Name, phone or villa" }), "Zoe Sample", "name");
-  await expect(main(page)).toContainText("Zoe Sample, new guest");
+  await expect(main(page)).toContainText("New guest");
   await t.tap(main(page), "Book");
   await expect(toast(page)).toContainText("Zoe Sample is booked");
   expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: 2, typed: 1 });
@@ -35,7 +35,7 @@ for (const size of ["ipad", "phone"] as const) {
     await expect(held(page)).toHaveText(/13 to 14 Nov|1 night/);
     await t.type(page.getByRole("searchbox", { name: "Name, phone or villa" }), "Zoe Sample", "name");
     // Nobody here has that name, so there is nothing left to ask.
-    await expect(main(page)).toHaveText(/Book Lagoon Pool Villa.*Zoe Sample, new guest · 13 to 14 Nov · ฿12,000/);
+    await expect(main(page)).toHaveText(/Book Lagoon Pool Villa.*New guest · 13 to 14 Nov · ฿12,000/);
     await t.tap(page.getByRole("button", { name: "One night more" }), "2 nights");
     await t.tap(place(page, "Garden Villa, 15 November to 17 November, 2 nights, free, ฿17,000"), "Garden Villa");
     await expect(main(page)).toHaveText(/Book Garden Villa.*15 to 17 Nov · ฿17,000/);
@@ -238,8 +238,11 @@ test("from the list the villas come up while a stay is held, and the list is bac
 });
 
 test("a late answer: nothing looks empty before it is known", async ({ page }) => {
-  await openHotel(page, "ipad", "&holdStays");
+  await openHotel(page, "ipad", "&holdStays&late=300");
   await pressNew(page);
+  // Who is staying here isn't known yet either, so it doesn't say nobody is.
+  await expect(page.getByText("Looking for guests…")).toBeVisible();
+  await expect(page.getByText(/^(Nothing matches|Nobody is staying)/)).toHaveCount(0);
   await newGuest(page, "Zoe Sample");
   await expect(main(page)).toHaveText("Looking for places…");
   await expect(page.locator("[data-empty-place]")).toHaveCount(0);
@@ -276,8 +279,9 @@ test("by keyboard alone: Tab reaches the stays and the empty places, each says i
   await openHotel(page, { width: 1280, height: 900 });
   await expect(stay(page, "Chen Wei")).toHaveAccessibleName("Chen Wei, Lagoon Pool Villa, Fri 20 Nov to Mon 23 Nov, 3 nights, ฿36,000, Confirmed, ฿18,000 due");
   await page.keyboard.press("n");
+  await expect(page.getByRole("searchbox", { name: "Name, phone or villa" })).toBeFocused();
   await page.keyboard.type("Zoe Sample");
-  await expect(main(page)).toContainText("Zoe Sample, new guest");
+  await expect(main(page)).toContainText("New guest");
   // Enter goes to what was found, Enter takes it, Enter leaves the phone empty, and the button is next.
   for (let press = 0; press < 3; press++) await page.keyboard.press("Enter");
   await expect(main(page)).toBeFocused();
@@ -304,5 +308,5 @@ test("what the colours mean stands in the bar’s ⋯", async ({ page }) => {
   await choice(bar(page), "Confirmed or held").click();
   await page.getByText("What the colours mean").click();
   const tray = page.getByRole("dialog", { name: /^Confirmed or held/ });
-  for (const words of ["What you are booking now", "Free, as long as this stay. Tap one to choose it", "Booked, money due"]) await expect(tray.getByText(words)).toBeVisible();
+  for (const words of ["What you are booking now", "Free, as long as this stay. Tap one to choose it", "Booked, money due"]) await expect(tray.getByText(words)).toBeInViewport();
 });

@@ -126,7 +126,7 @@ export function BookingQuickActions({
       <PopoverAnchor asChild>
         <span aria-hidden className="pointer-events-none fixed" style={rect} />
       </PopoverAnchor>
-      <PopoverContent align="start" className="grid w-80 gap-4 overflow-visible rounded-xl p-4 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
+      <PopoverContent align="start" collisionPadding={8} className="grid w-80 gap-4 overflow-visible rounded-xl p-4 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
         <div>
           <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-foreground">
             {booking.guestName}

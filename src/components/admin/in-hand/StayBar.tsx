@@ -77,8 +77,8 @@ export function StayBar({ stay, stays, villas, extras, mayPrice, holdMinutes, er
     : missing === "reason" ? { label: "Say why this price", detail: agreed === null ? undefined : `${formatMoney(agreed, villa!.currency)} for ${nightsText(stay.nights)}`, run: () => setTray("price") }
     // A price that is set later takes a deposit first: only the form does that.
     : villa?.rangedPrice ? { label: "Go on in the form", detail: `${villa.name}, ${where}`, run: onForm }
-    // Typed and nobody has that name yet: it says for whom, as the list may still be open over it.
-    : { label: `${stay.held ? "Hold" : "Book"} ${nameOf(place.villaId)}`, detail: stay.search ? `${name}, new guest · ${where}` : where!, run: onSave };
+    // Typed and nobody has that name yet: it says so, as the list may still be open.
+    : { label: `${stay.held ? "Hold" : "Book"} ${nameOf(place.villaId)}`, detail: stay.search ? `New guest · ${where}` : where!, run: onSave };
 
   const line = place && !waiting ? [
     chosen ? `Arrives ${longDay(place.from)}, leaves ${longDay(place.to)}.` : "Soonest place.",
@@ -225,7 +225,8 @@ function MoreTray({ stay, mayPrice, holdMinutes, onStay, onForm, onBlock }: { st
         <button type="button" onClick={onForm} className={INSTEAD}>All fields: paste a booking, coupon, past stay…</button>
         <button type="button" onClick={onBlock} className={INSTEAD}>Block nights instead</button>
       </div>
-      <details className="px-2.5 text-sm">
+      {/* It opens at the end of the tray: what it says comes into sight. */}
+      <details className="px-2.5 text-sm" onToggle={(event) => { if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" }); }}>
         <summary className="min-h-9 cursor-pointer content-center text-muted-foreground pointer-coarse:min-h-11">What the colours mean</summary>
         <StayColours held="What you are booking now" />
       </details>
