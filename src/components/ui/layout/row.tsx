@@ -79,7 +79,7 @@ export function Row(props: RowProps) {
         <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>
         {subtitle ? <span data-slot="row-subtitle" className="block text-xs text-muted-foreground empty:hidden">{subtitle}</span> : null}
       </span>
-      {meta ? <span className="ms-auto shrink-0 text-end">{meta}</span> : null}
+      {meta ? <span className="ms-auto max-w-full shrink-0 text-end">{meta}</span> : null}
     </>
   );
   // A single line of text centres beside a photo; with a subtitle the text starts at the top.

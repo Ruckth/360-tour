@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Row } from "@/components/ui/layout/row";
 import { Spinner } from "@/components/ui/spinner";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { AdjustmentFields, useAdjustment } from "./AdjustmentFields";
 import { firstNames, type MonthReport } from "./month-view";
@@ -26,6 +27,7 @@ export function AddToSeveral({ report, onSaved, onCancel }: { report: MonthRepor
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const people = report.people.filter((person) => picked.has(person.staffId));
+  useUnsavedGuard(line.typed || picked.size > 0);
   const { amount } = line;
   const all = people.length === report.people.length;
 

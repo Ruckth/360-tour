@@ -58,6 +58,7 @@ vi.mock("@/platform/link", () => ({
     createElement("a", { href, ...props }, children),
 }));
 
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { PayMonthTab } from "@/components/admin/staff-pay/PayMonthTab";
 import { countingText, monthBadge, partsText, payParts } from "@/components/admin/staff-pay/month-view";
 import { resortDateTime } from "convex/shared/time";
@@ -121,7 +122,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const render = () => act(async () => root.render(createElement(PayMonthTab)));
+const render = () => act(async () => root.render(createElement(ConfirmProvider, null, createElement(PayMonthTab))));
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const buttonByText = (text: string, scope: ParentNode = document) =>
   [...scope.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
@@ -424,13 +425,22 @@ describe("Pay › Month", () => {
     state.opens = "2026-11";
     mutation("services/pay/months:markPersonPaid").mockResolvedValue({ paidAt: 99, monthPaid: true });
     await render();
-    expect(document.querySelector('[role="img"][aria-label="Paid 4 Dec"]')).not.toBeNull();
     expect(buttonByText("Mark Bee paid")).toBeUndefined();
-    expect(document.body.textContent).toContain("1 of 2 marked paid, so it can’t be reopened.");
+    expect(document.body.textContent).toContain("1 of 2 marked paid; to reopen it, take that back first.");
     expect(buttonByText("Hold to mark the rest paid")).toBeDefined();
     expect(buttonByText("Reopen November…")).toBeUndefined();
     await click(document.querySelector('[aria-label="By person"] [data-slot="row-action"]'));
     expect(document.body.textContent).toContain("Marked paid 4 Dec 2026 by Ploy.");
+
+    // The wrong name: the green tick asks once, and takes it back however long ago it was. "Cancel" changes nothing.
+    const undo = mutation("services/pay/months:undoPersonPaid"), question = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+    await click(buttonByText("Paid 4 Dec. Mark Bee as not paid"));
+    expect(question()?.textContent).toContain("Mark Bee as not paid?");
+    await click(buttonByText("Cancel", question()!));
+    expect(undo).not.toHaveBeenCalled();
+    await click(buttonByText("Paid 4 Dec. Mark Bee as not paid"));
+    await click(buttonByText("Not paid", question()!));
+    expect(undo).toHaveBeenCalledWith({ month: "2026-11", staffId: BEE, paidAt: Date.UTC(2026, 11, 4, 3) });
 
     await click(buttonByText("Mark Ploy paid"));
     expect(mutation("services/pay/months:markPersonPaid")).toHaveBeenCalledWith({ month: "2026-11", staffId: PLOY, closedAt: 77 });
@@ -439,9 +449,27 @@ describe("Pay › Month", () => {
     expect(mutation("services/pay/months:undoPersonPaid")).toHaveBeenCalledWith({ month: "2026-11", staffId: PLOY, paidAt: 99 });
   });
 
+  it("keeps Undo up for as long as it works once everybody is paid, and shows the ticks as they are after that", async () => {
+    const paid = { at: Date.UTC(2026, 11, 4, 3), by: "Ploy" }, closed = { state: "closed" as const, revision: 1, closedAt: 77, closedBy: "Ploy" };
+    state.reports["2026-11"] = report("2026-11", { status: closed, people: [person({ paid }), person({ staffId: PLOY, name: "Ploy Dee" })] });
+    state.opens = "2026-11";
+    mutation("services/pay/months:markPersonPaid").mockResolvedValue({ paidAt: 99, monthPaid: true });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    await render();
+    await click(buttonByText("Mark Ploy paid"));
+    state.reports["2026-11"] = report("2026-11", { status: { state: "paid", revision: 2, paidAt: 99 }, people: [person({ paid }), person({ staffId: PLOY, name: "Ploy Dee", paid: { at: 99, by: "Ploy" } })] });
+    await render();
+    await act(async () => { vi.advanceTimersByTime(55_000); });
+    expect(buttonByText("Undo", toast()!)).toBeDefined();
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(toast()?.textContent ?? "").not.toContain("Undo");
+    expect(document.querySelector('[role="img"][aria-label="Paid 4 Dec"]')).not.toBeNull();
+    expect(buttonByText("Paid 4 Dec")).toBeUndefined();
+  });
+
   it("suggests day pay with its sum, and adds only what the owner confirms", async () => {
     state.opens = "2026-11";
-    state.reports["2026-11"] = report("2026-11", { people: [person({ salary: { kind: "daily", amount: 50_000, monthFigure: null }, commissionTotal: 0, total: 0 })] });
+    state.reports["2026-11"] = report("2026-11", { people: [person({ salary: { kind: "daily", amount: 50_000, monthFigure: null }, commissionTotal: 0, total: 0, floor: 1_200_000, pendingTopUp: 1_200_000 })] });
     state.dayPay = { stretches: [{ from: "2026-11-01", to: "2026-11-30", unit: "day", rate: 50_000, rostered: 1800, off: 200, quantity: 1600 }], unknown: 3, added: false };
     await render();
     expect(document.body.textContent).toContain("Pay by the day or hour isn’t added yet for Bee.");
@@ -451,6 +479,7 @@ describe("Pay › Month", () => {
     expect(input.value).toBe("16");
     expect(form.textContent).toContain("× ฿500 = ฿8,000");
     expect(form.textContent).toContain("The roster has no record for 3 of these days");
+    expect(form.textContent).toContain("The ฿12,000 top-up to their guaranteed minimum is added as well: day pay doesn’t count towards it.");
     const add = mutation("services/pay/months:addDayPayLine");
     expect(add).not.toHaveBeenCalled();
     await setInputValue(input, "31");
@@ -519,20 +548,22 @@ describe("Pay › Month", () => {
     expect(toast()?.textContent).toContain("Seller saved for 2 items.");
   });
 
-  it("says since when bills were counted, what that left out, and that nothing adds it later", async () => {
+  it("says since when sales were counted, what that left out, and that nothing adds it later", async () => {
     const at = (day: string, time = "00:00") => resortDateTime(day, time), dec = at("2026-12-01"), jan = at("2027-01-01");
-    const text = (counting: Parameters<typeof countingText>[0]) => countingText(counting, "2026-12", "2026-12", true);
-    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false })).toBe(
-      "Staff pay has counted bills since 15 Dec, 03:00. 3 bills paid earlier in December aren’t in these figures, and nothing adds them later. Add a bonus by hand if someone should be paid for them.");
-    // A closed month takes no bonus any more, so it isn't suggested.
-    expect(countingText({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false }, "2026-12", "2027-01", false)).toMatch(/nothing adds them later\.$/);
-    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 60, more: true })).toContain("At least 60 bills");
-    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 0, more: false })).toBe("Staff pay has counted bills since 15 Dec, 03:00. No bill of December is missing.");
-    expect(text({ spans: [{ from: dec, to: jan }], bills: 1, more: false })).toContain("Staff pay wasn’t counting bills in December. 1 bill paid then isn’t in these figures, and nothing adds it later.");
-    expect(text({ spans: [{ from: dec, to: at("2026-12-02") }, { from: at("2026-12-20"), to: at("2026-12-22") }], bills: 0, more: false })).toContain("from 1 Dec, 00:00 to 2 Dec, 00:00 or from 20 Dec, 00:00 to 22 Dec, 00:00.");
-    state.counting = { spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false };
+    const text = (counting: Parameters<typeof countingText>[0]) => countingText(counting, "2026-12", "2026-12");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], missing: 3, more: false })).toBe(
+      "Staff pay has counted since 15 Dec, 03:00. 3 bills and visits paid earlier in December aren’t in these figures, and nothing adds them later. Add a bonus by hand if someone should be paid for them.");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], missing: 60, more: true })).toContain("At least 60 bills and visits");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], missing: 0, more: false })).toBe("Staff pay has counted since 15 Dec, 03:00. No paid bill or visit of December is missing.");
+    expect(text({ spans: [{ from: dec, to: jan }], missing: 1, more: false })).toContain("Staff pay wasn’t counting in December. 1 bill or visit paid then isn’t in these figures, and nothing adds it later.");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-02") }, { from: at("2026-12-20"), to: at("2026-12-22") }], missing: 0, more: false })).toContain("from 1 Dec, 00:00 to 2 Dec, 00:00 or from 20 Dec, 00:00 to 22 Dec, 00:00.");
+    state.counting = { spans: [{ from: dec, to: at("2026-12-15", "03:00") }], missing: 3, more: false };
     await render();
-    expect(document.body.textContent).toContain("3 bills paid earlier in December aren’t in these figures");
+    expect(document.body.textContent).toContain("3 bills and visits paid earlier in December aren’t in these figures");
+    // Closed, nothing can be added to it any more: the note goes.
+    state.reports["2026-12"] = report("2026-12", { currentMonth: "2027-01", status: { state: "closed", revision: 1, closedAt: 77 } });
+    await render();
+    expect(document.body.textContent).not.toContain("Staff pay has counted");
   });
 
   it("downloads the payroll CSV built with toCsv, formulas neutralised", async () => {

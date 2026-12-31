@@ -2,15 +2,13 @@ import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
 import { appendRecordHistory } from '../../../audit/model';
 import { refuse } from '../../../shared/refuse';
+import { UNDO_PAID_MS } from '../../../shared/staffPay/month';
 import { checkMonth, checkRevision, closedPeople, monthName, payMonthRow } from './months';
 
 /**
  * Marking a closed month paid: one person at a time, or everybody left at once. Each tick is kept on the person's stored
  * row; the month is paid when everybody is. No money moves here, and a tick changes no figure: the month is closed.
  */
-
-/** Mark paid can be undone only this long, and only by the person who marked it. */
-export const UNDO_PAID_MS = 60_000;
 
 type Month = Doc<'payMonths'>;
 
@@ -87,14 +85,17 @@ export async function markPersonPaid(ctx: MutationCtx, args: { month: string; st
   return { paidAt, monthPaid: last };
 }
 
-/** Undoes one person's tick under the same rule; a month that was paid with it is closed again. */
+/**
+ * Takes one person's tick back. While somebody else still waits for their pay any owner can, at any time: a tick is one
+ * tap, and the wrong name must not stay paid. Once the month is paid the rule above holds, and undoing closes it again.
+ */
 export async function undoPersonPaid(ctx: MutationCtx, args: { month: string; staffId: Id<'staff'>; paidAt: number; actor: string }) {
   const { month, staffId, actor } = args;
   checkMonth(month);
   const before = await payMonthRow(ctx, month);
   const person = (await closedPeople(ctx, month)).find(row => row.staffId === staffId);
   if (!before || before.status === 'open' || person?.paidAt !== args.paidAt) refuse('PERSON_NOT_PAID', 'This was changed since. Review it and try again.');
-  checkUndo(person, actor);
+  if (before.status === 'paid') checkUndo(person, actor);
   await ctx.db.patch(person._id, { paidAt: undefined, paidBy: undefined });
   await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: month, actor, kind: 'person_paid_undone', before: { staffId, paidAt: args.paidAt } });
   if (before.status === 'paid') await setMonthUnpaid(ctx, before, actor);

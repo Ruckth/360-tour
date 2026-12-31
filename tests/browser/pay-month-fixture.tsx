@@ -2,8 +2,10 @@ import { shiftMonth } from "convex/shared/calendar";
 import { dayPayAmount } from "convex/shared/staffPay/dayPay";
 import { resortDateTime } from "convex/shared/time";
 import { createRoot } from "react-dom/client";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { PayScreen } from "@/components/admin/staff-pay/PayScreen";
 import type { MonthPerson, MonthReport } from "@/components/admin/staff-pay/month-view";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { enableLiveNavigation } from "./navigation-mock";
 import "@/app.css";
@@ -81,7 +83,7 @@ const sellers = ["Lemongrass oil", "Signature warm sea salt ritual gift card", "
 registerFixtureFunctions({
   queries: {
     "services/pay/months:report": (given) => report(args(given).month ?? (of(DEC).status.state === "open" ? DEC : JAN)),
-    "services/pay/months:counting": (given) => args(given).month === DEC ? { spans: [{ from: resortDateTime(`${DEC}-01`, "00:00"), to: resortDateTime(`${DEC}-05`, "03:00") }], bills: 7, more: false } : null,
+    "services/pay/months:counting": (given) => args(given).month === DEC ? { spans: [{ from: resortDateTime(`${DEC}-01`, "00:00"), to: resortDateTime(`${DEC}-05`, "03:00") }], missing: 7, more: false } : null,
     "services/pay/months:dayPay": (given) => args(given).staffId !== "fx-mali" || of(DEC).status.state !== "open" ? null : {
       stretches: [{ from: `${DEC}-01`, to: `${DEC}-31`, unit: "day", rate: 60_000, rostered: 1800, off: 200, quantity: 1600 }], unknown: 2,
       added: of(DEC).people.some((one) => one.lines.some((row) => row.origin === "roster")) },
@@ -111,7 +113,10 @@ registerFixtureFunctions({
 });
 
 createRoot(document.getElementById("root")!).render(
-  <div className="min-h-dvh bg-background text-foreground">
-    <main className="mx-auto w-full max-w-5xl px-4 py-6" data-fixture-ready=""><h1 className="sr-only">Team</h1><PayScreen /></main>
-  </div>,
+  <ConfirmProvider>
+    <UnsavedChangesBlocker />
+    <div className="min-h-dvh bg-background text-foreground">
+      <main className="mx-auto w-full max-w-5xl px-4 py-6" data-fixture-ready=""><h1 className="sr-only">Team</h1><PayScreen /></main>
+    </div>
+  </ConfirmProvider>,
 );

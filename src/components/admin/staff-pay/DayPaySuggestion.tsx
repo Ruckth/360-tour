@@ -13,7 +13,8 @@ import { errorText } from "@/shared/format/errors";
 import { baht } from "./staff-pay-copy";
 
 type Suggestion = NonNullable<FunctionReturnType<typeof api.services.pay.months.dayPay>>;
-type Of = { staffId: Id<"staff">; month: string; name: string; onSaved: (message: string) => void };
+/** `topUp`: what closing the month adds to reach their guaranteed minimum. Day pay doesn't count towards it, as a bonus typed by hand doesn't. */
+type Of = { staffId: Id<"staff">; month: string; name: string; topUp: number; onSaved: (message: string) => void };
 
 /**
  * Day or hour pay for a month that has ended, from the roster: what was rostered less time off, times the rate. The owner
@@ -26,7 +27,7 @@ export function DayPaySuggestion(of: Of) {
 
 const UNIT = { day: "days", hour: "hours" } as const;
 
-function DayPayForm({ staffId, month, name, onSaved, found: { stretches, unknown } }: Of & { found: Suggestion }) {
+function DayPayForm({ staffId, month, name, topUp, onSaved, found: { stretches, unknown } }: Of & { found: Suggestion }) {
   const id = useId();
   const add = useMutation(api.services.pay.months.addDayPayLine);
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -70,9 +71,10 @@ function DayPayForm({ staffId, month, name, onSaved, found: { stretches, unknown
         </div>
       ))}
       {unknown ? <p className="text-xs text-amber-800 dark:text-amber-300">The roster has no record for {unknown === 1 ? "1 of these days" : `${unknown} of these days`}: the usual weekly shifts are counted instead. Check the number.</p> : null}
+      {topUp ? <p className="text-xs text-muted-foreground">The {baht(topUp)} top-up to their guaranteed minimum is added as well: {kind.toLowerCase()} pay doesn’t count towards it.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div>
-        <Button size="sm" variant="outline" disabled={saving || !total} onClick={() => void save()}>
+        <Button size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1" disabled={saving || !total} onClick={() => void save()}>
           {saving ? <Spinner label="Saving" className="text-current" /> : null}
           Add {kind.toLowerCase()} pay of {baht(total)}
         </Button>

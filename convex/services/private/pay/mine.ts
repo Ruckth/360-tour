@@ -56,6 +56,16 @@ export async function ownPay(ctx: QueryCtx, identity: UserIdentity, now: number)
   return { staff, final };
 }
 
+/** The first month with pay of theirs that isn't marked paid yet, this one or the one before; null while My pay is closed to staff. */
+export async function unpaidMonth(ctx: QueryCtx, staff: Staff, now: number) {
+  if (!await myPayOn(ctx, now)) return null;
+  const month = monthOf(resortTodayIso(now));
+  for (const one of [shiftMonth(month, -1), month]) {
+    if (await holdsPay(ctx, staff, one) && (await personMonthState(ctx, one, staff._id)).state !== 'paid') return one;
+  }
+  return null;
+}
+
 /** The months a person may open, oldest first: this month (or the last one of someone who left) and the one before, when it holds anything. */
 export async function ownMonths(ctx: QueryCtx, { staff, final }: { staff: Staff; final?: string }, now: number) {
   const last = final ?? monthOf(resortTodayIso(now));

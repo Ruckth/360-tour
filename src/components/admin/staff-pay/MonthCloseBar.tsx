@@ -1,7 +1,7 @@
 import { useConvex, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { shiftMonth } from "convex/shared/calendar";
-import { PAY_REASON_MAX, reasonProblem } from "convex/shared/staffPay/month";
+import { PAY_REASON_MAX, reasonProblem, UNDO_PAID_MS } from "convex/shared/staffPay/month";
 import { METRICS_FINAL_DAY } from "convex/shared/staffPay/metrics";
 import { CircleCheck, Download, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -90,7 +90,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   const closeMonth = () => run(() => close({ month, expectedRevision: status.revision }), ({ revision }) =>
     notify(`${label} closed. Later changes count in ${current}.`, { label: "Undo", run: () => reopen({ month, reason: "Undo close", expectedRevision: revision }) }));
   const pay = () => run(() => markPaid({ month, expectedRevision: status.revision, ...(tell ? { tell } : {}) }), ({ revision }) =>
-    notify(`${label} marked paid.${tell ? " They’ll be told." : ""}`, { label: "Undo", run: () => undoPaid({ month, expectedRevision: revision }) }));
+    notify(`${label} marked paid.${tell ? " They’ll be told." : ""}`, { label: "Undo", lasts: UNDO_PAID_MS, run: () => undoPaid({ month, expectedRevision: revision }) }));
 
   async function submitReopen() {
     const problem = reasonProblem(reopening ?? "");
@@ -117,7 +117,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   if (status.state === "paid") {
     text = `${label} is paid. Mark paid only records it; no money moved.`;
   } else if (status.state === "closed") {
-    text = `${label} is locked. Refunds and seller changes from now on count in ${current}.${ticked ? ` ${ticked} of ${report.people.length} marked paid, so it can’t be reopened.` : ""}`;
+    text = `${label} is locked. Refunds and seller changes from now on count in ${current}.${ticked ? ` ${ticked} of ${report.people.length} marked paid; to reopen it, take that back first.` : ""}`;
     action = confirming ? (
       <PlainConfirm label={`Mark ${label} paid?`} confirm="Mark paid" onCancel={() => setConfirming(false)} onConfirm={() => void pay()} />
     ) : (

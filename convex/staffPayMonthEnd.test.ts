@@ -3,7 +3,9 @@ import type { WithoutSystemFields } from 'convex/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { insertRow } from '../tests/support/schema-rows';
 import { nextMonth, resetCommission } from './testing/staffCommission.test-support';
+import { asTestOwner } from './testing/staff.test-support';
 import { at, months, monthSetup } from './testing/staffPayMonths.test-support';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -53,24 +55,30 @@ it('ticks people one by one, and the month is paid with the last of them', async
   await expect(s.owner.mutation(months.reopen, { month: DEC, reason: 'Fix', expectedRevision: 1 })).rejects.toThrow('Bee is marked paid for December 2026');
   await expect(s.owner.mutation(months.addAdjustment, { staffId: s.a, month: DEC, amount: 1000, label: 'Late', reason: 'Late' })).rejects.toThrow('December 2026 is closed');
 
-  // Undo is for a minute and for whoever ticked it.
-  vi.setSystemTime(nextMonth + 30_000);
+  // A slip of the finger: while others still wait, any owner takes it back, also days later. The month can be opened again then.
+  vi.setSystemTime(nextMonth + 3 * 86_400_000);
   const undo = (staffId: Id<'staff'>, paidAt: number) => s.owner.mutation(months.undoPersonPaid, { month: DEC, staffId, paidAt });
   await expect(undo(s.a, nextMonth - 1)).rejects.toThrow('changed since');
   expect(await undo(s.a, nextMonth)).toBeNull();
   expect((await paidBy(s)).Bee).toBeNull();
-  const again = (await tick(s.a)).paidAt;
-  vi.setSystemTime(nextMonth + 100_000);
-  await expect(undo(s.a, again)).rejects.toThrow('within a minute');
+  const second = await asTestOwner(s.t, { emailVerified: true, email: 'second@example.com', tokenIdentifier: 'issuer|second' });
+  await second.mutation(months.undoPersonPaid, { month: DEC, staffId: s.a, paidAt: (await tick(s.a)).paidAt });
 
+  const first = (await tick(s.a)).paidAt, last = first + 120_000;
+  vi.setSystemTime(last);
   await tick(s.b);
-  expect(await tick(s.c)).toEqual({ paidAt: nextMonth + 100_000, monthPaid: true });
-  expect((await s.report(DEC)).status).toMatchObject({ state: 'paid', paidAt: nextMonth + 100_000, paidBy: 'owner@example.com' });
-  // Taking the last tick back closes the month again; the others stay ticked.
-  await undo(s.c, nextMonth + 100_000);
+  expect(await tick(s.c)).toEqual({ paidAt: last, monthPaid: true });
+  expect((await s.report(DEC)).status).toMatchObject({ state: 'paid', paidAt: last, paidBy: 'owner@example.com' });
+  // Everybody paid: only a tick of the last minute, by whoever made it, comes back. That closes the month again; the others stay ticked.
+  await expect(undo(s.a, first)).rejects.toThrow('within a minute');
+  await expect(second.mutation(months.undoPersonPaid, { month: DEC, staffId: s.c, paidAt: last })).rejects.toThrow('by the person who marked it');
+  vi.setSystemTime(last + 61_000);
+  await expect(undo(s.c, last)).rejects.toThrow('within a minute');
+  vi.setSystemTime(last + 59_000);
+  await undo(s.c, last);
   expect((await s.report(DEC)).status.state).toBe('closed');
   expect(Object.entries(await paidBy(s)).filter(([, paid]) => paid).map(([name]) => name).sort()).toEqual(['Bee', 'Mali']);
-  expect((await history(s)).map(row => row.kind)).toEqual(['closed', 'person_paid', 'person_paid_undone', 'person_paid', 'person_paid', 'person_paid', 'paid', 'person_paid_undone', 'paid_undone']);
+  expect((await history(s)).map(row => row.kind)).toEqual(['closed', 'person_paid', 'person_paid_undone', 'person_paid', 'person_paid_undone', 'person_paid', 'person_paid', 'person_paid', 'paid', 'person_paid_undone', 'paid_undone']);
 });
 
 it('marks everybody left with Mark paid, and its undo leaves earlier ticks alone', async () => {
@@ -226,7 +234,7 @@ it('counts a leaver’s days only up to the day they left', async () => {
 });
 
 // 356
-it('says since when bills were counted and how many of the month were missed', async () => {
+it('says since when sales were counted and how many of the month were missed', async () => {
   const s = await monthSetup();
   const counting = (month = DEC) => s.owner.query(months.counting, { month });
   expect(await counting()).toBeNull(); // Nothing kept yet: nothing claimed.
@@ -239,7 +247,7 @@ it('says since when bills were counted and how many of the month were missed', a
   await s.t.mutation(internal.services.pay.commission.sweep, { phase: 'orders', cursor: null, since: 0 });
   await s.drain();
   // It started two days before the first nightly check, on the 15th.
-  expect(await counting()).toEqual({ spans: [{ from: at('2026-12-01', '00:00'), to: at('2026-12-15', '03:00') }], bills: 1, more: false });
+  expect(await counting()).toEqual({ spans: [{ from: at('2026-12-01', '00:00'), to: at('2026-12-15', '03:00') }], missing: 1, more: false });
   expect(await s.rows(early.sourceKey)).toEqual([]); // Never counted later by itself.
 
   // Checked every night, it is one run; January is whole.
@@ -256,6 +264,67 @@ it('says since when bills were counted and how many of the month were missed', a
   expect((await counting())!.spans).toEqual([
     { from: at('2026-12-01', '00:00'), to: at('2026-12-15', '03:00') }, { from: at('2026-12-20', '03:00'), to: at('2027-01-01', '00:00') },
   ]);
+});
+
+it('also misses visits paid without a bill and used sessions, each once, and nothing that has nobody to pay', async () => {
+  const s = await monthSetup();
+  const missing = async () => (await s.owner.query(months.counting, { month: DEC }))!.missing;
+  await s.t.run(ctx => ctx.db.insert('payCounting', { from: at('2026-12-10'), through: at('2026-12-16') }));
+  expect(await missing()).toBe(0);
+  // Taken on the calendar, no bill: the sweep counts these by the visit's own payment.
+  const visit = await s.visit({ start: at('2026-12-05'), status: 'completed', paymentStatus: 'paid', paidAt: at('2026-12-05'), amountPaid: 107_000 });
+  await s.visit({ start: at('2026-12-06'), status: 'cancelled', paymentStatus: 'paid', paidAt: at('2026-12-06'), amountPaid: 107_000 });
+  await s.visit({ start: at('2026-12-12'), status: 'completed', paymentStatus: 'paid', paidAt: at('2026-12-12'), amountPaid: 107_000 });
+  expect(await missing()).toBe(1);
+  // With a session of a package: no money came in that day, the therapist earns on it all the same.
+  const covered = await s.visit({ start: at('2026-12-07'), status: 'completed', paymentStatus: 'paid' });
+  await s.t.run(async ctx => {
+    const grantId = await insertRow(ctx, 'sessionGrants', {});
+    const useId = await insertRow(ctx, 'sessionUses', { kind: 'use', bucket: 'paid', unit: 1, grantId, activeAppointmentId: covered, before: { paid: 1, goodwill: 0 }, after: { paid: 0, goodwill: 0 }, createdAt: at('2026-12-07') });
+    await ctx.db.patch(covered, { coverage: { grantId, useId, priceBefore: 107_000 } });
+  });
+  expect(await missing()).toBe(2);
+  // Given back in full: nobody earns on it.
+  const back = await s.walkIn();
+  await s.pay(back.orderId);
+  await s.t.run(ctx => ctx.db.patch(back.orderId, { paymentEffectiveAt: at('2026-12-08') }));
+  expect(await missing()).toBe(3);
+  await s.owner.mutation(api.pos.commands.refundLine.refundLine, { orderId: back.orderId, lineId: back.lineId, amount: 107_000, method: 'cash', currency: 'THB', reason: 'All back', idempotencyKey: 'refund-all' });
+  expect(await missing()).toBe(2);
+  // Counted after all, it is not missing.
+  await s.sync(`appointment:${visit}`);
+  expect(await missing()).toBe(1);
+});
+
+it('names the month somebody would stop seeing with their sign-in', async () => {
+  const s = await monthSetup();
+  const unpaid = (staffId = s.a) => s.owner.query(months.unpaid, { staffId });
+  vi.setSystemTime(nextMonth);
+  expect(await unpaid()).toBeNull(); // My pay is closed to staff.
+  const current = await s.owner.query(api.services.pay.programme.current, {});
+  if (!current.enabled) throw new Error('Staff pay is off');
+  await s.owner.mutation(api.services.pay.programme.save, { expectedVersion: current.version, expectedInForce: current.inForceVersion, expectedScheduled: current.scheduled.map(row => row.version),
+    reason: 'Show My pay', programme: { ...current.programme, staffView: { ...current.programme.staffView, selfView: true } } });
+  expect(await unpaid()).toBe(DEC);
+  await s.close();
+  expect(await unpaid()).toBe(DEC);
+  await s.owner.mutation(months.markPersonPaid, { month: DEC, staffId: s.a, closedAt: nextMonth });
+  expect(await unpaid()).toBe('2027-01'); // The days of this month so far.
+  expect(await unpaid(await s.person('New', { hireDate: '2027-01-02' }))).toBeNull();
+  await expect(s.manager.query(months.unpaid, { staffId: s.a })).rejects.toThrow('Not authorized');
+  vi.stubEnv('STAFF_PAY_ENABLED', '');
+  expect(await unpaid()).toBeNull();
+});
+
+it('confirms a month of day pay above what a bonus typed by hand may be', async () => {
+  const s = await monthSetup();
+  const lead = await s.person('Lead', { workingHours: WEEKDAYS.map(day => shift(day)), breaks: [] });
+  await s.plan(lead, { salary: { kind: 'daily', amount: 500_000 } });
+  vi.setSystemTime(nextMonth);
+  const { stretches } = (await s.owner.query(months.dayPay, { staffId: lead, month: DEC }))!;
+  await s.owner.mutation(months.addDayPayLine, { staffId: lead, month: DEC, stretches: stretches.map(({ from, unit, rate, quantity }) => ({ from, unit, rate, quantity })) });
+  expect((await s.personIn(DEC, lead))!.total).toBe(11_500_000);
+  await expect(s.owner.mutation(months.addAdjustment, { staffId: lead, month: DEC, amount: 11_500_000, label: 'Day pay', reason: 'By hand' })).rejects.toThrow('at most ฿100,000');
 });
 
 it('stops counting missed bills at sixty and says there are more', async () => {
@@ -276,7 +345,7 @@ it('stops counting missed bills at sixty and says there are more', async () => {
     }
     await ctx.db.insert('payCounting', { from: at('2026-12-10'), through: at('2026-12-16') });
   });
-  expect(await s.owner.query(months.counting, { month: DEC })).toMatchObject({ bills: 60, more: true });
+  expect(await s.owner.query(months.counting, { month: DEC })).toMatchObject({ missing: 60, more: true });
 });
 
 it('refuses all of it to a manager, and with staff pay off', async () => {

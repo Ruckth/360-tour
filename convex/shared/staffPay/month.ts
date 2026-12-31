@@ -163,15 +163,18 @@ export function closable(month: string, today: string): boolean {
   return isMonthKey(month) && month < monthOf(today);
 }
 
+/** Once everybody is paid, that can be undone only this long, and only by the person who marked it. */
+export const UNDO_PAID_MS = 60_000;
+
 /** A manual bonus or deduction: at most ฿100,000 either way, in satang. */
 export const ADJUSTMENT_MAX = 10_000_000;
 export const ADJUSTMENT_LABEL_MAX = 60;
 export const PAY_REASON_MAX = 300;
 
-/** The first problem with a bonus or deduction, or null. `amount` is signed satang: negative deducts. */
-export function adjustmentProblem({ amount, label, reason }: { amount: number; label: string; reason: string }): string | null {
+/** The first problem with a bonus or deduction, or null. `amount` is signed satang: negative deducts. Day pay from the roster has its own limit (`dayPayLimit`). */
+export function adjustmentProblem({ amount, label, reason, origin }: { amount: number; label: string; reason: string; origin?: 'roster' }): string | null {
   if (!Number.isSafeInteger(amount) || amount === 0) return 'Enter an amount other than ฿0.';
-  if (Math.abs(amount) > ADJUSTMENT_MAX) return 'A bonus or deduction is at most ฿100,000.';
+  if (origin !== 'roster' && Math.abs(amount) > ADJUSTMENT_MAX) return 'A bonus or deduction is at most ฿100,000.';
   const name = label.trim();
   if (!name || name.length > ADJUSTMENT_LABEL_MAX) return `Give it a label of 1–${ADJUSTMENT_LABEL_MAX} characters.`;
   return reasonProblem(reason);

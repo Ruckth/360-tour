@@ -28,7 +28,7 @@ for (const width of [320, 390, 820, 1440]) {
   test(`opens on last month while it is open, every amount whole and split in its parts, at ${width} px`, async ({ page }) => {
     await open(page, "", width);
     await expect(page.getByRole("radio", { name: "December" })).toBeChecked();
-    await expect(page.getByText("Staff pay has counted bills since 5 Dec, 03:00. 7 bills paid earlier in December aren’t in these figures")).toBeVisible();
+    await expect(page.getByText("Staff pay has counted since 5 Dec, 03:00. 7 bills and visits paid earlier in December aren’t in these figures")).toBeVisible();
     await expect(page.getByRole("img", { name: "Kanya Srisuk-Wattanakul, ฿1,254,385.34: Salary ฿18,000, commission ฿1,235,761.89, bonus ฿1,123.45, deduction -฿500" })).toBeVisible();
     expect(await cut(page)).toEqual({ page: 0, amounts: [] });
     await row(page, "Bee Sukjai").getByRole("button").first().click();
@@ -49,12 +49,23 @@ test("a month closed stays on screen, and is paid one person at a time", async (
   const box = (await tick.boundingBox())!;
   expect([box.width, box.height]).toEqual([44, 44]);
   await tick.click();
-  await expect(row(page, "Bee Sukjai").getByRole("img", { name: "Paid 4 Jan" })).toBeVisible();
-  await expect(page.getByText("1 of 5 marked paid, so it can’t be reopened.")).toBeVisible();
+  const ticked = page.getByRole("button", { name: "Paid 4 Jan. Mark Bee as not paid" });
+  await expect(ticked).toBeVisible();
+  await expect(page.getByText("1 of 5 marked paid; to reopen it, take that back first.")).toBeVisible();
   await page.getByTestId("toast").getByRole("button", { name: "Undo" }).click();
   await expect(tick).toBeVisible();
-  for (const name of ["Kanya", "Bee", "Mali", "Nok", "Fah"]) await page.getByRole("button", { name: `Mark ${name} paid` }).click();
+  // The wrong name, seen after the message and its Undo are gone: the tick itself asks and takes it back. The keyboard keeps its place.
+  await tick.focus();
+  await page.keyboard.press("Enter");
+  await expect(ticked).toBeFocused();
+  await page.getByRole("button", { name: "Mark Mali paid" }).click();
+  await ticked.click();
+  await page.getByRole("button", { name: "Not paid", exact: true }).click();
+  await expect(tick).toBeFocused();
+  for (const name of ["Kanya", "Bee", "Nok", "Fah"]) await page.getByRole("button", { name: `Mark ${name} paid` }).click();
   await expect(page.getByText("December is paid. Mark paid only records it; no money moved.")).toBeVisible();
+  await expect(row(page, "Bee Sukjai").getByRole("img", { name: "Paid 4 Jan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "By person · December" })).toBeFocused();
 });
 
 test("one box tells people their pay was sent: off at first, kept for next time, and says who it can't reach", async ({ page }) => {
@@ -102,6 +113,34 @@ test("the same bonus for several people is shown on each before it is added", as
   await page.getByRole("button", { name: "Add to selected" }).click();
   await expect(row(page, "Kanya").getByText("฿1,255,385.34")).toBeVisible();
   await expect(row(page, "Fah").getByText("฿14,975")).toBeVisible();
+});
+
+test("a bonus half filled in asks before another month takes it away", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Bonus for several" }).click();
+  await page.getByRole("textbox", { name: "Amount" }).fill("1000");
+  await page.getByRole("radio", { name: "January so far" }).click();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByRole("textbox", { name: "Amount" })).toHaveValue("1000");
+  await page.getByRole("radio", { name: "January so far" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("January is open.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Amount" })).toHaveCount(0);
+});
+
+test("with text twice as large, nothing sticks out of a phone's screen", async ({ page }) => {
+  // The strip of tabs above scrolls by itself, and its overflow is its own.
+  const out = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main *")].filter((one) => one.getClientRects().length > 0 && !one.closest("nav, [role=tablist], .sr-only") && one.getBoundingClientRect().right > innerWidth + 1)
+    .map((one) => `${one.tagName} "${(one.textContent ?? "").trim().slice(0, 40)}" to ${Math.round(one.getBoundingClientRect().right)}`));
+  await open(page);
+  await page.addStyleTag({ content: "html{font-size:200%!important}" });
+  await row(page, "Mali Thongdee").getByRole("button").first().click();
+  await expect(page.getByRole("button", { name: /Add day pay/ })).toBeVisible();
+  expect(await out()).toEqual([]);
+  await page.getByRole("button", { name: "Bonus for several" }).click();
+  await page.getByRole("textbox", { name: "Amount" }).fill("1000");
+  await page.getByRole("button", { name: "Everyone" }).click();
+  expect(await out()).toEqual([]);
 });
 
 for (const theme of ["", "&theme=dark"]) {

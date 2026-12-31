@@ -56,7 +56,7 @@ export function PayMonthTab() {
   const needsYou = report?.status.state === "open";
   const alerts = useQuery(api.services.pay.commission.alerts, needsYou && month ? { month } : "skip");
   const challenges = useQuery(api.services.pay.levels.challenges, month ? { month } : "skip");
-  const counting = useQuery(api.services.pay.months.counting, month ? { month } : "skip");
+  const counting = useQuery(api.services.pay.months.counting, needsYou && month ? { month } : "skip");
   const toast = useToast();
   // The month goes in the address, so a link, a reload and Back open it again.
   const setMonth = (next: string) => router.replace(adminPayMonthPath(next), { scroll: false });
@@ -101,7 +101,7 @@ export function PayMonthTab() {
             <p className="text-xs text-amber-800 dark:text-amber-300">Some records weren’t counted, so these totals may be low.</p>
           ) : null}
           {counting ? (
-            <p role="status" className={cn("text-xs text-muted-foreground", counting.bills > 0 && "text-amber-800 dark:text-amber-300")}>{countingText(counting, report.month, report.currentMonth, report.status.state === "open")}</p>
+            <p role="status" className={cn("text-xs text-muted-foreground", counting.missing > 0 && "text-amber-800 dark:text-amber-300")}>{countingText(counting, report.month, report.currentMonth)}</p>
           ) : null}
           {needsYou ? <MonthNeedsYou report={report} alerts={alerts?.enabled ? alerts : undefined} notify={toast.show} /> : null}
           <MonthChallenges report={report} items={challenges?.enabled ? challenges.challenges : []} />

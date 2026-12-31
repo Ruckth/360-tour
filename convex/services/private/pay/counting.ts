@@ -1,8 +1,7 @@
-import type { Doc } from '../../../_generated/dataModel';
+import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
-import { saleTypeOfLine } from '../../../shared/staffPay/lines';
 import { monthWindow } from '../../../shared/staffPay/metrics';
-import { linkedVisit, orderRows } from './ledger';
+import { linkedVisit, lineSource, orderRows, visitSource } from './ledger';
 import { readCapped } from './metrics';
 import { checkMonth } from './months';
 
@@ -14,8 +13,8 @@ import { checkMonth } from './months';
 
 /** Runs read for one month: a run ends only when staff pay was off for more than two days. */
 const RUNS = 50;
-/** Bills looked at for the note; past it the number is "more than". */
-const BILLS = 60;
+/** Bills, and visits paid without one, looked at for the note; past it the number is "at least". */
+const SALES = 60;
 
 /** Called as the nightly check starts: bills paid from `start` on are counted by `now`. */
 export async function noteCounting(ctx: MutationCtx, start: number, now: number) {
@@ -42,31 +41,55 @@ function gaps(runs: readonly Pick<Doc<'payCounting'>, 'from' | 'through'>[], { f
   return found;
 }
 
-/** A paid bill with a line somebody sold or did that never came to a commission line. */
-async function notCounted(ctx: QueryCtx, order: Doc<'orders'>) {
-  for (const line of await orderRows(ctx, order._id)) {
-    const visit = await linkedVisit(ctx, line), type = saleTypeOfLine(line);
-    if (!visit && !(type && (type === 'service' ? line.staffId : line.sellerId))) continue;
-    const key = visit ? `appointment:${visit}` : `line:${line._id}`;
-    if (!await ctx.db.query('commissionEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', key)).first()) return true;
-  }
-  return false;
+const everCounted = async (ctx: QueryCtx, sourceKey: string) =>
+  await ctx.db.query('commissionEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', sourceKey)).first() !== null;
+
+/** Whether a visit somebody did, and was paid for, never came to a commission line. */
+async function visitMissing(ctx: QueryCtx, id: Id<'appointments'>) {
+  const visit = await ctx.db.get(id);
+  return !!visit && !!await visitSource(ctx, visit) && !await everCounted(ctx, `appointment:${id}`);
 }
 
-/** The stretches of a month that weren't counted, and how many of its bills that left out; null when all of it was. */
+/** The same of a paid bill: any line of it that somebody sold or did. What was given back in full has nobody to pay. `seen`: the visits on it. */
+async function billMissing(ctx: QueryCtx, order: Doc<'orders'>, seen: Set<string>) {
+  let missing = false;
+  for (const line of await orderRows(ctx, order._id)) {
+    const visit = await linkedVisit(ctx, line);
+    if (visit) seen.add(visit);
+    missing ||= visit ? await visitMissing(ctx, visit) : !!(await lineSource(ctx, order, line))?.staffId && !await everCounted(ctx, `line:${line._id}`);
+  }
+  return missing;
+}
+
+/**
+ * The stretches of a month that weren't counted, and how many paid bills and visits that left out; null when all of it was.
+ * A visit pays without a bill too: taken on the calendar, or with a session of a package.
+ */
 export async function countingGaps(ctx: QueryCtx, month: string) {
   checkMonth(month);
   const window = monthWindow(month);
   const runs = await ctx.db.query('payCounting').withIndex('by_from').order('desc').take(RUNS);
   const spans = gaps(runs.reverse(), window);
   if (!spans.length) return null;
-  let bills = 0, left = BILLS, more = false;
-  for (const { from, to } of spans) {
-    const { rows, cut } = await readCapped(ctx, ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', from).lt('paymentEffectiveAt', to)), left);
+  let missing = 0, left = SALES;
+  const seen = new Set<string>();
+  /** The first rows of a stretch that still fit; false once there are more. */
+  const each = async <T>(range: AsyncIterable<T>, isMissing: (row: T) => Promise<boolean>) => {
+    const { rows, cut } = await readCapped(ctx, range, left);
     left -= rows.length;
-    more ||= cut;
-    for (const order of rows) if (order.status === 'paid' && await notCounted(ctx, order)) bills++;
-    if (cut) break;
+    for (const row of rows) if (await isMissing(row)) missing++;
+    return !cut;
+  };
+  const once = async (id: Id<'appointments'>) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return visitMissing(ctx, id);
+  };
+  for (const { from, to } of spans) {
+    const all = await each(ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', from).lt('paymentEffectiveAt', to)), async order => order.status === 'paid' && await billMissing(ctx, order, seen))
+      && await each(ctx.db.query('appointments').withIndex('by_paidAt', q => q.gte('paidAt', from).lt('paidAt', to)), visit => once(visit._id))
+      && await each(ctx.db.query('sessionUses').withIndex('by_kind_and_createdAt', q => q.eq('kind', 'use').gte('createdAt', from).lt('createdAt', to)), async use => !!use.activeAppointmentId && await once(use.activeAppointmentId));
+    if (!all) return { spans, missing, more: true };
   }
-  return { spans, bills, more };
+  return { spans, missing, more: false };
 }

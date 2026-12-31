@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { AdjustmentFields, useAdjustment } from "./AdjustmentFields";
 import { baht } from "./staff-pay-copy";
@@ -23,6 +24,7 @@ export function AdjustmentForm({ staffId, month, name, onSaved }: {
   const line = useAdjustment();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useUnsavedGuard(line.typed);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

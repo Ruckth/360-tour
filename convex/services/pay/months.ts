@@ -5,12 +5,14 @@ import type { MutationCtx } from '../../_generated/server';
 import { staffMutation, staffQuery } from '../../auth/model';
 import { flags } from '../../lib/env';
 import { seenOnArg } from '../../shared/customerToday';
+import { UNDO_PAID_MS } from '../../shared/staffPay/month';
 import { requirePayOn } from '../private/pay/access';
 import { addPayAdjustment, addPayAdjustments, removePayAdjustment } from '../private/pay/adjustments';
 import { countingGaps } from '../private/pay/counting';
 import { addDayPay, suggestDayPay } from '../private/pay/dayPay';
+import { unpaidMonth } from '../private/pay/mine';
 import { closePayMonth, monthExport, monthReport, openingReport, reopenPayMonth } from '../private/pay/months';
-import { UNDO_PAID_MS, markPayMonthPaid, markPersonPaid as tickPerson, undoPayMonthPaid, undoPersonPaid as untickPerson } from '../private/pay/paid';
+import { markPayMonthPaid, markPersonPaid as tickPerson, undoPayMonthPaid, undoPersonPaid as untickPerson } from '../private/pay/paid';
 
 /**
  * Pay › Month: the owner's monthly report, closing and reopening a month, marking it or one person paid, manual bonuses
@@ -28,7 +30,7 @@ export const report = staffQuery({
   },
 });
 
-/** Which days of a month staff pay didn't count, and how many of its bills that left out. */
+/** Which days of a month staff pay didn't count, and how many paid bills and visits that left out. */
 export const counting = staffQuery({
   capability: 'manageTeam',
   args: { month: v.string() },
@@ -43,6 +45,18 @@ export const dayPay = staffQuery({
     if (!flags.staffPay()) return null;
     // eslint-disable-next-line convex-queries/no-clock -- pay: whether the month has ended; it stays ended
     return suggestDayPay(ctx, { ...args, now: Date.now() });
+  },
+});
+
+/** Before somebody is archived: the month they would stop seeing in My pay, not paid yet, if their sign-in goes too. */
+export const unpaid = staffQuery({
+  capability: 'manageTeam',
+  args: { staffId: v.id('staff') },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { staffId }) => {
+    const staff = flags.staffPay() ? await ctx.db.get(staffId) : null;
+    // eslint-disable-next-line convex-queries/no-clock -- pay: this month and the one before, asked once as someone is archived
+    return staff && unpaidMonth(ctx, staff, Date.now());
   },
 });
 

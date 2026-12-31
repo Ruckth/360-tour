@@ -45,6 +45,17 @@ test("a month's lines say both dates, and which month a correction is from", asy
   expect(await cut(page)).toEqual({ page: 0, amounts: [] });
 });
 
+test("with text at twice its size on a phone, everything stays on the screen", async ({ page }) => {
+  await open(page, "?last=paid");
+  await page.addStyleTag({ content: "html{font-size:200%!important}" });
+  const out = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main *, [role=dialog] *")].filter((one) => one.getClientRects().length > 0 && !one.closest("[role=tablist], [aria-hidden], .sr-only") && one.getBoundingClientRect().right > innerWidth + 1)
+    .map((one) => `${one.tagName} "${(one.textContent ?? "").trim().slice(0, 40)}" to ${Math.round(one.getBoundingClientRect().right)}`));
+  expect(await out()).toEqual([]);
+  await page.getByRole("tab", { name: "December" }).click();
+  await expect(page.getByText("December 2026")).toBeVisible();
+  expect(await out()).toEqual([]);
+});
+
 test("rates are one line that opens", async ({ page }) => {
   await open(page, "?last=paid");
   const exception = page.getByText("Signature lemongrass and warm sea salt ritual");

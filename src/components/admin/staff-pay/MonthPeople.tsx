@@ -1,18 +1,20 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { PAY_REASON_MAX, reasonProblem } from "convex/shared/staffPay/month";
+import { PAY_REASON_MAX, reasonProblem, UNDO_PAID_MS } from "convex/shared/staffPay/month";
 import { SALE_TYPES } from "convex/shared/staffPay/programme";
 import { firstNameOf } from "convex/shared/staffPay/rules";
 import { Circle, CircleCheck, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { adminStaffPayPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Row } from "@/components/ui/layout/row";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SplitBar } from "@/components/ui/split-bar";
 import type { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -59,7 +61,7 @@ export function MonthPeople({ report, notify }: { report: MonthReport; notify: N
   return (
     <section aria-labelledby="pay-by-person" className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="pay-by-person" className="text-sm font-semibold">{adding ? `Bonus or deduction · ${label}` : heading}</h3>
+        <h3 id="pay-by-person" tabIndex={-1} className="text-sm font-semibold outline-none">{adding ? `Bonus or deduction · ${label}` : heading}</h3>
         {state === "open" && !adding && report.people.length > 1 ? (
           <Button size="sm" variant="ghost" onClick={() => setSeveral(true)}>
             <Plus aria-hidden className="size-4" />
@@ -76,7 +78,7 @@ export function MonthPeople({ report, notify }: { report: MonthReport; notify: N
               <span key={part.key} className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: part.color }} />{part.label}</span>
             ))}
           </p>
-          {state === "closed" ? <p className="text-sm text-muted-foreground">Tick each person once their pay is sent, or mark everybody at the end.</p> : null}
+          {state === "closed" ? <p className="text-sm text-muted-foreground">Tick each person when paid.</p> : null}
           <ul aria-label="By person" className={LIST}>
             {report.people.map((person) => (
               <Row
@@ -115,15 +117,19 @@ function PartsBar({ person }: { person: MonthPerson }) {
   return parts.length ? <SplitBar label={`${person.name}, ${baht(person.total)}: ${partsText(parts)}`} parts={parts} /> : null;
 }
 
-/** One person's pay ticked as sent, in a closed month: who and when is kept, and Undo follows in the toast for a minute. */
+/**
+ * One person's pay ticked as sent, in a closed month: who and when is kept, and Undo follows in the toast. While somebody
+ * else still waits, pressing the tick again asks and takes it back; once everybody is paid, only Undo does, for a minute.
+ */
 function PaidTick({ person, report, notify }: { person: MonthPerson; report: MonthReport; notify: Notify }) {
   const markPaid = useMutation(api.services.pay.months.markPersonPaid);
   const undoPaid = useMutation(api.services.pay.months.undoPersonPaid);
+  const confirm = useConfirm();
   const [saving, setSaving] = useState(false);
   const { tell, unreached } = useTellPaid(report);
-  const { month, status: { closedAt } } = report;
+  const { month, status: { closedAt, state } } = report;
   const { staffId, paid } = person, first = firstNameOf(person.name);
-  if (paid) {
+  if (paid && (state === "paid" || paid.at === undefined)) {
     return <span role="img" aria-label={paidText(person, "short")} className="grid size-11 place-items-center text-emerald-700 dark:text-emerald-300"><CircleCheck aria-hidden className="size-5" /></span>;
   }
   if (closedAt === undefined) return null;
@@ -132,16 +138,33 @@ function PaidTick({ person, report, notify }: { person: MonthPerson; report: Mon
     try {
       const { paidAt, monthPaid } = await markPaid({ month, staffId, closedAt: closed, ...(tell ? { tell } : {}) });
       notify([`${first} marked paid.`, tell && !unreached.includes(staffId) ? "They’ll be told." : "", monthPaid ? `That was everybody: ${monthName(month, report.currentMonth)} is paid.` : ""].filter(Boolean).join(" "),
-        { label: "Undo", run: () => undoPaid({ month, staffId, paidAt }) });
+        { label: "Undo", ...(monthPaid ? { lasts: UNDO_PAID_MS } : {}), run: () => undoPaid({ month, staffId, paidAt }) });
+      // The last tick takes the buttons away: the place stays with the list.
+      if (monthPaid) document.getElementById("pay-by-person")?.focus({ preventScroll: true });
     } catch (err) {
       notify(errorText(err, "That didn’t save. Try again."));
     } finally {
       setSaving(false);
     }
   }
+  async function untick(paidAt: number) {
+    if (!await confirm({ title: `Mark ${first} as not paid?`, description: `${paidText(person, "medium")} Only this record changes; no money moves.`, confirmLabel: "Not paid" })) return;
+    setSaving(true);
+    try {
+      await undoPaid({ month, staffId, paidAt });
+      notify(`${first} is not marked paid any more.`);
+    } catch (err) {
+      notify(errorText(err, "That didn’t save. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+  // One button before and after, and never disabled, so the focus stays on it.
   return (
-    <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" disabled={saving} aria-label={`Mark ${first} paid`} onClick={() => void tick(closedAt)}>
-      <Circle aria-hidden className="size-5" />
+    <Button variant="ghost" size="icon" className={cn("size-11", paid ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")} aria-disabled={saving || undefined}
+      aria-label={paid ? `${paidText(person, "short")}. Mark ${first} as not paid` : `Mark ${first} paid`}
+      onClick={() => { if (!saving) void (paid?.at === undefined ? tick(closedAt) : untick(paid.at)); }}>
+      {paid ? <CircleCheck aria-hidden className="size-5" /> : <Circle aria-hidden className="size-5" />}
     </Button>
   );
 }
@@ -182,7 +205,7 @@ function PersonDetail({ person, report, notify }: { person: MonthPerson; report:
         <p className="text-muted-foreground">No commission in {label}.</p>
       )}
       {earlier ? <p className="text-muted-foreground">{earlier}</p> : null}
-      {editable && ended ? <DayPaySuggestion staffId={person.staffId} month={report.month} name={first} onSaved={notify} />
+      {editable && ended ? <DayPaySuggestion staffId={person.staffId} month={report.month} name={first} topUp={person.pendingTopUp} onSaved={notify} />
         : dayPayMissing(person) ? (
           <p className="text-xs text-muted-foreground">
             Pay by the day or hour isn’t in this total.{editable ? ` Once ${label} has ended, what the roster comes to is suggested here.` : ""}
@@ -211,7 +234,7 @@ function PersonDetail({ person, report, notify }: { person: MonthPerson; report:
       {person.paid ? <p className="text-xs text-muted-foreground">{paidText(person, "medium")}</p> : null}
       <div className="flex flex-wrap gap-2">
         {editable && !adding ? (
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1" onClick={() => setAdding(true)}>
             <Plus aria-hidden className="size-4" />
             Add bonus or deduction
           </Button>

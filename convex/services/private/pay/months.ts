@@ -516,7 +516,7 @@ export async function reopenPayMonth(ctx: MutationCtx, args: { month: string; re
   if (before?.status !== 'closed') refuse('MONTH_NOT_CLOSED', `${monthName(month)} isn’t closed.`);
   checkRevision(before, args.expectedRevision);
   const paid = (await closedPeople(ctx, month)).filter(person => person.paidAt !== undefined);
-  if (paid.length) refuse('MONTH_PAID', `${paid[0]!.name}${paid.length > 1 ? ` and ${paid.length - 1} more are` : ' is'} marked paid for ${monthName(month)}, so it can’t be reopened.`);
+  if (paid.length) refuse('MONTH_PAID', `${paid[0]!.name}${paid.length > 1 ? ` and ${paid.length - 1} more are` : ' is'} marked paid for ${monthName(month)}. Take that back first.`);
   const lines = await readCapped(ctx, ctx.db.query('payLines').withIndex('by_month_and_staffId', q => q.eq('month', month)), MONTH_LINE_SCAN);
   if (lines.cut) refuse('MONTH_PARTIAL', `${monthName(month)} has too many pay lines to reopen safely.`);
   for (const line of lines.rows) {
