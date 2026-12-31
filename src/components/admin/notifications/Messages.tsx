@@ -2,6 +2,7 @@ import { api } from "convex/_generated/api";
 import { configProblem, MESSAGE_KINDS, type MessageId, type NotificationConfig } from "convex/shared/notifications/types";
 import { useMutation } from "convex/react";
 import { useState } from "react";
+import { Card } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { GeneralRules } from "./GeneralRules";
@@ -94,8 +95,11 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
       ) : null}
       <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
       <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
-      <WhatsappCard state={state} />
-      <LineCard state={state} />
+      {/* One card of closed rows; a row that needs something is open and first. */}
+      <Card className="flex min-w-0 flex-col gap-px overflow-hidden bg-border p-0">
+        <WhatsappCard state={state} />
+        <LineCard state={state} />
+      </Card>
     </>
   );
 }

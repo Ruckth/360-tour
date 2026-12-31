@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { SetupRow } from "./SetupRow";
 import type { NotificationState } from "./StateCard";
 
 type Setup = FunctionReturnType<typeof api.notifications.lineGuest.state>;
@@ -18,12 +18,11 @@ export function LineCard({ state }: { state: NotificationState }) {
   const owner = useStaffAccess().capabilities.manageTeam;
   const ready = state.apps.find((app) => app.id === "line")?.ready ?? false;
   return (
-    <Card role="region" aria-labelledby="line-card" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-4 sm:p-5 lg:p-6">
-      <h3 id="line-card" className="-mb-3 text-lg font-semibold">LINE</h3>
+    <div role="region" aria-label="LINE" className="min-w-0 bg-card px-4 py-1 has-[[data-need]]:order-first sm:px-5">
       {owner
         ? <InlineErrorBoundary resetKey={String(ready)} message="Couldn't load how LINE is set up."><Owner state={state} /></InlineErrorBoundary>
-        : <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{ready ? "Set up." : "Not set up yet."}</span> Only the owner can set it up.</p>}
-    </Card>
+        : <SetupRow title="LINE" state={ready ? "Set up" : "Not set up yet"}><p className="text-sm text-muted-foreground">Only the owner can set it up.</p></SetupRow>}
+    </div>
   );
 }
 
@@ -39,31 +38,40 @@ function words(setup: Setup, state: NotificationState): [string, string] {
 
 function Owner({ state }: { state: NotificationState }) {
   const setup = useQuery(api.notifications.lineGuest.state, {});
-  if (!setup) return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Loading how LINE is set up…</p>;
-  const [title, next] = words(setup, state);
+  // Few or no free messages left, or LINE did not answer: the row opens so it is not missed.
+  const [short, setShort] = useState(false);
+  const found = setup ? words(setup, state) : null;
   return (
-    <>
-      <p className="text-sm text-muted-foreground" data-testid="line-state"><span className="font-medium text-foreground">{title}</span> {next}</p>
-      {setup.ready ? (
+    <SetupRow title="LINE" need={setup?.missing === "line_id" || short} state={found ? found[0].replace(/\.$/, "") : "Loading…"}>
+      {!setup || !found ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Loading how LINE is set up…</p> : (
         <>
-          <Left />
-          <p className="text-sm">Guests tap “Get updates on LINE” after booking and send the code. Those who booked in our LINE chat need do nothing.</p>
+          <p className="text-sm text-muted-foreground" data-testid="line-state"><span className="sr-only">{found[0]} </span>{found[1]}</p>
+          {setup.ready ? (
+            <>
+              <Left onShort={setShort} />
+              <p className="text-sm">Guests tap “Get updates on LINE” after booking and send the code. Those who booked in our LINE chat need do nothing.</p>
+            </>
+          ) : null}
         </>
-      ) : null}
-    </>
+      )}
+    </SetupRow>
   );
 }
 
 /** Asked of LINE once, when the card opens. */
-function Left() {
+function Left({ onShort }: { onShort: (short: boolean) => void }) {
   const ask = useAction(api.notifications.lineGuest.quota);
   const [quota, setQuota] = useState<Quota | null>(null);
   useEffect(() => {
     let gone = false;
-    const show = (found: Quota) => { if (!gone) setQuota(found); };
+    const show = (found: Quota) => {
+      if (gone) return;
+      setQuota(found);
+      onShort(found.state === "unknown" || (found.state === "limited" && found.left !== null && found.limit !== null && found.left < found.limit * LINE_PUSH_QUOTA_LOW_THRESHOLD));
+    };
     ask({}).then(show, () => show({ state: "unknown", left: null, limit: null }));
     return () => { gone = true; };
-  }, [ask]);
+  }, [ask, onShort]);
   if (!quota) return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Counting this month’s free messages…</p>;
   const { left, limit } = quota;
   if (quota.state !== "limited" || left === null || limit === null) {

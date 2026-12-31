@@ -1,3 +1,4 @@
+import { SetupRow } from "@/components/admin/notifications/SetupRow";
 import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
@@ -428,6 +429,15 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     },
   ];
 
+  const noDefault = !savedValues.ownerNotificationEmail?.trim() && settings.defaultOwnerNotificationConfigured === false;
+  const senderRows = section !== "email" ? [] : [
+    { title: "Sender identity", names: ["fromName", "footer"], need: Boolean(errorFor("fromName") || errorFor("footer")), state: values.fromName?.trim() || "Same as business name" },
+    {
+      title: "Alerts to you", names: ["ownerNotificationEmail"], need: noDefault || Boolean(errorFor("ownerNotificationEmail")),
+      state: values.ownerNotificationEmail?.trim() ? (readOnly ? "Sent to your address" : values.ownerNotificationEmail.trim()) : noDefault ? "Off: no address" : "Sent to the default address",
+    },
+  ];
+
   return (
     <Panel title={config.title} description={config.description} grouped>
       <form onSubmit={submit} noValidate className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5", showSaveBar && "pb-20")}>
@@ -493,14 +503,16 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             </Card>
           )) : section === "email" ? (
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
-              <section className="grid gap-3" aria-label="Sender identity">
-                <h3 className="text-[15px] font-semibold">Sender identity</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "fromName" || field.name === "footer").map(renderField)}</div>
-              </section>
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Alerts to you">
-                <h3 className="text-[15px] font-semibold">Alerts to you</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
-              </section>
+              {/* Closed rows that say where they stand; one that needs something is open and first. */}
+              <div className="flex min-w-0 flex-col divide-y divide-border">
+                {senderRows.map((row) => (
+                  <section key={row.title} aria-label={row.title} className={cn("min-w-0", row.need && "order-first")}>
+                    <SetupRow title={row.title} state={row.state} need={row.need} unsaved={row.names.some((name) => values[name] !== savedValues[name])}>
+                      <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => row.names.includes(field.name)).map(renderField)}</div>
+                    </SetupRow>
+                  </section>
+                ))}
+              </div>
               <EmailPreview
                 sender={values.fromName.trim() || settings.businessName}
                 footer={values.footer}
