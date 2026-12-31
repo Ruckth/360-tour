@@ -295,8 +295,8 @@ export async function readDays(ctx: ReadCtx, staff: Doc<'staff'>[], days: readon
 			massages: availability[i].starts.filter(start => start >= dayStart && start < dayEnd).length,
 			free: free[i].filter(([a, b]) => b > dayStart && a < dayEnd),
 		}));
-		const rostered = availability.some(person => person.days.find(day => day.date === date)?.plan.shifts.length);
-		return { date, starts, therapists, rostered: Boolean(rostered), inUse, held };
+		const plans = availability.map(person => person.days.find(day => day.date === date)?.plan);
+		return { date, starts, therapists, plans, rostered: plans.some(plan => plan?.shifts.length), inUse, held };
 	});
 }
 

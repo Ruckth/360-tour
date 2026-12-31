@@ -5,11 +5,13 @@ import { blockMinutes, canCorrectAppointmentTime } from '../../shared/appointmen
 import { bedsClosed, bedsShort, usesBed, type BedRule, type BedsShort } from '../../shared/beds';
 import { MAX_TOGETHER, openRanges, startsIn, teamAt, type Choosing, type OpenRange, type Person, type Therapist } from '../../shared/places';
 import { refuse } from '../../shared/refuse';
-import { blocksTime, localDayRange, type Range } from '../../shared/schedule';
+import { blocksTime, localDateTimeUtc, localDayRange, type Range } from '../../shared/schedule';
 import { appointmentAddOnsMinutes } from '../../shared/serviceAddOns';
+import type { DayPlan } from '../../shared/serviceScheduleTypes';
 import { resortLocalParts } from '../../shared/time';
 import { appointmentAddOns } from './addOns';
 import { bedsFor } from './beds';
+import { activeStaff, assertBreakMinutes, MAX_BREAKS } from './rosterCells';
 import { findServiceOption } from './serviceCatalog';
 import { choosingFor, readDays } from './serviceSlots';
 
@@ -24,22 +26,39 @@ type StaffId = Id<'staff'>;
 
 const MINUTE = 60_000;
 
-/** Somebody to book, or a booking to move with its own length. `staffId`: the therapist asked for; anybody who does it otherwise. */
+/** Somebody to book, a booking to move with its own length, or a break by itself. `staffId`: the therapist asked for; anybody who does it otherwise. */
 export const placePersonValidator = v.union(
+	v.object({ breakMin: v.number(), staffId: v.optional(v.id('staff')) }),
 	v.object({ serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: v.optional(v.array(v.id('serviceAddOns'))), staffId: v.optional(v.id('staff')) }),
 	v.object({ appointmentId: v.id('appointments'), staffId: v.optional(v.id('staff')) }),
 );
 export type PlacePerson = Infer<typeof placePersonValidator>;
 
-/** The people as the rules see them, who can take them, and the bookings that are moved. */
-export type PlaceAsk = { people: Person<StaffId>[]; bed: boolean[]; staff: Doc<'staff'>[]; moving: Doc<'appointments'>[]; beds: BedRule | null; choosing: Choosing };
+/** The people as the rules see them, who can take them, and the bookings that are moved. `rest`: it is a break. */
+export type PlaceAsk = { people: Person<StaffId>[]; bed: boolean[]; staff: Doc<'staff'>[]; moving: Doc<'appointments'>[]; beds: BedRule | null; choosing: Choosing; rest?: true };
+
+/** Everybody can have a break, and it needs no bed. */
+async function breakAsk(ctx: ReadCtx, minutes: number, wish?: StaffId): Promise<PlaceAsk> {
+	assertBreakMinutes(minutes);
+	const staff = (await activeStaff(ctx)).filter(one => !wish || one._id === wish);
+	return { people: [{ occupyMs: minutes * MINUTE, can: staff.map(one => one._id) }], bed: [false], staff, moving: [], beds: null, choosing: await choosingFor(ctx), rest: true };
+}
+
+/** What is free for a break, by the rules it is saved with (`normalizePlan`): inside one shift, and one more than the day has. */
+function freeForBreak(date: string, plan: DayPlan | undefined, free: readonly Range[]): Range[] {
+	if (!plan || plan.breaks.length >= MAX_BREAKS) return [];
+	const shifts = plan.shifts.map((shift): Range => [localDateTimeUtc(date, shift.start), localDateTimeUtc(date, shift.end)]);
+	return shifts.flatMap(([start, end]) => free.map(([from, to]): Range => [Math.max(from, start), Math.min(to, end)])).filter(([from, to]) => from < to).sort((a, b) => a[0] - b[0]);
+}
 
 /** Why one of these people fits nowhere at all (`person`: which one), or what to look for. */
 export async function placeAsk(ctx: ReadCtx, wanted: readonly PlacePerson[]): Promise<PlaceAsk | { person: number; problem: string }> {
 	if (!wanted.length || wanted.length > MAX_TOGETHER) refuse('refused', `Choose 1 to ${MAX_TOGETHER} people`);
+	if (wanted.some(one => 'breakMin' in one) && wanted.length > 1) refuse('refused', 'A break is added by itself');
 	const moving: Doc<'appointments'>[] = [];
 	const found: { occupyMs: number; service: Doc<'services'> | null; ids: StaffId[] }[] = [];
 	for (const [person, one] of wanted.entries()) {
+		if ('breakMin' in one) return await breakAsk(ctx, one.breakMin, one.staffId);
 		if ('appointmentId' in one) {
 			const appointment = await ctx.db.get(one.appointmentId);
 			if (!appointment || !blocksTime(appointment) || !canCorrectAppointmentTime(appointment, Date.now())) return { person, problem: 'This appointment cannot be rescheduled' };
@@ -91,10 +110,11 @@ export type PlaceDay = {
 };
 
 /** Each day's open places from `since` on: every start all of them can be saved at. */
-export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing }: PlaceAsk, days: readonly Range[], since: number): Promise<PlaceDay[]> {
+export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing, rest }: PlaceAsk, days: readonly Range[], since: number): Promise<PlaceDay[]> {
 	const occupyMs = Math.max(...people.map(person => person.occupyMs));
 	const read = await readDays(ctx, staff, days, { occupyMs, moving, around: choosing.shortestMs, everybody: beds !== null });
-	return read.map(({ date, starts, therapists, rostered, inUse, held }) => {
+	return read.map(({ date, starts, therapists: all, plans, rostered, inUse, held }) => {
+		const therapists = rest ? all.map((one, i) => ({ ...one, free: freeForBreak(date, plans[i], one.free) })) : all;
 		const later = starts.filter(start => start >= since);
 		const wanted = (start: number) => people.filter((_, i) => bed[i]).map((person): Range => [start, start + person.occupyMs]);
 		const missing = new Map(!beds ? [] : later.flatMap(start => {
