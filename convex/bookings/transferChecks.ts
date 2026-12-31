@@ -85,6 +85,7 @@ export const stayPayOptions = publicQuery({
     const booking = guestBooking(await ctx.db.get(args.bookingId), args.accessToken);
     const latest = await latestGuestCheck(ctx, booking);
     const setup = await transferSetup(ctx);
+    // eslint-disable-next-line convex-queries/no-clock -- payment: which ways to pay are open ends with the hold
     const now = Date.now();
     const reason = 'blocker' in setup ? setup.blocker : stayTransferBlocker(booking, now);
     const qr = await promptPayBlocker(ctx, booking, now);

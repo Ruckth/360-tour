@@ -3,6 +3,7 @@ import formControls from "./scripts/eslint-form-controls.mjs";
 import architecture from "./scripts/eslint-architecture.mjs";
 import navigation from "./scripts/eslint-navigation.mjs";
 import convexReact from "./scripts/eslint-convex-react.mjs";
+import convexQueries from "./scripts/eslint-convex-queries.mjs";
 import layout, { blockingRules as layoutRules } from "./scripts/eslint-layout.mjs";
 
 const config = [
@@ -54,6 +55,15 @@ const config = [
     ignores: ["convex/**/*.test.ts", "convex/testing/**", "convex/_generated/**", "convex/maintenance/**"],
     plugins: { architecture },
     rules: { "architecture/no-plain-convex-error": "error" },
+  },
+  {
+    // Clock reads in queries (scripts/eslint-convex-queries.mjs). An exception is one `eslint-disable-next-line` with
+    // its reason; it has to go when its read is gone.
+    files: ["convex/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["convex/**/*.test.*", "convex/testing/**"],
+    linterOptions: { reportUnusedDisableDirectives: "error" },
+    plugins: { "convex-queries": convexQueries },
+    rules: { "convex-queries/no-clock": "error" },
   },
   {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],

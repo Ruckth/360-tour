@@ -66,6 +66,7 @@ export const current = marketingQuery({
   permission: 'sales',
   args: {},
   handler: async ctx => {
+    // eslint-disable-next-line convex-queries/no-clock -- money: the commission rules in force now, and those that start later
     const now = Date.now();
     const full = canReadMarketingPersonalData(ctx.marketing);
     const [inForce, newest, scheduled] = await Promise.all([
@@ -102,6 +103,7 @@ export const history = marketingQuery({
   permission: 'sales',
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
+    // eslint-disable-next-line convex-queries/no-clock -- history: which version is in force as of when it was opened
     const now = Date.now();
     const full = canReadMarketingPersonalData(ctx.marketing);
     const page = await ctx.db.query('affiliateProgramVersions').withIndex('by_version').order('desc').paginate(args.paginationOpts);

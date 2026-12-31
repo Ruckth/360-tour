@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import { adminMutation, adminQuery, canAccessResortDesk, requireListed } from '../../auth/model';
 import { readOnce } from '../../lib/readBudget';
+import { seenOnArg } from '../../shared/customerToday';
 import { stayDates } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { guestDates, isReservation, onlyTonight, siteLink } from '../../shared/siteStays';
@@ -16,14 +17,14 @@ const TODAY_ROWS = 50;
 /** A calendar not read for this long is on Today: until it is, that site's new bookings are not known here. */
 const SILENT_MS = 24 * 60 * 60_000;
 
-const stayShown = (stay: SiteStay) => ({
-	id: stay._id, site: stay.site, ...guestDates(stay, resortTodayIso()),
+const stayShown = (stay: SiteStay, day: string) => ({
+	id: stay._id, site: stay.site, ...guestDates(stay, day),
 	...(stay.guestName ? { guestName: stay.guestName } : {}), ...(stay.title ? { title: stay.title } : {}),
 	...(siteLink(stay.site, stay.link) ? { link: siteLink(stay.site, stay.link) } : {}),
 });
 
-function sideShown(side: Taken) {
-	const range = { key: pairKey(side), ...(side.kind === 'site' ? guestDates(side.stay, resortTodayIso()) : { start: side.start, end: side.end }) };
+function sideShown(side: Taken, day: string) {
+	const range = { key: pairKey(side), ...(side.kind === 'site' ? guestDates(side.stay, day) : { start: side.start, end: side.end }) };
 	if (side.kind === 'booking') return { kind: side.kind, bookingId: side.booking._id, name: side.booking.guestName, pending: side.booking.status === 'pending', ...range };
 	if (side.kind === 'block') return { kind: side.kind, name: side.block.reason, ...range };
 	return { kind: side.kind, stayId: side.stay._id, site: side.stay.site, name: side.stay.guestName, ...range };
@@ -35,10 +36,12 @@ function sideShown(side: Taken) {
  */
 export const today = adminQuery({
 	right: 'bookings',
-	args: {},
+	args: seenOnArg,
 	handler: async (ctx) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return { clashes: [], left: [], silent: [], news: [] };
-		const day = resortTodayIso(), now = Date.now();
+		// eslint-disable-next-line convex-queries/no-clock -- what still counts today; Today asks again each day (seenOn), and every read of a calendar changes the rows
+		const now = Date.now();
+		const day = resortTodayIso(now);
 		const villa = readOnce(async (id: Id<'properties'>) => (await ctx.db.get(id))?.name ?? 'Villa');
 		const flagged = await ctx.db.query('icalStays').withIndex('by_clash_and_end', q => q.eq('clash', true).gt('end', day)).take(TODAY_ROWS);
 		const clashes = [], pairs = new Set<string>();
@@ -48,12 +51,12 @@ export const today = adminQuery({
 				.filter(other => other.kind !== 'site' || !pairs.has(`${other.stay._id} ${stay._id}`));
 			if (!others.length) continue;
 			for (const other of others) if (other.kind === 'site') pairs.add(`${stay._id} ${other.stay._id}`);
-			clashes.push({ ...stayShown(stay), villa: await villa(stay.propertyId), others: others.slice(0, 5).map(sideShown) });
+			clashes.push({ ...stayShown(stay, day), villa: await villa(stay.propertyId), others: others.slice(0, 5).map(other => sideShown(other, day)) });
 		}
 		const gone = await ctx.db.query('icalStays').withIndex('by_left_and_end', q => q.eq('left', true).gt('end', day)).take(TODAY_ROWS);
 		const removed = readOnce(async (id: Id<'icalSources'>) => Boolean((await ctx.db.get(id))?.removedAt));
 		const left = await Promise.all(gone.map(async stay => ({
-			...stayShown(stay), sourceId: stay.sourceId, propertyId: stay.propertyId, villa: await villa(stay.propertyId),
+			...stayShown(stay, day), sourceId: stay.sourceId, propertyId: stay.propertyId, villa: await villa(stay.propertyId),
 			/** What stays closed until staff say more: every night for now, for good, or only tonight. */
 			keeps: await removed(stay.sourceId) ? 'all' as const : onlyTonight(stay.site, stay, day, now) ? 'tonight' as const : 'waits' as const
 		})));
@@ -62,7 +65,7 @@ export const today = adminQuery({
 			.map(async source => ({ id: source._id, site: source.platform, propertyId: source.propertyId, villa: await villa(source.propertyId), since: source.lastSyncedAt ?? null })));
 		const news = await Promise.all((await ctx.db.query('icalStays').withIndex('by_newsAt', q => q.gt('newsAt', now - NEWS_MS)).order('desc').take(TODAY_ROWS))
 			.filter(stay => stay.end > day)
-			.map(async stay => ({ ...stayShown(stay), villa: await villa(stay.propertyId), what: stay.news ?? 'new', ...(stay.was ? { was: stay.was } : {}) })));
+			.map(async stay => ({ ...stayShown(stay, day), villa: await villa(stay.propertyId), what: stay.news ?? 'new', ...(stay.was ? { was: stay.was } : {}) })));
 		return { clashes, left, silent, news };
 	}
 });
@@ -74,7 +77,9 @@ export const get = adminQuery({
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) return null;
 		const stay = await ctx.db.get(args.stayId);
-		return stay && !stay.goneAt ? { ...stayShown(stay), left: stay.left ?? false, opened: stay.open ?? false, /** Its site may list it as one range with its neighbours. */ joins: !stay.left && !isReservation(stay) } : null;
+		// eslint-disable-next-line convex-queries/no-clock -- the nights left of a stay whose other nights are ours, as of when the sheet was opened
+		const day = resortTodayIso();
+		return stay && !stay.goneAt ? { ...stayShown(stay, day), left: stay.left ?? false, opened: stay.open ?? false, /** Its site may list it as one range with its neighbours. */ joins: !stay.left && !isReservation(stay) } : null;
 	}
 });
 

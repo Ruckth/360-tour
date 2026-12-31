@@ -49,7 +49,7 @@ function askToday(ask: AskEarly, { access, branchId }: Who, idle: boolean) {
   const today = resortTodayIso(), start = resortMidnight(today), { capabilities } = access;
   if (canOpenResortDesk(access, "bookings")) {
     ask(api.bookings.admin.listForAdmin, todayBookingArgs(today));
-    ask(api.bookings.calendar.siteStays.today, {});
+    ask(api.bookings.calendar.siteStays.today, { seenOn: today });
     ask(api.notifications.admin.problems, {});
     ask(api.bookings.guestEmailDelivery.failed, {});
     ask(api.bookings.payments.stripe.hostedPaymentIssues, {});

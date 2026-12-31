@@ -67,6 +67,7 @@ export const upcoming = adminQuery({
 	handler: async (ctx, { about, paginationOpts, draft }) => {
 		const none = { page: [], isDone: true, continueCursor: '' };
 		if (!await canAccessResortDesk(ctx, 'bookings') || draft && configProblem(draft)) return none;
+		// eslint-disable-next-line convex-queries/no-clock -- delivery: what goes out in the next 7 days; asked again each day through `seenOn`
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), saved = await readConfig(ctx, row, site);
 		// The draft as it would be saved now: a time that changes counts from this moment.
 		let fresh = 0;
@@ -107,6 +108,7 @@ export const forSubject = adminQuery({
 			const appointmentId = ctx.db.normalizeId('appointments', subjectId);
 			const appointment = appointmentId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(appointmentId) : null;
 			if (!appointment) return null;
+			// eslint-disable-next-line convex-queries/no-clock -- delivery: what is still to go out for this visit
 			const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site);
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
@@ -119,6 +121,7 @@ export const forSubject = adminQuery({
 		const bookingId = ctx.db.normalizeId('bookings', subjectId);
 		const stay = bookingId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(bookingId) : null;
 		if (!stay) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- delivery: what is still to go out for this stay
 		const now = Date.now(), site = await getEffectiveSettings(ctx), row = await settingsRow(ctx), config = await readConfig(ctx, row, site), policy = guestPolicyFrom(site);
 		const coming = !row?.on || stay.status !== 'confirmed' ? [] : await safely('notification_stay_failed', stay._id, async () => (await Promise.all((['arrival', 'departure'] as const).map(async (about) =>
 			await comingRows(ctx, about, stay, { config, policy, since: row.since, booked: await recentlyBooked(ctx, about, now, stay._id) }, Infinity)))).flat());
@@ -181,6 +184,7 @@ export const problems = adminQuery({
 		const more = { failed: false, unsure: false, stuck: false, held: false };
 		if (!await canAccessResortDesk(ctx, 'bookings')) return { failed: [], unsure: [], stuck: [], held: [], more, paused: false };
 		const reach = reachReader(ctx, ctx.operationsAccess), row = await settingsRow(ctx), jobs = ctx.db.query('notificationJobs');
+		// eslint-disable-next-line convex-queries/no-clock -- delivery: messages that should have gone out by now
 		const now = Date.now();
 		/** The first `LISTED` there is still something to show for, among at most `most` of those found. */
 		const list = async (kind: keyof typeof more, found: Job[], most = LISTED, shown: (job: Job) => boolean = () => true) => {

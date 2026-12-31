@@ -67,6 +67,7 @@ export const team = staffQuery({
   args: { includeArchived: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     if (!flags.staffPay()) return [];
+    // eslint-disable-next-line convex-queries/no-clock -- pay: each person's plan in force today, and the next one
     const now = Date.now();
     const today = resortTodayIso(now);
     const { programme } = await payProgrammeAt(ctx, now);
@@ -94,6 +95,7 @@ export const forStaff = staffQuery({
     if (!flags.staffPay()) return null;
     const person = await ctx.db.get(staffId);
     if (!person) return null;
+    // eslint-disable-next-line convex-queries/no-clock -- pay: the plan in force today, and the next one
     const now = Date.now();
     const today = resortTodayIso(now);
     const { programme } = await payProgrammeAt(ctx, now);

@@ -370,6 +370,7 @@ export const programmeSummary = marketingQuery({
 		const status = { on: settings.invites.on, who: settings.invites.who, tier: settings.invites.tier };
 		const empty = { opened: 0, booked: 0, newGuests: 0, creditGiven: 0, blocked: { total: 0, own_invite: 0, not_new_guest: 0, invite_used: 0 }, top: [], partial: false };
 		if (!invitesLive()) return { enabled: false, status, ...empty };
+		// eslint-disable-next-line convex-queries/no-clock -- report for a period that ends when it was opened
 		const now = Date.now();
 		const from = now - PERIOD_DAYS[args.period] * 86_400_000;
 		const fullName = canReadMarketingPersonalData(ctx.marketing);

@@ -50,6 +50,7 @@ export const failed = staffQuery({
 		tries: v.array(v.object({ app: appId, code: v.union(v.string(), v.null()) })),
 	})),
 	handler: async (ctx) => {
+		// eslint-disable-next-line convex-queries/no-clock -- delivery: messages that failed in the last days, as of when it was opened
 		const since = Date.now() - FAILED_MS;
 		const jobs = (await Promise.all((['failed', 'unsure'] as const).map((state) => ctx.db.query('notificationJobs')
 			.withIndex('by_audience_and_state', (q) => q.eq('audience', 'staff').eq('state', state).gt('createdAt', since)).order('desc').take(FAILED_ROWS))))

@@ -135,6 +135,7 @@ export const listAssignedFulfillment = authenticatedQuery({
 		const assigned = await assignedStaff(ctx, ctx.identity);
 		if (!assigned) return null;
 		const { staff, reach } = assigned;
+		// eslint-disable-next-line convex-queries/no-clock -- which visits are still to do; asked again each day through `seenOn`
 		const today = Date.now() - 86_400_000;
 		const rows = await Promise.all(assignedStatuses.map(status => ctx.db.query('appointments')
 			.withIndex('by_staffId_and_status_and_start', q => {

@@ -61,6 +61,7 @@ export const countUpcomingAppointments = adminQuery({
 export const firstUpcomingAppointment = adminQuery({
 	args: { staffId: v.id('staff') },
 	handler: async (ctx, { staffId }) => {
+		// eslint-disable-next-line convex-queries/no-clock -- decides whether this person can be archived: visits still to come
 		const now = Date.now();
 		const rows = ctx.db.query('appointments').withIndex('by_staff_start', (q) => q.eq('staffId', staffId).gte('start', now - APPOINTMENT_LOOKBACK));
 		for await (const appointment of boundedIntegrityRows(rows)) {
@@ -86,6 +87,7 @@ export const searchAppointments = adminQuery({
 	handler: async (ctx, args) => {
 		const text = args.query.trim();
 		if (text.length < 2 || text.length > 100) return { results: [], windowDays: SEARCH_WINDOW_DAYS, sampled: false, continueCursor: null };
+		// eslint-disable-next-line convex-queries/no-clock -- search around today, as of when it was typed
 		const now = Date.now();
 		const found = new Map<string, Doc<'appointments'>>();
 		if (args.cursor == null) {
@@ -174,6 +176,7 @@ export const upcomingOptionUsage = adminQuery({
 	args: { serviceId: v.id('services') },
 	returns: v.array(v.object({ durationMin: v.number(), count: v.number() })),
 	handler: async (ctx, { serviceId }) => {
+		// eslint-disable-next-line convex-queries/no-clock -- booked visits still to come, before an option is taken away
 		const now = Date.now();
 		const rows = ctx.db.query('appointments').withIndex('by_service_start', q => q.eq('serviceId', serviceId).gt('start', now));
 		const counts = new Map<number, number>();
@@ -305,7 +308,9 @@ export const unclosedVisits = adminQuery({
 	args: { today: v.string(), list: v.optional(v.boolean()) },
 	handler: async (ctx, { today, list }) => {
 		assertValidIsoDate(today, 'Day');
-		const start = resortMidnight(today), now = Date.now(), from = start - UNCLOSED_DAYS * DAY;
+		const start = resortMidnight(today), from = start - UNCLOSED_DAYS * DAY;
+		// eslint-disable-next-line convex-queries/no-clock -- only for today's visits of a stay that has left; the day comes from the page, and tomorrow they are all in the list
+		const now = Date.now();
 		const read = (status: (typeof STILL_OPEN)[number], after: number, before: number) => ctx.db.query('appointments')
 			.withIndex('by_status_and_end', q => q.eq('status', status).gte('end', after).lt('end', before)).take(UNCLOSED_LIMIT + 1);
 		const [earlier, todays] = await Promise.all([
@@ -376,12 +381,14 @@ export const findOpenSlots = adminQuery({
 		const occupyMs = blockMinutes(option.durationMin + addOnsMin, service.bufferMin) * MINUTE;
 		const beds = await bedsFor(ctx, service);
 		const staffId = args.staffId;
+		// eslint-disable-next-line convex-queries/no-clock -- availability: past times follow other rules than future ones
 		if (staffId && args.date <= resortLocalParts(Date.now()).date) {
 			const person = await ctx.db.get(staffId);
 			if (!person) return [];
 			const canBookFuture = person.status === 'active' && service.status === 'active' && service.staffIds.includes(staffId);
 			const slots = await adminStarts(ctx, [person], args.date, { occupyMs, beds });
 			return slots
+				// eslint-disable-next-line convex-queries/no-clock -- availability: only a time that is already over may go to someone who can't be booked any more
 				.filter(slot => canBookFuture || slot.start + occupyMs <= Date.now())
 				.map(slot => ({ ...slot, autoStaffId: staffId }));
 		}
@@ -403,6 +410,7 @@ const NEXT_SLOT_DAYS = 14;
 export const findNextOpenSlot = adminQuery({
 	args: { serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: addOnIdsArg, afterDate: v.string(), staffId: v.optional(v.id('staff')), appointmentId: v.optional(v.id('appointments')) },
 	handler: async (ctx, args) => {
+		// eslint-disable-next-line convex-queries/no-clock -- availability: never offers a day that is over
 		const today = resortLocalParts(Date.now()).date;
 		const first = addDays(args.afterDate < today ? today : args.afterDate, args.afterDate < today ? 0 : 1);
 		const through = addDays(first, NEXT_SLOT_DAYS - 1);
@@ -506,7 +514,9 @@ export const previewAppointmentTime = adminQuery({
 			occupied = blockMinutes(option.durationMin + appointmentAddOnsMinutes(addOns), service.bufferMin) * MINUTE;
 			baseOccupied = blockMinutes(option.durationMin, service.bufferMin) * MINUTE;
 		}
-		if (args.start + occupied > Date.now()) {
+		// eslint-disable-next-line convex-queries/no-clock -- availability: a time that is over follows other rules than one still to come
+		const now = Date.now();
+		if (args.start + occupied > now) {
 			let problem: string | null = null;
 			let fix: StartFix | null = null;
 			let shiftDay: string | undefined;
@@ -518,7 +528,7 @@ export const previewAppointmentTime = adminQuery({
 				// Ways out only for a new booking someone can take: never for an archived service or staff
 				// member, nor a time that has already started.
 				const bookable = person.status === 'active' && service.status === 'active' && service.staffIds.includes(person._id);
-				if (!appointment && bookable && args.start >= Date.now()) {
+				if (!appointment && bookable && args.start >= now) {
 					const clash = await startClash(ctx, service, person, args.start, occupied, baseOccupied);
 					problem = clash.problem ?? problem;
 					fix = clash.fix;
@@ -530,7 +540,7 @@ export const previewAppointmentTime = adminQuery({
 			}
 			if (!problem && (!appointment || blocksTime(appointment))) {
 				problem = await bedProblem(ctx, { beds: await bedsFor(ctx, service), wanted: [[args.start, args.start + occupied]], moving: appointment ? [appointment] : [] });
-				if (problem && !appointment && args.start >= Date.now()) ({ fix } = await startClash(ctx, service, person, args.start, occupied, baseOccupied));
+				if (problem && !appointment && args.start >= now) ({ fix } = await startClash(ctx, service, person, args.start, occupied, baseOccupied));
 			}
 			// `fix` only when a new booking's therapist isn't free: the ways out the dialog offers.
 			return { warnings: [], needsReason: false, problem, ...(fix ? { fix } : {}), ...(shiftDay ? { shiftDay } : {}) };
@@ -628,6 +638,7 @@ export const listTimeOffPage = adminQuery({
 			const staff = q.eq('staffId', args.staffId);
 			return args.from !== undefined ? (args.to !== undefined ? staff.gte('start', args.from).lt('start', args.to) : staff.gte('start', args.from)) : args.to !== undefined ? staff.lt('start', args.to) : staff;
 		}).order('desc').paginate(args.paginationOpts);
+		// eslint-disable-next-line convex-queries/no-clock -- past or coming time off, as of when the list was opened
 		const now = Date.now();
 		return { ...result, page: result.page.filter(row => args.range === 'all' || (args.range === 'past' ? row.end <= now : row.end > now)) };
 	}
@@ -644,6 +655,7 @@ export const rescheduleOptions = adminQuery({
 	handler: async (ctx, args) => {
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const service = await ctx.db.get(appointment.serviceId);
+		// eslint-disable-next-line convex-queries/no-clock -- availability: a time that is over follows other rules than one still to come
 		const now = Date.now();
 		const today = resortLocalParts(now).date;
 		const past = args.date < today || (args.date === today && args.past === true);

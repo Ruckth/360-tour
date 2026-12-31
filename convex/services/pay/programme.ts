@@ -60,6 +60,7 @@ export const current = staffQuery({
   args: {},
   handler: async ctx => {
     if (!flags.staffPay()) return { enabled: false as const };
+    // eslint-disable-next-line convex-queries/no-clock -- pay: the rules in force now, and those that start later
     const now = Date.now();
     const [inForce, newest, scheduled] = await Promise.all([
       payProgrammeAt(ctx, now),
@@ -140,6 +141,7 @@ export const history = staffQuery({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     if (!flags.staffPay()) return { page: [], isDone: true, continueCursor: '' };
+    // eslint-disable-next-line convex-queries/no-clock -- history: which version is in force as of when it was opened
     const now = Date.now();
     const page = await ctx.db.query('payProgrammeVersions').withIndex('by_version').order('desc').paginate(args.paginationOpts);
     return {

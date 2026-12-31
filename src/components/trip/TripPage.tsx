@@ -13,6 +13,7 @@ import { localizeHref } from "@/i18n/routing";
 import { useResortContact } from "@/components/global/ResortContact";
 import { formatDate } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
+import { stageAt, useMinute } from "./trip-stage";
 import { TripAddOns } from "./TripAddOns";
 import { TripHelp } from "./TripHelp";
 import { TripReceipts } from "./TripReceipts";
@@ -51,9 +52,11 @@ function TripHeading({ title, copy }: { title: string; copy: string }) {
   );
 }
 
-function TripOverview({ view, token }: { view: TripStay; token: string }) {
+function TripOverview({ view: answer, token }: { view: TripStay; token: string }) {
   const t = useTranslations("Trip");
-  const days = Math.max(0, nightsBetween(resortTodayIso(), view.checkIn));
+  const now = useMinute();
+  const view = { ...answer, stage: stageAt(answer, now) };
+  const days = Math.max(0, nightsBetween(resortTodayIso(now), view.checkIn));
   const title = view.stage === "before" ? t("stageBefore", { days })
     : view.stage === "during" ? t("stageDuring")
       : view.stage === "after" ? t("stageAfter")

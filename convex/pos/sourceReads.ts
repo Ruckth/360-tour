@@ -156,6 +156,7 @@ export const listStayReferences = staffQuery({
 
 		const { phones, emails, text } = contacts;
 		const emptySearch = text.length < 2 && !pinnedIds.size && !phones.size && !emails.size;
+		// eslint-disable-next-line convex-queries/no-clock -- which stays are in the house or still to come; asked again each day through `seenOn`
 		const today = resortTodayIso();
 		const searches: Array<Promise<Array<Doc<'bookings'>>>> = [];
 		for (const digits of phones) {

@@ -29,7 +29,9 @@ export const rules = customerQuery({
   returns: rulesResult,
   handler: async (ctx, args) => {
     const { customerIds } = await requireCustomerSubject(ctx, 'treat', args.customerId);
-    const [hold, gentle] = await Promise.all([ruleRuns(ctx, customerIds, 'hold', [resortTodayIso()]), ruleRuns(ctx, customerIds, 'gentle', [resortTodayIso()])]);
+    // eslint-disable-next-line convex-queries/no-clock -- the server's day decides which rules run; the visit page asks again each day through `seenOn`
+    const today = resortTodayIso();
+    const [hold, gentle] = await Promise.all([ruleRuns(ctx, customerIds, 'hold', [today]), ruleRuns(ctx, customerIds, 'gentle', [today])]);
     return { hold, gentle };
   },
 });
@@ -44,6 +46,7 @@ export const list = customerQuery({
   handler: async (ctx, args): Promise<Infer<typeof listResult>> => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'care', args.customerId);
     const [{ warnings: open, more }, words] = await Promise.all([openWarnings(ctx, customerIds), warningWords(ctx, actor, customerIds)]);
+    // eslint-disable-next-line convex-queries/no-clock -- the server's day decides which are in effect; the visit page asks again each day through `seenOn`
     const warnings = args.today ? warningsInEffect(open, resortTodayIso()) : open;
     const name = staffNames(ctx);
     const close = canCustomer(actor, 'note'), doctor = canCustomer(actor, 'healthAdd');

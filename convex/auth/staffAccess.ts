@@ -123,6 +123,7 @@ export const listPeople = staffQuery({
   const staffByEmail = new Map(staff.map(grant => [grant.email, grant]));
   const marketingByEmail = new Map(marketing.map(grant => [grant.email, grant]));
   const emails = new Set([...staffByEmail.keys(), ...marketingByEmail.keys()]);
+  // eslint-disable-next-line convex-queries/no-clock -- whether an invitation has run out is the server's to say; `expiresAt` goes with it
   const now = Date.now();
   const status = (row: { tokenIdentifier?: string; updatedAt: number }, expiresAt: number | null) => ({
     claimed: Boolean(row.tokenIdentifier), expiresAt, expired: expiresAt !== null && expiresAt <= now, updatedAt: row.updatedAt,

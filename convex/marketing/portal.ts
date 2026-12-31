@@ -158,6 +158,7 @@ export const home = partnerQuery({
   }),
   handler: async (ctx, { since }) => {
     const { affiliateId } = ctx.partner;
+    // eslint-disable-next-line convex-queries/no-clock -- money: this year's payouts, as of when the portal was opened
     const now = Date.now();
     const thisYear = resortTodayIso(now).slice(0, 4);
     const [partner, inForce, read, open, profile, statements] = await Promise.all([
@@ -247,6 +248,7 @@ export const series = partnerQuery({
   }),
   handler: async (ctx, { days }) => {
     const { affiliateId } = ctx.partner;
+    // eslint-disable-next-line convex-queries/no-clock -- report for the days up to when it was opened
     const today = resortTodayIso();
     const first = addDays(today, 1 - days * 2);
     const periodStart = addDays(today, 1 - days);

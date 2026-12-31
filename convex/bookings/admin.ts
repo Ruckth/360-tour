@@ -199,7 +199,9 @@ export const listForAdmin = adminQuery({
 		}
 		await readGroup();
 
-		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(Date.now());
+		// eslint-disable-next-line convex-queries/no-clock -- money: whose balance is worked out first; the page asks with its own days, new ones at midnight
+		const now = Date.now();
+		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(now);
 		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
 			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa. What else
 			// they take grows with its bills, so what the function really has left is asked too.
@@ -216,7 +218,7 @@ export const listForAdmin = adminQuery({
 			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: (await stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach)).extras } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
 		}), MONEY_AT_ONCE);
 		// Today's guests first, before those who left in the days asked for too: whatever is read after them can never leave one of them looking as if nothing is owed.
-		const day = resortTodayIso(), here = (booking: Doc<'bookings'>) => booking.stayStatus === 'checked_in' || !booking.stayStatus && booking.checkIn <= day && booking.checkOut >= lateDay;
+		const day = resortTodayIso(now), here = (booking: Doc<'bookings'>) => booking.stayStatus === 'checked_in' || !booking.stayStatus && booking.checkIn <= day && booking.checkOut >= lateDay;
 		const rows = [...await withMoney(bookings.filter(here)), ...await withMoney(bookings.filter(booking => !here(booking)))];
 		if (args.bookingsOnly && args.includeRecordedStays) {
 			// A guest who should have left, was never recorded as leaving and still owes stays listed for a month.
@@ -299,6 +301,7 @@ export const getForAdmin = adminQuery({
 			paidAt: booking.paidAt,
 			refundedAt: booking.refundedAt,
 			hasStripePayment: Boolean(booking.stripePaymentIntentId),
+			// eslint-disable-next-line convex-queries/no-clock -- payment state: whether Stripe's checkout can still be paid; its own expiry event changes the booking
 			checkoutLive: checkoutExpiresAt(booking) > Date.now(),
 			adminNotes: contact ? booking.adminNotes : undefined,
 			accessToken: payable && contact ? booking.accessToken : undefined,
@@ -575,6 +578,7 @@ export const listCleanupCandidates = adminQuery({
 	handler: async (ctx, args) => {
 		alsoNeeds(ctx.operationsAccess, 'bookings');
 		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
+		// eslint-disable-next-line convex-queries/no-clock -- decides which bookings may be deleted: unpaid holds that have run out
 		const now = Date.now();
 		const cutoff = now - args.olderThanDays * DAY_MS;
 		const byStatus = (status: 'pending' | 'cancelled') =>

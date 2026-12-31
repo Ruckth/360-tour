@@ -217,6 +217,7 @@ export const packages = customerQuery({
   returns: packagesResult,
   handler: async (ctx, args) => {
     const { actor, customerIds } = await requireCustomerSubject(ctx, 'any', args.customerId);
+    // eslint-disable-next-line convex-queries/no-clock -- package expiry; the visit page asks again each day through `seenOn`
     const grants = (await usableGrants(ctx, customerIds, Date.now()))
       .filter(grant => grant.paidUnits + grant.goodwillUnits > 0).sort((a, b) => a.expiresAt - b.expiresAt);
     return {

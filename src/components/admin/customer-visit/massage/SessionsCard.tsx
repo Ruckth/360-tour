@@ -1,15 +1,15 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { lastUsableAt } from "convex/shared/commerce";
 import type { Id } from "convex/_generated/dataModel";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatDate } from "@/shared/format/dates";
 import { CardShell } from "../health/ui/common";
+import { useAboutToday } from "../load/use-about-today";
 import type { VisitCardProps } from "../types";
 
 /** Package sessions left. Read only: using one stays in Checkout. */
 function Packages({ customerId, hideEmpty }: { customerId: Id<"customers">; hideEmpty: boolean }) {
-  const data = useQuery(api.visits.care.packages, { customerId });
+  const data = useAboutToday(api.visits.care.packages, { customerId });
   if (data && !data.packages.length && hideEmpty) return null;
   return (
     <CardShell title="Sessions left">

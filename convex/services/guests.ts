@@ -81,7 +81,9 @@ export const guestsToBook = adminQuery({
 		assertValidIsoDate(date, 'Date');
 		const text = query.trim();
 		if (text.length > 100 || !await worksAtResort(ctx, staff)) return { stays: [], before: [], more: false };
-		const reach = reachReader(ctx, staff), about = guestReader(ctx, Date.now());
+		// eslint-disable-next-line convex-queries/no-clock -- which prepaid sessions can still be used; asked again each day (seenOn), and the save checks again
+		const now = Date.now();
+		const reach = reachReader(ctx, staff), about = guestReader(ctx, now);
 		const [staying, before] = await Promise.all([
 			await canAccessResortDesk(ctx, 'bookings') ? staysCovering(ctx, staff, { query: text, date }) : { stays: [], limited: false },
 			text.length >= 2 ? findToChoose(ctx, staff, text, BEFORE) : { customers: [], more: false },

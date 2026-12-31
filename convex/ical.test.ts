@@ -5,6 +5,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
+import { handleIcalExport } from './bookings/calendar/icalExport';
 import type { Id } from './_generated/dataModel';
 import { nightRuns } from './shared/siteStays';
 import schema from './schema';
@@ -51,6 +52,28 @@ it('exports future bookings even when more than 500 past bookings exist', async 
   });
   const exported = await t.query(internal.bookings.calendar.ical.getExport, { token: 'export-token' });
   expect(exported?.bookings).toEqual([{ id: futureId, start: futureCheckIn, end: futureCheckOut }]);
+});
+
+it('exports from the resort day the feed sends, so one answer serves every booking site that day', async () => {
+  const t = convexTest(schema, modules);
+  const stay = await t.run(async ctx => {
+    const propertyId = await ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active', icalExportToken: 'export-token' });
+    return await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', guests: 2, nights: 2, subtotal: 20000, discountAmount: 0, total: 20000, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: Date.now(), checkIn: '2030-01-10', checkOut: '2030-01-12' });
+  });
+  const from = async (day?: string) => (await t.query(internal.bookings.calendar.ical.getExport, { token: 'export-token', ...(day ? { from: day } : {}) }))?.bookings.map(row => row.id);
+  expect(await from('2030-01-12')).toEqual([stay]);
+  expect(await from('2030-01-13')).toEqual([]);
+
+  // Just past midnight at the resort, still the day before in UTC.
+  vi.useFakeTimers({ now: Date.parse('2030-01-13T00:30:00+07:00'), toFake: ['Date'] });
+  try {
+    const runQuery = vi.fn((_query: unknown, args: { token: string; from?: string }) => t.query(internal.bookings.calendar.ical.getExport, args));
+    const response = await handleIcalExport({ runQuery } as unknown as Parameters<typeof handleIcalExport>[0], new Request('https://resort.example/ical/export?token=export-token'));
+    expect(runQuery.mock.calls.map(([, args]) => args)).toEqual([{ token: 'export-token', from: '2030-01-13' }]);
+    expect(await response.text()).not.toContain('BEGIN:VEVENT');
+    // An export still running during a deploy sends no day, and gets the same answer.
+    expect(await from()).toEqual([]);
+  } finally { vi.useRealTimers(); }
 });
 
 async function sourceSetup() {

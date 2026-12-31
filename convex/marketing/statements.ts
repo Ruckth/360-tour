@@ -122,6 +122,7 @@ export const run = marketingQuery({
   args: { period: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (args.period !== undefined && !isIsoDate(args.period)) refuse('INVALID_DATE', 'Choose a valid period.');
+    // eslint-disable-next-line convex-queries/no-clock -- payouts: the open period and what may still be undone
     const now = Date.now();
     const settings = (await programmeAt(ctx, now)).settings;
     const open = periodContaining(resortTodayIso(now), settings.payouts.schedule);
@@ -463,6 +464,7 @@ export const portalStatements = partnerQuery({
     const withholdingEnabled = flags.affiliateWithholding();
     if (!enabled) return { enabled, withholdingEnabled, open: null, statements: [] };
     const affiliateId = ctx.partner.affiliateId;
+    // eslint-disable-next-line convex-queries/no-clock -- payouts: the open period, by the resort's calendar
     const now = Date.now();
     const settings = (await programmeAt(ctx, now)).settings;
     const payouts = settings.payouts;

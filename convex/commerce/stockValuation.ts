@@ -57,6 +57,7 @@ export const overview = staffQuery({
     const costing = settings.stockCosting;
     const started = costing?.startedAt !== undefined ? costing : undefined;
     const progress = started ? await readValuationBackfill(ctx) : null;
+    // eslint-disable-next-line convex-queries/no-clock -- money: the costing method in force now, and the one that starts later
     const now = Date.now();
     const changes = [...started?.changes ?? []].sort((a, b) => a.effectiveAt - b.effectiveAt);
     const pending = changes.find(change => change.effectiveAt > now);
@@ -220,6 +221,7 @@ export const listItems = staffQuery({
         : await ctx.db.query('stockValues').withIndex('by_branchId_and_value', q => q.eq('branchId', branchId)).order(order).paginate(options));
     }
     const variantOf = stockItemReader(ctx);
+    // eslint-disable-next-line convex-queries/no-clock -- how many days nothing was sold or used, as of when the list was opened
     const now = Date.now();
     const page = await Promise.all(result.page.filter(matchesFlag(flag)).map(async row => {
       const idle = flag === 'idle' ? await readIdle(ctx, row.branchId, row.variantId, now) : undefined;

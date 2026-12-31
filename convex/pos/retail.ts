@@ -191,6 +191,7 @@ export const pickups = staffQuery({
       q.eq('retailRange.branchId', branchId).eq('retailRangeState', state)).order('desc')
       .paginate({ ...paginationOpts, numItems: Math.min(25, paginationOpts.numItems) });
     const page = [];
+    // eslint-disable-next-line convex-queries/no-clock -- hold expiry: whether a pickup can still be collected; the open list goes on from `pickupExpiresAt`
     const now = Date.now();
     for (const row of rows.page) {
       const [order, hold, balance] = await Promise.all([

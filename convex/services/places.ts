@@ -24,11 +24,13 @@ export const openPlaces = adminQuery({
 		if (dates[dates.length - 1] >= addDays(dates[0], MAX_DAYS)) refuse('refused', `Choose days within ${MAX_DAYS} days`);
 		const ask = await placeAsk(ctx, args.people);
 		if ('problem' in ask) return { problem: ask.problem, person: ask.person, people: [], choosing: null, beds: null, days: [] };
+		// eslint-disable-next-line convex-queries/no-clock -- availability: never offers a time that is over; the page leaves out what passes later (startsIn)
+		const now = Date.now();
 		return {
 			problem: null, person: null,
 			people: ask.people.map((person, i) => ({ ...person, can: [...person.can], usesBed: ask.bed[i] })),
 			choosing: ask.choosing, beds: ask.beds,
-			days: await placeDays(ctx, ask, days, Date.now()),
+			days: await placeDays(ctx, ask, days, now),
 		};
 	},
 });

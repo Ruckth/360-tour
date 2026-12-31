@@ -95,6 +95,7 @@ export const couponRefusals = marketingQuery({
 	handler: async (ctx, args): Promise<CouponRefusalSummary> => {
 		const days = args.days ?? 30;
 		if (!Number.isInteger(days) || days < 1 || days > 90) throw new ConvexError('Choose between 1 and 90 days.');
+		// eslint-disable-next-line convex-queries/no-clock -- report for the days up to when it was opened
 		const today = resortLocalParts(Date.now()).date;
 		const since = new Date(Date.parse(`${today}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10);
 		const rows = await readRangeWithinBudget(ctx, ctx.db.query('couponRefusalDays').withIndex('by_couponId_and_day', q => q.eq('couponId', args.couponId).gte('day', since).lte('day', today)));

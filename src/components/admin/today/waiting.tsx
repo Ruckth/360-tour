@@ -72,7 +72,7 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
   const stripe = useRead(api.bookings.payments.stripe.hostedPaymentIssues, hotel ? {} : "skip");
   const stayCaptures = useRead(api.bookings.payments.stripe.pendingCaptureReviews, hotel ? firstPage({}, 25) : "skip");
   const spaCaptures = useRead(api.services.payments.stripe.pendingCaptureReviews, spa ? firstPage({}, 25) : "skip");
-  const sites = useRead(api.bookings.calendar.siteStays.today, hotel ? {} : "skip");
+  const sites = useRead(api.bookings.calendar.siteStays.today, hotel ? { seenOn: today } : "skip");
   const stock = useRead(api.commerce.stockToday.summary, branch ? { branchId: branch.id, today } : "skip");
   // Not kept: every sale changes it. Without a role at the branch the answer is always nothing, so it isn't asked.
   const [lowSkipped, askLow] = useAskAgain();

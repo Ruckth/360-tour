@@ -2,6 +2,7 @@ import { internal } from '../../_generated/api';
 import type { ActionCtx } from '../../_generated/server';
 import { addDays } from '../../shared/dates';
 import { OWN_UID } from '../../shared/ical';
+import { resortTodayIso } from '../../shared/time';
 
 const compactDate = (date: string) => date.replace(/-/g, '');
 const event = (id: string, start: string, end: string, summary: string) => [
@@ -15,7 +16,7 @@ const event = (id: string, start: string, end: string, summary: string) => [
 export async function handleIcalExport(ctx: Pick<ActionCtx, 'runQuery' | 'runMutation'>, request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams, token = params.get('token');
   if (!token) return new Response('Not found', { status: 404 });
-  const data = await ctx.runQuery(internal.bookings.calendar.ical.getExport, { token, ...(params.has('for') ? { for: params.get('for')! } : {}) });
+  const data = await ctx.runQuery(internal.bookings.calendar.ical.getExport, { token, ...(params.has('for') ? { for: params.get('for')! } : {}), from: resortTodayIso() });
   if (!data) return new Response('Not found', { status: 404 });
   // The closed nights matter more than our note of them: without it, staff only get a warning too many.
   try { await ctx.runMutation(internal.bookings.calendar.ical.recordRead, { propertyId: data.propertyId, key: data.key, told: data.told }); }
