@@ -437,7 +437,7 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
   });
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${viewport.width}x${viewport.height}: New sale and ⋯ (Correct payment, Void…) are on screen above the receipt without scrolling`, async ({ page }) => {
+    test(`${viewport.width}x${viewport.height}: New sale and ⋯ (Correct payment, Void…) are on screen without scrolling`, async ({ page }) => {
       await open(page, viewport, "?scenario=history");
       const receipt = page.getByRole("article", { name: "Receipt" });
       const preview = page.locator("details.receipt-preview");
@@ -448,7 +448,17 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
       }
       await expect(receipt).toBeVisible();
       const [newSale, moreButton, paper] = await boxesOf([page.getByRole("button", { name: "New sale", exact: true }), page.getByRole("button", { name: "More receipt actions", exact: true }), receipt]);
-      for (const [label, box] of [["New sale", newSale], ["⋯", moreButton]] as const) {
+      // On a phone New sale is under the thumb, and the receipt scrolls clear of it.
+      if (viewport.width === 390) {
+        expect.soft(newSale.y, "New sale is in the bottom quarter").toBeGreaterThan(viewport.height * 0.75);
+        expect.soft(newSale.y + newSale.height, "New sale is on screen").toBeLessThanOrEqual(viewport.height);
+        expect.soft(newSale.width, "New sale is wide").toBeGreaterThan(300);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const [barTop, end] = await boxesOf([page.getByTestId("receipt-new-sale"), receipt]);
+        expect.soft(end.y + end.height, "the end of the receipt is above the bar").toBeLessThanOrEqual(barTop.y + 0.5);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
+      for (const [label, box] of [...(viewport.width === 390 ? [] : [["New sale", newSale] as const]), ["⋯", moreButton] as const]) {
         expect.soft(box.y, `${label} top`).toBeGreaterThanOrEqual(0);
         expect.soft(box.y + box.height, `${label} bottom, unscrolled`).toBeLessThanOrEqual(viewport.height);
         expect.soft(box.x + box.width, `${label} right`).toBeLessThanOrEqual(viewport.width + 0.5);
