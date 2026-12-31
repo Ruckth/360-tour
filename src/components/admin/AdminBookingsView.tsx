@@ -61,6 +61,7 @@ import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import type { BookingSheetAction } from "./BookingSheet";
 import { useBookingEditQuote } from "./useBookingEditQuote";
+import { MovingGuests, newsOfMove, useMovingGuests } from "./villa-move/MovingGuests";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import type { BlockTarget } from "./DateBlockDialog";
 import { useGuestAdded } from "./site-guests/use-guest-added";
@@ -753,6 +754,7 @@ export function MoveBookingDialog({
       : null,
   );
   const price = bookingEditPrice({ current: booking, quote });
+  const moving = useMovingGuests(quote);
   const revisedRange = quote.status === "ready" ? quote.quote.rangeOffer : undefined;
   const expectedPrice = reviewedPrice(price);
   const newTotal = expectedPrice?.total ?? booking.total;
@@ -764,7 +766,7 @@ export function MoveBookingDialog({
   const customRefused = CUSTOM_PRICE_REFUSAL.test(error);
   const staleSave = /booking changed/i.test(error);
   const needsFreshQuote = MOVE_QUOTE_REFUSAL.test(error);
-  const ready = !needsFreshQuote && !staleSave && detail !== undefined && detail !== null && !customPrice && !changedMeanwhile && Boolean(property) && Boolean(expectedPrice);
+  const ready = !needsFreshQuote && !staleSave && detail !== undefined && detail !== null && !customPrice && !changedMeanwhile && Boolean(property) && Boolean(expectedPrice) && !moving.blocked;
 
   async function save() {
     if (!ready || !expectedPrice || saving) return;
@@ -783,9 +785,10 @@ export function MoveBookingDialog({
         guestEmail: booking.guestEmail,
         notifyGuest: notify,
         expectedPrice,
+        ...moving.args,
         ...(revisedRange ? { expectedRangeVersion: revisedRange.version } : {}),
       });
-      onMoved(`${booking.guestName}: moved to ${displayDate(checkIn)} → ${displayDate(checkOut)}.`);
+      onMoved(`${booking.guestName}: moved to ${propertyId !== booking.propertyId && property ? `${property.name}, ` : ""}${displayDate(checkIn)} → ${displayDate(checkOut)}.`);
     } catch (err) {
       setError(errorText(err, "Could not move the booking."));
       setSaving(false);
@@ -851,7 +854,8 @@ export function MoveBookingDialog({
               ) : null}
               </>}
             </div>
-            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" news={{ bookingId: booking._id, message: "changed" }} />
+            <MovingGuests id="move-guests" moving={moving} villa={property.name} disabled={saving} />
+            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action={newsOfMove(propertyId !== booking.propertyId, checkIn !== booking.checkIn || checkOut !== booking.checkOut)} news={{ bookingId: booking._id, message: "changed" }} />
           </div>
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

@@ -23,6 +23,7 @@ import { inGroups, readBudget, whileRoom } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
+import { movingGuests } from './private/guestRegister';
 import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
@@ -560,7 +561,8 @@ export const quoteBookingEdit = adminQuery({
 				rateNow: calculateDirectQuote(property, 1).directTotal,
 			} } : {}),
 			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {}),
-			...(slept !== undefined ? { leaving: { slept } } : {})
+			...(slept !== undefined ? { leaving: { slept } } : {}),
+			...(property._id !== booking.propertyId ? { movingGuests: await movingGuests(ctx, booking, property._id) } : {})
 		};
 	}
 });

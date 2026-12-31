@@ -37,10 +37,9 @@ for (const width of [390, 1280]) {
       taps = 0;
       await goToStep(page, /Registration/);
       const panel = page.locator("section[aria-label='Registration']");
-      await expect(panel).toContainText("0 of 2 guests registered");
+      await expect(panel).toContainText("0 of 2 registered");
       for (const [index, name] of ["James Porter", "Rose Porter"].entries()) {
         const before = taps;
-        await tap(panel.getByRole("button", { name: "Add staying guest" }));
         await tap(panel.getByRole("button", { name: `Register Guest ${index + 1}` }));
         const dialog = page.getByRole("dialog", { name: "Guest registration" });
         const legal = dialog.getByLabel(/Legal name/);
@@ -62,7 +61,7 @@ for (const width of [390, 1280]) {
         if (index === 0) await page.screenshot({ path: info.outputPath(`register-${width}.png`) });
         await tap(dialog.getByRole("button", { name: "Confirm registration" }));
         await expect(dialog).toBeHidden();
-        expect(taps - before).toBe(7);
+        expect(taps - before).toBe(6);
       }
       await expect(step(page, /Registration/)).toContainText("Done");
       // The form is gone; the keyboard is on the step that is open now.

@@ -31,6 +31,7 @@ import { visitOwed, visitUnmarked } from "convex/shared/visitOwed";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { guestRegister } from "./guest-register-fixture";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import { spaDeskBackend, type SpaDesk } from "./spa-desk-backend";
@@ -354,9 +355,18 @@ function fresh(s: Stay, expectedRevision: number) {
   s.revision += 1;
 }
 
+// ?register=2: Maya's stay is for four guests, two of them registered, and this desk may register them.
+const maya = desk.stays[1];
+if (params.has("register")) {
+  access.capabilities.guestRegistration = true;
+  maya.guests = 4;
+}
+const register = params.has("register") ? guestRegister(maya, Number(params.get("register")), write) : null;
+
 registerFixtureFunctions({
   queries: {
     ...spaBackend.queries,
+    ...register?.queries,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
     "bookings/admin:listCalendarProperties": () => properties,
     "bookings/admin:listForAdmin": ({ from, to, propertyId, before }: { from: string; to: string; propertyId?: string; before?: { from: string; to: string } }) => propertyId === heldVilla ? undefined : ({
@@ -392,10 +402,10 @@ registerFixtureFunctions({
     },
     "bookings/admin:datesHeldUntil": () => null,
     "bookings/admin:quoteStayFinal": () => null,
-    "bookings/admin:quoteBookingEdit": ({ bookingId, checkIn, checkOut }: { bookingId: string; checkIn: string; checkOut: string }) => {
-      const s = find(bookingId)!;
-      const total = Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut)) * nightsBetweenIso(checkIn, checkOut);
-      return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true };
+    "bookings/admin:quoteBookingEdit": ({ bookingId, propertySlug, checkIn, checkOut }: { bookingId: string; propertySlug: string; checkIn: string; checkOut: string }) => {
+      const s = find(bookingId)!, to = properties.find((property) => property.slug === propertySlug)!, moves = to._id !== s.propertyId;
+      const total = (moves ? to.pricePerNight : Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut))) * nightsBetweenIso(checkIn, checkOut);
+      return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true, ...(moves ? { movingGuests: s === maya ? register?.moving() ?? null : null } : {}) };
     },
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
       const s = find(bookingId);
@@ -457,6 +467,7 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    ...register?.mutations,
     ...spaMutations,
     "bookings/calendar/siteStays:openStays": (args: { stayIds: string[] }) => {
       write("openStays", args);
@@ -488,11 +499,13 @@ registerFixtureFunctions({
       desk.stays.push(made);
       return made._id;
     },
-    "bookings/commands/editBooking:editBooking": (args: { bookingId: string; expectedRevision: number; guestName: string; guests: number; bookedThrough?: BookedThrough | null; agentName?: string }) => {
+    "bookings/commands/editBooking:editBooking": (args: { bookingId: string; expectedRevision: number; guestName: string; guests: number; propertyId?: Id<"properties">; moveGuests?: boolean; bookedThrough?: BookedThrough | null; agentName?: string }) => {
       write("editBooking", args);
       const s = find(args.bookingId)!;
+      const moves = args.propertyId !== undefined && args.propertyId !== s.propertyId;
+      if (moves && s === maya && register?.moving() && !args.moveGuests) throw new Error("Remove the staying guests before moving this booking to another villa.");
       fresh(s, args.expectedRevision);
-      Object.assign(s, { guestName: args.guestName, guests: args.guests }, args.bookedThrough === undefined ? {} : { bookedThrough: args.bookedThrough ?? undefined, agentName: args.agentName });
+      Object.assign(s, { guestName: args.guestName, guests: args.guests }, moves ? { propertyId: args.propertyId } : {}, args.bookedThrough === undefined ? {} : { bookedThrough: args.bookedThrough ?? undefined, agentName: args.agentName });
       return null;
     },
     "bookings/calendar/siteStays:setName": (args: { stayId: string; name: string }) => {

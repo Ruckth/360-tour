@@ -62,6 +62,7 @@ import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { useBookingEditQuote } from "./useBookingEditQuote";
+import { MovingGuests, useMovingGuests } from "./villa-move/MovingGuests";
 import { canLeaveEarly, LeavingEarlyDialog } from "./LeavingEarlyDialog";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
@@ -671,6 +672,7 @@ export function EditBookingDialog({
         }
       : null,
   );
+  const moving = useMovingGuests(quote);
   const villaPrice = quote.status === "ready" && quote.quote.currency === booking.currency ? quote.quote.total : booking.total;
   const customTotal = typedTotal ?? amountText(original.priceOverride?.total ?? villaPrice);
   const baseAmount = parseAmount(customTotal);
@@ -705,7 +707,7 @@ export function EditBookingDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!availability.canSubmit || saving || customProblem || priceBlocked || (archivedVilla && !villaReason.trim())) return;
+    if (!availability.canSubmit || saving || customProblem || priceBlocked || moving.blocked || (archivedVilla && !villaReason.trim())) return;
     setSaving(true);
     setError("");
     try {
@@ -721,6 +723,7 @@ export function EditBookingDialog({
         guestEmail: guestEmail.trim() || undefined,
         notifyGuest: notify,
         expectedPrice,
+        ...moving.args,
         ...(languageChanged ? { guestLocale: language } : {}),
         ...(throughChanged ? { bookedThrough: through.through, agentName: through.agent } : {}),
         ...(quote.status === "ready" && quote.quote.rangeOffer ? { expectedRangeVersion: quote.quote.rangeOffer.version } : {}),
@@ -842,7 +845,9 @@ export function EditBookingDialog({
             ) : null}
           </div>}
 
+          {property ? <MovingGuests id="eb-move-guests" moving={moving} villa={property.name} disabled={saving} /> : null}
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+            {property && propertyId !== booking.propertyId ? <p className="mb-1 font-medium">{booking.propertyName} → {property.name}</p> : null}
             {quote.status === "ready" && (quote.quote.rangeOffer || (booking.rangeOffer && !booking.rangeFinal)) ? (
               <StayRangeSummary offer={quote.quote.rangeOffer ?? booking.rangeOffer!} />
             ) : price.kind === "changed" ? (
@@ -896,7 +901,7 @@ export function EditBookingDialog({
           </fieldset>
           </div>
           <DialogFooter className="-mx-6 shrink-0 border-t border-border bg-card px-6 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
-            <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || (archivedVilla && !villaReason.trim())}>
+            <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || moving.blocked || (archivedVilla && !villaReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               Save changes
             </Button>

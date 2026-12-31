@@ -66,7 +66,9 @@ export const bookingsTables = {
     propertyId: v.id('properties'),
     occupantId: v.id('stayingGuests'),
     actor: v.optional(v.string()),
-    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged'), v.literal('moved')),
+    /** `moved`: the villa the guest was registered in before; `propertyId` is the new one. */
+    fromPropertyId: v.optional(v.id('properties')),
     purpose: v.optional(registrationRevealPurpose),
     reason: v.optional(v.union(v.literal('duplicate'), v.literal('did_not_stay'), v.literal('wrong_villa'), v.literal('headcount_changed'))),
     revision: v.number(),

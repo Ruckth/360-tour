@@ -33,7 +33,6 @@ const RegisterStep: ComponentType<StepBodyProps> = ({ visit, onDone }) => {
   if (!state || !state.needed) return note("This villa keeps no guest register.");
   return (
     <div className="grid min-w-0 gap-2">
-      {note(state.complete ? `All guests are registered (${state.registered}).` : `${state.registered} of ${state.expected} guests registered.`)}
       {state.canOpen ? (
         <InlineErrorBoundary resetKey={visit.key} message="Couldn’t load staying guests.">
           <StayingGuests
@@ -45,7 +44,10 @@ const RegisterStep: ComponentType<StepBodyProps> = ({ visit, onDone }) => {
             onDirtyChange={setDirty}
           />
         </InlineErrorBoundary>
-      ) : note("The owner or this villa’s manager registers the guests.")}
+      ) : <>
+        {note(state.complete ? `All guests are registered (${state.registered}).` : `${state.registered} of ${state.expected} guests registered.`)}
+        {note("The owner or this villa’s manager registers the guests.")}
+      </>}
     </div>
   );
 };
