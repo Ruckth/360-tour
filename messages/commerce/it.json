@@ -291,6 +291,7 @@
       "takePaymentBy": "Incassa con",
       "split": "Dividi",
       "addPart": "Aggiungi pagamento",
+      "equalParts": "Dividi in {count} parti uguali",
       "part": "Pagamento {n}",
       "partRest": "Pagamento {n} · rimanente",
       "partAmount": "Importo pagamento {n}",

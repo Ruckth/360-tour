@@ -21,7 +21,7 @@ import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { useCommerceCopy } from "./commerce-copy";
-import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate, equalParts } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useScanIgnored } from "./cash-scan";
@@ -687,6 +687,13 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
   const editable = !busy && !instructed;
   const scan = useScanIgnored(Boolean(instructed));
 
+  function splitEqually(count: number) {
+    const methods = open.slice(0, count).map((part) => part.method);
+    while (methods.length < count) methods.push(TENDER_METHODS.find((method) => !methods.includes(method)) ?? "card");
+    scan.clear();
+    setParts(equalParts(remaining, count).map((amount, i) => ({ method: methods[i], amount: i === count - 1 ? "" : String(satangToBaht(amount)), key: null })));
+  }
+
   function chargePart(index: number) {
     // Keys stay with unchanged parts, so re-sending the same plan changes nothing on the server.
     const plan = open.map((part, i) => ({ key: part.key ?? nextKey(), method: part.method, amount: amounts[i] }));
@@ -742,10 +749,18 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}
         </p>
       ) : rest < 0 ? <p role="status" className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("pay.over", { amount: money(-rest) })}</p> : null}
-      {remaining > 0 && held.length + open.length < tenderSlots ? (
-        <Button variant="ghost" className="h-11 min-w-11 self-start px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
-          <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
-        </Button>
+      {remaining > 0 ? (
+        <div className="flex flex-wrap gap-1 empty:hidden">
+          {held.length + open.length < tenderSlots ? (
+            <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
+              <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
+            </Button>
+          ) : null}
+          {/* Equal parts are for a bill nobody has paid anything of; each part is still chosen and confirmed by hand. */}
+          {!legs.some((leg) => leg.state === "taken") && !held.length ? [2, 3].filter((count) => count <= tenderSlots && remaining >= count).map((count) => (
+            <Button key={count} variant="ghost" className="h-11 min-w-11 px-3 font-sans" aria-label={t("pay.equalParts", { count })} disabled={!editable} onClick={() => splitEqually(count)}>÷{count}</Button>
+          )) : null}
+        </div>
       ) : null}
       <p id={`${id}-validation`} aria-live="polite" className="text-xs text-amber-800 empty:hidden dark:text-amber-300">{validation}</p>
     </>

@@ -291,6 +291,7 @@
       "takePaymentBy": "Cobrar con",
       "split": "Dividir",
       "addPart": "Añadir pago",
+      "equalParts": "Dividir en {count} partes iguales",
       "part": "Pago {n}",
       "partRest": "Pago {n} · resto",
       "partAmount": "Importe del pago {n}",

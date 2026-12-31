@@ -291,6 +291,7 @@
       "takePaymentBy": "Encaisser par",
       "split": "Fractionner",
       "addPart": "Ajouter un paiement",
+      "equalParts": "Partager en {count} parts égales",
       "part": "Paiement {n}",
       "partRest": "Paiement {n} · reste",
       "partAmount": "Montant du paiement {n}",

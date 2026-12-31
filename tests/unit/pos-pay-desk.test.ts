@@ -13,7 +13,7 @@ import { FixtureProvider } from "../support/convex-client";
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { deviceKey, resumeMode } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
-import { deskStep, externalTenderSlots, methodsWithinRows, paidFundingRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
+import { deskStep, equalParts, externalTenderSlots, methodsWithinRows, paidFundingRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { cashNotes } from "@/components/checkout/checkout-ui";
 import { resetTillAdmission } from "@/components/checkout/pay-desk-backend";
 import { payRefusal, tillLabelOf } from "@/components/checkout/pay-desk-attempts";
@@ -1059,4 +1059,10 @@ describe("Hand back and the booking email choice", () => {
     expect(await desk.rawMutation(api.pos.commands.settleOrder.settlePaymentAttempt, { ...onB, ownerRevision: 2 })).toMatchObject({ status: "settled" });
     expect((await desk.t.run((ctx) => ctx.db.get(bookingId)))?.confirmationEmailsQueuedAt).toBeDefined();
   }, 30000);
+});
+
+it("splits a balance into equal parts to the satang, the last taking what is left over", () => {
+  expect(equalParts(120000, 3)).toEqual([40000, 40000, 40000]);
+  expect(equalParts(100001, 2)).toEqual([50000, 50001]);
+  expect(equalParts(100000, 3)).toEqual([33333, 33333, 33334]);
 });

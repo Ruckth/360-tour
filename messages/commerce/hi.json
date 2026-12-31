@@ -291,6 +291,7 @@
       "takePaymentBy": "पेमेंट का तरीका",
       "split": "स्प्लिट",
       "addPart": "पेमेंट जोड़ें",
+      "equalParts": "{count} बराबर हिस्सों में बाँटें",
       "part": "पेमेंट {n}",
       "partRest": "पेमेंट {n} · बाकी",
       "partAmount": "पेमेंट {n} की रकम",

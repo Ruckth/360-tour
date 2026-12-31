@@ -256,6 +256,25 @@ test("split payment across parts survives a reload, and the untouched rest chang
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 300000 }, { method: "promptpay", amount: 200000 }]);
 });
 
+test("÷3 fills equal parts, the last taking the satang, and is gone once a part is paid", async ({ page }) => {
+  await open(page, "phone", "");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: "Split payment" }), "Split");
+  await panel.getByRole("button", { name: "Split into 3 equal parts" }).click();
+  await expect(panel.getByLabel("Payment 1 amount")).toHaveValue("400");
+  await expect(panel.getByLabel("Payment 2 amount")).toHaveValue("400");
+  await expect(panel.getByLabel("Payment 3 amount", { exact: true })).toHaveText("400");
+  await panel.getByRole("button", { name: "Split into 2 equal parts" }).click();
+  await expect(panel.getByLabel("Payment 1 amount")).toHaveValue("600");
+  await expect(panel.getByTestId("split-part")).toHaveCount(2);
+  await shot(page, "equal-parts");
+  await panel.getByRole("button", { name: "Collect ฿600" }).first().click();
+  await panel.getByRole("button", { name: /^Confirm/ }).click();
+  await expect(panel.getByTestId("split-part").first()).toHaveAttribute("data-state", "taken");
+  await expect(panel.getByRole("button", { name: /equal parts/ })).toHaveCount(0);
+});
+
 test("Pay the room first splits the stay before any instruction, then charges the room", async ({ page }) => {
   await open(page, "landscape", "scenario=room");
   const taps = new Taps(page);

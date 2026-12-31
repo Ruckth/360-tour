@@ -291,6 +291,7 @@
       "takePaymentBy": "支払い方法",
       "split": "併用",
       "addPart": "支払いを追加",
+      "equalParts": "{count}等分する",
       "part": "支払い {n}",
       "partRest": "支払い {n} · 残り",
       "partAmount": "支払い {n} の金額",

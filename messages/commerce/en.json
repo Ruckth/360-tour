@@ -291,6 +291,7 @@
       "takePaymentBy": "Take payment by",
       "split": "Split",
       "addPart": "Add payment",
+      "equalParts": "Split into {count} equal parts",
       "part": "Payment {n}",
       "partRest": "Payment {n} · rest",
       "partAmount": "Payment {n} amount",

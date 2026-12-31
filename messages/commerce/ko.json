@@ -291,6 +291,7 @@
       "takePaymentBy": "결제 수단",
       "split": "분할",
       "addPart": "결제 추가",
+      "equalParts": "{count}등분",
       "part": "결제 {n}",
       "partRest": "결제 {n} · 나머지",
       "partAmount": "결제 {n} 금액",

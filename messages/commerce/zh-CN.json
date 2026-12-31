@@ -291,6 +291,7 @@
       "takePaymentBy": "收款方式",
       "split": "组合",
       "addPart": "添加付款",
+      "equalParts": "平均分成 {count} 份",
       "part": "付款 {n}",
       "partRest": "付款 {n} · 余款",
       "partAmount": "付款 {n} 金额",

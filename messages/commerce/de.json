@@ -291,6 +291,7 @@
       "takePaymentBy": "Zahlung per",
       "split": "Aufteilen",
       "addPart": "Zahlung hinzufügen",
+      "equalParts": "In {count} gleiche Teile teilen",
       "part": "Zahlung {n}",
       "partRest": "Zahlung {n} · Rest",
       "partAmount": "Betrag Zahlung {n}",
