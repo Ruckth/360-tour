@@ -75,9 +75,17 @@ it("adds what a scanned code names, twice for twice, and says a code nothing has
   await scan("4006381333931");
   expect(added).toHaveLength(2);
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("4006381333931");
+  // With a button in focus the scan still only adds: its Enter presses nothing.
+  const tile = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Thai massage"))!;
+  const pressed = vi.fn();
+  tile.addEventListener("click", pressed);
+  tile.focus();
+  await scan("8850000000017", tile);
+  expect(pressed).not.toHaveBeenCalled();
+  expect(added).toHaveLength(3);
   // In the search box the code is a search, not a sale.
   await scan("8850000000017", document.querySelector<HTMLInputElement>('input[type="search"]')!);
-  expect(added).toHaveLength(2);
+  expect(added).toHaveLength(3);
 });
 
 it("never adds to a bill while it is being paid", async () => {
@@ -90,7 +98,13 @@ it("never adds to a bill while it is being paid", async () => {
   await wait();
   const panel = document.body.appendChild(document.createElement("div"));
   panel.setAttribute("data-pay-open", "");
-  await scan("8850000000017");
+  // Nor does its Enter confirm: the button in focus is not pressed.
+  const confirm = panel.appendChild(document.createElement("button"));
+  const pressed = vi.fn();
+  confirm.addEventListener("click", pressed);
+  confirm.focus();
+  await scan("8850000000017", confirm);
+  expect(pressed).not.toHaveBeenCalled();
   expect(lookup).not.toHaveBeenCalled();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Finish the payment");
 });
