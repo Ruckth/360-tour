@@ -297,6 +297,9 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     hasStripePayment: false, complete: true,
   };
   if (name === "bookings/admin:quoteStayFinal" || name === "bookings/admin:datesHeldUntil") return null;
+  // ?saved-guest: one guest with a profile, phone and email, who has been here before.
+  if (name === "services/guests:guestsToBook") return { stays: [], more: false, before: params.has("saved-guest") ? [{ customerId: "maya", name: "Maya Sample", contact: { kind: "phone", last4: "4821" }, last: null, sessions: [] }] : [] };
+  if (name === "services/guests:guestContact") return { phone: "+66810004821", email: "maya@example.com" };
   if (name === "bookings/admin:findGuests" && params.has("returning")) return [{
     guestName: "Returning Guest", guestPhone: params.get("phone") ?? "0812345678",
     guestEmail: "returning@example.com", stays: 2, lastCheckIn: "2025-01-30",

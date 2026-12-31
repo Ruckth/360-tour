@@ -154,7 +154,7 @@ export function ServicePrices({ services, onDirtyChange }: { services: Service[]
           ) : invalid.length ? (
             <span className="text-destructive">Enter a price of 0 or more, with at most 2 decimals, for {invalid.map((row) => row.label).join("; ")}.</span>
           ) : gone.length ? (
-            <span className="text-destructive">No longer a fixed price: {gone.join("; ")}. What you typed there won’t be saved.</span>
+            <span className="text-destructive">Can’t be priced here any more: {gone.join("; ")}. What you typed there won’t be saved.</span>
           ) : dirty ? (
             `${changed.length} ${changed.length === 1 ? "price changes" : "prices change"}. Bookings already made keep their price.`
           ) : (

@@ -1,6 +1,7 @@
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { localDayRange } from "convex/shared/schedule";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -91,11 +92,11 @@ export function RosterTimeUse({ staff, time, dates, shownDay }: {
 function FreeTimes({ use, dates, day, onDay, now, name }: { use: Use; dates: readonly string[]; day: string; onDay: (date: string) => void; now: number; name: string }) {
   const mayBook = useMayBook();
   const over = day < resortTodayIso(now);
-  // From the next quarter hour: that is where a booking can start.
+  const [dayStart, dayEnd] = localDayRange(day);
+  // From the next quarter hour: that is where a booking can start. One that runs past midnight is under both days.
   const free = over ? [] : use.free.flatMap(([from, to]) => {
-    if (resortTodayIso(from) !== day) return [];
-    const start = Math.ceil(Math.max(from, now) / QUARTER) * QUARTER;
-    return start + QUARTER <= to ? [{ start, end: to }] : [];
+    const start = Math.ceil(Math.max(from, now, dayStart) / QUARTER) * QUARTER;
+    return start < dayEnd && start + QUARTER <= to ? [{ start, end: to }] : [];
   });
   const line = "flex min-h-11 items-center gap-3 border-t border-border";
   return (

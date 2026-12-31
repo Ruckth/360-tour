@@ -8,6 +8,7 @@ import { useDebounced } from "@/components/admin/admin-bulk";
 import { contactLabel } from "@/components/admin/customers/customer-ui";
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { useMayBook } from "@/components/admin/SiteStayDetails";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { aboutGuest, type FoundGuests } from "@/lib/admin/in-hand/hold";
 import { formatDate } from "@/shared/format/dates";
@@ -20,6 +21,8 @@ import { formatDate } from "@/shared/format/dates";
 export type GuestFields = { name: string; phone: string; email: string };
 /** A guest chosen from a list. `before`: the form as it was, for taking the choice back. */
 type Picked = { name: string; customerId?: Id<"customers">; bookingId?: Id<"bookings">; before: GuestFields };
+/** What the pick, or "Use saved phone", wrote into a field, and what stood there. */
+type Put = { value: string; before: string };
 type Row = { key: string; name: string; detail: string; onPick: () => void };
 
 /** How much of each field says who is meant: two letters, four digits, three of an address. */
@@ -27,16 +30,23 @@ const enough = (field: keyof GuestFields, text: string) =>
   field === "phone" ? text.replace(/\D/g, "").length >= 4 : text.length >= (field === "name" ? 2 : 3);
 const samePhone = (a: string, b: string) => {
   const forms = new Set(phoneLookupDigits(b));
-  return phoneLookupDigits(a).some((form) => forms.has(form));
+  return a === b || phoneLookupDigits(a).some((form) => forms.has(form));
+};
+const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** "4821" typed to find +66 81 000 4821 (a phone field may put its country code before it): a search, not another phone. */
+const partOfPhone = (typed: string, saved: string) => {
+  const digits = typed.replace(/\D/g, "");
+  return [digits, digits.replace(/^66/, "")].some((part) => part && phoneLookupDigits(saved).some((form) => form.includes(part)));
 };
 
 export function useReturningGuest({ fields, write, date }: {
   fields: GuestFields;
-  /** Puts values into the form's own fields. */
-  write: (next: Partial<GuestFields>) => void;
+  /** Puts values into the form's own fields. `gone`: the guest who was picked is taken back. */
+  write: (next: Partial<GuestFields>, gone?: boolean) => void;
   date: string;
 }) {
-  const mayBook = useMayBook();
+  // Front desk books villas without this search: the server keeps it to those who book massages too.
+  const { capabilities } = useStaffAccess(), mayBook = useMayBook() && capabilities.operations;
   const [typed, setTyped] = useState<{ field: keyof GuestFields; text: string }>();
   const [pick, setPick] = useState<Picked>();
   const wanted = mayBook && !pick && typed && enough(typed.field, typed.text) ? typed.text : "";
@@ -45,44 +55,48 @@ export function useReturningGuest({ fields, write, date }: {
   const file = useQuery(api.services.guests.guestContact, useForToday(pick
     ? { name: pick.name, ...(pick.customerId ? { customerId: pick.customerId } : {}), ...(pick.bookingId ? { bookingId: pick.bookingId } : {}) }
     : "skip"));
-  /** What the pick itself put into an empty phone and email, so taking it back removes that and nothing typed. */
-  const filled = useRef<{ pick: Picked; phone?: string; email?: string }>(undefined);
+  const [filled, setFilled] = useState<{ pick: Picked; phone?: Put; email?: Put }>();
+  // The contact that came goes into a field that is empty, or holds only the part of it that was searched by.
+  if (pick && file && filled?.pick !== pick) {
+    const phone = file.phone && !samePhone(fields.phone, file.phone) && (!fields.phone.trim() || partOfPhone(fields.phone, file.phone));
+    const email = file.email && !sameEmail(fields.email, file.email) && file.email.toLowerCase().includes(fields.email.trim().toLowerCase());
+    setFilled({ pick, ...(phone ? { phone: { value: file.phone, before: fields.phone } } : {}), ...(email ? { email: { value: file.email, before: fields.email } } : {}) });
+  }
+  const put = pick && filled?.pick === pick ? filled : undefined;
+  const written = useRef<Picked>(undefined);
   useEffect(() => {
-    if (!pick || !file || filled.current?.pick === pick) return;
-    const next = {
-      ...(!fields.phone.trim() && file.phone ? { phone: file.phone } : {}),
-      ...(!fields.email.trim() && file.email ? { email: file.email } : {}),
-    };
-    filled.current = { pick, ...next };
-    write(next);
-  }, [pick, file, fields, write]);
+    if (!put || written.current === put.pick) return;
+    written.current = put.pick;
+    write({ ...(put.phone ? { phone: put.phone.value } : {}), ...(put.email ? { email: put.email.value } : {}) });
+  }, [put, write]);
 
-  /** What leaves with the guest: only what the pick filled and nobody has changed since. */
-  const unfilled = () => {
-    const put = filled.current;
-    if (!pick || put?.pick !== pick) return {};
-    return {
-      ...(put.phone !== undefined && (fields.phone === put.phone || samePhone(fields.phone, put.phone)) ? { phone: pick.before.phone } : {}),
-      ...(put.email !== undefined && fields.email === put.email ? { email: pick.before.email } : {}),
-    };
-  };
+  /** What leaves with the guest: only what was filled in for them and nobody has changed since. */
+  const unfilled = () => ({
+    ...(put?.phone && samePhone(fields.phone, put.phone.value) ? { phone: put.phone.before } : {}),
+    ...(put?.email && fields.email === put.email.value ? { email: put.email.before } : {}),
+  });
   const clear = () => {
-    filled.current = undefined;
     setPick(undefined);
     setTyped(undefined);
   };
 
   return {
     pick,
+    /** Their contact is on its way into the form: a booking saved now would go without it. */
+    loading: Boolean(pick && !put),
     /** The profile the booking is linked to. */
     customerId: pick ? pick.customerId ?? file?.customerId : undefined,
     language: pick ? file?.language : undefined,
     /** A saved phone or email that differs from what had been typed: kept as typed, and said. */
     differs: {
-      phone: pick && file?.phone && fields.phone.trim() && !samePhone(fields.phone, file.phone) ? file.phone : undefined,
-      email: pick && file?.email && fields.email.trim() && fields.email.trim().toLowerCase() !== file.email.toLowerCase() ? file.email : undefined,
+      phone: put && !put.phone && file?.phone && fields.phone.trim() && !samePhone(fields.phone, file.phone) ? file.phone : undefined,
+      email: put && !put.email && file?.email && fields.email.trim() && !sameEmail(fields.email, file.email) ? file.email : undefined,
     },
-    use: (next: Partial<GuestFields>) => write(next),
+    /** "Use saved phone": taking the guest back then gives back what had been typed. */
+    use: (field: "phone" | "email", value: string) => {
+      setFilled((now) => now && { ...now, [field]: { value, before: fields[field] } });
+      write({ [field]: value });
+    },
     /** The last search, for the form to draw; nothing once somebody is picked. */
     found: query && query === wanted ? found : undefined,
     typedIn: typed?.field,
@@ -92,7 +106,6 @@ export function useReturningGuest({ fields, write, date }: {
       // Another name is another person: what came with the guest who was found stays behind.
       if (pick && field === "name" && value.trim() !== pick.name) {
         write(unfilled());
-        filled.current = undefined;
         setPick(undefined);
       }
     },
@@ -102,7 +115,7 @@ export function useReturningGuest({ fields, write, date }: {
     },
     takeBack: () => {
       if (!pick) return;
-      write({ name: pick.before.name, ...unfilled() });
+      write({ name: pick.before.name, ...unfilled() }, true);
       clear();
     },
     forget: clear,
@@ -116,24 +129,18 @@ const SHOWN = 5;
  * The guests a search found: those who have been here before and, where the form has no list of its own for
  * them, those staying. `also` adds the form's own suggestions under the same heading.
  */
-export function ReturningGuestList({ guest, staying, also = [], onPick }: {
+export function ReturningGuestList({ guest, staying, also = [], onStay = guest.choose }: {
   guest: ReturningGuest;
   /** The day shown as "Staying here on"; leave out to list only those who have been here. */
   staying?: string;
   also?: Row[];
-  onPick?: () => void;
+  /** Somebody staying was picked, for a form that also links their stay. It calls `guest.choose` itself. */
+  onStay?: (stay: FoundGuests["stays"][number]) => void;
 }) {
   const found = guest.found;
   const detail = (one: FoundGuests["before"][number] | FoundGuests["stays"][number], first: string) => [first, aboutGuest(one)].filter(Boolean).join(" · ");
-  const row = (one: { name: string; customerId: Id<"customers"> | null; bookingId?: Id<"bookings"> }, key: string, text: string): Row => ({
-    key, name: one.name || "Guest", detail: text,
-    onPick: () => {
-      onPick?.();
-      guest.choose(one);
-    },
-  });
-  const here = staying && found ? found.stays.slice(0, SHOWN).map((one) => row(one, one.bookingId, detail(one, one.villaName))) : [];
-  const before = [...(found?.before ?? []).slice(0, SHOWN).map((one) => row(one, one.customerId ?? one.name, detail(one, contactLabel(one.contact)))), ...also];
+  const here = staying && found ? found.stays.slice(0, SHOWN).map((one): Row => ({ key: one.bookingId, name: one.name || "Guest", detail: detail(one, one.villaName), onPick: () => onStay(one) })) : [];
+  const before = [...(found?.before ?? []).slice(0, SHOWN).map((one): Row => ({ key: one.customerId ?? one.name, name: one.name || "Guest", detail: detail(one, contactLabel(one.contact)), onPick: () => guest.choose(one) })), ...also];
   const more = Boolean(found && (found.more || found.before.length > SHOWN || (staying && found.stays.length > SHOWN)));
   // Brought into view under a field being typed in: a phone's keyboard can hide it.
   const list = useRef<HTMLDivElement>(null);
@@ -172,13 +179,16 @@ export function ReturningGuestList({ guest, staying, also = [], onPick }: {
 /** Who was picked, the way back, and anything typed that the saved contact disagrees with. */
 export function PickedGuest({ guest }: { guest: ReturningGuest }) {
   const { pick, differs } = guest;
+  // The row that was pressed is gone, so the keyboard goes on from the way back.
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (pick) back.current?.focus({ preventScroll: true }); }, [pick]);
   if (!pick) return null;
   const typed = pick.before.name.trim();
   const replaced = typed && !pick.name.toLowerCase().includes(typed.toLowerCase()) ? typed : "";
-  const other = (what: string, value: string, next: Partial<GuestFields>) => (
+  const other = (what: "phone" | "email", value: string) => (
     <p className="flex flex-wrap items-center gap-x-2">
       Saved {what}: {value}. What was typed is kept.
-      <Button type="button" variant="ghost" size="sm" className="px-1 underline underline-offset-2 pointer-coarse:min-h-11" onClick={() => guest.use(next)}>Use saved {what}</Button>
+      <Button type="button" variant="ghost" size="sm" className="px-1 underline underline-offset-2 pointer-coarse:min-h-11" onClick={() => guest.use(what, value)}>Use saved {what}</Button>
     </p>
   );
   return (
@@ -186,10 +196,10 @@ export function PickedGuest({ guest }: { guest: ReturningGuest }) {
       <p className="flex flex-wrap items-center gap-x-2">
         {guest.customerId ? "Linked to their saved profile." : "Their details from the stay."}
         {replaced ? ` You had typed “${replaced}”.` : ""}
-        <Button type="button" variant="ghost" size="sm" className="px-1 underline underline-offset-2 pointer-coarse:min-h-11" onClick={guest.takeBack}>Not them</Button>
+        <Button ref={back} type="button" variant="ghost" size="sm" className="px-1 underline underline-offset-2 pointer-coarse:min-h-11" onClick={guest.takeBack}>Not them</Button>
       </p>
-      {differs.phone ? other("phone", differs.phone, { phone: differs.phone }) : null}
-      {differs.email ? other("email", differs.email, { email: differs.email }) : null}
+      {differs.phone ? other("phone", differs.phone) : null}
+      {differs.email ? other("email", differs.email) : null}
     </div>
   );
 }

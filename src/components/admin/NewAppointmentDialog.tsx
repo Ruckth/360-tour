@@ -181,19 +181,20 @@ export function NewAppointmentDialog({
   const returning = useReturningGuest({
     fields: { name: guestName, ...contact },
     date,
-    write: ({ name, phone, email }) => {
+    write: ({ name, phone, email }, gone) => {
       if (name !== undefined) {
         if (nameInput.current) nameInput.current.value = name;
-        changeName(name);
+        changeName(name, gone);
       }
       if (phone !== undefined && phoneInput.current) phoneInput.current.value = phone;
       if (email !== undefined && emailInput.current) emailInput.current.value = email;
       if (phone !== undefined || email !== undefined) setContact((current) => ({ phone: phone ?? current.phone, email: email ?? current.email }));
+      if (gone) nameInput.current?.focus();
     },
   });
   const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, returning.language ?? another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale ?? held?.contact.language);
   /** A guest-name suggestion names the guest and links their stay. */
-  const pickStayingGuest = (next: AttachableStay) => {
+  const pickStayingGuest = (next: LinkedStay & { guestName: string }) => {
     returning.choose({ name: next.guestName, bookingId: next._id });
     setAttachedStay(next);
     setLinkedByName(true);
@@ -207,10 +208,10 @@ export function NewAppointmentDialog({
     setUnlinked(false);
     if (next && !nameInput.current?.value.trim()) setName(next.guestName);
   };
-  function changeName(value: string) {
+  function changeName(value: string, gone = false) {
     setGuestName(value);
-    // Renaming a suggested guest means someone else: their stay must be picked again.
-    if (linkedByName && attachedStay && value.trim() !== attachedStay.guestName) {
+    // Renaming a suggested guest means someone else: their stay must be picked again. So does "Not them".
+    if (linkedByName && attachedStay && (gone || value.trim() !== attachedStay.guestName)) {
       setAttachedStay(null);
       setLinkedByName(false);
       setUnlinked(true);
@@ -599,7 +600,8 @@ export function NewAppointmentDialog({
                     <PickedGuest guest={returning} />
                     {attachedStay || returning.pick ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                     {/* Staying guests have the list above, by name; a phone or email finds them here. */}
-                    <ReturningGuestList guest={returning} staying={returning.typedIn === "name" || attachedStay ? undefined : date} />
+                    <ReturningGuestList guest={returning} staying={returning.typedIn === "name" || attachedStay ? undefined : date}
+                      onStay={({ bookingId, name, villaName, checkIn, checkOut }) => pickStayingGuest({ _id: bookingId, guestName: name, villaName, checkIn, checkOut })} />
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -641,7 +643,7 @@ export function NewAppointmentDialog({
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
             <p aria-live="polite" className={summary ? "min-w-0 self-center text-sm text-muted-foreground sm:me-auto" : "sr-only"}>{summary}</p>
-            <Button type="submit" disabled={saving || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
+            <Button type="submit" disabled={saving || returning.loading || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}
             </Button>

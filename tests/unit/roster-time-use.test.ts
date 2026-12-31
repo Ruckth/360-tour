@@ -65,6 +65,15 @@ it("opens a therapist’s free times of the day, from the next quarter hour, eac
   expect(document.body.textContent).toContain("This day is over.");
 });
 
+it("still offers tonight’s time after midnight, on the day it now is", async () => {
+  vi.setSystemTime(new Date("2026-12-02T00:20:00+07:00"));
+  const late = [{ staffId: staff[0]._id, ...timeUse(week, [[at(dates[1], "18:00"), at(dates[2], "02:00")]], [], []) }];
+  await act(async () => root.render(createElement(RosterTimeUse, { staff: staff.slice(0, 1), time: late, dates, shownDay: dates[2] })));
+  await press(row("Mali"));
+  expect(free()).toEqual(["00:30–02:001 h 30 minBook "]);
+  expect(document.querySelector('ul[aria-label="Mali’s free times"] a')?.getAttribute("href")).toBe("/admin/staff/calendar?date=2026-12-02&staff=staff-Mali&at=00%3A30&new=1");
+});
+
 it("offers no booking to somebody who may not book", async () => {
   state.mayBook = false;
   await show();

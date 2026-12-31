@@ -39,11 +39,11 @@ async function resort() {
 	return { ...spa, staffId, serviceId, oilId, branchId, villa, customer, stay, visit, grant, ask };
 }
 
-/** A manager with their own list, or of another branch. */
-async function manager(spa: Awaited<ReturnType<typeof resort>>, { access, branch }: { access?: Doc<'staffGrants'>['customerAccess']; branch?: string }) {
+/** A manager with their own list, or of another branch; or a cashier. */
+async function manager(spa: Awaited<ReturnType<typeof resort>>, { access, branch, role = 'manager' }: { access?: Doc<'staffGrants'>['customerAccess']; branch?: string; role?: 'manager' | 'cashier' }) {
 	const email = `${[branch, ...access ?? []].filter(Boolean).join('-')}@example.com`;
 	await spa.t.run(async ctx => {
-		await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role: 'manager', branchIds: [await seedTestBranch(ctx, branch)], ...(access ? { customerAccess: access } : {}), createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' });
+		await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role, branchIds: [await seedTestBranch(ctx, branch)], ...(access ? { customerAccess: access } : {}), createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' });
 	});
 	return spa.t.withIdentity({ email, emailVerified: true, tokenIdentifier: email });
 }
@@ -265,5 +265,13 @@ describe('a stay booked for a guest picked from the saved ones', () => {
 		const maya = await spa.customer('Maya Sample');
 		await expect(book(spa, await manager(spa, { access: ['book'] }), maya)).rejects.toThrow('isn\'t open to you');
 		expect(await spa.t.run(ctx => ctx.db.query('bookings').take(2))).toEqual([]);
+	});
+	it('front desk books villas, but links no profile: they can link none anywhere else', async () => {
+		const spa = await resort(), other = await resort(), who = { access: ['today', 'bookings'], role: 'cashier' } satisfies Parameters<typeof manager>[1];
+		const maya = await spa.customer('Maya Sample');
+		await expect(book(spa, await manager(spa, who), maya)).rejects.toThrow('Not authorized');
+		expect(await spa.t.run(ctx => ctx.db.query('bookings').take(2))).toEqual([]);
+		const id = await book(other, await manager(other, who));
+		expect((await other.t.run(ctx => ctx.db.get(id)))?.customerId).toBeUndefined();
 	});
 });

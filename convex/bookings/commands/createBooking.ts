@@ -64,8 +64,11 @@ export const createBooking = adminMutation({
 			if (before) return before;
 		}
 		if (args.chatSessionId && !(await ctx.db.get(args.chatSessionId))) refuse('refused', 'This chat no longer exists.');
-		// Only a profile this person may open, as for a massage.
-		if (customerId) await requireReach(ctx, ctx.operationsAccess, customerId);
+		// As for a massage: only someone who books those too, and only a profile they may open.
+		if (customerId) {
+			if (!ctx.operationsAccess.capabilities.operations) refuse('not_authorized', 'Not authorized');
+			await requireReach(ctx, ctx.operationsAccess, customerId);
+		}
 		const notify = resolveNotify(notifyGuest, args);
 		const archived = archivedVillaReason?.trim() ? archivedVillaReason : undefined;
 		if (archived && args.checkIn >= resortTodayIso()) refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
