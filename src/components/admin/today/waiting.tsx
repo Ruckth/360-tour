@@ -111,7 +111,7 @@ export function useWaiting(today: string, now: number, groups: Groups): Waiting 
   const unsure = problems.data?.unsure ?? [];
   const contacts = [...(problems.data?.failed ?? []), ...(problems.data?.stuck ?? [])];
   const messageHref = (id: string) => `/admin/hotel?message=${encodeURIComponent(id)}` as AppHref;
-  for (const [rows, words] of [[contacts, "Message did not arrive"], [unsure, "Did the message arrive?"]] as const) {
+  for (const [rows, words] of [[contacts, "Message did not arrive:"], [unsure, "Did the message arrive?"]] as const) {
     for (const row of rows) {
       jobs.push({ key: `message-${row.id}`, at: row.contactAt ?? start, text: <>{words} {row.guestName}</>, note: MESSAGE_NAMES[row.message], href: messageHref(row.id) });
     }

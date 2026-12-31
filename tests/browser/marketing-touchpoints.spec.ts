@@ -167,9 +167,9 @@ for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as con
       await expect(page.getByRole("link", { name: "New link", exact: true })).toHaveAttribute("href", "/admin/marketing/links?new=1");
     });
 
-    test("Today shows one marketing line with a link per count", async ({ page }) => {
+    test("Today lists the referrals and coupons that wait, each with its link", async ({ page }) => {
       await scenario(page, "admin-rows.html?part=today&scenario=today-marketing", { plays: false });
-      const line = page.getByTestId("today-marketing");
+      const line = page.getByRole("region", { name: "Waiting for you" });
       await expect(line).toBeVisible();
       await expect(line.getByRole("link", { name: "2 referrals to decide" })).toHaveAttribute("href", "/admin/marketing/affiliates?tab=review");
       await expect(line.getByRole("link", { name: "1 coupon ends within 2 days" })).toHaveAttribute("href", "/admin/marketing/coupons");
@@ -178,9 +178,9 @@ for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as con
   });
 }
 
-test("Today hides the marketing line when nothing needs a look", async ({ page }) => {
+test("Today says nothing of marketing when nothing needs a look", async ({ page }) => {
   await page.goto("/tests/browser/admin-rows.html?part=today");
   await page.locator("[data-fixture-ready]").waitFor({ state: "attached" });
   await expect(page.getByText("Ken Tanaka").first()).toBeVisible();
-  await expect(page.getByTestId("today-marketing")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /referrals? to decide|coupons? ends?/ })).toHaveCount(0);
 });

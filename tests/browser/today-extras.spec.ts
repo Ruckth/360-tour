@@ -5,7 +5,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["comput
   test(`an arrival names its extras and who pays them (${name})`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     await page.goto("/tests/browser/admin-rows.html?part=today&scenario=today-extras");
-    const row = page.getByRole("listitem").filter({ hasText: "Maya Lin" });
+    const row = page.getByRole("region", { name: "Arrivals" }).getByRole("listitem").filter({ hasText: "Maya Lin" });
     await expect(row).toContainText("Breakfast × 4 · One guest has a nut allergy · Not paid");
     await expect(row).toContainText("19:00 · To be paid by Example Travel Company");
     // The villa, its spa and the breakfast; the dinner is the company's.

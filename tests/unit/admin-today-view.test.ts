@@ -134,7 +134,7 @@ describe("Today home (D01)", () => {
     await show();
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving0");
     expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due—");
-    expect(host.querySelector('a[href="/admin/hotel?today=arriving"] [role="status"]')?.className).toContain("text-muted-foreground");
+    expect(host.querySelector('a[href="/admin/hotel?today=arriving"] [data-count]')?.className).toContain("text-muted-foreground");
     expect(region("Arrivals")).toBeNull();
     expect(region("Owing")).toBeNull();
   });
@@ -222,7 +222,7 @@ describe("Today home (D01)", () => {
       "4 visits not closed",
       "Check the bank: ฿21,675 from Mia, Sea Villawaiting 4 days",
       "Stripe needs a look: ฿900Stay payment",
-      expect.stringContaining("Message did not arrive Noor"),
+      expect.stringContaining("Message did not arrive: Noor"),
       "To chase: 3 due now",
       "3 chats need you",
     ]);

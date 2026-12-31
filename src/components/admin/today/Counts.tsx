@@ -33,7 +33,7 @@ export function Counts({ groups, complete, failed, retry }: { groups: Groups | n
               className="grid min-h-11 min-w-0 content-center rounded-md px-2 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <span className="text-xs leading-4 text-muted-foreground">{label}</span>
-              <span role="status" className={cn("text-base leading-6 font-semibold wrap-anywhere tabular-nums", stays && !stays.length && "font-normal text-muted-foreground")}>
+              <span data-count="" className={cn("text-base leading-6 font-semibold wrap-anywhere tabular-nums", stays && !stays.length && "font-normal text-muted-foreground")}>
                 {failed ? <span className="text-xs">Unavailable</span> : !stays ? <><span className="sr-only">Loading count</span><Skeleton className="h-5 w-8" /></>
                   : money ? stays.length ? shortBalance(stays) : "—" : `${stays.length}${complete ? "" : "+"}`}
               </span>

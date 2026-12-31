@@ -20,16 +20,26 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
   // Buttons grow to 44 px under a finger.
   test.use({ viewport, hasTouch: size === "phone" });
 
-  test("Today: a clash first, then what a calendar dropped, then what was booked elsewhere", async ({ page }) => {
+  test("Today: each thing from another site is a line, and opens where it stands", async ({ page }) => {
     await open(page);
-    const section = page.getByRole("region", { name: "Other booking sites" });
-    await expect(section.getByText("Sea Fern Villa: two stays on the same nights")).toBeVisible();
-    await expect(section.getByText("Tideglass Pool Residence: sold on Booking.com, but blocked here")).toBeVisible();
-    await expect(section.getByRole("link", { name: "Mina Solberg" })).toHaveAttribute("href", /booking=b1/);
+    const section = page.getByRole("region", { name: "Waiting for you" });
+    const clash = section.getByRole("button", { name: /Sea Fern Villa: two stays on the same nights/ });
+    await expect(clash).toBeVisible();
     await noSidewaysScroll(page);
-    if (size === "phone") await targets(page, 'section[aria-label="Other booking sites"]');
+    if (size === "phone") await targets(page, 'section[aria-label="Waiting for you"]');
     await shot(page, `today-${size}`);
 
+    await clash.click();
+    await expect(section.getByRole("link", { name: "Mina Solberg" })).toHaveAttribute("href", /booking=b1/);
+    await section.getByRole("button", { name: "Not a problem" }).click();
+    await page.getByRole("button", { name: "Hide warning" }).click();
+    await expect(clash).toHaveCount(0);
+
+    await section.getByRole("button", { name: "Sea Fern Villa: Booking.com dropped a stay" }).click();
+    await section.getByRole("button", { name: "Guest is there" }).click();
+    await expect(section.getByText("Is the guest there?", { exact: false })).toHaveCount(0);
+
+    await section.getByRole("button", { name: /on other booking sites/ }).click();
     await section.getByRole("button", { name: "Add name" }).first().click();
     await expect(section.getByLabel("Guest name")).toBeFocused();
     await section.getByLabel("Guest name").fill("Ada Quist");
@@ -38,15 +48,7 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await expect(section.getByText("Ada Quist")).toBeVisible();
     await section.getByRole("button", { name: /^Done with Airbnb/ }).first().click();
     await expect(section.getByText("Ada Quist")).toHaveCount(0);
-
-    await section.getByRole("button", { name: "Not a problem" }).first().click();
-    await page.getByRole("button", { name: "Hide warning" }).click();
-    await expect(section.getByText("Sea Fern Villa: two stays on the same nights")).toHaveCount(0);
-
-    await expect(section.getByText("Its calendar is removed here", { exact: false })).toBeVisible();
-    await section.getByRole("button", { name: "Guest is there" }).click();
-    await expect(section.getByText("Is the guest there?", { exact: false })).toHaveCount(0);
-    expect((await calls(page)).map((call) => call.name)).toEqual(["setName", "seen", "allowOverlap", "guestStays"]);
+    expect((await calls(page)).map((call) => call.name)).toEqual(["allowOverlap", "guestStays", "setName", "seen"]);
   });
 
   test("Calendar links: each site has its state, its own link and what to look at", async ({ page }) => {

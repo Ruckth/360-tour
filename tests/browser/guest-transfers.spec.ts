@@ -23,10 +23,10 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
 
   test("Today names each guest who says the money is sent, and how long they wait", async ({ page }) => {
     await open(page, "view=today&path=/admin");
-    const rows = page.getByRole("region", { name: "Guest transfers to check" }).getByRole("link");
+    const rows = page.getByRole("region", { name: "Waiting for you" }).getByRole("link", { name: /Check the bank/ });
     await expect(rows).toHaveText([/฿12,000 from Mina.*waiting 1 day/, /฿28,900 from Theo.*waiting 40 minutes/]);
     await expect(rows.first()).toHaveAttribute("href", "/admin/transfers?check=check1");
-    await look(page, "today", 'section[aria-label="Guest transfers to check"]');
+    await look(page, "today", 'section[aria-label="Waiting for you"]');
   });
 
   test("a short transfer is recorded as part paid, with what is left", async ({ page }) => {

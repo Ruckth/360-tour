@@ -60,7 +60,7 @@ export function DayLists({ groups, villas, today, lateDay, appointments, open, d
   const profiles = useArrivalProfiles((groups?.arriving ?? []).map((stay) => stay._id), lateDay, today);
   const openVisit = (who: string, href: Parameters<typeof Link>[0]["href"]) => <Link href={href} aria-label={`Open visit: ${who}`} className={`${LINK} whitespace-nowrap`}>Open visit</Link>;
   return (
-    <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+    <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-6 lg:gap-x-10 lg:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
       <List title="Arrivals" rows={groups?.arriving ?? []}>
         {(stay) => (
           <Row
@@ -101,7 +101,7 @@ export function DayLists({ groups, villas, today, lateDay, appointments, open, d
         <List
           title="Spa"
           rows={appointments ?? []}
-          heading={<Link href={staffCalendarHref({ date: today, openOnly: true })} className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">Spa · {open} open</Link>}
+          heading={<Link href={staffCalendarHref({ date: today, openOnly: true })} className="-my-3 inline-flex min-h-11 items-center underline-offset-4 hover:underline">Spa · {open} open</Link>}
         >
           {(appointment) => (
             <Row
