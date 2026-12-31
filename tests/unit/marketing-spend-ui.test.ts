@@ -94,6 +94,38 @@ describe("SpendDialog", () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 
+  it("saves and stays for another, once however often it is pressed (373)", async () => {
+    let done!: () => void;
+    const { props, node } = dialog({ onSave: vi.fn(() => new Promise<void>((resolve) => { done = resolve; })) });
+    await render(node);
+    await type(amountInput(), "900");
+    await act(async () => { button("Save and add another")!.click(); button("Save and add another")!.click(); });
+    await act(async () => { document.querySelector("form")!.requestSubmit(); });
+    await act(async () => done());
+    expect(props.onSave).toHaveBeenCalledTimes(1);
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+    expect(amountInput()?.value).toBe("");
+    expect(document.body.textContent).toContain("Saved ฿900 for November escape.");
+    // The empty box can't save the same bill again.
+    await click(button("Save and add another"));
+    expect(props.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts on the campaign this device used last (373)", async () => {
+    const two = [{ id: "c0" as Id<"marketingCampaigns">, name: "Always on" }, { id: c1, name: "November escape" }];
+    const first = dialog({ campaigns: two, defaults: { campaignId: c1 } });
+    await render(first.node);
+    await type(amountInput(), "10");
+    await click(button("Add spend"));
+    await render(null);
+    const next = dialog({ campaigns: two, defaults: { campaignId: "c0" as Id<"marketingCampaigns"> } });
+    await render(next.node);
+    await type(amountInput(), "20");
+    await click(button("Add spend"));
+    expect(next.props.onSave).toHaveBeenCalledWith(expect.objectContaining({ campaignId: c1 }));
+    localStorage.clear();
+  });
+
   it("shows the server's message and stays open", async () => {
     const { props, node } = dialog({ onSave: vi.fn().mockRejectedValue(new ConvexError({ code: "invalid", message: "That campaign is archived" })) });
     await render(node);

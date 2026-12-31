@@ -670,7 +670,6 @@ export function DashboardView({
         defaults={spendCampaigns[0] && report ? { campaignId: spendCampaigns[0].id, from: report.from, to: report.to } : undefined}
         onSave={async (draft) => {
           await onSaveSpend(draft);
-          setSpendFor(null);
         }}
         now={now}
       />

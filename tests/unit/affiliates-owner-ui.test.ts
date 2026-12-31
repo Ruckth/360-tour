@@ -120,6 +120,7 @@ function screenData({ on = true, ...over }: { on?: boolean; current?: unknown; l
   backend.results.set("marketing/affiliates:listCredits", { rows: [], partial: false });
   backend.results.set("marketing/affiliateOverview:overview", on ? overview : { enabled: false });
   backend.results.set("marketing/program:current", on ? over.current ?? current() : { ...current(), enabled: false });
+  if (!on) backend.results.set("marketing/statements:run", { enabled: false, open: { periodFrom: "2026-12-01", periodTo: "2026-12-31", closesOn: "2027-01-05" }, run: null, periods: [], unpaidEarlier: [], withholdingEnabled: false });
   backend.results.set("marketing/referralLedger:stages", { enabled: on, stages: [{ stage: "review", count: 1, expected: 0 }], partial: false });
   backend.results.set("marketing/referralLedger:list", ({ stage }: Record<string, unknown>) => ({ rows: over.lists?.[stage as string] ?? [], partial: false }));
   backend.results.set("marketing/referralLedger:partnerBalances", {
@@ -780,8 +781,16 @@ it("with the programme switched off, each tab is today's", async () => {
   expect(text()).not.toContain("Needs a decision");
   expect(document.querySelector("#affiliate-filter")).not.toBeNull();
   expect(backend.queried.some((q) => q.name === "marketing/referralLedger:list")).toBe(false);
-  await show("tab=settings");
-  expect(text()).toContain("The affiliate programme is off");
+  // No server names to read: what is off, whom to ask, and the name folded away (362, 342).
+  for (const tab of ["settings", "payouts"]) {
+    await show(`tab=${tab}`);
+    expect(text()).toContain("The affiliate programme is off");
+    expect(text()).toContain("Ask the person who looks after your website.");
+    const details = document.querySelector("details:has(code)")!;
+    expect(details.querySelector("summary")!.textContent).toBe("Technical details");
+    expect(details.hasAttribute("open")).toBe(false);
+    expect(text().replace(details.textContent!, "")).not.toContain("_ENABLED");
+  }
 });
 
 it("Review: a referral captured while the programme was off is decided on its own, with no Undo, and not approved before it is paid", async () => {

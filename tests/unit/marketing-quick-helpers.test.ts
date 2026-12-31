@@ -5,7 +5,7 @@ import { cachedListResults, clearListResultsCache, LIST_RESULTS_TTL_MS, sharedLi
 import { presetRange } from "@/components/admin/marketing/dashboard/report-model";
 import { chipFor, spendChipRange } from "@/components/admin/marketing/spend-chips";
 import { figuresFor, resultsHref } from "@/components/admin/marketing/ListResults";
-import type { CampaignOption } from "@/components/admin/marketing/types";
+import type { LinkRow, CampaignOption } from "@/components/admin/marketing/types";
 
 const option = (id: string, status: CampaignOption["status"]): CampaignOption => ({ _id: id as Id<"marketingCampaigns">, name: id, status });
 
@@ -50,9 +50,18 @@ describe("numbered slugs, for a name whose slug is used", () => {
 });
 
 describe("campaign a new link starts with", () => {
-  it("uses the one this device used last while it is still open", () => {
-    expect(defaultCampaignId([option("a", "active"), option("b", "paused")], "b")).toBe("b");
-    expect(defaultCampaignId([option("a", "active"), option("b", "draft")], "b")).toBe("b");
+  const made = (campaignId: string, createdAt: number, affiliate = false) => ({ campaignId, createdAt, ...(affiliate ? { affiliateId: "p" } : {}) }) as unknown as LinkRow;
+
+  it("uses the one this device used last while it is still active, never a paused or ended one (89)", () => {
+    expect(defaultCampaignId([option("a", "active"), option("b", "active")], "b", [made("a", 9)])).toBe("b");
+    expect(defaultCampaignId([option("a", "active"), option("b", "paused")], "b", [])).toBe("a");
+    expect(defaultCampaignId([option("a", "paused")], "a", [made("a", 1)])).toBe("");
+  });
+
+  it("else takes the active campaign of the newest link staff made", () => {
+    const campaigns = [option("a", "active"), option("b", "active"), option("c", "ended"), option("p", "active")];
+    expect(defaultCampaignId(campaigns, null, [made("a", 1), made("b", 3), made("c", 5), made("p", 7, true)])).toBe("b");
+    expect(defaultCampaignId(campaigns, "c", [made("a", 4), made("b", 3)])).toBe("a");
   });
 
   it("falls back to the only active campaign, else none", () => {

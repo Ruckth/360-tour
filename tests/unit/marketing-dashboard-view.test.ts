@@ -234,6 +234,8 @@ describe("dashboard view", () => {
       await spendDialog.last!.onSave({ campaignId: "c-ig" as import("convex/_generated/dataModel").Id<"marketingCampaigns">, amount: 500000, from: "2026-10-08", to: "2026-11-06" });
     });
     expect(calls.spend).toEqual([{ campaignId: "c-ig", amount: 500000, from: "2026-10-08", to: "2026-11-06" }]);
+    // The window closes itself, so “Save and add another” can keep it (373).
+    act(() => spendDialog.last!.onOpenChange(false));
     expect(spendDialog.last?.open).toBe(false);
   });
 
