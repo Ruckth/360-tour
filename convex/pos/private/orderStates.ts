@@ -57,6 +57,7 @@ export const ORDER_COMMANDS = {
 	'attach.attach': 'edit',
 	'cancelPaymentAttempt.cancelPaymentAttempt': 'pay',
 	'changePaidSeller.changePaidSeller': 'receipt',
+	'changePaidSeller.changePaidSellers': 'receipt',
 	'changePaymentPlan.changePaymentPlan': 'pay',
 	'clearOrder.clearOrder': 'edit',
 	'createOrder.createOrder': 'none',
