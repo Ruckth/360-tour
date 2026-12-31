@@ -239,7 +239,7 @@ describe('booking relationship', () => {
 		const { orderId: sale } = await extra();
 		await admin.mutation(api.pos.commands.attach.attach, { orderId: sale, appointmentId: maraTreatment });
 		expect((await order(sale)).order.bookingId).toBeUndefined();
-		expect((await order(sale)).sources).toMatchObject([{ kind: 'appointment', reference: 'SVC-MARA', linked: false }]);
+		expect((await order(sale)).sources).toMatchObject([{ kind: 'appointment', reference: 'SVC-MARA', linked: false, stayId: stay }]);
 
 		// Anna's stay has no order of its own yet, so this sale becomes it and is listed first.
 		await admin.mutation(api.pos.commands.attach.attach, { orderId: sale, bookingId });
@@ -248,6 +248,7 @@ describe('booking relationship', () => {
 		const view = await order(sale);
 		expect(view.order.bookingId).toBe(bookingId);
 		expect(view.sources.map((s) => [s.reference, s.linked])).toEqual([['CONF-ANNA', true], ['SVC-MARA', false], ['SVC-EVE', false]]);
+		expect(view.sources.map((s) => s.stayId)).toEqual([undefined, stay, undefined]);
 		expect(view.source).toEqual(view.sources[0]);
 		const list = await admin.query(api.pos.orders.listOrders, { filter: 'unpaid', paginationOpts: { numItems: 10, cursor: null } });
 		expect(list.page).toMatchObject([{ _id: sale, bookingReference: 'CONF-ANNA', otherBookings: 2 }]);
