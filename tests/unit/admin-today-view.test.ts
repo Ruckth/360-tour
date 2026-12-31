@@ -299,9 +299,10 @@ describe("Today home (D01)", () => {
     expect(money.textContent).toContain("In yesterday");
   });
 
-  it("links a cashier directly to Checkout with no queries for other desks", async () => {
+  it("links a cashier directly to Checkout and the drawer's count, with no queries for other desks", async () => {
     await show(staffAccessFor("cashier"));
-    expect(host.querySelectorAll("a")).toHaveLength(1);
+    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(linkCount("/admin/cash-count")).toBe("Count the drawer");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
     expect(host.textContent).toContain("Nothing is waiting.");

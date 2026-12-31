@@ -4,7 +4,7 @@ import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { promotionInvite } from '../shared/inviteOffers';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, tenderMethod, tenderProvider } from '../shared/financeValidators';
+import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, storedPaymentMethod, tenderMethod, tenderProvider } from '../shared/financeValidators';
 import { vatProfile } from '../shared/commerce/validators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { posCouponProblemValidator } from '../shared/posCoupons';
@@ -1026,6 +1026,26 @@ export const posTables = {
 		.index('by_documentId', ['documentId']).index('by_snapshotId', ['snapshotId'])
 		/** The nightly purge (pos/receiptLinks.ts purgeExpired). */
 		.index('by_expiresAt', ['expiresAt']),
+
+	/**
+	 * End-of-day counts of the resort's one drawer (pos/cashCounts.ts), in satang. A count is never changed: another one
+	 * the same day corrects it, and both stay. Only its note and `left` may be filled in afterwards. It posts nothing.
+	 */
+	cashCounts: defineTable({
+		day: v.string(),
+		/** 1, 2, 3 on one day; the highest counts. */
+		sequence: v.number(),
+		/** The cash in the drawer, and the change that was already in it when the day began. */
+		counted: v.number(), float: v.number(),
+		/** What had come in and gone back by each way of paying at that moment. */
+		methods: v.array(v.object({ method: storedPaymentMethod, in: v.number(), out: v.number() })),
+		/** What stayed in the drawer for the next day, when some was taken out. */
+		left: v.optional(v.number()),
+		note: v.optional(v.string()),
+		countedBy: v.string(), countedByEmail: v.string(), at: v.number(),
+		clientKey: v.string()
+	})
+		.index('by_day_and_sequence', ['day', 'sequence']),
 	...guestAccountTables,
 	...onlinePaymentTables,
 	...paperTables,

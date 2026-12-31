@@ -7,3 +7,4 @@ export { capturedInvite, inviteProblem } from './inviteRules';
 export { reportHealth } from './private/reportHealth';
 export { visitRecognizedRevenue } from './private/profitRows';
 export { profitReceiptReader } from './private/profitReceipt';
+export { resortDay } from './private/daySums';

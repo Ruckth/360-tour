@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
 import Link from "@/platform/link";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
-import { canOpenResortDesk } from "./admin-access";
+import { canOpenResortDesk, worksAtResort } from "./admin-access";
 import { todayBookingArgs } from "./calendar-days";
 import { useStaffAccess } from "./staff-access";
 import { Counts } from "./today/Counts";
@@ -44,7 +44,12 @@ export function AdminTodayView() {
     <div className="mx-auto grid w-full max-w-7xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
         <p className="text-sm text-muted-foreground"><time dateTime={today}>{staffDate(start, { weekday: true })}</time></p>
-        {access.capabilities.checkout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
+        {access.capabilities.checkout ? (
+          <span className="flex flex-wrap gap-x-4 text-sm font-semibold">
+            {worksAtResort(access) ? <Link href="/admin/cash-count" className="inline-flex min-h-11 items-center underline underline-offset-4">Count the drawer</Link> : null}
+            <Link href="/admin/checkout" className="inline-flex min-h-11 items-center underline underline-offset-4">Open Checkout</Link>
+          </span>
+        ) : null}
       </div>
       {access.marketingCapabilities?.sales ? <MoneyToday today={today} /> : null}
       {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
