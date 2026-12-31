@@ -136,6 +136,23 @@ for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as con
       await fits(page, viewport.width);
     });
 
+    test("the coupon copied on one To chase row is one tap on the next, and can be changed", async ({ page }) => {
+      await scenario(page, "customer-profile.html?scenario=chase-two", { plays: false });
+      const birthday = page.getByRole("button", { name: /^Copy offer link for/ }).first();
+      await birthday.click();
+      await page.getByTestId("chase-offer-menu").getByRole("menuitem", { name: /COMEBACK10/ }).click();
+      // Both offer rows now name it; one tap copies it, the arrow picks another.
+      const again = page.getByTestId("chase-copy-last");
+      await expect(again).toHaveCount(2);
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await again.nth(1).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/welcome-back$/);
+      await page.getByRole("button", { name: /^Another offer for/ }).first().click();
+      await page.getByTestId("chase-offer-menu").getByRole("menuitem", { name: /SONGKRAN15/ }).click();
+      await expect(again.first()).toHaveText(/Copy SONGKRAN15 link/);
+      await fits(page, viewport.width);
+    });
+
     test("Invites shows the guest's own link with Copy and QR", async ({ page }) => {
       await scenario(page, "customer-profile.html?scenario=invites", { plays: false });
       const share = page.getByTestId("invite-share");

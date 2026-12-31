@@ -79,6 +79,8 @@ const READS: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 const EDITS: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 	['addTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTag, { customerId, tagId })],
 	['removeTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTag, { customerId, tagId })],
+	['addTagToCustomers', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTagToCustomers, { customerIds: [customerId], tagId })],
+	['removeTagFromCustomers', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTagFromCustomers, { customerIds: [customerId], tagId })],
 ];
 const MANAGES: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 	['createTag', c => c.mutation(api.pos.customerTags.createTag, { name: 'New one', color: 'blue' })],
@@ -471,5 +473,53 @@ describe('customer merge and tags', () => {
 		await s.add(born, await s.tag('Anniversary'));
 		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
 		expect(await s.tagsOf(born)).toEqual(['Anniversary']);
+	});
+});
+
+describe('tagging ticked customers together (366)', () => {
+	const bulk = (s: Setup, customerIds: Id<'customers'>[], tagId: Id<'customerTags'>, who = s.owner) => who.mutation(api.pos.customerTags.addTagToCustomers, { customerIds, tagId });
+	const unbulk = (s: Setup, customerIds: Id<'customers'>[], tagId: Id<'customerTags'>, who = s.owner) => who.mutation(api.pos.customerTags.removeTagFromCustomers, { customerIds, tagId });
+
+	it('adds only where it is missing, says where, writes the same history as one, and Undo takes away only that', async () => {
+		const s = await setup();
+		const [a, b, c] = [await s.customer('Mia'), await s.customer('Ben'), await s.customer('Lek')];
+		const tagId = await s.tag('Honeymoon');
+		await s.add(b, tagId);
+		const added = await bulk(s, [a, b, c, a], tagId);
+		expect(added).toEqual([a, c]);
+		for (const id of [a, b, c]) expect(await s.tagsOf(id)).toEqual(['Honeymoon']);
+		expect(await s.listed()).toEqual([['Honeymoon', 3]]);
+		for (const id of [a, b, c]) expect((await s.history(id)).filter(row => row.kind === 'tag_added')).toHaveLength(1);
+		await unbulk(s, added, tagId);
+		expect([await s.tagsOf(a), await s.tagsOf(b), await s.tagsOf(c)]).toEqual([[], ['Honeymoon'], []]);
+		expect(await s.listed()).toEqual([['Honeymoon', 1]]);
+		expect((await s.history(a)).map(row => row.kind).slice(-2)).toEqual(['tag_added', 'tag_removed']);
+	});
+
+	it('changes nothing and names the customer when one is archived or has no room, and takes at most 100', async () => {
+		const s = await setup();
+		const ok = await s.customer('Mia'), old = await s.customer('Ben'), packed = await s.customer('Lek');
+		const tagId = await s.tag('Honeymoon');
+		await s.t.run(ctx => ctx.db.patch(old, { archivedAt: 5 }));
+		await expect(bulk(s, [ok, old], tagId)).rejects.toThrow('“Ben” is archived. Untick them and try again.');
+		for (let i = 0; i < TAGS_PER_CUSTOMER; i++) await s.link(packed, await s.tag(`Tag ${i}`));
+		await expect(bulk(s, [ok, packed], tagId)).rejects.toThrow(`“Lek” already has ${TAGS_PER_CUSTOMER} tags, the most allowed. Untick them and try again.`);
+		expect(await s.tagsOf(ok)).toEqual([]);
+		const many = await s.bulkCustomers(101);
+		await expect(bulk(s, many, tagId)).rejects.toThrow('Tick 1 to 100 customers.');
+		expect(await bulk(s, many.slice(0, 100), tagId)).toHaveLength(100);
+		await expect(bulk(s, [], tagId)).rejects.toThrow('Tick 1 to 100 customers.');
+	});
+
+	it('refuses a customer this person cannot open, rather than skipping them', async () => {
+		const s = await setup();
+		const here = await s.customer('Mia'), away = await s.customer('Ben');
+		const tagId = await s.tag('Honeymoon');
+		await s.t.run(async ctx => {
+			const grant = await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'cashier@example.com')).unique();
+			await ctx.db.patch(grant!._id, { customerAccess: ['book'] });
+		});
+		await expect(bulk(s, [here, away], tagId, s.cashier)).rejects.toThrow();
+		expect(await s.tagsOf(here)).toEqual([]);
 	});
 });

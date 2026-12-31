@@ -3,6 +3,7 @@ import { DEFAULT_CASHIER_RULES, staffCapabilities } from "convex/shared/staffTyp
 import { createRoot } from "react-dom/client";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
+import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { CustomerQuickView } from "@/components/admin/customers/CustomerQuickView";
 import { parseProfileTab } from "@/components/admin/customers/customer-ui";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
@@ -13,7 +14,7 @@ import "@/app.css";
 /*
  * The customer profile and its quick view on mocked data (Customers redesign PR 5).
  * Query parameters:
- *   view=page|quick      the full page (default) or the quick view panel
+ *   view=page|quick|list  the full page (default), the quick view panel, or the Customers list
  *   lens=owner|nofinance|desk   owner with Finance, owner without it, or a lens with no money, balances or contact
  *   tab=transactions|balances|activity|details
  *   tags=many            20 tags on a customer with a very long name
@@ -21,12 +22,13 @@ import "@/app.css";
  * Marketing where staff are (each opens its tab):
  *   scenario=chase-review   Activity › To chase with a review request (Copy review link) and a return offer (Copy offer link)
  *   scenario=chase-offer    the same, with the return offer's coupon list open
+ *   scenario=chase-two      the same, with a second offer row (a birthday)
  *   scenario=invites        Details › Invites with the guest's invite link, Copy link and QR
  *   scenario=invite-qr      the same, with the QR dialog open
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const view = params.get("view") === "quick" ? "quick" : "page";
+const view = params.get("view") === "quick" ? "quick" : params.get("view") === "list" ? "list" : "page";
 const scenario = params.get("scenario");
 const mode = params.get("lens") ?? "owner";
 const many = params.get("tags") === "many";
@@ -75,6 +77,7 @@ const outreach = (key: string, reason: string, trigger: string, due: number) => 
 });
 const chase = { counted: true, updating: false, partial: false, more: 0, moreCapped: false, items: [
   ...(scenario?.startsWith("chase-") ? [outreach("review:b2", "Review request · Ocean Suite", "review_request", -1), outreach("return", "Return offer", "return_offer", 0)] : []),
+  ...(scenario === "chase-two" ? [outreach("birthday", "Birthday", "birthday", 0)] : []),
   { key: "manual:1", kind: "manual", reason: "Confirm airport transfer", due: day(0), dueState: "today", amount: null, date: null, count: 1, billId: null, owner: "Nok", mine: true, snoozedUntil: null, lastOutcome: null, channels: null, taskId: "t1", revision: 0 },
 ] };
 // The offer a guest can be sent (two coupons with a live link) and the saved Google review link.
@@ -105,8 +108,25 @@ const timeline = { partial: false, next: null, events: [
 ] };
 const channels = ["email", "whatsapp", "sms", "line"].map((channel, index) => ({ channel, granted: index < 2 ? true : null, at: at(-50), source: "staff", by: "Nok", withdrawnAt: null }));
 
+// The Customers list: invented guests with every kind of row (a next stay, a last one, nothing at all).
+const listRow = (id: string, rowName: string, extra: Record<string, unknown>, contact: unknown = { kind: "phone", last4: "4821" }, rowTags: unknown[] = []) => ({ _id: id, name: rowName, contact, archived: false, mergedInto: null, value: { ...value, finance: undefined, vip: null, ...extra }, tags: rowTags });
+const listRows = [
+  listRow("fxcust000001", name, {}, undefined, tags.slice(0, 3)),
+  listRow("fxcust000002", "Daniel Weber", { tier: "silver", stayStatus: "in_house", stayDate: day(2), spend: 2_450_000 }, { kind: "email", masked: "d***@weber.example" }),
+  listRow("fxcust000003", "Maximiliano Alessandro Bartholomew-Fitzgerald", { tier: "none", stayStatus: "none", stayDate: null, partial: true, otherCurrency: true }),
+  listRow("fxcust000004", "Mali Chan", { tier: "none", stayStatus: "none", stayDate: null, lastStay: null, spend: 0 }, { kind: "none" }),
+  listRow("fxcust000005", "Somchai Prasert", { tier: "bronze", stayStatus: "none", stayDate: null, spend: 120_000 }),
+  listRow("fxcust000006", "Anna Lindqvist", { tier: "platinum", stayStatus: "arriving", stayDate: day(0), spend: 21_000_000 }),
+];
 registerFixtureFunctions({
   queries: {
+    "pos/customers:listCustomers": () => ({ page: mode === "desk" ? listRows.map((row) => ({ ...row, value: { ...row.value, spend: undefined } })) : listRows, isDone: true, continueCursor: "" }),
+    "bookings/guestLinks:linkReviewCount": () => ({ count: 2, more: false }),
+    "pos/customerSearch:customerSuggest": () => ({ customers: [], tags: [], records: [] }),
+    "visits/erasure:available": () => true,
+    "visits/erasure:status": () => ({ phase: "none" }),
+    "visits/erasure:preview": () => ({ points: 120, blockers: [], questions: [] }),
+    "pos/customerCredit:creditOptions": () => ({ usable: true, partial: false, branches: [{ branchId: "fxbranch1", name: "Main", balance: 150_000 }], selected: { branchId: "fxbranch1", balance: 150_000, removable: 0, partial: false } }),
     "pos/customers:getCustomer": () => profile,
     "pos/customers:customerLens": () => lens,
     "pos/customers:customerMoney": () => ({ posSpend: 8_640_000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: at(-12), openBills: 1, moreOpenBills: false, partial: { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false } }),
@@ -134,13 +154,18 @@ registerFixtureFunctions({
     "bookings/guestLinks:customerStays": () => [],
     "bookings/guestLinks:staySuggestions": () => [],
   },
+  mutations: {
+    "pos/customerTags:addTagToCustomers": (args) => (args as { customerIds: string[] }).customerIds,
+    "pos/customerTags:removeTagFromCustomers": () => null,
+  },
 });
 
 const tab = parseProfileTab(scenario?.startsWith("chase-") ? "activity" : scenario?.startsWith("invite") ? "details" : params.get("tab"));
 createRoot(document.getElementById("root")!).render(
   <StaffAccessProvider access={access}>
     <main className="min-h-dvh bg-background text-foreground" data-fixture-ready="">
-      {view === "quick"
+      {view === "list" ? <CustomersDirectory archived={false} />
+        : view === "quick"
         ? <><p className="p-6 text-sm text-muted-foreground">Customers list behind the panel</p><CustomerQuickView customerId="fxcust000001" onClose={() => undefined} /></>
         : <CustomerProfile customerId="fxcust000001" tab={tab} />}
     </main>

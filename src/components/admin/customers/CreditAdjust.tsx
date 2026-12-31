@@ -44,7 +44,11 @@ export function readCreditDraft(draft: CreditDraft, removable: number | null): {
  * added by adjustments; bought credit leaves through a refund of its top-up at Checkout. A retry of the same
  * request (same key) replays the first result.
  */
-export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void }) {
+export function CreditAdjustForm({ customerId, onCancel, onSaved, inPane = false }: {
+  customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void;
+  /** Inside the quick view, which names itself and gives this its heading. */
+  inPane?: boolean;
+}) {
   const id = useId();
   const [draft, setDraft] = useState<CreditDraft>({ change: "add", branchId: "", amount: "", reason: "", note: "" });
   // The chosen branch is read on its own, so its balance and what can be removed are exact.
@@ -83,15 +87,16 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
     }
   }
 
+  const about = options?.usable ? "Credit is held at one branch and spent there at Checkout. It never expires."
+    : "Recorded credit. It can't be used at Checkout yet. It's held at one branch and never expires.";
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>Adjust credit</DialogTitle>
-        <DialogDescription>
-          {options?.usable ? "Credit is held at one branch and spent there at Checkout. It never expires."
-            : "Recorded credit. It can't be used at Checkout yet. It's held at one branch and never expires."}
-        </DialogDescription>
-      </DialogHeader>
+      {inPane ? <p className="text-sm text-muted-foreground">{about}</p> : (
+        <DialogHeader>
+          <DialogTitle>Adjust credit</DialogTitle>
+          <DialogDescription>{about}</DialogDescription>
+        </DialogHeader>
+      )}
       {options === undefined ? <SkeletonRows label="Loading branches" rows={2} /> : <>
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Change</legend>

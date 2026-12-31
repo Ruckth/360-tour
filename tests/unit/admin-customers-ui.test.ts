@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   staysError: false,
   bookingCustomer: undefined as unknown,
   value: undefined as unknown,
+  tags: [] as unknown[],
   /** pos/customers:customerLens: undefined while it loads (build loaded lenses with ownerLens). */
   lens: undefined as unknown,
   /** pos/customerSearch:customerSuggest: the search box's grouped suggestions (none by default). */
@@ -56,6 +57,7 @@ vi.mock("convex/react", () => ({
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
     if (name === "pos/customers:customerLens") return [key, state.lens];
     if (name === "pos/customerSearch:customerSuggest") return [key, state.suggest];
+    if (name === "pos/customerTags:listTags") return [key, state.tags];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -77,6 +79,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customerHistory:customerBalances") return state.balances;
     if (name === "pos/customerHistory:customerTimeline") return state.timeline;
     if (name === "pos/customerFollowUps:chaseQueue") return state.chase;
+    if (name === "pos/customerTags:listTags") return state.tags;
     if (name === "pos/customerFollowUps:customerChase") return state.profileChase;
     if (name === "pos/customerValue:customerValue") return state.value;
     if (name === "pos/customerValue:listCustomerValues") {
@@ -177,7 +180,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, suggest: { customers: [], tags: [], records: [] }, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined, profileChase: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, lens: undefined, suggest: { customers: [], tags: [], records: [] }, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined, profileChase: undefined, tags: [] });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -340,6 +343,59 @@ describe("Customers directory", () => {
     expect(spend("Nicha Sutham").textContent).toBe("฿86,400Incomplete: Counts the latest 100 receipts, stays and visits onlyTHB only: Money in other currencies isn't counted");
     expect(spend("Daniel Weber").textContent).toBe("฿86,400");
     expect(spend("Mali Chan").textContent).toBe("฿86,400THB only: Money in other currencies isn't counted");
+  });
+
+  it("keeps a phone row to what there is to say: no dash, no empty cell, no label words", async () => {
+    state.pages.set(null, { page: [
+      row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "upcoming", stayDate: "2099-01-05" }) }),
+      row("cust_2", "Daniel Weber", { contact: { kind: "none" }, value: value({ spend: 0, lastStay: null, tier: "none" }) }),
+    ], isDone: true, continueCursor: "" });
+    await render();
+    const cell = (name: string, label: string) => link(name)!.closest("tr")!.querySelector(`[data-label="${label}"]`)!;
+    // Nothing to say: the cell is not in the stacked row at all.
+    for (const label of ["Stay status", "Last stay", "Lifetime spend"]) expect(cell("Daniel Weber", label).classList.contains("max-lg:hidden"), label).toBe(true);
+    expect(link("Daniel Weber")!.closest("tr")!.querySelector("p")!.classList.contains("max-sm:hidden")).toBe(true);
+    // The next stay stands for the last one.
+    expect(cell("Nicha Sutham", "Last stay").classList.contains("max-sm:hidden")).toBe(true);
+    expect(cell("Nicha Sutham", "Lifetime spend").classList.contains("max-lg:hidden")).toBe(false);
+    for (const label of ["Stay status", "Lifetime spend"]) expect(cell("Nicha Sutham", label).classList.contains("max-sm:before:sr-only"), label).toBe(true);
+  });
+
+  it("ticks customers and tags them together, keeps the ticks through a search, and Undo takes back only what was added", async () => {
+    vi.useFakeTimers();
+    state.lens = ownerLens();
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber"), row("cust_3", "Mali Chan", { mergedInto: "cust_1", value: null })], isDone: true, continueCursor: "" });
+    await render();
+    const box = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    expect(box("Select Mali Chan")).toBeNull();
+    await act(async () => box("Select Nicha Sutham")!.click());
+    await act(async () => box("Select Daniel Weber")!.click());
+    const bar = () => document.querySelector('[role="toolbar"]')!;
+    expect(bar().textContent).toContain("2 customers selected");
+    state.pages.set(null, { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+    await search("Dan");
+    expect(bar().textContent).toContain("2 customers selected");
+    const add = vi.fn(async () => ["cust_2"]), remove = vi.fn(async () => null);
+    state.mutations.set("pos/customerTags:addTagToCustomers", add);
+    state.mutations.set("pos/customerTags:removeTagFromCustomers", remove);
+    state.tags = [{ _id: "t1", name: "Vegan", color: "green", archived: false, mergingInto: null }];
+    await act(async () => [...bar().querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add tag")!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === "Vegan")!.click());
+    expect(add).toHaveBeenCalledWith({ customerIds: ["cust_1", "cust_2"], tagId: "t1" });
+    expect(text()).toContain("Added tag Vegan to 1 customer. 1 already had it.");
+    expect(document.querySelector('[role="toolbar"]')).toBeNull();
+    await act(async () => button("Undo")!.click());
+    expect(remove).toHaveBeenCalledWith({ customerIds: ["cust_2"], tagId: "t1" });
+  });
+
+  it("offers no ticking to someone who can't tag, and none on the archived list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    state.lens = customerLens({ role: "cashier", companyScope: false, capabilities: staffCapabilities("cashier"), finance: false, own: { permissions: ["money", "openAll"], visitOn: true } });
+    await render();
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+    state.lens = ownerLens();
+    await render(true);
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
   });
 
   it("says the current view and sort in words, with the working views one tap away", async () => {
@@ -1635,19 +1691,44 @@ describe("Customer value", () => {
     return act(async () => root.render(profileElement()));
   };
 
-  it("shows everyone the tier, lifecycle, last stay and spend in plain words, with no score, margin or VIP", async () => {
+  /** The sentence behind a figure's ⓘ. */
+  const about = async (label: string) => {
+    const tip = card().querySelector<HTMLButtonElement>(`button[aria-label="About ${label}"]`)!;
+    await act(async () => tip.click());
+    const said = document.querySelector('[role="tooltip"]')?.textContent ?? "";
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    return said;
+  };
+
+  it("shows everyone the tier, lifecycle, last stay and spend as figures, their explanations behind ⓘ, with no score, margin or VIP", async () => {
     state.value = { ...summary, finance: null };
     await renderProfile();
     const content = card().textContent ?? "";
     expect(content).toContain("Gold");
-    expect(content).toContain("Inactivity and partial refunds don't lower it; a void or full refund within 30 days of reaching it can.");
+    expect(content).not.toContain("Inactivity and partial refunds");
+    expect(await about("tier")).toContain("Inactivity and partial refunds don't lower it; a void or full refund within 30 days of reaching it can.");
     expect(content).not.toContain("never lowered");
     expect(content).toContain("Active");
     expect(content).toContain("14 Nov");
-    expect(content).toContain("3 completed stays, 2 linked automatically by exact phone or email");
+    expect(content).toContain("3 completed stays");
+    expect(await about("last stay")).toContain("2 stays linked automatically by exact phone or email");
     expect(content).toContain("฿86,400");
     expect(content).toContain("฿113,600 more to Platinum");
     for (const word of ["Value score", "VIP", "Margin", "score"]) expect(content).not.toContain(word);
+  });
+
+  it("draws the score as one bar, each part as wide as its weight, hatched where there is no data", async () => {
+    state.value = { ...summary, finance: { ...finance, marginScore: null, marginBps: null, marginCoverageBps: 0 } };
+    await renderProfile();
+    const slices = [...card().querySelectorAll<HTMLElement>("[data-slice]")];
+    expect(slices.map((slice) => [slice.dataset.slice, slice.style.flexGrow])).toEqual([["Revenue", "35"], ["Retention", "30"], ["Margin", "20"]]);
+    const hatched = (slice: HTMLElement) => slice.lastElementChild!.className.includes("repeating-linear-gradient");
+    expect(slices.map(hatched)).toEqual([false, false, true]);
+    expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "No data"]);
+    state.value = { ...summary, finance };
+    await renderProfile();
+    expect([...card().querySelectorAll<HTMLElement>("[data-slice]")].map(hatched)).toEqual([false, false, true]);
+    expect(card().textContent).toContain("No data for 86% of its share");
   });
 
   it("shows finance the score, each part explained, margin as services only, and VIP", async () => {
@@ -1656,11 +1737,11 @@ describe("Customer value", () => {
     const content = card().textContent ?? "";
     expect(content).toContain("77 / 100");
     expect(content).toContain("VIP");
-    expect(content).toContain("Margin covers services only: 76%");
-    expect(content).toContain("Referrals aren't recorded yet");
-    expect(content).toContain("Includes 2 stays linked automatically by exact phone or email");
-    // The number carries each part; the bar is decoration.
-    expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
+    expect(await about("margin")).toContain("Margin covers services only: 76%");
+    expect(await about("value score")).toContain("Referrals aren't recorded yet");
+    expect(await about("value score")).toContain("Includes 2 stays linked automatically by exact phone or email");
+    // The numbers carry each part; the bar is decoration.
+    expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100"]);
   });
 
   it("shows the tier badge, and VIP to finance, in the header and the tier card with Value, without VIP, only for a guest with a tier", async () => {

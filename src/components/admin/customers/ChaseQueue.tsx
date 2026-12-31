@@ -50,6 +50,8 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
   const [shown, setShown] = useState<ChaseQueuePage | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
   const toast = useToast();
+  // The coupon copied last is offered first on the next row.
+  const [offer, setOffer] = useState<string>();
   const region = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -88,7 +90,7 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
                     </tr>
                   </thead>
                   <tbody className={STACKED_TABLE.body}>
-                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} onSaved={(message) => toast.show(message)} />)}
+                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} onSaved={(message) => toast.show(message)} offer={offer} onOffer={setOffer} />)}
                   </tbody>
                 </table>
               )}
@@ -109,7 +111,7 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
 const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium text-emerald-700 dark:text-emerald-400", upcoming: "" } as const;
 
-function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
+function QueueRow({ row, onSaved, offer, onOffer }: { row: ChaseRow; onSaved: (message: string) => void; offer: string | undefined; onOffer: (couponId: string) => void }) {
   const { item } = row;
   const action = nextAction(item, customerPath(row.customerId));
   const outcome = lastOutcomeText(item);
@@ -140,7 +142,7 @@ function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) 
       <td className={STACKED_TABLE.cell}>
         <div className="flex flex-wrap items-center gap-2">
           {action.href ? <ButtonLink data-return-link href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
-          <ChaseShareAction item={item} name={row.name} onCopied={onSaved} />
+          <ChaseShareAction item={item} name={row.name} onCopied={onSaved} offer={offer} onOffer={onOffer} />
           <ChaseItemActions customerId={row.customerId} item={item} name={row.name} onSaved={onSaved} outcomeButton={!action.href} />
         </div>
       </td>

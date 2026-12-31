@@ -12,6 +12,9 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 
+export type PickedTag = { id: Id<"customerTags">; name: string };
+const NOBODY: ReadonlySet<string> = new Set();
+
 export const MANAGE_TAGS_PATH = "/admin/customers/tags" as const;
 export const TAG_CAP_MESSAGE = `This customer has ${TAGS_PER_CUSTOMER} tags, the most allowed. Remove one to add another.`;
 
@@ -27,7 +30,7 @@ type ListedTag = { _id: string; name: string; mergingInto: string | null };
 /** Why the list is empty, in words that say what to do. */
 function emptyText(query: string, tags: readonly ListedTag[], archived: readonly ListedTag[], current: ReadonlySet<string>, canCreate: boolean) {
   const key = tagNameKey(query);
-  if (!key) return tags.length ? "Every tag is already on this customer." : canCreate ? "No tags yet. Type a name to create one." : "No tags yet. Owners and managers add them.";
+  if (!key) return tags.length && current.size ? "Every tag is already on this customer." : canCreate ? "No tags yet. Type a name to create one." : "No tags yet. Owners and managers add them.";
   if (tags.some((tag) => current.has(tag._id) && tagNameKey(tag.name) === key)) return "That tag is already on this customer.";
   const retired = archived.find((tag) => tagNameKey(tag.name) === key);
   if (retired) return `“${retired.name}” is archived. Restore it in Manage tags.`;
@@ -42,11 +45,16 @@ type Option = { kind: "tag"; id: Id<"customerTags">; name: string; color: TagCol
  * Enter to add, Esc to close); staff who manage tags also get Create “…”. It stays open after an add,
  * so several tags go on in a row. `full`: the customer has 20, so it says why nothing can be added.
  */
-export function TagPicker({ customerId, current, full, canCreate }: {
-  customerId: Id<"customers">;
+export function TagPicker({ customerId, current = NOBODY, full = false, canCreate, onPick, label = "Tag", className, disabled }: {
+  /** The one customer tagged here; without it `onPick` gets the chosen tag (ticked customers). */
+  customerId?: Id<"customers">;
+  onPick?: (tag: PickedTag) => Promise<void>;
+  label?: string;
+  className?: string;
+  disabled?: boolean;
   /** Tags already on this customer (archived ones included): never offered again. */
-  current: ReadonlySet<string>;
-  full: boolean;
+  current?: ReadonlySet<string>;
+  full?: boolean;
   /** The lens's tagsManage: may add new names to the shared list. */
   canCreate: boolean;
 }) {
@@ -55,19 +63,21 @@ export function TagPicker({ customerId, current, full, canCreate }: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         data-tag-add
-        className="inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border px-2.5 text-xs font-semibold text-muted-foreground hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
+        disabled={disabled}
+        className={cn("inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border px-2.5 text-xs font-semibold text-muted-foreground hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11", className)}
       >
-        <Plus aria-hidden className="size-3.5" /> Tag
+        <Plus aria-hidden className="size-3.5" /> {label}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2" aria-label="Add a tag">
-        {open ? <PickerBody customerId={customerId} current={current} full={full} canCreate={canCreate} /> : null}
+        {open ? <PickerBody customerId={customerId} current={current} full={full} canCreate={canCreate}
+          onPick={onPick ? async (tag) => { await onPick(tag); setOpen(false); } : undefined} /> : null}
       </PopoverContent>
     </Popover>
   );
 }
 
-function PickerBody({ customerId, current, full, canCreate }: {
-  customerId: Id<"customers">; current: ReadonlySet<string>; full: boolean; canCreate: boolean;
+function PickerBody({ customerId, current, full, canCreate, onPick }: {
+  customerId?: Id<"customers">; current: ReadonlySet<string>; full: boolean; canCreate: boolean; onPick?: (tag: PickedTag) => Promise<void>;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -103,7 +113,8 @@ function PickerBody({ customerId, current, full, canCreate }: {
     setPending(true);
     setError("");
     try {
-      if (option.kind === "tag") await addTag({ customerId, tagId: option.id });
+      if (onPick) await onPick({ id: option.kind === "tag" ? option.id : await createTag({ name: option.name, color: option.color }), name: option.name });
+      else if (option.kind === "tag") await addTag({ customerId: customerId!, tagId: option.id });
       else await createTag({ name: option.name, color: option.color, customerId });
       const message = option.kind === "tag" ? `Added tag ${option.name}.` : `Created and added tag ${option.name}.`;
       setAdded(message);

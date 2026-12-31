@@ -100,3 +100,72 @@ test("a guest who left without paying: the stay is in Unpaid by name, above the 
     await viewportShot(page, `left-unpaid-${width}`);
   }
 });
+
+test("a phone row of the list is who, then what they spend and their stay, with no label words or dashes (23)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/browser/customer-profile.html?view=list");
+  const rows = page.locator("[data-return-id]");
+  await expect(rows).toHaveCount(6);
+  const said = (await rows.allInnerTexts()).join("\n");
+  for (const word of ["Stay status", "Last stay", "Lifetime spend", "—", "No contact details", "No stay yet"]) expect(said).not.toContain(word);
+  const heights = await rows.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
+  // Nothing to say but the name: one line. A plain row: two lines.
+  expect(heights[3]).toBeLessThanOrEqual(48);
+  expect(heights[4]).toBeLessThanOrEqual(72);
+  await noOverflow(page, 390);
+  await shot(page, "390-list");
+});
+
+for (const width of [390, 1440] as const) {
+  test(`tick two customers and add a tag together at ${width}px (366)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    await page.goto("/tests/browser/customer-profile.html?view=list");
+    const box = (who: string) => page.getByRole("checkbox", { name: `Select ${who}` });
+    if (width < 1024) {
+      await expect(box("Daniel Weber")).toBeHidden();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Select" }).click();
+    }
+    await box("Daniel Weber").check();
+    // With Select on, a tap on the row ticks it.
+    if (width < 1024) await page.getByRole("link", { name: "Somchai Prasert" }).click();
+    else await box("Somchai Prasert").check();
+    const bar = page.getByRole("toolbar");
+    await expect(bar).toContainText("2 customers selected");
+    await shot(page, `${width}-list-ticked`);
+    await bar.getByRole("button", { name: "Add tag" }).click();
+    await page.getByRole("option", { name: "Vegan" }).click();
+    await expect(page.getByTestId("toast")).toContainText("Added tag Vegan to 2 customers.");
+    await expect(bar).toBeHidden();
+    await noOverflow(page, width);
+  });
+}
+
+for (const width of [390, 1440] as const) {
+  test(`Adjust credit and Erase take the quick view's place, with Back, at ${width}px (386)`, async ({ page }) => {
+    await open(page, width, "view=quick&tab=balances");
+    const panel = page.getByTestId("customer-quick-view");
+    await panel.getByRole("tab", { name: /^Balances/ }).click();
+    const adjust = panel.getByRole("button", { name: "Adjust credit" });
+    await adjust.click();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(panel.getByLabel("Amount (฿)")).toBeVisible();
+    await noOverflow(page, width);
+    await shot(page, `${width}-quick-credit`);
+    // Escape goes back to the profile, on the tab it was left, and only then closes.
+    await page.keyboard.press("Escape");
+    await expect(adjust).toBeFocused();
+    await expect(panel.getByRole("tab", { name: /^Balances/ })).toHaveAttribute("aria-selected", "true");
+
+    await panel.getByRole("button", { name: "More customer actions" }).click();
+    await page.getByRole("menuitem", { name: "Erase customer…" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(panel.getByRole("button", { name: "Back" })).toBeFocused();
+    await expect(panel.getByRole("button", { name: "Look for their records" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Next customer" })).toBeHidden();
+    await noOverflow(page, width);
+    await shot(page, `${width}-quick-erase`);
+    await panel.getByRole("button", { name: "Back" }).click();
+    await expect(panel.getByRole("button", { name: "More customer actions" })).toBeFocused();
+  });
+}

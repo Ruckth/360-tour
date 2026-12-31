@@ -24,8 +24,10 @@ const EditHistory = lazy(() => import("@/components/checkout/EditHistory"));
  * `canAdjust`: a manager or owner may add or remove credit with a reason (Adjust credit). A gift voucher or a package opens for
  * them too: a new code for a lost slip, a longer end date, sessions passed on.
  */
-export function CustomerLedger({ customerId, className, canAdjust = false, onSaved, visitPage = false, inDialog = false }: {
+export function CustomerLedger({ customerId, className, canAdjust = false, onSaved, onAdjust, visitPage = false, inDialog = false }: {
   customerId: Id<"customers">; className?: string; canAdjust?: boolean; onSaved?: (message: string) => void;
+  /** Where Adjust credit opens in place (the quick view), not in a window of its own. */
+  onAdjust?: () => void;
   /** The visit page's Money tab reads through its own endpoint, open to a person with `money`. */
   visitPage?: boolean;
   /** Beside the profile's own section, so it takes no anchor. */
@@ -39,7 +41,7 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
     <section id={inDialog ? undefined : "packages"} aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">{visitPage ? "Balances" : "Packages, vouchers & credit"}</h3>
-        {canAdjust ? <Button ref={adjustButton} variant="outline" className={TOUCH} onClick={() => setAdjusting(true)}>Adjust credit</Button> : null}
+        {canAdjust ? <Button ref={adjustButton} variant="outline" className={TOUCH} onClick={onAdjust ?? (() => setAdjusting(true))}>Adjust credit</Button> : null}
       </div>
       {balances === undefined ? <SkeletonRows label="Loading packages and vouchers" rows={2} />
         : balances.items.length === 0 ? <EmptyState compact>No packages, vouchers or credit on this profile.</EmptyState>

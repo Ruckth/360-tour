@@ -45,7 +45,8 @@ function useLook(customerId: CustomerId) {
 
 /** The buttons stay in reach under a long list; the bar covers the dialog's own bottom padding. */
 function Actions({ children }: { children: ReactNode }) {
-  return <div className="sticky -bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-10 -mx-6 -mb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-wrap justify-end gap-2 border-t border-border bg-card px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] [&>*]:min-h-11">{children}</div>;
+  // `--pane-pad`: the quick view's own padding, when this is its content.
+  return <div className="sticky -bottom-(--pane-pad,max(1.5rem,env(safe-area-inset-bottom))) z-10 -mx-(--pane-pad,1.5rem) -mb-(--pane-pad,max(1.5rem,env(safe-area-inset-bottom))) flex flex-wrap justify-end gap-2 border-t border-border bg-card px-(--pane-pad,1.5rem) pt-3 pb-(--pane-pad,max(1.5rem,env(safe-area-inset-bottom))) [&>*]:min-h-11">{children}</div>;
 }
 
 /**
