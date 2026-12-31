@@ -25,7 +25,7 @@ export function HandDays({ store, before, children }: { store: HandSceneStore; /
               onClick={() => scene.go(date)}
               className={cn("min-h-11 min-w-0 rounded-lg px-1 py-1 text-center text-[13px] leading-tight outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3 sm:text-start", open ? "bg-muted" : "hover:bg-muted/60")}
             >
-              <span className="block"><span className={cn(!open && "text-muted-foreground")}>{weekday}</span> <b className="font-semibold tabular-nums">{number}</b></span>
+              <span className="block"><span className={cn("max-sm:block", !open && "text-muted-foreground")}>{weekday}</span> <b className="font-semibold tabular-nums">{number}</b></span>
               <span aria-hidden className={cn("block text-xs font-semibold tabular-nums", left && !closed ? "text-emerald-800 dark:text-emerald-300" : "font-normal text-muted-foreground")}>
                 {left === null ? "…" : closed ? "off" : left ? <>{left}<span className="hidden sm:inline"> free</span></> : "full"}
               </span>

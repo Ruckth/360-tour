@@ -11,7 +11,8 @@ import { APP_NAMES } from "./notifications/words";
 /** Who gets what when staff save, as the server's own sender would choose it. */
 export type Heard = NonNullable<FunctionReturnType<typeof api.notifications.admin.beforeVisitChange>>;
 
-const by = (apps: Heard["apps"]) => apps.map((app) => (app === "email" ? "by email" : `on ${APP_NAMES[app]}`)).join(" and ");
+/** "on LINE and by email". */
+export const by = (apps: Heard["apps"]) => apps.map((app) => (app === "email" ? "by email" : `on ${APP_NAMES[app]}`)).join(" and ");
 
 /** One or two sentences: which message, on which app, when; or that nothing goes, and why. */
 export function heardLine(heard: Heard, message: MessageId): string {

@@ -54,7 +54,7 @@ function EmptyPlace({ tile, name, style, waiting, onTake }: { tile: HandTile; na
   );
 }
 
-/** The only filled block on the calendar. The bar says the same in words, so a screen reader skips it here. */
+/** The only filled block on the calendar; an outline while a booking that moves is still in its old place. The bar says the same in words, so a screen reader skips it here. */
 function HeldPlace({ piece, style, rest, waiting }: { piece: HandPiece; style: CSSProperties; rest: CSSProperties; waiting: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -67,12 +67,12 @@ function HeldPlace({ piece, style, rest, waiting }: { piece: HandPiece; style: C
         aria-hidden
         data-held-place=""
         style={style}
-        className={cn("@container pointer-events-none absolute inset-x-0.5 z-30 block min-h-6 scroll-my-8 overflow-hidden leading-tight rounded-md bg-primary px-2 py-1 text-primary-foreground shadow-md dark:bg-[#f1ede4] dark:text-[#1c2433]", waiting && "opacity-70")}
+        className={cn("@container pointer-events-none absolute inset-x-0.5 z-30 block min-h-6 scroll-my-8 overflow-hidden leading-tight rounded-md px-2 py-1 shadow-md", piece.stays ? "border-2 border-foreground! bg-card text-foreground" : "bg-primary text-primary-foreground dark:bg-[#f1ede4] dark:text-[#1c2433]", waiting && "opacity-70")}
       >
         <span className="block text-sm font-semibold tabular-nums">{resortTime24(piece.start)}<span className="hidden @min-[7rem]:inline">–{resortTime24(piece.end)}</span></span>
         <span className="block text-xs break-words">{piece.title}<span className="hidden @min-[7rem]:inline">{piece.title ? " · " : ""}{piece.what}</span></span>
       </div>
-      {piece.until > piece.end ? <div aria-hidden style={rest} className="pointer-events-none absolute inset-x-0.5 z-20 rounded-md bg-primary/25 dark:bg-[#f1ede4]/30" /> : null}
+      {piece.until > piece.end ? <div aria-hidden style={rest} className={cn("pointer-events-none absolute inset-x-0.5 z-20 rounded-md", piece.stays ? "bg-foreground/10" : "bg-primary/25 dark:bg-[#f1ede4]/30")} /> : null}
     </>
   );
 }

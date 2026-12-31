@@ -1,36 +1,32 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { bedsShortText, type BedRule } from "convex/shared/beds";
 import { PAY_PLAN_TITLE, PAY_PLANS, type PayPlan } from "convex/shared/payPlan";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { resortTime24 } from "convex/shared/time";
-import { ChevronDown, ChevronUp, MoreHorizontal, Plus, RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MoreHorizontal, Plus, RotateCcw } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
-import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { contactLabel } from "@/components/admin/customers/customer-ui";
-import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { allSame, and, asksWhenBooked, asLastTime, firstName, guestName, handPrice, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withService, type HandBooking, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
-import { placesLeft, TIMES, type HandDayPlan, type Place, type TimeWish } from "@/lib/admin/in-hand/places";
+import { allSame, and, asksWhenBooked, asLastTime, firstName, guestName, handPrice, planFor, pressures, sessionsLeft, stayOf, stayOn, unanswered, withPeople, withService, type HandBooking, type HandGuest, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
+import { TIMES } from "@/lib/admin/in-hand/places";
 import { groupServices } from "@/lib/service-picker";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOptions } from "@/lib/service-options";
 import { addOnsForService } from "convex/shared/serviceAddOns";
-import Link from "@/platform/link";
-import { useConnected } from "@/shared/convex/use-connected";
 import { formatMoney } from "@/shared/format";
-import { dateToIso, formatDate, isoToDate } from "@/shared/format/dates";
+import { formatDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { Choice, focusMain, HAND_MAIN, Lines } from "./Choice";
+import { Choice, focusMain, Lines } from "./Choice";
+import { Frame, type Main } from "./Frame";
 import { GuestTray } from "./GuestTray";
 import { readLastLengths } from "./last-massage";
+import { PlaceLine, therapistLines, WhenTray } from "./Places";
+import type { Places } from "./use-places";
 
 type StaffId = Id<"staff">;
 type Service = Doc<"services">;
@@ -47,34 +43,19 @@ export type HandBarProps = {
   /** What each massage asks. */
   intakes: Intakes;
   staff: readonly Doc<"staff">[];
-  place: Place<StaffId> | null;
-  plan: HandDayPlan<StaffId> | undefined;
-  day: string;
-  today: string;
-  time: TimeWish;
-  beds: BedRule | null;
-  problem: string | null;
-  note: string;
+  places: Places;
   error: string;
   saving: boolean;
   /** Whether this place is for somebody standing here: a start within the hour. */
   walkIn: boolean;
   /** Opens with the guests, for a booking that starts here. */
   asksGuest: boolean;
-  /** Somebody chose the place; else it is the one offered first. */
-  chosen: boolean;
   mayChangeBeds: boolean;
-  /** The next day of this week with a place left. */
-  nextDay: string | undefined;
   nameOf: (id: string) => string;
   onBooking: (next: HandBooking) => void;
   onPerson: (id: number, next: Partial<HandMassage>) => void;
   /** Changes the massage of all of them. */
   onEverybody: (next: (person: HandMassage) => HandMassage) => void;
-  onTime: (time: TimeWish) => void;
-  onDay: (day: string) => void;
-  onStep: (by: 1 | -1) => void;
-  canStep: (by: 1 | -1) => boolean;
   onForm: () => void;
   onSave: () => void;
   onClose: () => void;
@@ -85,8 +66,9 @@ export type HandBarProps = {
  * filled button that asks for whatever is still missing.
  */
 export function HandBar(props: HandBarProps) {
-  const { booking, services, serviceById, addOns, addOnById, intakes, staff, place, plan, day, today, time, problem, note, error, saving, chosen, walkIn, asksGuest, nextDay, nameOf, onBooking, onPerson, onEverybody, onTime, onDay, onStep, canStep, onForm, onSave, onClose } = props;
-  const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null), connected = useConnected();
+  const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onSave, onClose } = props;
+  const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen } = places;
+  const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null);
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
   // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
   const [chose, setChose] = useState(false);
@@ -98,57 +80,37 @@ export function HandBar(props: HandBarProps) {
     open: tray === name, disabled: saving, chose,
     onOpenChange: (open: boolean) => { setChose(false); setTray(open ? name : null); },
   });
-  const box = useRef<HTMLElement>(null);
-  // What the bar takes, for the calendar on a phone and for the message above it.
-  useEffect(() => {
-    const node = box.current, page = document.documentElement.style;
-    if (!node) return;
-    const measure = () => page.setProperty("--in-hand-bar", `${node.offsetHeight}px`);
-    const watch = new ResizeObserver(measure);
-    watch.observe(node);
-    measure();
-    return () => {
-      watch.disconnect();
-      page.removeProperty("--in-hand-bar");
-    };
-  }, []);
-
   const offered = service ? addOnsForService([...addOns], service) : [], names = place?.staffIds.map(nameOf) ?? [];
   const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
   const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
   const asks = booking.people.some((person) => asksWhenBooked(intakes.get(person.serviceId))), missing = unanswered(booking, intakes);
-  const cost = price && [price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`, payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ");
+  const cost = price ? [price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`, payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ") : undefined;
   const where = place && `${resortTime24(place.start)} with ${and(names)}`;
-  const next = saving ? { label: "Saving…", run: onSave, off: true }
+  const next: Main = saving ? { label: "Saving…", run: onSave, off: true }
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
     : !plan ? { label: "Looking for places…", run: onSave, off: true }
-    : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => onDay(nextDay) } : { label: "No place this day", run: onSave, off: true }
+    : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) } : { label: "No place this day", run: onSave, off: true }
     // Nobody asks who a walk-in is. For a later time the guest is the first thing missing.
     : !booking.guest && walkIn && missing < 0 ? { label: "Book walk-in", detail: [where, cost].filter(Boolean).join(" · "), run: onSave }
     : !booking.guest ? { label: "Choose guest", detail: [where, cost].filter(Boolean).join(" · "), run: () => setTray("guest") }
     : missing >= 0 ? { label: "Answer the questions", detail: `Before ${serviceById.get(booking.people[missing].serviceId)?.name ?? "this"} can be booked`, run: () => setTray("questions") }
     : { label: `Book ${where}`, detail: cost, run: onSave };
 
-  const who = <GuestLine booking={booking} />;
+  const joins = booking.guest?.kind === "joins" ? booking.guest : null;
   return (
-    <section
-      ref={box}
-      aria-label="New booking"
-      data-testid="in-hand"
-      data-in-hand=""
-      className={cn(
-        "@container shrink-0 bg-card md:border-t md:border-border",
-        "max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:z-30 max-md:max-h-[70dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]",
+    <Frame
+      label="New booking" testid="in-hand" main={next} busy={saving} closeLabel="Close without booking" onClose={onClose}
+      who={(
+        <div className="-ml-2">
+          <Choice label="Guest" value={<GuestLine booking={booking} />} {...opens("guest")} wide>
+            {joins
+              ? <JoinsTray guest={joins} onGuest={(guest) => onBooking({ ...booking, guest })} onDone={done} />
+              : <GuestTray guest={booking.guest} search={booking.search} day={day} today={today} onSearch={(search) => onBooking({ ...booking, search })} onGuest={(guest) => onBooking({ ...booking, guest, search: "" })} onDone={done} />}
+          </Choice>
+        </div>
       )}
-    >
-      {/* It follows its own width: a phone, an iPad beside the menu, a computer. */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 pt-2 pb-3 [grid-template-areas:'guest_close''choices_choices''line_line''main_main'] @min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:gap-x-4 @min-[38rem]:px-5 @min-[38rem]:[grid-template-areas:'guest_guest_close''choices_choices_choices''line_main_main'] @min-[62rem]:grid-cols-[minmax(9rem,15rem)_minmax(0,1fr)_auto_auto] @min-[62rem]:py-3 @min-[62rem]:[grid-template-areas:'guest_choices_main_close''guest_line_main_close']">
-      <div className="-ml-2 min-w-0 [grid-area:guest]">
-        <Choice label="Guest" value={who} {...opens("guest")} wide>
-          <GuestTray guest={booking.guest} search={booking.search} day={day} today={today} onSearch={(search) => onBooking({ ...booking, search })} onGuest={(guest) => onBooking({ ...booking, guest, search: "" })} onDone={done} />
-        </Choice>
-      </div>
-      <div className="-mx-2 flex min-w-0 flex-wrap items-center [grid-area:choices]">
+      line={<PlaceLine places={places} error={error} saving={saving} savingText="No connection. This is booked as soon as you are back online, so don’t book it again." mayChangeBeds={mayChangeBeds}><Said booking={booking} places={places} nameOf={nameOf} /></PlaceLine>}
+      choices={<>
         {/* With several people a choice here is for all of them; where they differ, each has their own. */}
         {allSame(booking, "serviceId") ? (
           <Choice label="Massage" value={service?.name ?? "Massage"} {...opens("service")}>
@@ -183,14 +145,13 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         )}
         <Choice label="When" value={TIMES[time].label} quiet={time === "any"} {...opens("when")}>
-          <Lines label="Time of day" value={time} lines={(Object.keys(TIMES) as TimeWish[]).map((key) => ({ value: key, label: TIMES[key].label }))} onChoose={(key) => { onTime(key as TimeWish); done(); }} />
-          <div className="mt-2 border-t border-border px-2 pt-3 pb-1">
-            <Calendar mode="single" selected={isoToDate(day)} defaultMonth={isoToDate(day)} disabled={{ before: isoToDate(today)! }} onSelect={(date) => { if (date) onDay(dateToIso(date)); done(); }} />
-          </div>
+          <WhenTray places={places} onTime={(next) => { setTime(next); setChosen(null); }} onDone={done} />
         </Choice>
-        <Choice label="People" value={several ? `${booking.people.length} people` : "1 person"} quiet={!several} {...opens("people")} wide>
-          <PeopleTray {...props} />
-        </Choice>
+        {joins ? null : (
+          <Choice label="People" value={several ? `${booking.people.length} people` : "1 person"} quiet={!several} {...opens("people")} wide>
+            <PeopleTray {...props} />
+          </Choice>
+        )}
         {asks ? (
           <Choice label="Questions" value="Questions" quiet={missing < 0} {...opens("questions")} wide>
             <div className="grid gap-4 p-1.5">
@@ -215,33 +176,8 @@ export function HandBar(props: HandBarProps) {
             {`As last time: ${massageName(serviceById.get(again.serviceId ?? ""), again.durationMin)}${again.staffId ? ` with ${nameOf(again.staffId)}` : ""}`}
           </Button>
         ) : null}
-      </div>
-      <div className="flex min-h-9 min-w-0 items-center gap-1 [grid-area:line] @max-[38rem]:py-1">
-        <Said booking={booking} place={place} plan={plan} names={names} chosen={chosen} time={time} note={note} error={error} problem={problem} offline={saving && !connected} mayChangeBeds={props.mayChangeBeds} day={day} today={today} />
-        {place ? (
-          <span className="flex shrink-0 items-center @max-[38rem]:-me-1">
-            <Button variant="ghost" size="icon" className="size-9 border-0" aria-label="Earlier" disabled={saving || !canStep(-1)} onClick={() => onStep(-1)}><ChevronUp aria-hidden className="size-4" /></Button>
-            <Button variant="ghost" size="icon" className="size-9 border-0" aria-label="Later" disabled={saving || !canStep(1)} onClick={() => onStep(1)}><ChevronDown aria-hidden className="size-4" /></Button>
-          </span>
-        ) : null}
-      </div>
-      <Button
-        id={HAND_MAIN}
-        type="button"
-        size="lg"
-        data-testid="in-hand-main"
-        aria-disabled={next.off}
-        onClick={() => { if (!next.off) next.run(); }}
-        // Enter kept down on a choice goes no further than that choice.
-        onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
-        className={cn("h-auto min-h-12 w-full flex-col gap-0 px-5 py-2 whitespace-normal [grid-area:main] @min-[38rem]:w-auto @min-[38rem]:min-w-44 @min-[38rem]:max-w-72", next.off && "opacity-60")}
-      >
-        <span className="flex items-center gap-2 text-sm">{saving ? <Spinner className="text-current" /> : null}{next.label}</span>
-        {"detail" in next && next.detail ? <span className="text-xs font-normal opacity-85">{next.detail}</span> : null}
-      </Button>
-      <Button variant="ghost" size="icon" className="border-0 [grid-area:close]" aria-label="Close without booking" disabled={saving} onClick={onClose}><X aria-hidden className="size-4" /></Button>
-      </div>
-    </section>
+      </>}
+    />
   );
 }
 
@@ -251,53 +187,36 @@ function GuestLine({ booking: { guest, people: [first] } }: { booking: HandBooki
   const detail = [
     guest.kind === "stay" ? `${guest.villaName}, ${formatDate(guest.checkIn, { style: "short" })} to ${formatDate(guest.checkOut, { style: "short" })}`
     : guest.kind === "before" ? contactLabel(guest.contact)
-    : guest.kind === "new" ? guest.phone.trim() || "New guest" : "",
+    : guest.kind === "new" ? guest.phone.trim() || "New guest"
+    : guest.kind === "joins" ? `Added to ${guest.lead || "this guest"}’s booking`
+    : guest.kind === "again" ? guest.stay?.villaName ?? guest.contact.phone : "",
     left ? `${left} ${left === 1 ? "session" : "sessions"} left` : "",
   ].filter(Boolean).join(" · ");
   return <><span className="block text-base leading-tight font-semibold text-foreground">{guestName(guest)}</span>{detail ? <span className="block text-xs font-normal text-muted-foreground">{detail}</span> : null}</>;
 }
 
-/** One line about the place in the hand: what others say about it comes first. */
-function Said({ booking, place, plan, names, chosen, time, note, error, problem, offline, mayChangeBeds, day, today }: {
-  booking: HandBooking; place: Place<StaffId> | null; plan: HandDayPlan<StaffId> | undefined; names: string[]; chosen: boolean; time: TimeWish; note: string; error: string; problem: string | null; offline: boolean; mayChangeBeds: boolean; day: string; today: string;
-}) {
-  const line = "min-w-0 flex-1 text-sm";
-  if (error || problem) return <p role="alert" className={cn(line, "text-destructive")}>{error || problem}</p>;
-  if (offline) return <p role="status" className={cn(line, "font-medium")}>No connection. This is booked as soon as you are back online, so don’t book it again.</p>;
-  let said: ReactNode = note;
-  if (!note && plan && !place) said = plan.day.rostered ? `No place ${time === "any" ? "left" : TIMES[time].label.toLowerCase()} on ${formatDate(day, { style: "short", weekday: true })}.` : `Nobody who does this works on ${formatDate(day, { style: "short", weekday: true })}.`;
-  if (!note && place && plan) {
-    const massages = plan.day.therapists.find((one) => one.id === place.staffIds[0])?.massages ?? 0, soonest = place.start === plan.starts[0];
-    const why = chosen ? "" : soonest ? "Soonest place. " : plan.choosing.rule === "fair_turns" ? "The fewest massages so far. " : "Leaves no gap. ";
-    said = names.length > 1 ? `${why}${and(names)} are free together.` : `${why}${names[0]} has ${massages === 1 ? "1 massage" : `${massages || "no"} massages`} ${day === today ? "today" : "that day"}.`;
+/** Why this place, and what the guest should know about it. */
+function Said({ booking: { guest }, places: { place, plan, chosen, day, today }, nameOf }: { booking: HandBooking; places: Places; nameOf: (id: string) => string }) {
+  const said: string[] = [], stay = stayOf(guest);
+  if (place && plan) {
+    const massages = plan.day.therapists.find((one) => one.id === place.staffIds[0])?.massages ?? 0, names = place.staffIds.map(nameOf);
+    if (!chosen) said.push(place.start === plan.starts[0] ? "Soonest place." : plan.choosing.rule === "fair_turns" ? "The fewest massages so far." : "Leaves no gap.");
+    if (guest?.kind === "joins" && guest.start !== place.start) said.push(`${firstName(guest.lead) || "The other guest"} comes at ${resortTime24(guest.start)}, so this is a booking of its own.`);
+    else said.push(names.length > 1 ? `${and(names)} are free together.` : `${names[0]} has ${massages === 1 ? "1 massage" : `${massages || "no"} massages`} ${day === today ? "today" : "that day"}.`);
   }
-  const { guest } = booking;
-  return (
-    <p role="status" className={cn(line, note ? "font-medium" : "text-muted-foreground")}>
-      {said}
-      {guest?.kind === "stay" && !stayOn(guest, day) ? `${said ? " " : ""}${firstName(guest.name)} isn’t staying here that day, so this isn’t linked to ${guest.villaName}.` : null}
-      {place?.short ? (
-        <span className="text-amber-800 dark:text-amber-300">
-          {said ? " " : ""}{bedsShortText(place.short)} Got a spare? Just book.
-          {mayChangeBeds ? <> <Link href={adminSettingsTabPath("bookingRules")} target="_blank" className="underline underline-offset-2">Change beds</Link></> : null}
-        </span>
-      ) : null}
-    </p>
-  );
+  if (stay && !stayOn(guest, day)) said.push(`${firstName(guestName(guest))} isn’t staying here that day, so this isn’t linked to ${stay.villaName}.`);
+  return said.join(" ");
 }
 
-/** Everybody in the team: how many of this massage they have room for, or that they don't do it. */
-function therapistLines(staff: readonly Doc<"staff">[], service: Service | undefined, plan: HandDayPlan<StaffId> | undefined) {
-  return staff.filter((person) => person.status === "active").map((person) => {
-    const does = service?.staffIds.includes(person._id) ?? false, massages = plan?.day.therapists.find((one) => one.id === person._id)?.massages ?? 0;
-    const open = plan && plan.people.length === 1 ? placesLeft({ ...plan, open: new Map([[person._id, plan.open.get(person._id) ?? []]]) }) : 0;
-    return {
-      value: person._id, label: person.name, icon: <StaffAvatar staff={person} className="size-7 text-xs" />, disabled: !does,
-      detail: does && plan ? massages === 1 ? "1 massage" : `${massages || "No"} massages` : undefined,
-      // With a wish set, only that therapist's places are known here.
-      note: !does ? "doesn’t do it" : open ? `${open} free` : undefined, good: open > 0,
-    };
-  });
+/** Who comes along: only a name, and that can wait. */
+function JoinsTray({ guest, onGuest, onDone }: { guest: Extract<HandGuest, { kind: "joins" }>; onGuest: (guest: HandGuest) => void; onDone: () => void }) {
+  return (
+    <form className="grid gap-1.5 p-1.5" onSubmit={(event) => { event.preventDefault(); onDone(); }}>
+      <Label htmlFor="hand-joins">Name, if you know it</Label>
+      <Input id="hand-joins" value={guest.name} maxLength={200} placeholder={guestName({ ...guest, name: "" })} onChange={(event) => onGuest({ ...guest, name: event.target.value })} className="h-10 max-md:text-base" />
+      {guest.contact.phone || guest.contact.email ? <p className="text-xs text-muted-foreground">Messages about this massage go to {guest.lead || "the guest"}.</p> : null}
+    </form>
+  );
 }
 
 function AddOnTicks({ addOns, chosen, currency, onChange }: { addOns: readonly AddOn[]; chosen: readonly Id<"serviceAddOns">[]; currency: string; onChange: (ids: Id<"serviceAddOns">[]) => void }) {

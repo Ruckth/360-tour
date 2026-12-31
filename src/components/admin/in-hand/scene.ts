@@ -1,7 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
 import type { BedsShort } from "convex/shared/beds";
 import { useSyncExternalStore } from "react";
-import type { HandSnapshot } from "@/lib/admin/in-hand/hold";
+import type { HandBooking, HandSnapshot } from "@/lib/admin/in-hand/hold";
 import type { Piece, Wanted } from "@/lib/admin/in-hand/places";
 
 /*
@@ -10,11 +10,12 @@ import type { Piece, Wanted } from "@/lib/admin/in-hand/places";
  */
 
 type StaffId = Id<"staff">;
-/** Starts a booking in the hand: New, a tapped time, or one given back by Undo. */
-export type HandStart = { date: string; wanted?: Wanted<StaffId>; back?: HandSnapshot };
+/** Starts a booking in the hand: New, a tapped time, one more for a guest who has a booking, or one given back by Undo. */
+export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: HandBooking; back?: HandSnapshot };
 
 export type HandTile = Piece<StaffId> & { short: BedsShort | null };
-export type HandPiece = Piece<StaffId> & { title: string; what: string };
+/** `stays`: a booking that moves, and is still where it was. */
+export type HandPiece = Piece<StaffId> & { title: string; what: string; stays: boolean };
 export type HandDate = { date: string; left: number | null; closed: boolean };
 export type HandScene = {
   /** The day the places are for. */

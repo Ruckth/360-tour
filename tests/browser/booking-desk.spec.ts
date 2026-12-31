@@ -13,6 +13,12 @@ test.use({ timezoneId: "Asia/Bangkok" });
 
 const calls = (page: Page) => page.evaluate(() => window.desk.calls());
 const chip = (page: Page, guest: string) => page.locator("[data-slot=event-calendar-event]", { hasText: guest }).first();
+/** A tap opens the short card; everything else is on the full page. */
+async function openFullPage(page: Page, guest: string) {
+  await chip(page, guest).click();
+  await page.getByTestId("open-booking").getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Open the full page" }).click();
+}
 const popover = (page: Page, guest: string) => page.getByRole("dialog", { name: `Booking for ${guest}` });
 /** The hotel calendar with Month saved as this person's view (phones otherwise open the list). */
 async function openDeskWithMonthView(page: Page, extra = "") {
@@ -364,13 +370,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(popover(page, "Maya Lin").getByRole("button", { name: "Take payment ฿10,000" })).toBeVisible();
     });
 
-    test("reschedule from the appointment sheet: 4 taps, time chips, no Correct step", async ({ page }) => {
+    test("reschedule on the full page: time chips, no Correct step", async ({ page }) => {
       await openDesk(page, "?view=staff");
-      const t = new Taps(page);
-      await t.tap(chip(page, "Anna Schmidt"), "Anna's appointment");
+      await openFullPage(page, "Anna Schmidt");
       const sheet = page.getByRole("dialog", { name: /Appointment · Anna Schmidt/ });
       // An upcoming booking moves from its time; corrections stay in ⋯.
-      await t.tap(sheet.getByRole("button", { name: "Reschedule", exact: true }), "Reschedule");
+      await sheet.getByRole("button", { name: "Reschedule", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Reschedule Anna Schmidt — Hot stone 60?" });
       await expect(page.getByRole("dialog", { name: "Correct" })).toHaveCount(0);
       await expectAtMostSentences(dialog, 3);
@@ -380,10 +385,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(times.getByRole("button", { name: "16:00", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(dialog.getByRole("combobox", { name: "Time" })).toHaveCount(0);
       await expect(dialog.getByRole("button", { name: "Confirm reschedule" })).toBeDisabled();
-      await t.tap(times.getByRole("button", { name: "16:30", exact: true }), "16:30");
-      await t.tap(dialog.getByRole("button", { name: "Confirm reschedule" }), "Confirm reschedule");
+      await times.getByRole("button", { name: "16:30", exact: true }).click();
+      await dialog.getByRole("button", { name: "Confirm reschedule" }).click();
       await expect(dialog).toHaveCount(0);
-      expect(t.summary()).toMatchObject({ taps: 4, typed: 0 });
       expect((await calls(page)).find((call) => call.name === "rescheduleAppointment")?.args)
         .toMatchObject({ appointmentId: "fxappt000001", staffId: "fxstaff000003", start: DESK_NOW.getTime() + 6.5 * 3_600_000 });
     });
@@ -545,7 +549,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("appointment sheet: one filled primary, no Payment row, ⋯ of 6 with one Correct…", async ({ page }) => {
       await openDesk(page, "?view=staff");
-      await page.locator("[data-slot=event-calendar-event]", { hasText: "Ken Tanaka" }).first().click();
+      await openFullPage(page, "Ken Tanaka");
       const sheet = page.getByRole("dialog", { name: /Ken Tanaka/ });
       await expect(sheet.getByRole("region", { name: "Balance due" })).toContainText("฿1,200");
       // Header Edit and Close are icon actions; the payment and status actions keep their hierarchy.
@@ -685,7 +689,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     });
     test("appointment details survive a cancelled close and discard without writing", async ({ page }) => {
       await openDesk(page, "?view=staff");
-      await chip(page, "Ken Tanaka").click();
+      await openFullPage(page, "Ken Tanaka");
       const sheet = page.getByRole("dialog", { name: /Appointment · Ken Tanaka/ });
       await sheet.getByRole("button", { name: "Edit appointment", exact: true }).click();
       await sheet.getByLabel("Notes (optional)").fill("Unsaved pressure preference");
@@ -861,7 +865,7 @@ test("resource and agenda appointment shortcuts work independently of the opener
     await expect(chip(page, "Ken Tanaka")).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await chip(page, "Ken Tanaka").press("Enter");
-    await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Booking of Ken Tanaka" })).toBeVisible();
   }
 });
 

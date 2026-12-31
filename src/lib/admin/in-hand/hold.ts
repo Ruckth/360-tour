@@ -5,6 +5,7 @@ import { applicableIntakeFields, pressureQuestion, type IntakeAnswers, type Inta
 import type { PayPlan } from "convex/shared/payPlan";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { addOnsForService } from "convex/shared/serviceAddOns";
+import { canBookAgain, serviceMinutes } from "convex/shared/appointmentWindow";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
 import { resortTodayIso } from "convex/shared/time";
@@ -26,7 +27,13 @@ export type HandGuest =
   | { kind: "new"; name: string; phone: string; email: string; language?: MessageLanguage }
   | StayGuest
   /** Has been here before and isn't staying here. */
-  | Known & { kind: "before"; name: string; contact: FoundGuests["before"][number]["contact"] };
+  | Known & { kind: "before"; name: string; contact: FoundGuests["before"][number]["contact"] }
+  /** Of a booking that is there. `again`: it was cancelled, or nobody came, and this one is instead of it. */
+  | { kind: "again"; name: string; contact: Contact; stay?: Stay; again?: Id<"appointments"> }
+  /** Comes along with people who have a booking at `start`. `name` is empty until somebody says it. */
+  | { kind: "joins"; name: string; contact: Contact; stay?: Stay; lead: string; ids: Id<"appointments">[]; start: number };
+type Contact = { phone: string; email: string; language?: MessageLanguage };
+export type Stay = Pick<StayGuest, "bookingId" | "villaName" | "checkIn" | "checkOut">;
 
 /** One person's massage. `id` keeps their row while others come and go. */
 export type HandMassage = {
@@ -47,7 +54,8 @@ export type HandMassage = {
 /** `search`: typed to find the guest, and not chosen yet. */
 export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string };
 
-export const guestName = (guest: HandGuest | null) => !guest ? "" : guest.kind === "walkin" ? "Walk-in" : guest.name.trim() || "New guest";
+export const guestName = (guest: HandGuest | null) => !guest ? "" : guest.kind === "walkin" ? "Walk-in"
+  : guest.name.trim() || (guest.kind === "joins" ? `${guest.lead || "Guest"} +${guest.ids.length}` : guest.kind === "again" ? "Walk-in" : "New guest");
 /** "Maya", for a sentence about the guest. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -99,7 +107,11 @@ export function handPrice(booking: HandBooking, services: ReadonlyMap<string, Se
 }
 
 /** The guest's stay, while the massage is on one of its days: then it can be linked to it, and go on the villa's bill. */
-export const stayOn = (guest: HandGuest | null, day: string) => guest?.kind === "stay" && guest.checkIn <= day && day <= guest.checkOut ? guest : undefined;
+export function stayOn(guest: HandGuest | null, day: string): Stay | undefined {
+  const stay = stayOf(guest);
+  return stay && stay.checkIn <= day && day <= stay.checkOut ? stay : undefined;
+}
+export const stayOf = (guest: HandGuest | null): Stay | undefined => guest?.kind === "stay" ? guest : guest && "stay" in guest ? guest.stay : undefined;
 
 /** Sessions this guest has left for this massage at this length. */
 export const sessionsLeft = (guest: HandGuest | null, { serviceId, durationMin }: Pick<HandMassage, "serviceId" | "durationMin">) =>
@@ -129,8 +141,11 @@ export type BookArgs = FunctionArgs<typeof api.services.commands.bookTogether.bo
 
 /** What Save sends: exactly the place and the prices that are on screen. The server refuses it if either changed. */
 export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "start" | "staffIds">, services: ReadonlyMap<string, Service>, addOns: ReadonlyMap<string, AddOn>, intakes: Intakes = new Map()): Omit<BookArgs, "key"> {
-  const { guest, notes } = booking, stay = stayOn(guest, resortTodayIso(place.start)), contact = guest?.kind === "new" ? guest : undefined;
-  const lead = guest?.kind === "walkin" || !guest ? "" : guest.name.trim(), customerId = guest && "customerId" in guest ? guest.customerId : null;
+  const { guest, notes } = booking, stay = stayOn(guest, resortTodayIso(place.start));
+  // Whoever joins others at their start is told together with them; the server knows how to reach them.
+  const joins = guest?.kind === "joins" && guest.start === place.start ? guest.ids : undefined;
+  const contact = guest?.kind === "new" ? guest : guest?.kind === "again" || guest?.kind === "joins" && !joins ? guest.contact : undefined;
+  const lead = guest?.kind === "walkin" || !guest ? "" : guest.kind === "joins" ? guestName(guest) : guest.name.trim(), customerId = guest && "customerId" in guest ? guest.customerId : null;
   const plan = planFor(booking, resortTodayIso(place.start));
   return {
     start: place.start,
@@ -149,12 +164,14 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
         ...(contact?.language ? { guestLocale: contact.language } : {}),
         ...(stay ? { bookingId: stay.bookingId } : {}),
         ...(customerId && !i ? { customerId } : {}),
+        ...(guest?.kind === "again" && guest.again && !i ? { rebookedFromId: guest.again } : {}),
         ...(payPlan ? { payPlan } : {}),
         ...(person.pressure && pressures(intake).includes(person.pressure) ? { pressure: person.pressure } : {}),
         ...(intake && Object.keys(said).length ? { intakeRevision: intake.revision, intakeAnswers: said } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       };
     }),
+    ...(joins ? { joins } : {}),
   };
 }
 
@@ -166,3 +183,21 @@ export function planFor({ guest, people: [first], payPlan }: HandBooking, day: s
 
 /** Everything needed to give a booking back into the hand after Undo, or after the bar was closed by mistake. */
 export type HandSnapshot = { booking: HandBooking; date: string; wanted: Wanted<Id<"staff">> | null };
+
+type Appointment = Doc<"appointments">;
+const contactOf = ({ guestPhone, guestEmail, guestLocale }: Appointment): Contact => ({ phone: guestPhone, email: guestEmail ?? "", ...(guestLocale ? { language: guestLocale } : {}) });
+const massageOf = (appointment: Appointment, service: Service): Omit<HandMassage, "name"> => ({
+  id: 1, serviceId: service._id, durationMin: serviceMinutes(appointment), addOnIds: (appointment.addOns ?? []).map((addOn) => addOn.addOnId),
+});
+
+/** The same massage once more for the guest of a booking; instead of it, when it was cancelled or nobody came. */
+export const bookAgain = (appointment: Appointment, service: Service, stay?: Stay): HandBooking => ({
+  guest: { kind: "again", name: appointment.guestName, contact: contactOf(appointment), stay, ...(canBookAgain(appointment) ? { again: appointment._id } : {}) },
+  people: [{ ...massageOf(appointment, service), name: "" }], notes: "", search: "",
+});
+
+/** Somebody who comes along with these people: the same massage and start, unless it is changed in the bar. */
+export const addPerson = (appointment: Appointment, ids: Id<"appointments">[], service: Service, stay?: Stay): HandBooking => ({
+  guest: { kind: "joins", name: "", contact: contactOf(appointment), stay, lead: appointment.guestName.trim(), ids, start: appointment.start },
+  people: [{ ...massageOf(appointment, service), name: "", addOnIds: [] }], notes: "", search: "",
+});

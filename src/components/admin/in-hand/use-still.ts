@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 /**
  * The value as it was when a finger or the mouse went down, until its click has been handled: an answer that arrives
@@ -55,4 +55,10 @@ export function useQuarterHour(): number {
     };
   }, []);
   return now;
+}
+
+/** The same value until it says something else, so what hangs on it is worked out only then. */
+export function useSame<T>(value: T): T {
+  const key = JSON.stringify(value);
+  return useMemo(() => JSON.parse(key) as T, [key]);
 }

@@ -28,3 +28,10 @@ export function visitRefundSources({ orders, payments }: Finance) {
   ];
   return { sources, returnItems: paid.find((order) => order.returnItems)?.orderId ?? null };
 }
+
+/** What goes back to the guest and how, for a person with these rights. A session, and money paid with a package or voucher on the bill, go back only through Return items. */
+export function visitGiveBack(finance: FunctionReturnType<typeof api.services.admin.getAppointmentFinancials>, rights: { checkout: boolean; approve: boolean }) {
+  const { sources, returnItems } = visitRefundSources(finance), session = finance.session ?? null;
+  const returnOrder = session?.orderId ?? returnItems, viaReturn = Boolean(session || returnItems);
+  return { sources, session, returnItems, returnOrder, viaReturn, can: viaReturn ? Boolean(returnOrder) && rights.checkout : sources.length > 0 && rights.approve };
+}

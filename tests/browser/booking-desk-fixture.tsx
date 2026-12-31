@@ -85,6 +85,8 @@ const access: StaffAccessView = {
     checkout: true, approve: params.get("approve") !== "no", operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
     orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
   },
+  // ?mayNotBook: somebody with their own list, and "book" isn't on it.
+  ...(params.has("mayNotBook") ? { ownList: true, customerPermissions: ["note"] } : {}),
 };
 
 // ---------- Villas and stays ----------
@@ -220,8 +222,8 @@ if (scenario === "cancel") {
 }
 
 const appointmentMoney = (a: Doc<"appointments">) => {
-  const net = a.paymentStatus === "paid" ? a.price : 0;
-  return { gross: net, net, refunded: 0, owed: a.status === "cancelled" || a.status === "no_show" ? 0 : a.price - net };
+  const gross = a.amountPaid ?? (a.paymentStatus === "paid" ? a.price : 0), refunded = a.amountRefunded ?? 0, net = gross - refunded;
+  return { gross, net, refunded, owed: a.status === "cancelled" || a.status === "no_show" ? 0 : a.price - net };
 };
 /** Open times on a day: a few fixed starts, the ones still ahead today. */
 function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; date: string; staffId?: Id<"staff"> }) {
@@ -254,7 +256,7 @@ const spa: SpaDesk = {
     { name: "Mayumi Sato", phone: "+81 90 5555 4821", customerId: "fxcust000001" as Id<"customers">, last: lastMassage(1, 0, 90, 30) },
     { name: "Ruth Sample", phone: "+44 20 5555 7777", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
-  rules: {}, asksPressure: params.has("pressure") ? [services[0]._id] : [],
+  rules: {}, tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
 };
 const timesFor = (start: number, minutes: number) => ({ end: start + minutes * 60_000, blockedUntil: start + (minutes + 15) * 60_000, serviceDurationMin: minutes });
@@ -398,7 +400,8 @@ registerFixtureFunctions({
     "services/admin:getAppointmentReference": () => null,
     "services/admin:getAppointmentFinancials": ({ appointmentId }: { appointmentId: string }) => {
       const a = desk.appointments.find((row) => row._id === appointmentId)!;
-      return { orders: [], payments: [], refunds: [], money: appointmentMoney(a), revision: a.revision ?? 0, legacyManualPayment: null, unitemised: 0,
+      const payments = a.amountPaid ? [{ _id: `pay-${a._id}`, status: "recorded", amount: a.amountPaid, refunded: a.amountRefunded ?? 0, method: "cash", origin: "manual", kind: "full", effectiveAt: now, recordedAt: now, recordedBy: "desk@example.test" }] : [];
+      return { orders: [], payments, refunds: [], money: appointmentMoney(a), revision: a.revision ?? 0, legacyManualPayment: null, unitemised: 0,
         session: scenario === "cancel" && a.guestName === "Ken Tanaka" ? { packageName: "Thai 5", total: 5, left: 3, orderId: "fxbill000002" } : null };
     },
     "pos/orders:appointmentFees": () => [],
@@ -497,6 +500,20 @@ registerFixtureFunctions({
       const a = desk.appointments.find((row) => row._id === args.appointmentId)! as Doc<"appointments"> & { revision?: number };
       const shift = args.start - a.start;
       Object.assign(a, { start: a.start + shift, end: a.end + shift, blockedUntil: a.blockedUntil + shift, staffId: args.staffId, revision: (a.revision ?? 0) + 1 });
+      return null;
+    },
+    "services/commands/correctAppointmentStatus:correctAppointmentStatus": (args: { appointmentId: string; status: Doc<"appointments">["status"]; expectedRevision: number }) => {
+      write("correctAppointmentStatus", args);
+      const a = desk.appointments.find((row) => row._id === args.appointmentId)! as { status: string; revision?: number };
+      if ((a.revision ?? 0) !== args.expectedRevision) throw new Error("This appointment changed. Look at it again.");
+      Object.assign(a, { status: args.status, revision: (a.revision ?? 0) + 1 });
+      return null;
+    },
+    "services/commands/cancelAppointment:cancelAppointment": (args: { appointmentId: string; reason?: string; refunds?: { amount: number }[] }) => {
+      write("cancelAppointment", args);
+      const a = desk.appointments.find((row) => row._id === args.appointmentId)!;
+      const back = (args.refunds ?? []).reduce((sum, one) => sum + one.amount, 0);
+      Object.assign(a, { status: "cancelled", cancellationReason: args.reason, revision: (a.revision ?? 0) + 1, ...(back ? { amountRefunded: back, paymentStatus: "refunded" } : {}) });
       return null;
     },
     "services/commands/updateAppointmentStatus:updateAppointmentStatus": (args: { appointmentId: string; status: Doc<"appointments">["status"] }) => {

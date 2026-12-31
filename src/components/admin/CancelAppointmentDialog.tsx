@@ -18,9 +18,11 @@ import { PaidBar } from "./PaidBar";
 import { VisitNews } from "./guest-news";
 import { RefundRows, useRefundRows } from "./RefundRows";
 import { useStaffAccess } from "./staff-access";
-import { visitRefundSources } from "./visit-refund";
+import { visitGiveBack } from "./visit-refund";
 
-const REASONS = ["Guest changed plans", "Guest unwell", "No therapist free", "Booked twice"];
+export const REASONS = ["Guest changed plans", "Guest unwell", "No therapist free", "Booked twice"];
+
+const NOTHING_YET: ReturnType<typeof visitGiveBack> = { sources: [], session: null, returnItems: null, returnOrder: null, viaReturn: false, can: false };
 
 /**
  * Cancels, and settles what was paid in the same window: a refund is recorded in the same save, a package
@@ -30,32 +32,30 @@ export function CancelAppointmentDialog({
   appointment,
   serviceName,
   staffName,
+  opening,
   onClose,
 }: {
   appointment: Doc<"appointments">;
   serviceName: string;
   staffName: string;
+  /** Chosen before it opened: why, whether the guest is told, and that what was paid goes back. */
+  opening?: { reason: string; tell: boolean };
   onClose: () => void;
 }) {
   const cancel = useMutation(api.services.commands.cancelAppointment.cancelAppointment);
   const { capabilities } = useStaffAccess();
   const [original] = useState(appointment);
   const [key] = useState(() => newAttemptKey("cancel-visit"));
-  const [reason, setReason] = useState("");
-  const [choice, setChoice] = useState<"keep" | "back">("keep");
-  const [tell, setTell] = useState(true);
+  const [reason, setReason] = useState(opening?.reason ?? "");
+  const [choice, setChoice] = useState<"keep" | "back">(opening ? "back" : "keep");
+  const [tell, setTell] = useState(opening?.tell ?? true);
   const [attempt, setAttempt] = useState<Parameters<typeof cancel>[0] | null>(null);
   const [returning, setReturning] = useState<Id<"orders"> | null>(null);
   const data = useQuery(api.services.admin.getAppointmentFinancials, { appointmentId: original._id });
   const { currency } = original;
   const net = data?.money.net ?? 0;
-  const { sources, returnItems } = data ? visitRefundSources(data) : { sources: [], returnItems: null };
+  const { sources, session, returnItems, returnOrder, viaReturn, can: canGiveBack } = data ? visitGiveBack(data, capabilities) : NOTHING_YET;
   const refund = useRefundRows(sources, { cap: net, currency, attempt: key });
-  const session = data?.session ?? null;
-  const returnOrder = session?.orderId ?? returnItems;
-  // A session, and money paid with a package or voucher on the bill, go back only through Return items.
-  const viaReturn = Boolean(session || returnItems);
-  const canGiveBack = viaReturn ? Boolean(returnOrder) && capabilities.checkout : sources.length > 0 && capabilities.approve;
   const back = canGiveBack && choice === "back";
   const refunding = back && !viaReturn;
   const listed = refund.parts.reduce((sum, part) => sum + part.amount, 0);

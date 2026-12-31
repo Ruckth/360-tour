@@ -8,13 +8,13 @@ import { appointmentBaseline, appointmentQuestionCatalog, effectiveIntakeFields 
 import type { FoundGuests } from "@/lib/admin/in-hand/hold";
 
 /*
- * What openPlaces, bookTogether, moveTogether and undoTogether answer, for the desk fixtures: the real rules
+ * What openPlaces, bookTogether, moveTogether, cancelTogether and undoTogether answer, for the desk fixtures: the real rules
  * (convex/shared/places and beds) over the desk's own appointments. The save looks again, as the server does.
  */
 
 type Appointment = Doc<"appointments"> & { revision?: number };
 type Person = { serviceId: Id<"services">; durationMin?: number; addOnIds?: Id<"serviceAddOns">[]; staffId?: Id<"staff"> } | { appointmentId: Id<"appointments">; staffId?: Id<"staff"> };
-type BookPerson = { serviceId: Id<"services">; durationMin?: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; notes?: string; payPlan?: Appointment["payPlan"]; customerId?: Id<"customers">; pressure?: string };
+type BookPerson = { serviceId: Id<"services">; durationMin?: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; notes?: string; payPlan?: Appointment["payPlan"]; customerId?: Id<"customers">; pressure?: string; rebookedFromId?: Id<"appointments"> };
 
 export type SpaDesk = {
   appointments: Appointment[];
@@ -31,13 +31,15 @@ export type SpaDesk = {
   rules: Record<string, "hold" | "gentle" | "doctor">;
   /** Massages that ask for the pressure. */
   asksPressure: string[];
+  /** The guest can be told of a change, by email. */
+  tells: boolean;
   /** The answer hasn't come yet. */
   held?: () => boolean;
   add: (fields: BookPerson & { staffId: Id<"staff">; start: number }) => Appointment;
 };
 
 export function spaDeskBackend(desk: SpaDesk) {
-  const saves = new Map<string, { made?: Id<"appointments">[]; moved?: { id: Id<"appointments">; start: number; staffId: Id<"staff"> }[]; result: unknown; undone?: boolean }>();
+  const saves = new Map<string, { made?: Id<"appointments">[]; moved?: { id: Id<"appointments">; start: number; staffId: Id<"staff"> }[]; cancelled?: { id: Id<"appointments">; status: Appointment["status"] }[]; result: unknown; undone?: boolean }>();
   const blocks = (one: Appointment) => one.status !== "cancelled" && one.status !== "no_show";
   const service = (id: string) => desk.services.find((one) => one._id === id)!;
   const byId = (id: string) => desk.appointments.find((one) => one._id === id)!;
@@ -118,16 +120,19 @@ export function spaDeskBackend(desk: SpaDesk) {
     queries: {
       "services/places:openPlaces": openPlaces,
       "services/addOns:listAddOns": () => desk.addOns,
+      "services/intake:appointmentDetails": () => null,
+      "notifications/admin:beforeVisitChange": ({ appointmentId }: { appointmentId: string }) => desk.tells ? { apps: byId(appointmentId).guestEmail ? ["email"] : [], soon: true, held: false, nothing: byId(appointmentId).guestEmail ? null : "no_app", confirmation: false, canSkip: true } : null,
       "services/intake:bookingFields": ({ serviceId }: { serviceId: string }) => intakeOf(serviceId),
       "services/guests:guestsToBook": ({ query, date }: { query: string; date: string }) => guestsToBook(query, date),
     },
     mutations: {
-      "services/commands/bookTogether:bookTogether": ({ key, start, people }: { key: string; start: number; people: BookPerson[] }) => {
+      "services/commands/bookTogether:bookTogether": ({ key, start, people, joins = [] }: { key: string; start: number; people: BookPerson[]; joins?: Id<"appointments">[] }) => {
         const before = saves.get(key);
         if (before) return before.result;
         check(people, start, people.map((one) => one.staffId));
-        const made = people.map((one) => desk.add({ ...one, staffId: one.staffId!, start })), mark = people.length > 1 ? { togetherId: `mark-${key}` } : {};
-        for (const one of made) Object.assign(one, mark);
+        const made = people.map((one) => desk.add({ ...one, staffId: one.staffId!, start })), theirs = joins.map(byId), mark = people.length > 1 || joins.length ? { togetherId: theirs[0]?.togetherId ?? `mark-${key}` } : {};
+        for (const one of [...made, ...theirs]) Object.assign(one, mark);
+        made.forEach((one, i) => { if (people[i].rebookedFromId) one.rebookedFromId = people[i].rebookedFromId; });
         const result = made.map((one, i) => ({ ...answer(one), rule: desk.rules[people[i].customerId ?? ""] ?? null }));
         saves.set(key, { made: made.map((one) => one._id), result });
         return result;
@@ -143,13 +148,24 @@ export function spaDeskBackend(desk: SpaDesk) {
         saves.set(key, { moved, result });
         return result;
       },
+      "services/commands/cancelTogether:cancelTogether": ({ key, reason, people }: { key: string; reason?: string; people: { appointmentId: Id<"appointments">; expectedRevision: number }[] }) => {
+        const before = saves.get(key);
+        if (before) return before.result;
+        for (const one of people) if ((byId(one.appointmentId).revision ?? 0) !== one.expectedRevision) throw new Error("This appointment changed. Look at it again.");
+        const cancelled = people.map(({ appointmentId }) => ({ id: appointmentId, status: byId(appointmentId).status }));
+        for (const { id } of cancelled) Object.assign(byId(id), { status: "cancelled", cancellationReason: reason, cancelledAt: Date.now(), revision: (byId(id).revision ?? 0) + 1 });
+        const result = people.map((one) => answer(byId(one.appointmentId)));
+        saves.set(key, { cancelled, result });
+        return result;
+      },
       "services/commands/undoTogether:undoTogether": ({ key }: { key: string }) => {
         const save = saves.get(key);
         if (!save || save.undone) throw new Error("This can’t be taken back any more.");
         for (const id of save.made ?? []) Object.assign(byId(id), { status: "cancelled", cancellationReason: UNDONE, revision: (byId(id).revision ?? 0) + 1 });
         for (const { id, start, staffId } of save.moved ?? []) moveTo(byId(id), start, staffId);
+        for (const { id, status } of save.cancelled ?? []) Object.assign(byId(id), { status, cancellationReason: undefined, cancelledAt: undefined, revision: (byId(id).revision ?? 0) + 1 });
         save.undone = true;
-        return [...(save.made ?? []), ...(save.moved ?? []).map((one) => one.id)].map((id) => answer(byId(id)));
+        return [...(save.made ?? []), ...(save.moved ?? []).map((one) => one.id), ...(save.cancelled ?? []).map((one) => one.id)].map((id) => answer(byId(id)));
       },
     },
   };

@@ -112,8 +112,11 @@ export function AppointmentSheet({
   onBookAgain,
   onAddPerson,
   party,
+  editsFirst = false,
   onClose,
 }: {
+  /** Opened to change the guest, service or note: it closes when that is saved or left. */
+  editsFirst?: boolean;
   /** The other massages under this phone number that day. */
   party?: ReactNode;
   appointment: Appointment | null;
@@ -133,7 +136,12 @@ export function AppointmentSheet({
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
   const [pending, setPending] = useState<StatusAction | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(editsFirst);
+  const doneEditing = () => {
+    setDraftDirty(false);
+    if (editsFirst) onClose();
+    else setEditing(false);
+  };
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -273,8 +281,8 @@ export function AppointmentSheet({
                 service={service}
                 services={services}
                 serviceLock={termsLock(appointment, "service", now, finance?.openOrderNumber)}
-                onDone={() => { setDraftDirty(false); setEditing(false); }}
-                onCancel={async () => { if (await confirmDiscard()) { setDraftDirty(false); setEditing(false); } }}
+                onDone={doneEditing}
+                onCancel={async () => { if (await confirmDiscard()) doneEditing(); }}
                 onDirtyChange={setDraftDirty}
                 onBusyChange={setEditorSaving}
               />
