@@ -131,6 +131,13 @@ async function seed(): Promise<OrderId | null> {
   return (await actions.addItem({ item: { kind: "extra", name: "Thai tea set", price: 120000 } })).orderId;
 }
 
+if (params.has("qr") && !backend.reused) {
+  const config = { revision: 1, updatedAt: 1, updatedByEmail: staff.email, transferAccount: { version: 1, bankName: "Test Bank", accountName: "Cove Company Limited", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" } };
+  const [site] = await backend.fixtureRows("siteSettings") as { _id: string }[];
+  if (site) await backend.patchFixtureRow("siteSettings", site._id, { guestPaymentConfig: config });
+  else await backend.insertFixtureRows([{ alias: "fxsite00pay1", table: "siteSettings", fields: { key: "default", updatedAt: 1, updatedByEmail: staff.email, guestPaymentConfig: config } }]);
+}
+
 const ORDER_KEY = "pay-desk-fixture-order";
 const initialOrder = (backend.reused ? sessionStorage.getItem(ORDER_KEY) as OrderId | null : null) ?? (backend.reused && scenario === "shop" ? null : await seed());
 if (initialOrder) sessionStorage.setItem(ORDER_KEY, initialOrder);

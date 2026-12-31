@@ -163,3 +163,61 @@ describe("a cashier's checkout", () => {
     expect(title()).toBe("Order #1042");
   }, 30000);
 });
+
+describe("bills waiting for money", () => {
+  it("come first with what is waited for, the till and who, and only once", async () => {
+    const backend = await createFixtureBackend();
+    backend.override(api.pos.orders.listOpenOrders, () => pageOf([row(1), row(2)], { isDone: true, continueCursor: "" }));
+    backend.override(api.pos.payDesk.waitingBills, () => [
+      { orderId: "bill2" as OrderId, title: "Order #2", tillId: "till", tillLabel: "Till AB12", who: "Mint", state: "waiting", method: "promptpay", amount: 120000 },
+    ] as never);
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen: vi.fn() }))));
+    const waiting = document.querySelector<HTMLElement>('ul[aria-label="Waiting for money"]')!;
+    expect(waiting.textContent).toContain("Waiting ฿1,200 PromptPay");
+    expect(waiting.textContent).toContain("Till AB12 · Mint");
+    expect(document.body.textContent).toContain("Waiting for money · 1");
+    expect(list()!.textContent).toContain("Order #1");
+    expect(list()!.textContent).not.toContain("Order #2");
+  });
+});
+
+describe("bills left with only tapped items", () => {
+  it("are listed to the cashier who left them, and Keep it opens one again", async () => {
+    const backend = await createFixtureBackend();
+    const onOpen = vi.fn(), kept: unknown[] = [];
+    backend.override(api.pos.orders.notKeptBills, () => [{ ...row(3), items: ["Foot spa"] }] as never);
+    backend.override(api.pos.commands.discardOrder.keepBill, (args) => { kept.push(args); return Promise.resolve(null) as never; });
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen }))));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const left = document.querySelector<HTMLElement>('ul[aria-label="Not kept today"]')!;
+    expect(left.textContent).toContain("Order #3");
+    expect(left.textContent).toContain("Foot spa");
+    await act(async () => button("Keep it", left)!.click());
+    expect(kept).toEqual([{ orderId: row(3)._id }]);
+    expect(onOpen).toHaveBeenCalledWith(row(3)._id);
+  });
+});
+
+describe("paid bills", () => {
+  it("asks for yesterday, an exact amount or a name; a cashier's list is today's", async () => {
+    const backend = await createFixtureBackend();
+    const asked: Record<string, unknown>[] = [];
+    backend.override(api.pos.orders.listPaidOrders, (args) => { asked.push(args as Record<string, unknown>); return pageOf([], { isDone: true, continueCursor: "" }); });
+    backend.override(api.pos.orders.listOpenOrders, () => pageOf([], { isDone: true, continueCursor: "" }));
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen: vi.fn() }))));
+    expect(asked.at(-1)!.date).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const box = document.querySelector<HTMLInputElement>('input[aria-label="Find a paid bill by amount or name"]')!;
+    const type = (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await type("1,250.50");
+    expect(asked.at(-1)).toMatchObject({ amount: 125050 });
+    await type("Somchai");
+    expect(asked.at(-1)).toMatchObject({ name: "Somchai" });
+    const today = asked[0].date as string;
+    await act(async () => root.render(provide(backend, createElement(OrdersBrowser, { currentId: undefined, onOpen: vi.fn(), filter: "paid" }))));
+    await act(async () => button("Yesterday")!.click());
+    expect(asked.at(-1)!.date! < today).toBe(true);
+  });
+});

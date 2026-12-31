@@ -6,6 +6,9 @@ import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type For
 import { adminTillOnly } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
+import { waitingWords } from "./waiting-words";
+import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +27,7 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { Attachable, CustomerId, NewCustomer, OrderFilter, OrderId, OrderView, PayerPreview } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
-import { orderTime } from "./checkout-ui";
+import { billWords, orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
@@ -36,6 +39,8 @@ import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-la
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
 import { opensInPlace } from "@/platform/href";
 import { orderPath } from "./checkout-source";
+
+const NotKeptBills = lazy(() => import("./NotKeptBills"));
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -586,26 +591,64 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
       <InlineErrorBoundary message="Couldn't load orders. Check your connection and try again.">
         <OpenOrdersList currentId={currentId} onOpen={onOpen} />
       </InlineErrorBoundary>
+      <InlineErrorBoundary message="" renderFallback={() => null}>
+        <Suspense fallback={null}><NotKeptBills onOpen={onOpen} /></Suspense>
+      </InlineErrorBoundary>
+      <p className="text-xs text-muted-foreground">Paid today</p>
+      <InlineErrorBoundary message="Couldn't load today’s paid bills. Check your connection and try again.">
+        <PaidOrders cashier currentId={currentId} onOpen={onOpen} />
+      </InlineErrorBoundary>
       <OrderNumberLookup cashier onOpen={onOpen} />
     </div>
   );
 }
 
+/** Bills with money pending, above the rest and the oldest first; `ids` keeps them out of the list below. */
+function useWaitingBills(currentId: OrderId | undefined, onOpen: (orderId: OrderId) => void, shown = true) {
+  const bills = useQuery(api.pos.payDesk.waitingBills, shown ? {} : "skip") ?? [];
+  return {
+    ids: new Set<OrderId>(bills.map((bill) => bill.orderId)),
+    list: bills.length ? (
+      <div className="grid gap-1">
+        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Waiting for money · {bills.length}</p>
+        <ul className="divide-y divide-border" aria-label="Waiting for money">
+          {bills.map((bill) => (
+            <li key={bill.orderId}>
+              <button type="button" onClick={() => onOpen(bill.orderId)} aria-current={bill.orderId === currentId ? "true" : undefined}
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{bill.title}</span>
+                  <span className="block text-sm font-medium tabular-nums">{waitingWords(bill)}</span>
+                  <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[bill.tillLabel, bill.who].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null,
+  };
+}
+
 function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
+  const waiting = useWaitingBills(currentId, onOpen);
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
-        {results.map((row) => (
+        {rest.map((row) => (
           <li key={row._id}>
             <button
               type="button"
               onClick={() => onOpen(row._id)}
               aria-current={row._id === currentId ? "true" : undefined}
-              aria-label={`${row.title}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
+              aria-label={`${row.title}${billWords(row) ? `, ${billWords(row)}` : ""}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
               className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="min-w-0">
@@ -618,6 +661,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
                   {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
                   <span>{row.itemCount} {row.itemCount === 1 ? "item" : "items"}</span>
                 </span>
+                {billWords(row) ? <span className="block truncate text-xs">{billWords(row)}</span> : null}
                 <span className="block text-xs text-muted-foreground">Updated {orderTime(row.updatedAt)}</span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
@@ -724,7 +768,7 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
       <OrderNumberLookup onOpen={onOpen} />
       {filter === "discarded" ? <p className="text-xs text-muted-foreground">Restore… checks for rows now on another order first.</p> : null}
       <InlineErrorBoundary key={filter} message="Couldn't load orders. Check your connection and try again.">
-        <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />
+        {filter === "paid" ? <PaidOrders currentId={currentId} onOpen={onOpen} /> : <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />}
       </InlineErrorBoundary>
       </>}
     </div>
@@ -733,16 +777,56 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
 
 const PAGE = 20;
 
-function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
+type PaidSearch = { date?: string; amount?: number; name?: string };
+
+/** What the box holds: an exact amount ("1,200" or "450.50"), else part of a name. */
+function paidSearch(text: string): PaidSearch {
+  const typed = text.trim().replace(/^฿\s*/, "").replaceAll(",", "");
+  if (/^\d{1,7}(\.\d{1,2})?$/.test(typed)) return { amount: Math.round(Number(typed) * 100) };
+  return text.trim().length >= 2 ? { name: text.trim() } : {};
+}
+
+/** Paid bills with the two days staff ask for and one box. A cashier's are today's, as every read of theirs is. */
+function PaidOrders({ cashier = false, currentId, onOpen }: { cashier?: boolean; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
+  const today = useResortBusinessDate();
+  const [day, setDay] = useState<"" | "today" | "yesterday">("");
+  const [text, setText] = useState("");
+  const search = paidSearch(useDeferredValue(text));
+  const date = cashier || day === "today" ? today : day === "yesterday" ? resortTodayIso(resortMidnight(today) - DAY_MS) : undefined;
+  const paid = date || search.amount !== undefined || search.name ? { ...search, ...(date ? { date } : {}) } : undefined;
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {cashier ? null : (
+          <ToggleGroup variant="segmented" tone="subtle" value={day} onValueChange={(next: "" | "today" | "yesterday") => setDay(next)} aria-label="Paid on">
+            <ToggleGroupItem value="today">Today</ToggleGroupItem>
+            <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        <Input value={text} onChange={(event) => setText(event.target.value)} aria-label="Find a paid bill by amount or name" placeholder="Amount or name" className="h-11 min-w-40 flex-1" />
+      </div>
+      <OrdersList filter="paid" paid={paid} currentId={currentId} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: { filter: OrderFilter; paid?: PaidSearch; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore?: (id: OrderId) => void }) {
+  // Both answer the same rows; only one of the two is asked.
+  const all = usePaginatedQuery(api.pos.orders.listOrders, paid ? "skip" : { filter }, { initialNumItems: 20 });
+  const found = usePaginatedQuery(api.pos.orders.listPaidOrders, paid ?? "skip", { initialNumItems: 20 });
+  const { results, status, loadMore } = paid ? found : all;
+  const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">{paid ? "No paid bill matches." : FILTERS.find((f) => f.value === filter)!.empty}</p>;
   return (
     <div className="grid gap-2">
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
+      {!results.length && paid && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">Nothing among the latest bills. Load more to look further back.</p> : null}
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
-        {results.map((row) => (
+        {rest.map((row) => (
           // Discard is in the open order's ⋯.
           <Row
             key={row._id}
@@ -758,6 +842,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
                 <span className="min-w-0 truncate">{row.customerName ?? "No customer"}</span>
                 {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
               </span>
+              {billWords(row) ? <span className="block truncate text-foreground">{billWords(row)}</span> : null}
               <span className="block">
                 {row.itemCount} {row.itemCount === 1 ? "item" : "items"} · {filter === "paid" ? (row.paidAt ? `Paid ${orderTime(row.paidAt)}` : "Payment time unavailable") : `Updated ${orderTime(row.updatedAt)}`}{filter === "paid" && row.paidAt && row.updatedAt > row.paidAt ? ` · Updated ${orderTime(row.updatedAt)}` : ""}
                 {row.receiptNumber !== undefined ? ` · ${formatReceiptNumber(row.receiptNumber)}` : ""}

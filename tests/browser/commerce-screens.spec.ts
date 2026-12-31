@@ -145,6 +145,16 @@ for (const size of WIDTHS) {
       });
     }
 
+    test("the paired display draws the PromptPay QR for the part asked, with who is paid", async ({ page }) => {
+      await open(page, "display=order&promptpay=1");
+      const qr = page.getByRole("img", { name: "Scan to pay ฿4,349.50 with PromptPay" });
+      await qr.scrollIntoViewIfNeeded();
+      await expect(qr).toBeInViewport();
+      await expect(page.getByText("Cove Company Limited")).toBeVisible();
+      expect.soft(await overflowX(page), "display sideways scroll").toBeLessThanOrEqual(0);
+      if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/display-promptpay-${size.name}.png` });
+    });
+
     // Audit r2 blocker 2: a promoted manager's own newer requests fill the first page.
     test("Approvals reads past a first page with nothing to approve, never saying Nothing waiting", async ({ page }) => {
       await open(page, "queue=filtered");

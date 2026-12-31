@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction , lazy, Suspense } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,8 @@ import type { ExternalMethod, InHandConfirmation, LegOutcome, OrderId, OrderView
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { useCommerceCopy } from "./commerce-copy";
-import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate, equalParts } from "./pay-desk-rules";
+import { useBookingMessage } from "./use-booking-message";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useScanIgnored } from "./cash-scan";
@@ -58,6 +59,8 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
     if (value !== null) return value === "" ? null : Number(value);
   } catch { /* The server keeps the last saved tender. */ }
 }
+
+const TillPromptPay = lazy(() => import("./TillPromptPay"));
 
 export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, savingRef, waitingRef, armed, onOpenOrder }: {
   mode: Mode;
@@ -118,13 +121,15 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   const roomKey = useRef<string | null>(null);
 
   const localEmail = emailChoice && emailChoice.revision === (attempt?.ownerRevision ?? 0) ? emailChoice.value : null;
-  const notifyGuest = localEmail ?? attempt?.notifyGuest ?? false;
+  // A choice made by hand stays with the payment; without one the box starts as Settings → Notifications says.
+  const message = useBookingMessage(view.sources.flatMap((source) => (source.kind === "booking" ? [source.id] : [])));
+  const notifyGuest = localEmail ?? attempt?.notifyGuest ?? message.on;
   /** The box as it is when a payment is sent: Retry repeats an earlier tap, and the choice may have changed since. */
   const notifyNow = useRef(notifyGuest);
   useEffect(() => { notifyNow.current = notifyGuest; });
   useEffect(() => {
     if (!attempt?.mine || localEmail === null) return;
-    if ((attempt.notifyGuest ?? false) === localEmail) return;
+    if (attempt.notifyGuest === localEmail) return;
     void actions.setEmailChoice({ attemptId: attempt.attemptId, ownerRevision: attempt.ownerRevision, notifyGuest: localEmail }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per attempt, owner revision and choice
   }, [attempt?.attemptId, attempt?.ownerRevision, attempt?.mine, attempt?.notifyGuest, localEmail]);
@@ -481,7 +486,7 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
       {booking && !elsewhere ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" className="size-5" checked={notifyGuest} disabled={step?.kind === "settle" || (busy && moneyHeld) || !connected} onChange={(e) => setEmailChoice({ value: e.target.checked, revision: attempt?.ownerRevision ?? 0 })} />
-          {t("pay.notifyGuest")}
+          {message.app ? t("pay.notifyGuestBy", { app: message.app }) : t("pay.notifyGuest")}
         </label>
       ) : null}
       {roomFirst ? <DeskButton busy={busy} className="mt-auto" onClick={() => void payRoomFirst()}>{t("pay.payRoomFirst")}</DeskButton> : null}
@@ -574,6 +579,7 @@ function Instruction(props: InstructionProps) {
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
+      {leg.method === "promptpay" && leg.direction !== "giveBack" ? <Suspense fallback={null}><TillPromptPay amount={leg.amount} /></Suspense> : null}
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
         <ConfirmButton ref={confirm} busy={busy} onConfirm={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}
@@ -684,6 +690,13 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
   const editable = !busy && !instructed;
   const scan = useScanIgnored(Boolean(instructed));
 
+  function splitEqually(count: number) {
+    const methods = open.slice(0, count).map((part) => part.method);
+    while (methods.length < count) methods.push(TENDER_METHODS.find((method) => !methods.includes(method)) ?? "card");
+    scan.clear();
+    setParts(equalParts(remaining, count).map((amount, i) => ({ method: methods[i], amount: i === count - 1 ? "" : String(satangToBaht(amount)), key: null })));
+  }
+
   function chargePart(index: number) {
     // Keys stay with unchanged parts, so re-sending the same plan changes nothing on the server.
     const plan = open.map((part, i) => ({ key: part.key ?? nextKey(), method: part.method, amount: amounts[i] }));
@@ -739,10 +752,18 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}
         </p>
       ) : rest < 0 ? <p role="status" className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("pay.over", { amount: money(-rest) })}</p> : null}
-      {remaining > 0 && held.length + open.length < tenderSlots ? (
-        <Button variant="ghost" className="h-11 min-w-11 self-start px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
-          <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
-        </Button>
+      {remaining > 0 ? (
+        <div className="flex flex-wrap gap-1 empty:hidden">
+          {held.length + open.length < tenderSlots ? (
+            <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
+              <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
+            </Button>
+          ) : null}
+          {/* Equal parts are for a bill nobody has paid anything of; each part is still chosen and confirmed by hand. */}
+          {!legs.some((leg) => leg.state === "taken") && !held.length ? [2, 3].filter((count) => count <= tenderSlots && remaining >= count).map((count) => (
+            <Button key={count} variant="ghost" className="h-11 min-w-11 px-3 font-sans" aria-label={t("pay.equalParts", { count })} disabled={!editable} onClick={() => splitEqually(count)}>÷{count}</Button>
+          )) : null}
+        </div>
       ) : null}
       <p id={`${id}-validation`} aria-live="polite" className="text-xs text-amber-800 empty:hidden dark:text-amber-300">{validation}</p>
     </>

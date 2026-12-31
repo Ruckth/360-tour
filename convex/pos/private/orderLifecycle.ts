@@ -283,3 +283,23 @@ export async function assertReceiptCorrectionSupported(ctx: ReadCtx, order: Doc<
 	const blocker = correctionPreviewBlocker(commerce, activeReturn);
 	if (blocker) throw new ConvexError(blocker);
 }
+
+/** The discard reason of a bill that was left without anybody keeping it (pos.leaveBill). */
+export const NOT_KEPT = 'Not kept: only items were tapped';
+
+/**
+ * Only catalogue items were tapped: nobody is named, no stay or appointment, nothing typed or chosen, no money and
+ * no promise on it. Anything else, and anything added later that isn't listed here, is a bill to keep.
+ */
+export function isBareBill(order: Doc<'orders'>, lines: Doc<'orderLines'>[]) {
+	// An unchosen schedule is stored as {}.
+	const empty = (value: unknown) => value === undefined || (typeof value === 'object' && value !== null && !Object.keys(value).length);
+	const ORDER = new Set(['_id', '_creationTime', 'status', 'stockBranchId', 'orderNumber', 'currency', 'itemCount', 'total', 'due', 'hasItems', 'revision', 'commerceRevision', 'vatVersion', 'createdBy', 'createdAt', 'updatedAt', 'enteredVouchers']);
+	const LINE = new Set(['_id', '_creationTime', 'orderId', 'kind', 'name', 'detail', 'unitPrice', 'catalogUnitPrice', 'currency', 'qty', 'serviceId', 'durationMin', 'propertyId', 'variantId', 'vatProfile', 'couponDiscount', 'createdAt']);
+	return lines.length > 0
+		&& Object.entries(order).every(([key, value]) => ORDER.has(key) || empty(value))
+		&& empty(order.enteredVouchers)
+		&& lines.every((line) => (line.kind === 'service' || line.kind === 'room' || line.kind === 'product')
+			&& line.unitPrice === line.catalogUnitPrice
+			&& Object.entries(line).every(([key, value]) => LINE.has(key) || empty(value)));
+}

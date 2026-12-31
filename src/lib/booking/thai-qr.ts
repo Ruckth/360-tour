@@ -1,8 +1,10 @@
 /**
  * W1a Thai QR (PromptPay, EMVCo merchant-presented) for a guest bank transfer: our company tax-ID
  * PromptPay with the exact THB amount owed. It carries no booking reference and never expires;
- * staff match the credit by amount and time. Used only while the owner's transfer switch is on.
+ * staff match the credit by amount and time. Guests' pages show it only while the owner's transfer
+ * switch is on; the till shows it for a PromptPay part whenever the number is saved.
  */
+import { MAX_THAI_QR } from "convex/shared/money";
 
 const PROMPTPAY_AID = "A000000677010111";
 
@@ -23,7 +25,7 @@ export function crc16(text: string) {
 
 /** Satang as the baht amount Thai QR and banks show: 2167500 → "21675.00". */
 export function qrAmount(amountMinor: number) {
-  if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 99_999_999) throw new Error("Thai QR amount out of range");
+  if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > MAX_THAI_QR) throw new Error("Thai QR amount out of range");
   return `${Math.floor(amountMinor / 100)}.${String(amountMinor % 100).padStart(2, "0")}`;
 }
 

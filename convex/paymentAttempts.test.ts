@@ -1207,7 +1207,8 @@ it('lists the other admitted tills for Hand over and refuses handing a payment t
   const { t, owner, request, deskA, deskB } = await fixture();
   const handover = api.pos.commands.handoverPaymentAttempt;
   const tills = await owner.query(handover.handoverTills, { tillId: deskA });
-  expect(tills).toEqual({ thisTill: `Till ${deskA.slice(-8).toUpperCase()}`, tills: [{ tillId: deskB, label: `Till ${deskB.slice(-8).toUpperCase()}` }] });
+  const label = async (id: typeof deskA) => `Till ${(await t.run(ctx => ctx.db.get(id)))!.number}`;
+  expect(tills).toEqual({ thisTill: await label(deskA), tills: [{ tillId: deskB, label: await label(deskB) }] });
   // A retired till can't receive a payment, so it isn't offered.
   await owner.mutation(retire, { tillId: deskB, reason: 'Lost tablet' });
   expect((await owner.query(handover.handoverTills, { tillId: deskA })).tills).toEqual([]);
@@ -1268,7 +1269,8 @@ it('keeps the booking email choice on the attempt across a reload and a handover
     legs: [{ key: 'card-1', method: 'card' as const, amount: order.due }] });
   await owner.mutation(arm, { ...attempt, load: request.load, legKey: 'card-1' });
   await expect(owner.query(resume, { orderId: room._id, tillId: attempt.tillId, tabKey: attempt.tabKey }))
-    .resolves.toMatchObject({ attempt: { notifyGuest: false } });
+    // Nobody has chosen yet: the till starts the box as Settings say (C04).
+    .resolves.not.toHaveProperty('attempt.notifyGuest');
   await expect(owner.mutation(choose, { ...attempt, notifyGuest: true })).resolves.toMatchObject({ status: 'saved', notifyGuest: true });
   // A reload reads it back; another tab can't change it.
   await expect(owner.query(resume, { orderId: room._id, tillId: attempt.tillId, tabKey: attempt.tabKey }))

@@ -9,6 +9,7 @@ import { maskVoucherCodes } from "convex/shared/voucherCode";
 import { advanceKey, receiptLineNotes } from "@/components/receipt/line-notes";
 import { diffRows, rowKey, stillPrinted } from "./receipt-roll";
 import { ReceiptQrCard } from "./ReceiptQrCard";
+import PromptPayQr from "@/components/checkout/PromptPayQr";
 
 /**
  * What the customer display shows: pairing code, welcome, and one receipt per order that prints
@@ -495,7 +496,8 @@ function Receipt({ state, fresh, onDone, receiptLink }: { state: OrderState | Pa
           </aside>
         ) : order ? (
           <aside className="flex flex-col justify-end gap-[4vh] landscape:self-end">
-            {steps}
+            {/* While a PromptPay part is asked for, its QR takes the progress steps' room. */}
+            {order.promptPay ? null : steps}
             <OrderTotals order={order} coupon={coupon} money={money} reduced={reduced} />
           </aside>
         ) : null}
@@ -683,6 +685,13 @@ function OrderTotals({ order, coupon, money, reduced }: { order: OrderState; cou
           <span className="sr-only" aria-live="polite">{money(order.due)}</span>
         </p>
       </div>
+      {order.promptPay ? (
+        <div className="mt-6 grid justify-items-center gap-2" data-testid="display-promptpay">
+          <p className="text-center text-xl font-medium">{t("promptPayScan", { amount: money(order.promptPay.amount) })}</p>
+          <PromptPayQr promptPayId={order.promptPay.promptPayId} amount={order.promptPay.amount} name={order.promptPay.accountName}
+            label={t("promptPayScan", { amount: money(order.promptPay.amount) })} className="size-[min(15rem,32vh)]" />
+        </div>
+      ) : null}
     </div>
   );
 }

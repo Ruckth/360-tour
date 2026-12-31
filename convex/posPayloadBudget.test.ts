@@ -26,7 +26,8 @@ const CEILINGS: Record<string, Cost> = {
   recentCatalogRanking: { bytes: 388, reads: 3 }, // was 301 reads before the ranking row (#243)
   'forOrder (none)': { bytes: 3, reads: 3 },
   'orderMembership (off)': { bytes: 5, reads: 24 },
-  'listOpenOrders (20)': { bytes: 5012, reads: 23 },
+  // Each row now carries its first two item names, to tell bills apart (empty here: these drafts have no rows). Was 5012.
+  'listOpenOrders (20)': { bytes: 5292, reads: 23 },
   'displays.current': { bytes: 3471, reads: 26 },
   addItem: { reads: 47, writes: 4 },
   updateLine: { reads: 28, writes: 4 },

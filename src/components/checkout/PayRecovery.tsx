@@ -1,4 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { askHandOver, useHandOverAsked } from "./pay-desk";
 import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -156,7 +157,9 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
  */
 export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; disabled?: boolean }) {
   const actions = usePayActions();
-  const [open, setOpen] = useState(false);
+  const [chosen, setOpen] = useState(false);
+  const asked = useHandOverAsked() === attempt.attemptId;
+  const open = chosen || asked;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const tills = useHandoverTills(open);
@@ -184,14 +187,14 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
       {tills?.thisTill ? <p className="text-xs text-muted-foreground">{t("pay.thisTill", { till: tills.thisTill })}</p> : null}
       {tills === undefined ? <Spinner /> : tills.tills.length ? (
         <div className="grid gap-2">
-          {tills.tills.map((till) => (
+          {tills.tills.map((till, index) => (
             <Button key={till.tillId} variant="outline" className="h-12 bg-transparent" disabled={busy || disabled} onClick={() => void handOver(till.tillId)}>
-              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} · ${till.tillId.slice(-8)}` : till.label })}
+              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} (${index + 1})` : till.label })}
             </Button>
           ))}
         </div>
       ) : <p>{t("pay.noOtherTill")}</p>}
-      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => setOpen(false)}>{t("pay.keepPayment")}</Button>
+      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => { setOpen(false); askHandOver(null); }}>{t("pay.keepPayment")}</Button>
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} />
       <ProblemNotice problem={problem} />
     </section>

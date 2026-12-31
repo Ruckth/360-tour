@@ -18,6 +18,12 @@ export function reviewedCustomers(view: OrderView): ReviewedCustomer[] {
   return [...reviewed].map(([customerId, revision]) => ({ customerId, revision }));
 }
 
+/** "÷2" and "÷3": whole satang each, the last part taking what is left over. */
+export const equalParts = (due: number, count: number) => {
+  const each = Math.floor(due / count);
+  return Array.from({ length: count }, (_, index) => (index === count - 1 ? due - each * (count - 1) : each));
+};
+
 export const isUnchecked = (leg: PaymentLeg) => leg.state === "instructed" || leg.state === "unknown";
 /**
  * A fresh instruction shows only on the screen whose own arm call sent it, and only while the server

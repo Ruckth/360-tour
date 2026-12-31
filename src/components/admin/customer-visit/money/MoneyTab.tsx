@@ -146,10 +146,23 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
   return (
     // Two columns by the room the tab has, not the screen's width: with today's list beside it there is less.
     <div className="@container min-w-0">
-      <div className="mx-auto grid w-full max-w-6xl items-start gap-6 px-4 pb-8 sm:px-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid min-w-0 gap-6">
+      <div className="mx-auto grid w-full max-w-6xl items-start gap-6 px-4 pb-8 sm:px-6 @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:grid-rows-[auto_1fr] @3xl:gap-y-0">
+        <div className="min-w-0 empty:hidden @3xl:col-start-1 @3xl:row-start-1 @3xl:mb-6">
           <ToPay customerId={customerId} unpaid={unpaid} papers={papers.papers} taxOn={access.customerSwitches?.tax === true} busy={busy}
             onTake={(target) => void take(target)} onOpen={open} onMade={(paper) => { toast.show(`${paper.documentNumber} is made.`); open({ ref: { documentId: paper.documentId } }); }} />
+        </div>
+        {/* Beside the list by the room the tab has; above it on a narrower one, so what they hold comes first. */}
+        <div className="grid min-w-0 content-start gap-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
+          <InlineErrorBoundary resetKey={customerId} message="Couldn't load packages and vouchers.">
+            <CustomerLedger customerId={customerId} visitPage canAdjust={unpaid?.adjustCredit === true} onSaved={toast.show} className="rounded-xl border border-border bg-card p-4" />
+          </InlineErrorBoundary>
+          {access.customerSwitches?.tax ? (
+            <InlineErrorBoundary resetKey={customerId} message="Couldn't load the companies.">
+              <Companies customerId={customerId} onSaved={toast.show} />
+            </InlineErrorBoundary>
+          ) : null}
+        </div>
+        <div className="grid min-w-0 @3xl:col-start-1 @3xl:row-start-2">
           <section aria-labelledby="money-history" className="grid gap-3">
             <h2 id="money-history" className="text-lg font-semibold">Transactions</h2>
             <div className="flex flex-wrap items-center gap-2">
@@ -167,17 +180,6 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
             {wantsAll && feed.full && feed.hasMore ? <p className="text-xs text-muted-foreground">Looked through the latest {feed.rows.length}. Older ones aren&apos;t included.</p> : null}
             {!wantsAll && feed.hasMore ? <Button variant="outline" className="min-h-11 justify-self-start" disabled={feed.loading} onClick={() => setShownPages(feed.pages.length + 1)}>Show older</Button> : null}
           </section>
-        </div>
-        {/* Beside the list by the room the tab has; below it on a narrower one. */}
-        <div className="grid min-w-0 content-start gap-4">
-          <InlineErrorBoundary resetKey={customerId} message="Couldn't load packages and vouchers.">
-            <CustomerLedger customerId={customerId} visitPage canAdjust={unpaid?.adjustCredit === true} onSaved={toast.show} className="rounded-xl border border-border bg-card p-4" />
-          </InlineErrorBoundary>
-          {access.customerSwitches?.tax ? (
-            <InlineErrorBoundary resetKey={customerId} message="Couldn't load the companies.">
-              <Companies customerId={customerId} onSaved={toast.show} />
-            </InlineErrorBoundary>
-          ) : null}
         </div>
         {sheet && !shown ? <EntrySheet entry={sheet} about={feed.about} onClose={() => setSelected(null)} {...details} /> : null}
         {refunding ? <Refund customerId={customerId} source={refunding} onReceipt={receipt} onClose={refunded} /> : null}

@@ -27,3 +27,9 @@ describe("Thai QR for a guest transfer", () => {
     expect(() => promptPayPayload("0812345678", 100)).toThrow("13 digits");
   });
 });
+
+describe("Thai QR at the till", () => {
+  it.each([[120_000, "54071200.00"], [120_050, "54071200.50"], [40_001, "5406400.01"]])("carries %i satang exactly", (satang, field) => {
+    expect(promptPayPayload("0105555123450", satang)).toContain(field);
+  });
+});

@@ -41,7 +41,7 @@ vi.mock("convex/react", () => ({
 vi.mock("@/platform/navigation", () => ({ useNavigationStayed: () => {}, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePagePathname: () => "/admin/customers/c1", usePageSearchParams: () => new URLSearchParams("tab=money") }));
 vi.mock("@/platform/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href: String(href) }, children as never) }));
 vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ customerSwitches: { tax: false } }) }));
-vi.mock("@/components/admin/customers/CustomerLedger", () => ({ CustomerLedger: () => null }));
+vi.mock("@/components/admin/customers/CustomerLedger", () => ({ CustomerLedger: () => createElement("section", { "data-testid": "balances" }, "Balances") }));
 vi.mock("@/components/admin/BookingFinancials", () => ({
   RefundDialog: ({ initialTarget, onClose }: { initialTarget?: string; onClose: () => void }) => createElement("div", { "data-testid": "refund" }, initialTarget, createElement("button", { onClick: onClose }, "Close refund")),
 }));
@@ -64,6 +64,12 @@ const press = async (name: string) => {
   await act(async () => found.click());
   await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
 };
+
+it("shows what the customer holds before the transactions", async () => {
+  await draw();
+  const balances = document.querySelector("[data-testid=balances]")!, history = document.querySelector("#money-history")!;
+  expect(balances.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
 
 describe("when the money can't be read", () => {
   it.each([

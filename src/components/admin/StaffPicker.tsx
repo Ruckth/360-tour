@@ -64,7 +64,7 @@ export function StaffPicker({ id, label, labelledBy, value, onValueChange, optio
             </span>
           </span>
           <span className="w-full truncate text-xs font-medium">{option.label}</span>
-          {option.note ? <span className="w-full truncate text-[11px] leading-tight text-muted-foreground">{option.note}</span> : null}
+          {option.note ? <span className="w-full text-[11px] leading-tight text-muted-foreground [overflow-wrap:anywhere]">{option.note}</span> : null}
         </ToggleGroupPrimitive.Item>
       ))}
     </ToggleGroupPrimitive.Root>

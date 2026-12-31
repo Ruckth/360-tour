@@ -3,8 +3,10 @@ import type { QueryCtx } from '../../_generated/server';
 import { draftVat } from '../../commerce/model';
 import { lineAppliedDeposit, lineCouponDiscount, lineDepositSurplus, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
 import { getEffectiveSettings } from '../../settings/model';
+import { MAX_THAI_QR } from '../../shared/money';
 import type { DisplayCoupon, DisplayLine, DisplayOrderState, Shared } from '../../shared/displayTypes';
 import { isOpenOrder } from './orderLinks';
+import { readPromptPayAccount } from './promptPayAccount';
 import { orderLines } from './orderLines';
 import { lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
@@ -72,6 +74,15 @@ export function displayPaidAt(order: Doc<'orders'>) {
 	return order.paidAt ?? order.updatedAt;
 }
 
+/** The PromptPay part the till has asked for and not yet answered: what the guest's QR carries. */
+async function promptPayAsked(ctx: QueryCtx, order: Doc<'orders'>) {
+	const attempt = order.activeAttemptId ? await ctx.db.get(order.activeAttemptId) : null;
+	if (attempt?.status !== 'collecting') return null;
+	const leg = attempt.legs.find((each) => each.method === 'promptpay' && each.state === 'instructed' && each.amount > 0 && each.amount <= MAX_THAI_QR);
+	const account = leg ? await readPromptPayAccount(ctx) : null;
+	return leg && account ? { ...account, amount: leg.amount } : null;
+}
+
 /** What the display shows for the till's published order. */
 export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null): Promise<DisplayOrderState & { goodwillDiscount?: number; voucherCodeMasks?: string[] }> {
 	const { businessName } = await getEffectiveSettings(ctx);
@@ -94,8 +105,10 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 			receiptNumber: order.receiptNumber ?? null, paidAt: displayPaidAt(order), coupon, lines: displayLines(lines),
 			receiptOnPhone: receiptLinksEnabled(), receiptOpened: await receiptOpened(ctx, order._id), ...(voucherCodeMasks.length ? { voucherCodeMasks } : {}) };
 	}
+	const promptPay = await promptPayAsked(ctx, order);
 	return {
 		...shared,
+		...(promptPay ? { promptPay } : {}),
 		state: 'order',
 		...goodwill,
 		lines: displayLines(lines),

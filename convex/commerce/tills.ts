@@ -29,10 +29,28 @@ export const acknowledge = staffMutation({
 export const list = staffQuery({
   capability: 'operations',
   args: {},
-  returns: v.object({ tills: v.array(v.object({ tillId: v.id('tills'), label: v.string(), since: v.number() })), more: v.boolean() }),
+  returns: v.object({ tills: v.array(v.object({ tillId: v.id('tills'), label: v.string(), name: v.optional(v.string()), since: v.number() })), more: v.boolean() }),
   handler: async ctx => {
     const { tills, more } = await paymentTills(ctx);
-    return { tills: tills.map(till => ({ tillId: till._id, label: paymentTillLabel(till), since: till._creationTime })), more };
+    return { tills: await Promise.all(tills.map(async till => ({ tillId: till._id, label: await paymentTillLabel(ctx, till), name: till.name, since: till._creationTime }))), more };
+  },
+});
+
+const NAME_LENGTH = 30;
+
+/** A manager's name for a till, shown in hand-over, on a locked bill and in Settings; an empty one takes it off. */
+export const rename = staffMutation({
+  capability: 'approve',
+  args: { tillId: v.id('tills'), name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { tillId, name }) => {
+    const clean = name.trim();
+    if (clean.length > NAME_LENGTH) throw new ConvexError({ code: 'TILL_NAME_TOO_LONG', message: `Keep the name to ${NAME_LENGTH} characters.` });
+    const till = await findPaymentTill(ctx, tillId);
+    if (!till || till.key === 'retired') throw new ConvexError({ code: 'TILL_NOT_FOUND', message: 'This till is no longer in use.' });
+    reserveWrites(ctx, 1);
+    await ctx.db.patch('tills', till._id, { name: clean || undefined });
+    return null;
   },
 });
 
@@ -60,7 +78,7 @@ export const retire = staffMutation({
     reserveWrites(ctx, 1);
     await appendRecordHistory(ctx, {
       entityType: 'till', entityId: till._id, actor: ctx.staff.email, kind: 'till_retired',
-      after: { tillKey: paymentTillLabel(till), reason: clean, retiredAt: at },
+      after: { tillKey: await paymentTillLabel(ctx, till), reason: clean, retiredAt: at },
     });
     return null;
   },

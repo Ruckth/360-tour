@@ -61,6 +61,10 @@ export const ORDER_COMMANDS = {
 	'clearOrder.clearOrder': 'edit',
 	'createOrder.createOrder': 'none',
 	'discardOrder.discardOrder': 'discard',
+	// Set aside a bill on which only items were tapped, take it back, and label an open one.
+	'discardOrder.keepBill': 'restore',
+	'discardOrder.labelOrder': 'edit',
+	'discardOrder.leaveBill': 'discard',
 	'handoverPaymentAttempt.releasePaymentAttempt': 'pay',
 	'handoverPaymentAttempt.takeOverPaymentAttempt': 'pay',
 	'linkCustomer.linkCustomer': 'edit',

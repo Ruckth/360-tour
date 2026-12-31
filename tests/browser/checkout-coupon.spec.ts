@@ -17,9 +17,9 @@ async function open(page: Page, width: number, scenario: string, theme: "light" 
   await page.waitForTimeout(300);
 }
 
-/** The order panel: the side panel on wide screens, the bottom sheet (opened) on narrow ones. */
+/** The order panel: beside the catalogue from 768px, the bottom sheet (opened) on phones, on their side too. */
 async function orderPanel(page: Page, width: number): Promise<Locator> {
-  if (width >= 1024) return page.getByRole("complementary", { name: "Order" });
+  if (width >= 1024 || (width >= 768 && page.viewportSize()!.height >= 512)) return page.getByRole("complementary", { name: "Order" });
   await page.getByRole("button", { name: /open the order/ }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();

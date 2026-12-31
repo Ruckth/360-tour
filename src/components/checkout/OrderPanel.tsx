@@ -32,6 +32,9 @@ import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
+
+const BillLabel = lazy(() => import("./BillLabel"));
+const GuestHolds = lazy(() => import("./GuestHolds"));
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { loadAttempts, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
 import { useConnected } from "@/shared/convex/use-connected";
@@ -138,7 +141,7 @@ export function OrderPanel({
   const [moreBelow, setMoreBelow] = useState(false);
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const [confirm, setConfirm] = useState<"clear" | "discard" | null>(null);
+  const [confirm, setConfirm] = useState<"clear" | "discard" | "label" | null>(null);
   const [expanded, setExpanded] = useCheckoutDraftState<string | null>(`${view?.order._id ?? "new"}:expanded`, null);
   const { discountNotice: pendingDiscount, setDiscountNotice } = useCheckoutDiscountNotice();
   const [reviewRestore, setReviewRestore] = useState(false);
@@ -169,6 +172,7 @@ export function OrderPanel({
   if (rewardFor !== null && rewardFor !== rewardKey) setRewardFor(null);
   const useReward = rewardKey !== null && rewardFor === rewardKey;
   const vouchers = useOrderVouchers(view, useReward);
+  const [codeAsked, setCodeAsked] = useState(0);
   const creditFits = vouchers.parts.length < COMMERCE_LIMITS.sale.distinctFundingVouchers;
   const credit = creditFits && creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
     ? creditAmounts(payerCredit, view, vouchers)
@@ -274,6 +278,7 @@ export function OrderPanel({
             {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
+              {view?.order.label ? ` · “${view.order.label}”` : ""}
               {/* Beside the catalog the strip above already names the customer; the phone sheet covers the strip. */}
               {onClose && view?.customer ? ` · ${view.customer.name}` : ""}
               {busy ? <span role="status" className="ml-2 text-xs">Saving…</span> : null}
@@ -302,6 +307,7 @@ export function OrderPanel({
               className="size-9 rounded-xl"
               disabled={!orderId || !itemCount}
               items={[
+                { label: view?.order.label ? "Change label…" : "Label this bill…", hidden: view?.order.state !== "unpaid", onSelect: () => setConfirm("label") },
                 { label: "Clear order", onSelect: () => setConfirm("clear") },
                 // Cashiers' Orders list only open orders, so they couldn't restore one they discard.
                 { label: "Discard order…", destructive: true, hidden: !access.capabilities.orders, onSelect: () => { void confirmDiscard().then((discard) => { if (discard) setConfirm("discard"); }); } },
@@ -324,6 +330,9 @@ export function OrderPanel({
             <Dialog open={confirm === "discard"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
               {confirm === "discard" && view ? <DiscardOrderDialog view={view} onClose={() => setConfirm(null)} /> : null}
             </Dialog>
+            <Dialog open={confirm === "label"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
+              {confirm === "label" && view ? <Suspense fallback={null}><BillLabel orderId={view.order._id} label={view.order.label} onClose={() => setConfirm(null)} /></Suspense> : null}
+            </Dialog>
           </>
         )}
         {onClose ? (
@@ -334,6 +343,12 @@ export function OrderPanel({
         </div>
       </div>
 
+      {view && vouchers.holds && !paying && !rowsLocked ? (
+        <Suspense fallback={null}>
+          <GuestHolds key={view.order._id} holds={vouchers.holds} run={run} disabled={busy || waiting || offline}
+            onVoucher={lines.length && !payDesk && vouchers.shown && !vouchers.block && vouchers.vouchers.length < vouchers.max && vouchers.total < totals.due ? () => setCodeAsked((n) => n + 1) : undefined} />
+        </Suspense>
+      ) : null}
       {discountNotice}
       {view?.tripStay && !paying ? (
         <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 bg-muted/30 px-4 py-2.5 sm:px-5">
@@ -368,7 +383,8 @@ export function OrderPanel({
         </div>
       ) : null}
       {paying && view ? (
-        <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
+        <Suspense fallback={<div data-pay-open="" className="grid flex-1 place-items-center"><Spinner /></div>}>
+          <span hidden data-pay-open="" />
           <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} waitingRef={paymentWaiting} armed={armed} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
@@ -472,7 +488,7 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
-              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
+              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} asked={codeAsked} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
               {view && !payDesk && vouchers.reward.available > 0 ? <Suspense fallback={null}><UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /></Suspense> : null}
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
