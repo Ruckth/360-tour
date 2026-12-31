@@ -16,6 +16,7 @@ import { lineDates } from '../../shared/staffPay/mine';
 import { rateProblem, rateValidator, saleTypeValidator } from '../../shared/staffPay/programme';
 import { DAY_MS, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
+import { noteCounting } from '../private/pay/counting';
 import { billCommission, commissionAlerts, visitBill } from '../private/pay/commissionViews';
 import {
   linkedVisit, orderRows, personEntries, postingMonth, reconcileSource, scheduleCommission, scheduleOrderCommission,
@@ -77,6 +78,7 @@ export const sweep = internalMutation({
       });
     };
     if (phase === 'orders') {
+      if (cursor === null) await noteCounting(ctx, start, now);
       const page = await ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', start)).paginate(opts);
       for (const order of page.page) {
         const reason = order.status === 'void' ? 'void' : 'resync';

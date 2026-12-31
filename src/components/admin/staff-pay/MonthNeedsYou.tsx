@@ -10,6 +10,7 @@ import { StaffTag } from "@/components/admin/StaffTag";
 import { receiptPath } from "@/components/checkout/checkout-source";
 import { newAttemptKey } from "@/components/checkout/pay-desk";
 import { SellerSheet } from "@/components/checkout/SellerSheet";
+import { Button } from "@/components/ui/button";
 import { Row } from "@/components/ui/layout/row";
 import type { useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
@@ -22,6 +23,8 @@ type Notify = ReturnType<typeof useToast>["show"];
 type Missing = MonthAlerts["missingSeller"][number];
 
 const bill = (line: Missing) => (line.receiptNumber !== undefined ? `#${line.receiptNumber}` : "Bill");
+/** What the seller is chosen for: "#1042 · Lemongrass oil", or every item it will be saved on. */
+const sold = (lines: Missing[]) => `${lines.length > 1 ? `${lines.length} items: ` : ""}${lines.map((line) => `${bill(line)} · ${line.name}`).join(", ")}`;
 
 /**
  * Needs you, for this month and an open past month: approvals first (PayRequests), then paid lines with no seller
@@ -31,9 +34,10 @@ const bill = (line: Missing) => (line.receiptNumber !== undefined ? `#${line.rec
 export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport; alerts: MonthAlerts | undefined; notify: Notify }) {
   const [open, setOpen] = useState<string | null>(null);
   // One idempotency key per opened fix, so a retried save is the same correction.
-  const [fixing, setFixing] = useState<{ line: Missing; key: string } | null>(null);
+  const [fixing, setFixing] = useState<{ lines: Missing[]; key: string } | null>(null);
   const catalog = useQuery(api.pos.catalog.stableCatalog, fixing ? {} : "skip");
   const change = useMutation(api.pos.commands.changePaidSeller.changePaidSeller);
+  const changeAll = useMutation(api.pos.commands.changePaidSeller.changePaidSellers);
   const label = monthName(report.month, report.currentMonth);
   const soFar = report.month === report.currentMonth ? " so far" : "";
   const toggle = (row: string) => setOpen((now) => (now === row ? null : row));
@@ -63,11 +67,14 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
                   chevron
                   placeholder="Choose seller"
                   aria-label={`Choose who sold ${line.name} on ${bill(line)}`}
-                  onClick={() => setFixing({ line, key: newAttemptKey() })}
+                  onClick={() => setFixing({ lines: [line], key: newAttemptKey() })}
                 />
               </li>
             ))}
             {alerts?.moreSellers ? <li className="text-xs text-muted-foreground">And more. They show here as you set these.</li> : null}
+            {sellers.length > 1 ? (
+              <li><Button size="sm" variant="ghost" className="-ms-3" onClick={() => setFixing({ lines: sellers, key: newAttemptKey() })}>Same seller for all of these</Button></li>
+            ) : null}
             <li className="text-xs text-muted-foreground">Counted in the bill’s month, with the rate that applied on the bill’s date. If that month is closed, in this month.</li>
           </ul>
         }
@@ -151,16 +158,20 @@ export function MonthNeedsYou({ report, alerts, notify }: { report: MonthReport;
         open={fixing !== null}
         onOpenChange={(next) => { if (!next) setFixing(null); }}
         paid
-        lineName={fixing ? `${bill(fixing.line)} · ${fixing.line.name}` : ""}
+        lineName={fixing ? sold(fixing.lines) : ""}
         staff={catalog?.staff}
         current={null}
         viewerStaffId={catalog?.viewerStaffId ?? null}
         onSave={async (sellerId, reason) => {
-          if (!fixing) return "Open the line again.";
+          const [line, ...more] = fixing?.lines ?? [];
+          if (!fixing || !line) return "Open the line again.";
           try {
-            await change({ orderId: fixing.line.orderId, lineId: fixing.line.lineId, expectedSellerId: null, sellerId,
-              reason, idempotencyKey: fixing.key });
-            notify(`Seller saved for ${fixing.line.name}.`);
+            if (more.length) {
+              await changeAll({ lines: fixing.lines.map(({ orderId, lineId }) => ({ orderId, lineId })), sellerId, reason, idempotencyKey: fixing.key });
+            } else {
+              await change({ orderId: line.orderId, lineId: line.lineId, expectedSellerId: null, sellerId, reason, idempotencyKey: fixing.key });
+            }
+            notify(`Seller saved for ${more.length ? `${fixing.lines.length} items` : line.name}.`);
             return null;
           } catch (err) {
             return errorText(err, "That didn’t save. Try again.");

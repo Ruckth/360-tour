@@ -579,6 +579,10 @@ export const servicesTables = {
 		/** Signed satang: a deduction is negative. */
 		amount: v.number(), label: v.string(), challengeId: v.optional(v.string()), reason: v.optional(v.string()),
 		fromClose: v.boolean(), status: v.union(v.literal('active'), v.literal('removed')), actor: v.string(), createdAt: v.number(),
+		/** Day or hour pay the owner confirmed from the roster's suggestion: one active line per person and month. */
+		origin: v.optional(v.literal('roster')),
+		/** The press that added it to several people at once: pressed again, it adds nothing. */
+		requestKey: v.optional(v.string()),
 	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 
 	// Staff pay PR8: each person's pay in a closed or paid month, as it was when the month closed. Closing writes one row
@@ -600,5 +604,13 @@ export const servicesTables = {
 		floor: v.union(v.number(), v.null()),
 		commission: v.object({ service: v.number(), product: v.number(), package: v.number(), session: v.number(), stayAddon: v.number() }),
 		commissionTotal: v.number(), bonus: v.number(), topUp: v.number(), adjustments: v.number(), total: v.number(),
+		/** What of the commission corrects bills of earlier months; not kept for months closed before it was shown. */
+		earlier: v.optional(v.array(v.object({ month: v.string(), amount: v.number() }))),
+		/** When this person's pay was ticked as sent, and by whom. A month marked paid without ticks was paid to everybody. */
+		paidAt: v.optional(v.number()), paidBy: v.optional(v.string()),
 	}).index('by_month_and_staffId', ['month', 'staffId']),
+
+	// One row per stretch of time staff pay has been counting without a break, for the note on Staff pay > Month:
+	// bills paid from `from` on are counted. The nightly check moves `through`, and starts a new row after a longer pause.
+	payCounting: defineTable({ from: v.number(), through: v.number() }).index('by_from', ['from']),
 };

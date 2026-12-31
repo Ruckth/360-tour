@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -8,6 +8,12 @@ import type { MonthAlerts, MonthPerson, MonthReport } from "@/components/admin/s
 
 const state = vi.hoisted(() => ({
   reports: {} as Record<string, unknown>,
+  /** The month the server opens when none is asked for, and the page's address. */
+  opens: "2026-12",
+  search: "",
+  moved: new Set<() => void>(),
+  counting: null as unknown,
+  dayPay: null as unknown,
   alerts: undefined as unknown,
   catalog: undefined as unknown,
   reportArgs: [] as unknown[],
@@ -21,8 +27,10 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(ref);
     if (name === "services/pay/months:report") {
       state.reportArgs.push(args);
-      return state.reports[(args as { month: string }).month];
+      return state.reports[(args as { month?: string }).month ?? state.opens];
     }
+    if (name === "services/pay/months:counting") return state.counting;
+    if (name === "services/pay/months:dayPay") return state.dayPay;
     if (name === "services/pay/commission:alerts") return state.alerts;
     if (name === "services/pay/levels:challenges") return { enabled: true, challenges: [] };
     if (name === "services/pay/levels:pending") return { enabled: true, requests: [] };
@@ -39,7 +47,8 @@ vi.mock("convex/react", () => ({
 
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn(), replace: (href: string) => { state.search = href.split("?")[1] ?? ""; state.moved.forEach((tell) => tell()); } }),
+  usePageSearchParams: () => new URLSearchParams(useSyncExternalStore((tell) => { state.moved.add(tell); return () => state.moved.delete(tell); }, () => state.search)),
 }));
 
 vi.mock("@/platform/link", () => ({
@@ -48,7 +57,8 @@ vi.mock("@/platform/link", () => ({
 }));
 
 import { PayMonthTab } from "@/components/admin/staff-pay/PayMonthTab";
-import { monthBadge } from "@/components/admin/staff-pay/month-view";
+import { countingText, monthBadge, partsText, payParts } from "@/components/admin/staff-pay/month-view";
+import { resortDateTime } from "convex/shared/time";
 import { toCsv } from "@/lib/admin/csv";
 
 const BEE = "staff_bee" as Id<"staff">;
@@ -62,7 +72,7 @@ function person(over: Partial<MonthPerson> = {}): MonthPerson {
     salary: { kind: "monthly", amount: 1_500_000, monthFigure: 1_500_000 }, floor: null,
     commission: { service: 120_000, product: 5_000, package: 0, session: 0, stayAddon: 0 }, commissionTotal: 125_000,
     bonus: 0, topUp: 0, adjustments: 0, total: 1_625_000, underFloor: null, lines: [], pendingTopUp: 0, pendingBonuses: [],
-    ...over,
+    earlier: [], paid: null, ...over,
   };
 }
 
@@ -91,6 +101,10 @@ beforeEach(() => {
   state.reports = { "2026-12": report("2026-12"), "2026-11": report("2026-11") };
   state.alerts = { ...ALERTS, missingSeller: [] };
   state.catalog = undefined;
+  state.opens = "2026-12";
+  state.search = "";
+  state.counting = null;
+  state.dayPay = null;
   state.reportArgs = [];
   state.exportRows.mockReset();
   state.mutations = {};
@@ -311,6 +325,171 @@ describe("Pay › Month", () => {
     await click(buttonByText("Entered twice"));
     await click(buttonByText("Remove", byPerson.querySelector("li li") ?? byPerson));
     expect(mutation("services/pay/months:removeAdjustment")).toHaveBeenCalledWith({ lineId: "line_adj", reason: "Entered twice" });
+  });
+
+  it("opens on the month the server chooses and stays on it once it is closed; a month in the address wins", async () => {
+    state.opens = "2026-11";
+    await render();
+    expect(state.reportArgs[0]).toEqual({ seenOn: "2026-12-18" });
+    expect(buttonByText("November")?.dataset.state).toBe("on");
+    expect(document.body.textContent).toContain("Hold to close November");
+    // Closed: the server would now open December, and the page stays where the owner is.
+    state.opens = "2026-12";
+    state.reports["2026-11"] = report("2026-11", { status: { state: "closed", revision: 1, closedAt: 1 } });
+    await render();
+    expect(document.body.textContent).toContain("Hold to mark paid");
+
+    await click(buttonByText("December so far"));
+    expect(state.search).toBe("month=2026-12");
+    expect(state.reportArgs.at(-1)).toEqual({ month: "2026-12" });
+    for (const [search, month] of [["month=2026-11", "2026-11"], ["month=2027-04", "2026-12"], ["month=soon", "2026-12"]]) {
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      state.search = search!;
+      await render();
+      expect(state.reportArgs.at(-1)).toEqual({ month });
+    }
+  });
+
+  it("draws what each person's total is made of, adding up to it to the satang, with the same in words", async () => {
+    const line = (amount: number, over: Partial<MonthPerson["lines"][number]> = {}) => ({ lineId: `line_${amount}` as Id<"payLines">, kind: "adjustment" as const, amount,
+      label: "Line", fromClose: false, createdAt: 1, actor: "owner@example.com", ...over });
+    const cases: Partial<MonthPerson>[] = [
+      {},
+      { bonus: 100_000, topUp: 33_333, adjustments: 12_345 - 50_001, lines: [line(12_345), line(-50_001), line(100_000, { kind: "bonus" })] },
+      { salary: { kind: "daily", amount: 60_000, monthFigure: null }, adjustments: 960_000 - 7, lines: [line(960_000, { origin: "roster" }), line(-7)] },
+      { salary: { kind: "none", amount: 0, monthFigure: 0 }, commissionTotal: -2_501 },
+    ];
+    for (const over of cases) {
+      const one = person(over), total = (one.salary.monthFigure ?? 0) + one.commissionTotal + one.bonus + one.topUp + one.adjustments;
+      expect(payParts(one).reduce((sum, part) => sum + part.amount, 0)).toBe(total);
+      expect(payParts(one).every((part) => part.taken === part.amount < 0)).toBe(true);
+    }
+    expect(partsText(payParts(person(cases[1])))).toBe("Salary ฿15,000, commission ฿1,250, bonus ฿1,123.45, top-up ฿333.33, deduction -฿500.01");
+    expect(partsText(payParts(person(cases[2])))).toBe("Salary ฿9,600, commission ฿1,250, deduction -฿0.07");
+
+    state.reports["2026-12"] = report("2026-12", { people: [person({ adjustments: -50_000, total: 1_575_000, lines: [line(-50_000)], earlier: [{ month: "2026-11", amount: -2_500 }] })] });
+    await render();
+    const bar = document.querySelector('[role="img"]')!;
+    expect(bar.getAttribute("aria-label")).toBe("Bee Sukjai, ฿15,750: Salary ฿15,000, commission ฿1,250, deduction -฿500");
+    expect([...bar.children].map((part) => (part as HTMLElement).style.flex.split(" ")[0])).toEqual(["1500000", "125000", "50000"]);
+    await click(document.querySelector('[aria-label="By person"] [data-slot="row-action"]'));
+    expect(document.body.textContent).toContain("Commission includes -฿25 from November.");
+  });
+
+  it("ticks one person as paid in a closed month, with Undo, and says how many are", async () => {
+    const people = [person({ paid: { at: Date.UTC(2026, 11, 4, 3), by: "Ploy" } }), person({ staffId: PLOY, name: "Ploy Dee" })];
+    state.reports["2026-11"] = report("2026-11", { status: { state: "closed", revision: 1, closedAt: 77, closedBy: "Ploy" }, people });
+    state.opens = "2026-11";
+    mutation("services/pay/months:markPersonPaid").mockResolvedValue({ paidAt: 99, monthPaid: true });
+    await render();
+    expect(document.querySelector('[role="img"][aria-label="Paid 4 Dec"]')).not.toBeNull();
+    expect(buttonByText("Mark Bee paid")).toBeUndefined();
+    expect(document.body.textContent).toContain("1 of 2 marked paid, so it can’t be reopened.");
+    expect(buttonByText("Hold to mark the rest paid")).toBeDefined();
+    expect(buttonByText("Reopen November…")).toBeUndefined();
+    await click(document.querySelector('[aria-label="By person"] [data-slot="row-action"]'));
+    expect(document.body.textContent).toContain("Marked paid 4 Dec 2026 by Ploy.");
+
+    await click(buttonByText("Mark Ploy paid"));
+    expect(mutation("services/pay/months:markPersonPaid")).toHaveBeenCalledWith({ month: "2026-11", staffId: PLOY, closedAt: 77 });
+    expect(toast()?.textContent).toContain("Ploy marked paid. That was everybody: November is paid.");
+    await click(buttonByText("Undo", toast()!));
+    expect(mutation("services/pay/months:undoPersonPaid")).toHaveBeenCalledWith({ month: "2026-11", staffId: PLOY, paidAt: 99 });
+  });
+
+  it("suggests day pay with its sum, and adds only what the owner confirms", async () => {
+    state.opens = "2026-11";
+    state.reports["2026-11"] = report("2026-11", { people: [person({ salary: { kind: "daily", amount: 50_000, monthFigure: null }, commissionTotal: 0, total: 0 })] });
+    state.dayPay = { stretches: [{ from: "2026-11-01", to: "2026-11-30", unit: "day", rate: 50_000, rostered: 1800, off: 200, quantity: 1600 }], unknown: 3, added: false };
+    await render();
+    expect(document.body.textContent).toContain("Pay by the day or hour isn’t added yet for Bee.");
+    await click(document.querySelector('[aria-label="By person"] [data-slot="row-action"]'));
+    const form = document.querySelector('[aria-label="Bee’s day pay from the roster"]')!, input = form.querySelector("input")!;
+    expect(form.textContent).toContain("18 days on the roster, 2 off:");
+    expect(input.value).toBe("16");
+    expect(form.textContent).toContain("× ฿500 = ฿8,000");
+    expect(form.textContent).toContain("The roster has no record for 3 of these days");
+    const add = mutation("services/pay/months:addDayPayLine");
+    expect(add).not.toHaveBeenCalled();
+    await setInputValue(input, "31");
+    await click(buttonByText("Add day pay", form));
+    expect(form.querySelector('[role="alert"]')).toBeNull(); // Nothing to pay for a number that can't be: the button waits.
+    expect(buttonByText("Add day pay", form)?.disabled).toBe(true);
+    await setInputValue(input, "15.5");
+    expect(form.textContent).toContain("× ฿500 = ฿7,750");
+    await click(buttonByText("Add day pay of ฿7,750", form));
+    expect(add).toHaveBeenCalledWith({ staffId: BEE, month: "2026-11", stretches: [{ from: "2026-11-01", unit: "day", rate: 50_000, quantity: 1550 }] });
+    expect(toast()?.textContent).toContain("Day pay of ฿7,750 added for Bee.");
+  });
+
+  it("gives several people the same bonus after showing each their own line, and sends one key however often it is pressed", async () => {
+    state.reports["2026-12"] = report("2026-12", { people: [person(), person({ staffId: PLOY, name: "Ploy Dee", total: 900_000 }), person({ staffId: "staff_nok" as Id<"staff">, name: "Nok", total: 0 })] });
+    const add = mutation("services/pay/months:addAdjustments").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ added: 2 });
+    await render();
+    await click(buttonByText("Bonus for several"));
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="Add a bonus or deduction for several people"]')!;
+    const row = (name: string) => [...form.querySelectorAll<HTMLElement>('[data-slot="row"]')].find((el) => el.textContent?.includes(name))!;
+    const [amount, label] = [...form.querySelectorAll<HTMLInputElement>("input")];
+    await setInputValue(amount!, "500");
+    await setInputValue(label!, "New year");
+    await click(buttonByText("Extra shift", form));
+    await click(buttonByText("Add to selected", form));
+    expect(form.querySelector('[role="alert"]')?.textContent).toBe("Tick who gets it.");
+    for (const name of ["Bee", "Ploy"]) await click(row(name).querySelector("button"));
+    expect(row("Bee").textContent).toContain("New year +฿500");
+    expect(row("Bee").textContent).toContain("฿16,250 → ฿16,750");
+    expect(row("Ploy").textContent).toContain("฿9,000 → ฿9,500");
+    expect(row("Nok").textContent).not.toContain("New year");
+    expect(form.textContent).toContain("2 people · ฿1,000 in all");
+    // Ticking everybody, or nobody, is only ticking.
+    await click(buttonByText("Everyone", form));
+    expect(form.textContent).toContain("3 people · ฿1,500 in all");
+    await click(buttonByText("Clear", form));
+    expect(form.textContent).toContain("Nobody ticked");
+    for (const name of ["Bee", "Ploy"]) await click(row(name).querySelector("button"));
+    expect(add).not.toHaveBeenCalled();
+
+    await click(buttonByText("Add to selected", form));
+    expect(form.querySelector('[role="alert"]')).not.toBeNull();
+    await click(buttonByText("Add to selected", form));
+    expect(add).toHaveBeenLastCalledWith({ staffIds: [BEE, PLOY], month: "2026-12", amount: 50_000, label: "New year", reason: "Extra shift", requestKey: expect.any(String) });
+    expect(add.mock.calls[1]).toEqual(add.mock.calls[0]);
+    expect(toast()?.textContent).toContain("Bonus of ฿500 added for Bee and Ploy.");
+    expect(document.querySelector('[aria-label="Who gets it"]')).toBeNull();
+  });
+
+  it("sets the same seller on every line without one in one go", async () => {
+    const lines = ["line_1", "line_2"].map((lineId, index) => ({ ...ALERTS.missingSeller[0]!, lineId: lineId as Id<"orderLines">, name: ["Lemongrass oil", "Gift card"][index]! }));
+    state.alerts = { ...ALERTS, missingSeller: lines };
+    state.catalog = { staff: [{ _id: PLOY, name: "Ploy Dee", color: "#b45309" }], viewerStaffId: null };
+    await render();
+    await click(document.querySelector('[aria-label="Needs you"] [data-slot="row-action"]'));
+    await click(buttonByText("Same seller for all of these"));
+    expect(dialog()?.textContent).toContain("2 items: #1042 · Lemongrass oil, #1042 · Gift card");
+    await click(buttonByText("Ploy Dee", dialog()!));
+    await click(buttonByText("Fix missing seller", dialog()!));
+    await click(buttonByText("Save", dialog()!));
+    expect(mutation("pos/commands/changePaidSeller:changePaidSellers")).toHaveBeenCalledWith({
+      lines: [{ orderId: "order_1", lineId: "line_1" }, { orderId: "order_1", lineId: "line_2" }], sellerId: PLOY, reason: "Fix missing seller", idempotencyKey: expect.any(String),
+    });
+    expect(mutation("pos/commands/changePaidSeller:changePaidSeller")).not.toHaveBeenCalled();
+    await nextFrame();
+    expect(toast()?.textContent).toContain("Seller saved for 2 items.");
+  });
+
+  it("says since when bills were counted, what that left out, and that nothing adds it later", async () => {
+    const at = (day: string, time = "00:00") => resortDateTime(day, time), dec = at("2026-12-01"), jan = at("2027-01-01");
+    const text = (counting: Parameters<typeof countingText>[0]) => countingText(counting, "2026-12", "2026-12");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false })).toBe(
+      "Staff pay has counted bills since 15 Dec, 03:00. 3 bills paid earlier in December aren’t in these figures, and nothing adds them later. Add a bonus by hand if someone should be paid for them.");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 60, more: true })).toContain("At least 60 bills");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 0, more: false })).toBe("Staff pay has counted bills since 15 Dec, 03:00. No bill of December is missing.");
+    expect(text({ spans: [{ from: dec, to: jan }], bills: 1, more: false })).toContain("Staff pay wasn’t counting bills in December. 1 bill paid then isn’t in these figures, and nothing adds it later.");
+    expect(text({ spans: [{ from: dec, to: at("2026-12-02") }, { from: at("2026-12-20"), to: at("2026-12-22") }], bills: 0, more: false })).toContain("from 1 Dec, 00:00 to 2 Dec, 00:00 or from 20 Dec, 00:00 to 22 Dec, 00:00.");
+    state.counting = { spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false };
+    await render();
+    expect(document.body.textContent).toContain("3 bills paid earlier in December aren’t in these figures");
   });
 
   it("downloads the payroll CSV built with toCsv, formulas neutralised", async () => {

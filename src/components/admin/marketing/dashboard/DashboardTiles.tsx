@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MotionFeatures } from "@/components/ui/lazy-motion";
+import { SplitBar } from "@/components/ui/split-bar";
 import { Stat } from "@/components/ui/stat";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -259,9 +260,8 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
 
   const trackingBreakdown = <>
     {hasNegativeNet ? <p className="text-[13px] text-muted-foreground">Refunds exceed income for some sources.</p> : (
-      <div role="img" aria-label={`Net collected by tracking: ${parts.map((part) => `${part.label} ${formatMoney(part.money.net)}`).join(", ")}`} className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
-        {parts.filter((part) => part.money.net > 0).map((part) => <span key={part.key} className="block h-2 rounded-full" style={{ flex: `${part.money.net} 1 0`, background: part.color }} />)}
-      </div>
+      <SplitBar label={`Net collected by tracking: ${parts.map((part) => `${part.label} ${formatMoney(part.money.net)}`).join(", ")}`}
+        parts={parts.filter((part) => part.money.net > 0).map((part) => ({ key: part.key, amount: part.money.net, color: part.color }))} />
     )}
     <ul aria-label="Net collected by tracking" className="grid gap-2 text-[13px] text-muted-foreground">
       {parts.map((part) => <li key={part.key} className="flex items-center gap-2"><span aria-hidden className="size-2 rounded-full" style={{ background: part.color }} /><span className="flex-1">{part.label}</span><span className="money font-medium text-foreground">{formatMoney(part.money.net)}</span></li>)}

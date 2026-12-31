@@ -114,6 +114,29 @@ describe('My pay, this month and last month', () => {
     expect(JSON.stringify([closed, closedLines])).not.toMatch(/Extra shift|owner@example.com|2345600|Mali/);
   });
 
+  it('shows day pay once the owner has added it, without the reason, and only to the person themselves', async () => {
+    const s = await payDays();
+    await s.plan(s.b, { salary: { kind: 'daily', amount: 60_000 } });
+    vi.setSystemTime(nextMonth);
+    expect((await summary(s.mali)).payLines).toEqual([]);
+    await s.owner.mutation(months.addDayPayLine, { staffId: s.b, month: DEC, stretches: [{ from: '2026-12-01', unit: 'day', rate: 60_000, quantity: 1650 }] });
+    const view = await summary(s.mali);
+    addsUp(view);
+    expect(view.payLines).toEqual([{ id: expect.any(String), kind: 'adjustment', label: 'Day pay · 16.5 days', amount: 990_000, origin: 'roster' }]);
+    expect(view.month.salary).toEqual({ kind: 'daily', amount: 60_000, monthFigure: null });
+    expect((await summary(s.bee)).payLines).toMatchObject([{ kind: 'bonus' }]);
+  });
+
+  it('is paid for the person once they are ticked, before the others are', async () => {
+    const s = await payDays();
+    vi.setSystemTime(nextMonth);
+    await s.owner.mutation(months.close, { month: DEC, expectedRevision: 0 });
+    await s.owner.mutation(months.markPersonPaid, { month: DEC, staffId: s.a, closedAt: nextMonth });
+    expect(await summary(s.bee)).toMatchObject({ months: [{ month: DEC, status: 'paid' }, { month: JAN, status: 'open' }], month: { month: JAN } });
+    expect((await summary(s.bee, DEC)).month).toMatchObject({ status: 'paid', paidAt: nextMonth });
+    expect((await summary(s.mali)).month).toMatchObject({ month: DEC, status: 'closed' });
+  });
+
   it('says which month a correction belongs to', async () => {
     const s = await payDays();
     vi.setSystemTime(nextMonth);

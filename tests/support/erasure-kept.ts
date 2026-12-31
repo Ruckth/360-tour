@@ -87,9 +87,9 @@ export const KEPT: Record<string, string> = {
   reportSales: 'day createdDay visitDay sale.label sale.ref sale.last.slug sale.last.campaignName sale.last.source sale.last.medium sale.first.slug sale.first.campaignName sale.first.source sale.first.medium sale.paidDay sale.settlementDay sale.coupon.code sale.session.day sale.returnedVat.days[].day',
   reportGaps: 'waiting[].row',
   payMonths: 'month closedBy paidBy',
-  payLines: 'month challengeId actor',
+  payLines: 'month challengeId actor requestKey',
   // A closed month's copy of the team: staff names and the pay programme's own level and group names.
-  payMonthPeople: 'month name level.id level.name groupName',
+  payMonthPeople: 'month name level.id level.name groupName earlier[].month paidBy',
   payChangeRequests: 'ruleId fromLevelId toLevelId effectiveFrom months[].month months[].values decision.by',
   payEvaluations: 'month',
   staffApprovalRequests: 'seenByEmail requesterEmail requesterTokenIdentifier requesterAccessFingerprint rulesFingerprint approverEmail approverTokenIdentifier orderFingerprint payload.currency payload.idempotencyKey payload.parts[].contentKey payoutSummary[].label payoutSummary[].destinationMask payload.input payload.payloadFingerprint payload.requester payload.clientKey payload.reasonCode',

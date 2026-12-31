@@ -50,7 +50,7 @@ const OWN_INFO: Partial<Record<string, (days: number, hours: number) => string>>
   lateCancels: (_days, hours) => `Your appointments cancelled by the team less than ${hours} hours before start.`,
 };
 
-type OwnLine = { id: string; kind: 'bonus' | 'top_up' | 'adjustment'; label: string; amount: number; atClose?: true };
+type OwnLine = { id: string; kind: 'bonus' | 'top_up' | 'adjustment'; label: string; amount: number; origin?: 'roster'; atClose?: true };
 /** What closing an open past month would still add for them, listed with their lines so the parts add up to the total. */
 const pendingLines = ({ topUp, bonuses }: { topUp: number; bonuses: { challengeId: string; label: string; amount: number }[] }): OwnLine[] => [
   ...(topUp ? [{ id: 'top-up', kind: 'top_up' as const, label: 'Top-up to guaranteed minimum', amount: topUp, atClose: true as const }] : []),
@@ -83,7 +83,7 @@ export const summary = authenticatedQuery({
       month: { ...pay.figures, subtitles: pay.subtitles, status: pay.status, closedAt: pay.closedAt, paidAt: pay.paidAt },
       /** Their own bonuses and deductions in the month: label and amount only (never the reason or who added it). */
       payLines: [
-        ...pay.payLines.map((line): OwnLine => ({ id: line._id, kind: line.kind, label: line.label, amount: line.amount })), ...pendingLines(pay.pending),
+        ...pay.payLines.map((line): OwnLine => ({ id: line._id, kind: line.kind, label: line.label, amount: line.amount, ...(line.origin ? { origin: line.origin } : {}) })), ...pendingLines(pay.pending),
       ],
     };
     if (staff.status !== 'active') {

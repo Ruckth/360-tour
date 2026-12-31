@@ -147,7 +147,7 @@ describe("My pay", () => {
     expect(text()).toContain("Rebook rate: Guests you treated this month who had also seen you in the last 60 days.");
     const month = document.querySelector('ul[aria-label="Commission by type"]')!;
     expect([...month.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-      "Services44 treatments · 10%฿10,140", "Products1 items · 10%฿69", "Sessions9 sessions · ฿100฿900",
+      "Services44 treatments · 10%฿10,140", "Products1 item · 10%฿69", "Sessions9 sessions · ฿100฿900",
     ]);
     expect(text()).toContain("Sell 5 packages");
     expect(text()).toContain("3 of 5 sold · ends 31 Dec");

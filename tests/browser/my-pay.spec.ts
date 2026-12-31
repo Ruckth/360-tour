@@ -26,7 +26,7 @@ for (const width of [320, 390, 820, 1440]) {
     await open(page, "", width);
     await expect(page.getByRole("tab", { name: "December" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("list", { name: "December, where it stands" }).getByRole("listitem")).toHaveText([/^Counted, doneTo 31 Dec$/, /^Closed, done3 Jan 2027$/, /^Paid, not yetNot paid yet$/]);
-    await expect(page.getByText("฿1,251,785.34")).toBeVisible();
+    await expect(page.getByText("฿1,252,285.34")).toBeVisible();
     expect(await cut(page)).toEqual({ page: 0, amounts: [] });
     await page.getByRole("tab", { name: "January" }).click();
     await expect(page.getByText("January so far · 1–4 Jan")).toBeVisible();

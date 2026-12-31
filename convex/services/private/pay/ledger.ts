@@ -9,6 +9,7 @@ import { apportionMoney } from '../../../shared/commerce/allocation';
 import { resortTodayIso } from '../../../shared/time';
 import { amountFor, appointmentTarget, deltas, lineTarget, placeMonth, unitsRounded, type CommissionReason } from '../../../shared/staffPay/commission';
 import { saleTypeOfLine } from '../../../shared/staffPay/lines';
+import { monthWindow } from '../../../shared/staffPay/metrics';
 import type { SaleType } from '../../../shared/staffPay/programme';
 import { resolveRate } from '../../../shared/staffPay/rates';
 import { payPlanAt } from './plans';
@@ -196,12 +197,19 @@ export async function personEntries(ctx: QueryCtx, staffId: Id<'staff'>, month: 
   return { rows: rows.slice(0, 200), partial: rows.length > 200 };
 }
 
+/** A month's commission by person and sale type; `earlier`: what of it corrects bills paid in earlier months, by that month. */
 export async function monthCommission(ctx: QueryCtx, month: string) {
   const { rows, cut } = await readCapped(ctx, ctx.db.query('commissionEntries').withIndex('by_month_and_staffId', q => q.eq('month', month)), 10000);
   const noCommission = new Map<Id<'staff'>, number>();
   const sources = new Map<string, { base: number; groupId: string; rate: Entry['rate'] }>();
   const sums = new Map<string, Pick<Entry, 'staffId' | 'saleType' | 'amount' | 'base'>>();
-  for (const { sourceKey, staffId, saleType, amount, base, groupId, rate } of rows) {
+  const earlier = new Map<string, { staffId: Id<'staff'>; month: string; amount: number }>();
+  const { from } = monthWindow(month);
+  for (const { sourceKey, staffId, saleType, amount, base, groupId, rate, paidAt } of rows) {
+    if (paidAt < from && amount) {
+      const paidIn = monthOf(resortTodayIso(paidAt)), key = `${staffId}\0${paidIn}`;
+      earlier.set(key, { staffId, month: paidIn, amount: (earlier.get(key)?.amount ?? 0) + amount });
+    }
     if (groupId === 'none') noCommission.set(staffId, (noCommission.get(staffId) ?? 0) + base);
     const srcKey = `${sourceKey}\0${staffId}\0${saleType}`;
     const prev = sources.get(srcKey);
@@ -216,5 +224,5 @@ export async function monthCommission(ctx: QueryCtx, month: string) {
   for (const state of sources.values()) {
     if (state.groupId !== 'none' && state.base > 0 && state.rate.kind === 'none') rateNone++;
   }
-  return { totals: [...sums.values()], partial: cut, noCommission: [...noCommission], rateNone };
+  return { totals: [...sums.values()], earlier: [...earlier.values()].filter(row => row.amount), partial: cut, noCommission: [...noCommission], rateNone };
 }

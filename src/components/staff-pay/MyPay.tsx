@@ -88,16 +88,20 @@ function MyPayMonths({ seenOn }: { seenOn: string }) {
   );
 }
 
-/** What the total adds up: "Salary + commission + bonus". */
-function totalHint(month: Summary["month"]) {
-  const parts = [month.salary.monthFigure ? "salary" : null, "commission", month.bonus + month.topUp + month.adjustments ? "bonus" : null];
-  const text = parts.filter(Boolean).join(" + ");
+/** What the total adds up: "Salary + commission + bonus − deductions". */
+function totalHint(month: Summary["month"], payLines: Summary["payLines"]) {
+  const added = payLines.filter((line) => !line.origin);
+  const parts = [month.salary.monthFigure ? "salary" : null, "commission", added.length < payLines.length ? "day pay" : null, added.some((line) => line.amount > 0) ? "bonus" : null];
+  const text = `${parts.filter(Boolean).join(" + ")}${added.some((line) => line.amount < 0) ? " − deductions" : ""}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-const UNIT_NOUN: Record<SaleType, string> = { service: "treatments", product: "items", package: "packages", session: "sessions", stayAddon: "add-ons" };
+const linesTitle = (lines: Summary["payLines"]) => lines.some((line) => line.origin) ? "Day pay, bonuses and deductions" : "Bonuses and deductions";
+const UNIT_NOUN: Record<SaleType, string> = { service: "treatment", product: "item", package: "package", session: "session", stayAddon: "add-on" };
+const countText = (count: number, type: SaleType) => `${count} ${UNIT_NOUN[type]}${count === 1 ? "" : "s"}`;
 
-function salaryCell({ kind, amount, monthFigure }: Summary["month"]["salary"]) {
-  if (monthFigure === null) return { label: "Salary", value: salaryText({ kind, amount }), hint: "Not in the total" };
+function salaryCell({ kind, amount, monthFigure }: Summary["month"]["salary"], payLines: Summary["payLines"]) {
+  // Pay by the day or hour is a line of its own once the owner has added it.
+  if (monthFigure === null) return { label: "Salary", value: salaryText({ kind, amount }), hint: payLines.some((line) => line.origin) ? "In the total, below" : "Not in the total" };
   return { label: "Salary", value: baht(monthFigure), hint: kind === "none" && !monthFigure ? "None" : "For the month" };
 }
 
@@ -155,11 +159,11 @@ function MyPayMonth({ me, seenOn }: { me: Summary; seenOn: string }) {
         </div>
       ) : null}
 
-      <StatStrip items={[
-        { label: month.status === "open" ? "So far" : "Total", value: baht(month.paySoFar), hint: totalHint(month),
+      <StatStrip rows items={[
+        { label: month.status === "open" ? "So far" : "Total", value: baht(month.paySoFar), hint: totalHint(month, me.payLines),
           info: month.status === "open" ? `Your salary for the month, commission, and any bonus or deduction. Final once ${monthName} is closed by the owner.` : `What ${monthName} came to when the owner closed it. It doesn’t change after that: a later correction counts in the month it’s made.` },
-        { label: "Commission", value: baht(month.commissionTotal), hint: [month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : "", "by day paid"].filter(Boolean).join(" · ") },
-        salaryCell(month.salary),
+        { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? countText(month.counts.service, "service") : "By day paid" },
+        salaryCell(month.salary, me.payLines),
       ]} />
       <StepList still label={`${monthName}, where it stands`} steps={monthSteps(month, seenOn)} stepLabels={STEP_LABELS} />
       {me.partial ? <p className="text-[13px] text-muted-foreground">Some lines couldn’t be read, so these totals may be low.</p> : null}
@@ -184,7 +188,7 @@ function MyPayMonth({ me, seenOn }: { me: Summary; seenOn: string }) {
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted">{SALE_TYPE_ICON[type]}</span>
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className="text-[15px] font-semibold">{SALE_TYPE_META[type].short}</span>
-                    <span className="text-[13px] text-muted-foreground">{`${month.counts[type]} ${UNIT_NOUN[type]}${rates ? ` · ${rateText(rates.rates[type])}` : ""}`}</span>
+                    <span className="text-[13px] text-muted-foreground">{`${countText(month.counts[type], type)}${rates ? ` · ${rateText(rates.rates[type])}` : ""}`}</span>
                   </span>
                   <span className="shrink-0 text-[15px] font-semibold tabular-nums">{baht(month.commission[type])}</span>
                 </button>
@@ -207,8 +211,8 @@ function MyPayMonth({ me, seenOn }: { me: Summary; seenOn: string }) {
 
       {me.payLines.length ? (
         <section aria-labelledby="my-pay-lines" className="grid gap-1">
-          <SectionTitle id="my-pay-lines">Bonuses and deductions</SectionTitle>
-          <ItemList label="Bonuses and deductions">
+          <SectionTitle id="my-pay-lines">{linesTitle(me.payLines)}</SectionTitle>
+          <ItemList label={linesTitle(me.payLines)}>
             {me.payLines.map((line) => <ItemRow key={line.id} title={line.label} detail={line.atClose ? `${payLineKind(line)}, added when ${monthName} is closed` : payLineKind(line)} value={baht(line.amount)} />)}
           </ItemList>
         </section>

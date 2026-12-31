@@ -177,9 +177,9 @@ export function salaryText(salary: Salary): string {
   return `${baht(salary.amount)} ${unit}`;
 }
 
-/** "Challenge bonus", "Top-up", or a hand-added "Bonus" / "Deduction" by its sign. */
-export function payLineKind({ kind, amount }: { kind: "bonus" | "top_up" | "adjustment"; amount: number }): string {
-  return kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
+/** "Challenge bonus", "Top-up", "From the roster" for day or hour pay, or a hand-added "Bonus" / "Deduction" by its sign. */
+export function payLineKind({ kind, amount, origin }: { kind: "bonus" | "top_up" | "adjustment"; amount: number; origin?: "roster" }): string {
+  return origin ? "From the roster" : kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
 }
 
 /**

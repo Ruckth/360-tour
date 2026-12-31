@@ -11,7 +11,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import type { useToast } from "@/components/ui/toast";
 import { toCsv } from "@/lib/admin/csv";
 import { errorText } from "@/shared/format/errors";
-import { challengeWarningText, csvFileName, monthName, type MonthReport } from "./month-view";
+import { challengeWarningText, csvFileName, dayPayMissing, firstNames, monthName, type MonthReport } from "./month-view";
 
 type Notify = ReturnType<typeof useToast>["show"];
 
@@ -57,7 +57,7 @@ function PayrollCsvButton({ month }: { month: string }) {
 
 /**
  * The foot of Pay › Month. A past open month can be closed (top-ups and challenge bonuses are written and the month
- * locks); a closed month can be marked paid, which only records it; Undo follows each in the toast. Every change
+ * locks); a closed month can be marked paid, for everybody not ticked yet, which only records it; Undo follows each in the toast. Every change
  * sends the revision it was made from, so a stale screen or Undo is refused. Every month offers the payroll CSV.
  */
 export function MonthCloseBar({ report, notify }: { report: MonthReport; notify: Notify }) {
@@ -102,6 +102,8 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
     if (ok) setReopening(null);
   }
 
+  const ticked = report.people.filter((person) => person.paid).length;
+  const noDayPay = report.people.filter(dayPayMissing).map((person) => person.name);
   const notReady = report.partial
     ? "Some records weren’t counted, so this month can’t be closed yet."
     : report.challenges && !report.challenges.final
@@ -113,14 +115,14 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   if (status.state === "paid") {
     text = `${label} is paid. Mark paid only records it; no money moved.`;
   } else if (status.state === "closed") {
-    text = `${label} is locked. Refunds and seller changes from now on count in ${current}.`;
+    text = `${label} is locked. Refunds and seller changes from now on count in ${current}.${ticked ? ` ${ticked} of ${report.people.length} marked paid, so it can’t be reopened.` : ""}`;
     action = confirming ? (
       <PlainConfirm label={`Mark ${label} paid?`} confirm="Mark paid" onCancel={() => setConfirming(false)} onConfirm={() => void pay()} />
     ) : (
       <HoldButton
         key="paid"
         tone="calm"
-        label={<><CircleCheck aria-hidden className="size-4" />Hold to mark paid</>}
+        label={<><CircleCheck aria-hidden className="size-4" />{ticked ? "Hold to mark the rest paid" : "Hold to mark paid"}</>}
         doneLabel="Marked paid"
         copy={{ hint: HOLD_HINT, holding: `Keep holding to mark ${label} paid`, seconds: (s) => `${s} s`, busy: "Saving…", done: "Marked paid", fallback: "Use a confirm button instead" }}
         onConfirm={pay}
@@ -159,6 +161,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
               {report.challengeWarnings.map((warning) => (
                 <p key={warning.challengeId} className="text-xs text-amber-800 dark:text-amber-300">{challengeWarningText(warning)}</p>
               ))}
+              {noDayPay.length ? <p className="text-xs text-amber-800 dark:text-amber-300">Pay by the day or hour isn’t added yet for {firstNames(noDayPay)}. Open them under By person to add it.</p> : null}
               {notReady ? <p className="text-xs text-amber-800 dark:text-amber-300">{notReady}</p> : null}
             </>
           ) : null}
@@ -166,7 +169,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
         </div>
         {action ? <div className="grid w-full gap-2 sm:w-72">{action}</div> : null}
       </div>
-      {status.state === "closed" ? (
+      {status.state === "closed" && !ticked ? (
         reopening === null ? (
           <div>
             <Button variant="ghost" size="sm" onClick={() => { setError(""); setReopening(""); }}>Reopen {label}…</Button>

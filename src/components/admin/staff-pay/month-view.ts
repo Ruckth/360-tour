@@ -1,14 +1,16 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { shiftMonth } from "convex/shared/calendar";
+import { monthWindow } from "convex/shared/staffPay/metrics";
 import { firstNameOf } from "convex/shared/staffPay/rules";
 import type { Tone } from "@/components/admin/status-tones";
-import { formatDate } from "@/shared/format/dates";
+import { formatDate, formatDateTime } from "@/shared/format/dates";
 import { baht, monthOnlyLabel, monthYearLabel } from "./staff-pay-copy";
 
 /** The Pay › Month report while staff pay is on (services.pay.months.report). */
 export type MonthReport = Extract<FunctionReturnType<typeof api.services.pay.months.report>, { enabled: true }>;
 export type MonthPerson = MonthReport["people"][number];
+type MonthCounting = FunctionReturnType<typeof api.services.pay.months.counting>;
 export type MonthAlerts = Extract<FunctionReturnType<typeof api.services.pay.commission.alerts>, { enabled: true }>;
 export type MonthChallenge = Extract<FunctionReturnType<typeof api.services.pay.levels.challenges>, { enabled: true }>["challenges"][number];
 
@@ -49,6 +51,57 @@ export function payTerms(person: Pick<MonthPerson, "salary" | "floor">): string 
   else if (salary.kind === "hourly") parts.push(`${baht(salary.amount)}/hour`);
   if (floor !== null) parts.push(`minimum ${baht(floor)}`);
   return parts.join(" · ");
+}
+
+type PartKey = "salary" | "commission" | "bonus" | "topUp" | "deduction";
+export type PayPart = { key: PartKey; label: string; amount: number; color: string; taken: boolean };
+/** Each part's name and colour, in the order the bar draws them. Colours keep 3:1 against the card, light and dark. */
+export const PAY_PARTS: readonly { key: PartKey; label: string; color: string }[] = [
+  { key: "salary", label: "Salary", color: "var(--calendar-slate)" },
+  { key: "commission", label: "Commission", color: "var(--gold-text)" },
+  { key: "bonus", label: "Bonus", color: "var(--calendar-teal)" },
+  { key: "topUp", label: "Top-up", color: "var(--calendar-violet)" },
+  { key: "deduction", label: "Deduction", color: "var(--destructive)" },
+];
+
+/**
+ * What a person's total is made of, without the empty parts; they add up to it to the satang. Day and hour pay the owner
+ * confirmed counts as salary. Commission below zero (refunds of earlier bills) is money taken off, like a deduction.
+ */
+export function payParts(person: Pick<MonthPerson, "salary" | "commissionTotal" | "bonus" | "topUp" | "adjustments" | "lines">): PayPart[] {
+  const byHand = person.lines.filter((line) => line.kind === "adjustment");
+  const sum = (lines: typeof byHand) => lines.reduce((total, line) => total + line.amount, 0);
+  const dayPay = sum(byHand.filter((line) => line.origin === "roster"));
+  const added = sum(byHand.filter((line) => line.origin !== "roster" && line.amount > 0));
+  const amounts: Record<PartKey, number> = {
+    salary: (person.salary.monthFigure ?? 0) + dayPay, commission: person.commissionTotal, bonus: person.bonus + added, topUp: person.topUp,
+    deduction: person.adjustments - dayPay - added,
+  };
+  return PAY_PARTS.map((part) => ({ ...part, amount: amounts[part.key], taken: amounts[part.key] < 0 })).filter((part) => part.amount !== 0);
+}
+
+/** "Salary ฿15,000, commission ฿1,250, deduction -฿500": the bar in words. */
+export const partsText = (parts: readonly PayPart[]) =>
+  parts.map((part, index) => `${index ? part.label.toLowerCase() : part.label} ${baht(part.amount)}`).join(", ");
+
+/** "Includes -฿25 from December": what of the commission corrects bills of earlier months. */
+export const earlierText = (earlier: MonthPerson["earlier"], currentMonth: string) =>
+  earlier.length ? `Commission includes ${earlier.map((row) => `${baht(row.amount)} from ${monthName(row.month, currentMonth)}`).join(" and ")}.` : "";
+
+/** Paid by the day or hour, with nothing added for it yet. */
+export const dayPayMissing = (person: Pick<MonthPerson, "salary" | "lines">) =>
+  person.salary.monthFigure === null && !person.lines.some((line) => line.origin === "roster");
+
+const dayAndTime = (at: number) => formatDateTime(at, { year: false });
+/** Since when a month's bills were counted, and how many that left out. */
+export function countingText({ spans, bills, more }: NonNullable<MonthCounting>, month: string, currentMonth: string): string {
+  const label = monthName(month, currentMonth), window = monthWindow(month);
+  const [first] = spans;
+  const since = spans.length === 1 && first && first.from === window.from && first.to < window.to;
+  const when = since ? `Staff pay has counted bills since ${dayAndTime(first.to)}.`
+    : `Staff pay wasn’t counting bills ${spans.map(({ from, to }) => from === window.from && to === window.to ? `in ${label}` : `from ${dayAndTime(from)} to ${dayAndTime(to)}`).join(" or ")}.`;
+  if (!bills) return `${when} ${more ? "There are too many bills from before to check them here." : `No bill of ${label} is missing.`}`;
+  return `${when} ${more ? "At least " : ""}${bills} ${bills === 1 ? "bill" : "bills"} paid ${since ? `earlier in ${label}` : "then"} ${bills === 1 ? "isn’t" : "aren’t"} in these figures, and nothing adds ${bills === 1 ? "it" : "them"} later. Add a bonus by hand if someone should be paid for ${bills === 1 ? "it" : "them"}.`;
 }
 
 /** A challenge with incomplete results: they never block closing, so the owner can add a bonus by hand. */

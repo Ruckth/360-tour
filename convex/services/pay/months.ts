@@ -1,23 +1,45 @@
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../../auth/model';
 import { flags } from '../../lib/env';
+import { seenOnArg } from '../../shared/customerToday';
 import { requirePayOn } from '../private/pay/access';
-import {
-  addPayAdjustment, closePayMonth, markPayMonthPaid, monthExport, monthReport, removePayAdjustment, reopenPayMonth, undoPayMonthPaid,
-} from '../private/pay/months';
+import { addPayAdjustment, addPayAdjustments, removePayAdjustment } from '../private/pay/adjustments';
+import { countingGaps } from '../private/pay/counting';
+import { addDayPay, suggestDayPay } from '../private/pay/dayPay';
+import { closePayMonth, monthExport, monthReport, openingReport, reopenPayMonth } from '../private/pay/months';
+import { markPayMonthPaid, markPersonPaid as tickPerson, undoPayMonthPaid, undoPersonPaid as untickPerson } from '../private/pay/paid';
 
 /**
- * Pay › Month: the owner's monthly report, closing and reopening a month, marking it paid, manual bonuses and
- * deductions, and the payroll CSV rows. Owner only (`manageTeam`). Queries return `{ enabled: false }` while
- * STAFF_PAY_ENABLED is off; every write refuses. Nothing here moves money: Mark paid only records it.
+ * Pay › Month: the owner's monthly report, closing and reopening a month, marking it or one person paid, manual bonuses
+ * and deductions, day pay from the roster, and the payroll CSV rows. Owner only (`manageTeam`). While STAFF_PAY_ENABLED
+ * is off a query answers with nothing and every write refuses. Nothing here moves money: Mark paid only records it.
  */
 
+/** Without a month: last month while it is still open and has anyone in it, else this month. `seenOn` as for customers: the page asks again each day. */
 export const report = staffQuery({
   capability: 'manageTeam',
-  args: { month: v.string() },
+  args: { month: v.optional(v.string()), ...seenOnArg },
   handler: async (ctx, { month }) => {
     if (!flags.staffPay()) return { enabled: false as const };
-    return monthReport(ctx, month);
+    return month === undefined ? openingReport(ctx) : monthReport(ctx, month);
+  },
+});
+
+/** Which days of a month staff pay didn't count, and how many of its bills that left out. */
+export const counting = staffQuery({
+  capability: 'manageTeam',
+  args: { month: v.string() },
+  handler: async (ctx, { month }) => flags.staffPay() ? countingGaps(ctx, month) : null,
+});
+
+/** What the roster suggests for someone paid by the day or hour; null when there is nothing to suggest. */
+export const dayPay = staffQuery({
+  capability: 'manageTeam',
+  args: { staffId: v.id('staff'), month: v.string() },
+  handler: async (ctx, args) => {
+    if (!flags.staffPay()) return null;
+    // eslint-disable-next-line convex-queries/no-clock -- pay: whether the month has ended; it stays ended
+    return suggestDayPay(ctx, { ...args, now: Date.now() });
   },
 });
 
@@ -66,12 +88,52 @@ export const undoPaid = staffMutation({
   },
 });
 
+/** One person's pay ticked as sent, in a closed month; the last tick marks the month paid. */
+export const markPersonPaid = staffMutation({
+  capability: 'manageTeam',
+  args: { month: v.string(), staffId: v.id('staff'), closedAt: v.number() },
+  handler: async (ctx, args) => {
+    requirePayOn();
+    return tickPerson(ctx, { ...args, actor: ctx.staff.email });
+  },
+});
+
+export const undoPersonPaid = staffMutation({
+  capability: 'manageTeam',
+  args: { month: v.string(), staffId: v.id('staff'), paidAt: v.number() },
+  handler: async (ctx, args) => {
+    requirePayOn();
+    return untickPerson(ctx, { ...args, actor: ctx.staff.email });
+  },
+});
+
 export const addAdjustment = staffMutation({
   capability: 'manageTeam',
   args: { staffId: v.id('staff'), month: v.string(), amount: v.number(), label: v.string(), reason: v.string() },
   handler: async (ctx, args) => {
     requirePayOn();
     return addPayAdjustment(ctx, { ...args, actor: ctx.staff.email });
+  },
+});
+
+/** The same bonus or deduction for several people: all of them or none. */
+export const addAdjustments = staffMutation({
+  capability: 'manageTeam',
+  args: { staffIds: v.array(v.id('staff')), month: v.string(), amount: v.number(), label: v.string(), reason: v.string(), requestKey: v.string() },
+  handler: async (ctx, args) => {
+    requirePayOn();
+    return addPayAdjustments(ctx, { ...args, actor: ctx.staff.email });
+  },
+});
+
+/** Day or hour pay the owner confirmed: one line per person and month. */
+export const addDayPayLine = staffMutation({
+  capability: 'manageTeam',
+  args: { staffId: v.id('staff'), month: v.string(),
+    stretches: v.array(v.object({ from: v.string(), unit: v.union(v.literal('day'), v.literal('hour')), rate: v.number(), quantity: v.number() })) },
+  handler: async (ctx, args) => {
+    requirePayOn();
+    return addDayPay(ctx, { ...args, actor: ctx.staff.email });
   },
 });
 
