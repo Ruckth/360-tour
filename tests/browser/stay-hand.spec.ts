@@ -227,6 +227,29 @@ test("the form with every field takes over what was chosen, and closing it leave
   await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*20 to 21 Nov/);
 });
 
+test("turning the phone loses nothing: neither what is held nor a half-typed form", async ({ page }) => {
+  const upright = { width: 390, height: 844 }, sideways = { width: 844, height: 390 };
+  await page.setViewportSize(upright);
+  await holdZoe(page);
+  await place(page, "Tideglass Pool Residence, 20 November to 21 November, 1 night, free, ฿8,500").click();
+  await page.setViewportSize(sideways);
+  await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*20 to 21 Nov/);
+  await page.setViewportSize(upright);
+  await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*20 to 21 Nov/);
+
+  await choice(bar(page), "Confirmed or held").click();
+  await page.getByRole("button", { name: "All fields: paste a booking, coupon, past stay…" }).click();
+  const form = page.getByRole("dialog", { name: "New booking", exact: true });
+  await form.getByLabel("Guest name").fill("Zoe Sample Two");
+  await form.getByRole("button", { name: /^More/ }).click();
+  await form.getByLabel(/^Email/).first().fill("zoe@example.com");
+  for (const size of [sideways, upright]) {
+    await page.setViewportSize(size);
+    await expect(form.getByLabel("Guest name")).toHaveValue("Zoe Sample Two");
+    await expect(form.getByLabel(/^Email/).first()).toHaveValue("zoe@example.com");
+  }
+});
+
 test("a guest who was found stands picked in the form with every field, their phone and email there to read and to change", async ({ page }) => {
   await openHotel(page);
   await pressNew(page);
