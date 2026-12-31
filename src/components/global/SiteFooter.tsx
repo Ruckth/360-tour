@@ -46,7 +46,7 @@ function ContactLinks({ message, lineLabel, whatsAppLabel }: { message: string; 
 }
 
 /** A contact is tapped from a phone: 44px tall there. */
-const contactClass = "inline-flex min-h-11 items-center transition hover:text-foreground md:min-h-0 md:justify-end";
+const contactClass = "inline-flex min-h-11 items-center [overflow-wrap:anywhere] transition hover:text-foreground md:min-h-0 md:justify-end";
 
 /**
  * On every guest page, in the guest shell chunk (admin pages never load it); keep its imports small anyway.

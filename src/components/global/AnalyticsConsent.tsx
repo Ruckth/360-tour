@@ -56,9 +56,9 @@ export function AnalyticsConsentChoice({
   >
     <p className="leading-snug sm:leading-relaxed">{t('message')}</p>
     {/* The two answers share a row and look the same, and neither outranks the page's own button. */}
-    <div className="mt-1 flex items-center gap-2 sm:mt-3">
-      <Link className="me-auto inline-flex min-h-11 min-w-0 items-center text-muted-foreground underline underline-offset-2 hover:text-foreground" href={localizeHref('/privacy', locale)}><span className="min-w-0 hyphens-auto break-words">{t('details')}</span></Link>
-      <span className="flex shrink-0 gap-1.5 sm:gap-2">
+    <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 sm:mt-3">
+      <Link className="me-auto inline-flex min-h-11 min-w-20 flex-1 items-center text-muted-foreground underline underline-offset-2 hover:text-foreground" href={localizeHref('/privacy', locale)}><span className="min-w-0 hyphens-auto break-words">{t('details')}</span></Link>
+      <span className="flex flex-wrap justify-end gap-1.5 sm:gap-2">
         <Button size="sm" variant="outline" className="min-h-11 px-2 sm:min-h-9 sm:px-3" onClick={() => choose('no')}>{t('decline')}</Button>
         <Button size="sm" variant="outline" className="min-h-11 px-2 sm:min-h-9 sm:px-3" onClick={() => choose('yes')}>{t('accept')}</Button>
       </span>

@@ -238,8 +238,8 @@ export function RoomDetailClient({ property, renderer = "pannellum" }: {
             ) : null}
 
             <div className="mt-5 md:mt-8">
-              <div className="flex items-start justify-between gap-3">
-                <h1 className="min-w-0 font-serif text-3xl font-semibold text-foreground md:text-4xl">
+              <div className="flex flex-wrap items-start justify-between gap-x-3">
+                <h1 className="min-w-0 flex-1 basis-40 break-words font-serif text-3xl font-semibold text-foreground md:text-4xl">
                   {property.name}
                 </h1>
                 <ShareStayButton

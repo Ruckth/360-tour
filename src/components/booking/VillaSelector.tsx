@@ -38,11 +38,11 @@ export function VillaSelector({
     const range = only.rangedPrice && calculateStayRange(only.rangedPrice, only, 1);
     const { price, fullPrice } = shownPrice(only);
     return (
-      <div className="flex items-center gap-3" data-testid="booking-villa-row">
+      <div className="flex flex-wrap items-center gap-3" data-testid="booking-villa-row">
         <span className="block h-14 w-20 shrink-0 overflow-hidden rounded-lg">
           <PropertyImage images={only.images} alt={only.name} name={only.name} sizes="80px" />
         </span>
-        <span className="min-w-0 flex-1">
+        <span className="min-w-[min(7rem,100%)] flex-1">
           <span className="block font-serif text-base font-semibold leading-snug text-foreground">{only.name}</span>
           <span data-testid="villa-card-rate" className="block text-sm text-muted-foreground tabular-nums">
             {!range && fullPrice ? <><s>{formatMoney(fullPrice, only.currency, { locale })}</s> </> : null}

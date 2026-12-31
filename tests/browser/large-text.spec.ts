@@ -84,5 +84,6 @@ test("guest booking: the steps", async ({ page }) => {
   await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
   expect(await bottom("header")).toBeLessThan(0);
   // Each step's words are inside its own box.
-  expect(await page.getByRole("navigation").getByRole("button").evaluateAll((steps) => steps.filter((step) => step.scrollHeight > step.clientHeight + 1).map((step) => step.textContent))).toEqual([]);
+  // The step buttons only: the header's round buttons reach 4px past their looks, to be 44px to a finger.
+  expect(await page.locator("nav:not(header nav)").getByRole("button").evaluateAll((steps) => steps.filter((step) => step.scrollHeight > step.clientHeight + 1).map((step) => step.textContent))).toEqual([]);
 });

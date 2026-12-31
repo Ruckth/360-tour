@@ -49,10 +49,10 @@ export function VillaStrip<T extends StripVilla & { key: string }>({ villas, nig
   const width = villas.length === 1
     ? "w-full max-w-md"
     : villas.length === 2
-      ? "basis-0 grow"
+      ? "min-w-[5.75rem] basis-0 grow"
       : villas.length === 3
-        ? "basis-0 grow"
-        : cn("shrink-0 basis-[30%]", villas.length === 4 ? "md:shrink md:grow md:basis-0" : "md:basis-[23%]");
+        ? "min-w-[5.75rem] basis-0 grow"
+        : cn("min-w-[5.75rem] shrink-0 basis-[30%]", villas.length === 4 ? "md:shrink md:grow md:basis-0" : "md:basis-[23%]");
   return (
     <ul
       data-villa-strip
@@ -60,16 +60,23 @@ export function VillaStrip<T extends StripVilla & { key: string }>({ villas, nig
       className={cn(
         "flex items-stretch gap-3 md:gap-6",
         villas.length === 1 && "justify-center",
-        // Padding keeps the focus ring and the chosen villa's ring inside the scroller.
-        villas.length > 3 && "-mx-1 snap-x overflow-x-auto p-1 [scrollbar-width:thin]",
+        // Padding keeps the focus ring and the chosen villa's ring inside the scroller. A column is never
+        // narrower than a price needs: with very large text the strip scrolls in itself, not the page.
+        villas.length > 1 && "-mx-1 snap-x overflow-x-auto p-1 [scrollbar-width:thin]",
       )}
     >
-      {villas.map((villa) => (
-        <li key={villa.key} className={cn("relative min-w-0 snap-start", width)}>
-          <Column villa={villa} nights={nights} largest={largest} href={href?.(villa)} selected={selected === villa.key} onSelect={onSelect} taken={taken?.(villa) ?? false} takenLabel={takenLabel} />
-          {overlay ? <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/3] items-end justify-end p-1 [&>*]:pointer-events-auto">{overlay(villa)}</div> : null}
-        </li>
-      ))}
+      {villas.map((villa) => {
+        // A villa that is a link is its own article, with whatever lies over its photo inside it.
+        const Item = onSelect ? "div" : "article";
+        return (
+          <li key={villa.key} className={cn("snap-start", width)}>
+            <Item className="relative block h-full">
+              <Column villa={villa} nights={nights} largest={largest} href={href?.(villa)} selected={selected === villa.key} onSelect={onSelect} taken={taken?.(villa) ?? false} takenLabel={takenLabel} />
+              {overlay ? <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/3] items-end justify-end p-1 [&>*]:pointer-events-auto">{overlay(villa)}</div> : null}
+            </Item>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -96,7 +103,7 @@ function Column<T extends StripVilla & { key: string }>({ villa, nights, largest
 
   const photo = (
     <span className={cn("relative block aspect-[4/3] overflow-hidden rounded-lg", onSelect && "md:aspect-[16/9]", selected && "ring-2 ring-gold ring-offset-2 ring-offset-background")}>
-      <PropertyImage images={villa.images} alt={villa.name} name={villa.name} sizes="(min-width: 768px) 33vw, 34vw" />
+      <PropertyImage images={villa.images} alt="" name="" sizes="(min-width: 768px) 33vw, 34vw" />
       {selected ? <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-gold text-navy"><Check className="size-3.5" aria-hidden="true" /></span> : null}
     </span>
   );
@@ -141,7 +148,7 @@ function Column<T extends StripVilla & { key: string }>({ villa, nights, largest
     );
   }
   return (
-    <article className="flex h-full flex-col">
+    <div className="flex h-full flex-col">
       <h3>
         {/* No preload: the room page loads from the server per villa, and a pointer crossing the list would load each. */}
         <Link href={href ?? "/"} preload={false} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -150,6 +157,6 @@ function Column<T extends StripVilla & { key: string }>({ villa, nights, largest
       </h3>
       {facts}
       <div className="mt-auto">{rate}</div>
-    </article>
+    </div>
   );
 }
