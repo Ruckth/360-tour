@@ -397,7 +397,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   const capped = "capped" in shown && shown.capped;
   const searchLimited = "searchLimited" in shown && shown.searchLimited;
   // A capped page with no rows says so in the list itself (below), not twice.
-  // The day holds more people than one read goes through: a search by name still finds them (customerDirectory findToday).
+  // The day holds more people than one read goes through: a search by name still finds them (customerFind findToday).
   const moreToday = "moreToday" in shown && shown.moreToday;
   const notes = searchLimited || moreToday || (capped && shown.page.length > 0) ? (
     <p className="border-b border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">

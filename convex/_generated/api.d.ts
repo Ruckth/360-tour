@@ -608,6 +608,7 @@ import type * as pos_private_customerChase from "../pos/private/customerChase.js
 import type * as pos_private_customerChaseQueue from "../pos/private/customerChaseQueue.js";
 import type * as pos_private_customerCredit from "../pos/private/customerCredit.js";
 import type * as pos_private_customerDirectory from "../pos/private/customerDirectory.js";
+import type * as pos_private_customerFind from "../pos/private/customerFind.js";
 import type * as pos_private_customerIds from "../pos/private/customerIds.js";
 import type * as pos_private_customerInput from "../pos/private/customerInput.js";
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
@@ -1690,6 +1691,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerChaseQueue": typeof pos_private_customerChaseQueue;
   "pos/private/customerCredit": typeof pos_private_customerCredit;
   "pos/private/customerDirectory": typeof pos_private_customerDirectory;
+  "pos/private/customerFind": typeof pos_private_customerFind;
   "pos/private/customerIds": typeof pos_private_customerIds;
   "pos/private/customerInput": typeof pos_private_customerInput;
   "pos/private/customerLedger": typeof pos_private_customerLedger;

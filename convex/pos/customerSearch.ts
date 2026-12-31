@@ -8,7 +8,7 @@ import { tagNameKey } from '../shared/customerTags';
 import { hasOwnList, openCustomerSection } from './private/customerAccess';
 import { canAccessCheckoutOrderBranch } from './private/checkoutAccess';
 import { onlyToday, reachReader, withoutErasing } from './private/customerScope';
-import { findToday } from './private/customerDirectory';
+import { findToday } from './private/customerFind';
 import { readCustomerLens } from './private/customerLensRead';
 import { keptCustomer } from './private/guestIdentity';
 import { valueRow } from './private/customerValueQueue';

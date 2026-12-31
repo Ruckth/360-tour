@@ -5,7 +5,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
-import { ENDING_SCAN } from './pos/private/customerModel';
+import { ENDING_SCAN } from './pos/private/customerFind';
 import { addDays } from './shared/dates';
 import { FILTER_SCAN, SEARCH_CHECKED } from './shared/customerFilters';
 import type { ConsentChannel } from './shared/customerConsent';

@@ -33,7 +33,7 @@ export { CUSTOMER_ID_LIMIT, customerIdSet, customerProfiles, keptProfile, samePe
 export { billsOwedBy } from './private/billOwners';
 export { unlinkTag } from './private/customerTagModel';
 export { usableGrants, usableSessions } from './private/usableSessions';
-export { findToChoose } from './private/customerDirectory';
+export { findToChoose } from './private/customerFind';
 /** Guest-stated stay preferences; the caller has checked the person may see this customer. */
 export { readPreferences } from './private/guestPreferences';
 // The one write of a new profile and of a profile edit; callers check permission first.
