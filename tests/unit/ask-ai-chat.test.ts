@@ -101,7 +101,7 @@ const show = () => {
   return act(async () => root.render(createElement(IntlProvider, config as ComponentProps<typeof IntlProvider>, createElement(StaffAccessProvider, { access: access() }, createElement(AskAiView)))));
 };
 const text = () => document.body.textContent ?? "";
-const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button, a[href*='chat=']")];
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button, a[href*='thread=']")];
 const button = (name: string | RegExp) => buttons().find((b) => {
   const label = b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
   return typeof name === "string" ? label === name || b.textContent?.trim() === name : name.test(label);
