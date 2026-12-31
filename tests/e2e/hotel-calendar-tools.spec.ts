@@ -110,8 +110,8 @@ test("the hotel desk opens payment from today's balance and finds a past stay by
   await page.goto("/admin/hotel");
   const search = page.getByRole("searchbox", { name: "Search bookings" });
   await search.fill(name);
-  await expect(page.getByRole("region", { name: "Current or upcoming" }).getByRole("button")).toHaveCount(1);
-  const past = page.getByRole("region", { name: "Past" }).getByRole("button", { name: new RegExp(name) });
+  await expect(page.getByRole("region", { name: "Current or upcoming" }).getByRole("link")).toHaveCount(1);
+  const past = page.getByRole("region", { name: "Past" }).getByRole("link", { name: new RegExp(name) });
   await past.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toContainText(name);

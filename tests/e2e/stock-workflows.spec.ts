@@ -454,7 +454,7 @@ test.describe('Stock touch layouts', () => {
         await expect.poll(async () => {
           const [title, action, row] = await Promise.all([titleButton.boundingBox(), menu.boundingBox(), product.boundingBox()]);
           if (!title || !action || !row) return null;
-          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent, [row.x + 4, row.y + row.height - 4]);
+          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('a, button')?.textContent, [row.x + 4, row.y + row.height - 4]);
           return {
             actionOk: action.height >= 44,
             titleOk: row.height >= 44 && under === name,
