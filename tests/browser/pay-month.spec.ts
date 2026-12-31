@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /* The owner's month on 4 January 2027: December to check, close and pay, on a phone, a tablet and a computer. */
+test.use({ timezoneId: "Asia/Bangkok" });
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2027-01-04T10:00:00+07:00"));
 });
@@ -54,6 +55,23 @@ test("a month closed stays on screen, and is paid one person at a time", async (
   await expect(tick).toBeVisible();
   for (const name of ["Kanya", "Bee", "Mali", "Nok", "Fah"]) await page.getByRole("button", { name: `Mark ${name} paid` }).click();
   await expect(page.getByText("December is paid. Mark paid only records it; no money moved.")).toBeVisible();
+});
+
+test("one box tells people their pay was sent: off at first, kept for next time, and says who it can't reach", async ({ page }) => {
+  await open(page, "?month=2026-12&last=closed");
+  const box = page.getByRole("checkbox", { name: "Tell them December’s pay was sent" });
+  await expect(box).not.toBeChecked();
+  expect((await page.locator("label").filter({ has: box }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await box.check();
+  await expect(page.getByText("the month and a link to My pay, no amount. No LINE or email for Fah.")).toBeVisible();
+  await page.getByRole("button", { name: "Mark Bee paid" }).click();
+  await expect(page.getByText("Bee marked paid. They’ll be told.")).toBeVisible();
+  expect(await cut(page)).toEqual({ page: 0, amounts: [] });
+  await open(page, "?month=2026-12&last=closed");
+  await expect(box).toBeChecked();
+  await open(page, "?month=2026-12&last=closed&tell=off");
+  await expect(page.getByRole("button", { name: "Mark Bee paid" })).toBeVisible();
+  await expect(box).toHaveCount(0);
 });
 
 test("day pay is added only when it is confirmed", async ({ page }) => {

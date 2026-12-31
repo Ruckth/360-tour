@@ -1,7 +1,8 @@
 // @vitest-environment edge-runtime
+import type { WithoutSystemFields } from 'convex/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { nextMonth, resetCommission } from './testing/staffCommission.test-support';
 import { at, months, monthSetup } from './testing/staffPayMonths.test-support';
 
@@ -262,8 +263,13 @@ it('stops counting missed bills at sixty and says there are more', async () => {
   const bill = await s.walkIn();
   await s.t.run(async ctx => {
     // A copy without what the database gives each row itself.
-    const copy = <Row extends { _id: unknown; _creationTime: number }>(row: Row) => ({ ...row, _id: undefined, _creationTime: undefined });
-    const order = copy((await ctx.db.get(bill.orderId))!), line = copy((await ctx.db.get(bill.lineId))!);
+    const copy = <Table extends 'orders' | 'orderLines'>(row: Doc<Table>) => {
+      const kept: Partial<Doc<Table>> = { ...row };
+      delete kept._id;
+      delete kept._creationTime;
+      return kept as WithoutSystemFields<Doc<Table>>;
+    };
+    const order = copy<'orders'>((await ctx.db.get(bill.orderId))!), line = copy<'orderLines'>((await ctx.db.get(bill.lineId))!);
     for (let i = 0; i < 61; i++) {
       const orderId = await ctx.db.insert('orders', { ...order, status: 'paid', paymentEffectiveAt: at('2026-12-02') + i });
       await ctx.db.insert('orderLines', { ...line, orderId });

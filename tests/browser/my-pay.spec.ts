@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /* My pay on 4 January 2027: last month and this month, on a phone, a tablet and a computer. */
+test.use({ timezoneId: "Asia/Bangkok" });
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2027-01-04T10:00:00+07:00"));
 });

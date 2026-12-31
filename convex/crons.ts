@@ -49,6 +49,8 @@ crons.cron('purge expired pay links', '45 3 * * *', internal.pos.guestPay.purgeE
 crons.cron('purge expired receipt links', '55 3 * * *', internal.pos.receiptLinks.purgeExpired, {});
 // Messages to guests with a set time (notifications). Until the owner presses Start, a tick reads one settings row and stops.
 crons.interval('send due notifications', { minutes: 10 }, internal.notifications.run.tick, {});
+// 09:00 Asia/Bangkok. On the morning after a month or a partner payout run ends, the owners who asked for it hear that it is ready.
+crons.cron('tell owners a month is ready', '0 2 * * *', internal.notifications.staff.monthEnd, {});
 // Where our WhatsApp texts stand at Meta. Idle until the owner sent them for approval.
 crons.interval('read WhatsApp texts', { hours: 1 }, internal.notifications.whatsapp.readTexts, {});
 // 03:55 Asia/Bangkok.

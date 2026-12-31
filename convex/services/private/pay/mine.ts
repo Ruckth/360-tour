@@ -2,14 +2,13 @@ import type { UserIdentity } from 'convex/server';
 import type { Doc } from '../../../_generated/dataModel';
 import type { QueryCtx } from '../../../_generated/server';
 import { accessForIdentity } from '../../../auth/model';
-import { flags } from '../../../lib/env';
 import { monthOf, shiftMonth } from '../../../shared/calendar';
 import { leftTooLong } from '../../../shared/staffPay/mine';
 import { floorForMonth, onPayTeam, paidThrough, salarySegments } from '../../../shared/staffPay/month';
 import { resortTodayIso } from '../../../shared/time';
 import { monthPayLines, personMonthState } from './months';
 import { planRows } from './plans';
-import { payProgrammeAt } from './programme';
+import { myPayOn } from './telling';
 
 /**
  * Whose My pay a login opens, and which months of it. The person is always the one linked to the login. Someone archived
@@ -47,9 +46,7 @@ async function finalMonth(ctx: QueryCtx, staff: Staff, through: string) {
 
 /** The person whose My pay this login opens now, with the last month of someone who left (`final`); null for anyone else. */
 export async function ownPay(ctx: QueryCtx, identity: UserIdentity, now: number): Promise<{ staff: Staff; final?: string } | null> {
-  if (!flags.staffPay()) return null;
-  const { programme } = await payProgrammeAt(ctx, now);
-  if (!programme.staffView.selfView) return null;
+  if (!await myPayOn(ctx, now)) return null;
   const staff = await linkedStaff(ctx, identity);
   if (staff?.status === 'active') return { staff };
   const through = staff && paidThrough(staff);

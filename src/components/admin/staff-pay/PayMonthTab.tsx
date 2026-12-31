@@ -101,7 +101,7 @@ export function PayMonthTab() {
             <p className="text-xs text-amber-800 dark:text-amber-300">Some records weren’t counted, so these totals may be low.</p>
           ) : null}
           {counting ? (
-            <p role="status" className={cn("text-xs text-muted-foreground", counting.bills > 0 && "text-amber-800 dark:text-amber-300")}>{countingText(counting, report.month, report.currentMonth)}</p>
+            <p role="status" className={cn("text-xs text-muted-foreground", counting.bills > 0 && "text-amber-800 dark:text-amber-300")}>{countingText(counting, report.month, report.currentMonth, report.status.state === "open")}</p>
           ) : null}
           {needsYou ? <MonthNeedsYou report={report} alerts={alerts?.enabled ? alerts : undefined} notify={toast.show} /> : null}
           <MonthChallenges report={report} items={challenges?.enabled ? challenges.challenges : []} />

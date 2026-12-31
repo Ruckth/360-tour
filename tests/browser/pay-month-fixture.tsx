@@ -88,6 +88,8 @@ registerFixtureFunctions({
     "services/pay/commission:alerts": () => ({ enabled: true, missingSeller: sellers, moreSellers: false, missingTherapist: [], moreTherapists: false, noCommission: [], rateNone: 0, partial: false, health: { ready: true, updating: 0, late: [], fixes: [] } }),
     "services/pay/levels:challenges": () => ({ enabled: true, challenges: [] }),
     "services/pay/levels:pending": () => ({ enabled: true, requests: [] }),
+    // Fah has no LINE or email; `?tell=off`: My pay is not open to staff.
+    "notifications/staff:payTelling": () => params.get("tell") === "off" ? null : { unreached: of(DEC).people.filter((one) => one.name === "Fah" && !one.paid).map((one) => one.staffId) },
     "pos/catalog:stableCatalog": () => ({ staff: team().map((one) => ({ _id: one.staffId, name: one.name, color: one.color })), viewerStaffId: null }),
   },
   mutations: {

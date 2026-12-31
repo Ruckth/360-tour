@@ -10,7 +10,7 @@ import { checkMonth, checkRevision, closedPeople, monthName, payMonthRow } from 
  */
 
 /** Mark paid can be undone only this long, and only by the person who marked it. */
-const UNDO_PAID_MS = 60_000;
+export const UNDO_PAID_MS = 60_000;
 
 type Month = Doc<'payMonths'>;
 
@@ -48,11 +48,9 @@ export async function markPayMonthPaid(ctx: MutationCtx, args: { month: string; 
   const { month, actor } = args;
   const before = await closedMonth(ctx, month);
   checkRevision(before, args.expectedRevision);
-  const paidAt = Date.now();
-  for (const person of await closedPeople(ctx, month)) {
-    if (person.paidAt === undefined) await ctx.db.patch(person._id, { paidAt, paidBy: actor });
-  }
-  return { revision: await setMonthPaid(ctx, before, paidAt, actor) };
+  const paidAt = Date.now(), left = (await closedPeople(ctx, month)).filter(person => person.paidAt === undefined);
+  for (const person of left) await ctx.db.patch(person._id, { paidAt, paidBy: actor });
+  return { revision: await setMonthPaid(ctx, before, paidAt, actor), paidAt, staffIds: left.map(person => person.staffId) };
 }
 
 /**

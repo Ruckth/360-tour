@@ -1,8 +1,9 @@
-/** The server side of the Staff tab (who can be chosen), and the daily "Your work tomorrow". */
+/** The server side of the Staff tab (who can be chosen), the daily "Your work tomorrow" and the messages about pay. */
 import { v } from 'convex/values';
 import { internalMutation, staffQuery } from '../auth/model';
 import { unlinkOwner } from './private/staff/links';
 import { notifyStaff } from './private/staff/events';
+import { monthEndJobs, paidUnreached, tellPaid } from './private/staff/pay';
 import { deskRights, recipient } from './private/staff/people';
 import { tomorrowJobs } from './private/staff/tomorrow';
 import { DAY_MS } from '../shared/time';
@@ -18,7 +19,7 @@ const TEAM = 500;
 export const choices = staffQuery({
 	capability: 'manageTeam', args: {},
 	returns: v.array(v.object({
-		ref: v.string(), refs: v.array(v.string()), name: v.string(), therapist: v.boolean(), team: v.boolean(), checkout: v.boolean(), approve: v.boolean(), line: v.boolean(), email: v.boolean(),
+		ref: v.string(), refs: v.array(v.string()), name: v.string(), owner: v.boolean(), therapist: v.boolean(), team: v.boolean(), checkout: v.boolean(), approve: v.boolean(), line: v.boolean(), email: v.boolean(),
 	})),
 	handler: async (ctx) => {
 		const [grants, staff] = await Promise.all([
@@ -31,7 +32,7 @@ export const choices = staffQuery({
 			if (one && !found.has(one.ref)) found.set(one.ref, one);
 		}
 		return (await Promise.all([...found.values()].filter((one) => one !== null).map(async (one) => ({
-			...await deskRights(ctx, one.ref), ref: one.ref, refs: one.refs, name: one.name, therapist: one.staffId !== undefined, team: one.refs.some((ref) => ref.startsWith('staffGrant:')),
+			...await deskRights(ctx, one.ref), ref: one.ref, refs: one.refs, name: one.name, owner: one.owner, therapist: one.staffId !== undefined, team: one.refs.some((ref) => ref.startsWith('staffGrant:')),
 			line: one.line !== undefined, email: one.email !== undefined,
 		})))).sort((a, b) => a.name.localeCompare(b.name));
 	},
@@ -94,6 +95,40 @@ export const tomorrow = internalMutation({
 	returns: v.null(),
 	handler: async (ctx) => {
 		await tomorrowJobs(ctx);
+		return null;
+	},
+});
+
+/**
+ * For the box "Tell them …" beside Mark paid: null hides it (My pay is off for staff, or messages are). Else who of
+ * the people still to pay has no LINE or email it can go to.
+ */
+export const payTelling = staffQuery({
+	capability: 'manageTeam', args: { month: v.string() },
+	returns: v.union(v.null(), v.object({ unreached: v.array(v.id('staff')) })),
+	handler: async (ctx, { month }) => {
+		// eslint-disable-next-line convex-queries/no-clock -- access: whether staff can open My pay by the pay rules in force now; it is asked again when a message goes
+		const unreached = await paidUnreached(ctx, month, Date.now());
+		return unreached && { unreached };
+	},
+});
+
+/** The owner ticked these people as paid and asked to tell them; it runs when the minute for Undo is over. */
+export const paySent = internalMutation({
+	args: { month: v.string(), paidAt: v.number(), staffIds: v.array(v.id('staff')) },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		await tellPaid(ctx, args);
+		return null;
+	},
+});
+
+/** Every morning (crons.ts): a month or a partners' run that ended yesterday is ready. */
+export const monthEnd = internalMutation({
+	args: {},
+	returns: v.null(),
+	handler: async (ctx) => {
+		await monthEndJobs(ctx);
 		return null;
 	},
 });

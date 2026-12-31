@@ -93,15 +93,15 @@ export const dayPayMissing = (person: Pick<MonthPerson, "salary" | "lines">) =>
   person.salary.monthFigure === null && !person.lines.some((line) => line.origin === "roster");
 
 const dayAndTime = (at: number) => formatDateTime(at, { year: false });
-/** Since when a month's bills were counted, and how many that left out. */
-export function countingText({ spans, bills, more }: NonNullable<MonthCounting>, month: string, currentMonth: string): string {
+/** Since when a month's bills were counted, and how many that left out. While the month is `open`, a bonus can still make up for them. */
+export function countingText({ spans, bills, more }: NonNullable<MonthCounting>, month: string, currentMonth: string, open: boolean): string {
   const label = monthName(month, currentMonth), window = monthWindow(month);
   const [first] = spans;
   const since = spans.length === 1 && first && first.from === window.from && first.to < window.to;
   const when = since ? `Staff pay has counted bills since ${dayAndTime(first.to)}.`
     : `Staff pay wasn’t counting bills ${spans.map(({ from, to }) => from === window.from && to === window.to ? `in ${label}` : `from ${dayAndTime(from)} to ${dayAndTime(to)}`).join(" or ")}.`;
   if (!bills) return `${when} ${more ? "There are too many bills from before to check them here." : `No bill of ${label} is missing.`}`;
-  return `${when} ${more ? "At least " : ""}${bills} ${bills === 1 ? "bill" : "bills"} paid ${since ? `earlier in ${label}` : "then"} ${bills === 1 ? "isn’t" : "aren’t"} in these figures, and nothing adds ${bills === 1 ? "it" : "them"} later. Add a bonus by hand if someone should be paid for ${bills === 1 ? "it" : "them"}.`;
+  return `${when} ${more ? "At least " : ""}${bills} ${bills === 1 ? "bill" : "bills"} paid ${since ? `earlier in ${label}` : "then"} ${bills === 1 ? "isn’t" : "aren’t"} in these figures, and nothing adds ${bills === 1 ? "it" : "them"} later.${open ? ` Add a bonus by hand if someone should be paid for ${bills === 1 ? "it" : "them"}.` : ""}`;
 }
 
 /** A challenge with incomplete results: they never block closing, so the owner can add a bonus by hand. */

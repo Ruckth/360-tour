@@ -11,6 +11,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import type { useToast } from "@/components/ui/toast";
 import { toCsv } from "@/lib/admin/csv";
 import { errorText } from "@/shared/format/errors";
+import { TellPaidBox, useTellPaid } from "./TellPaid";
 import { challengeWarningText, csvFileName, dayPayMissing, firstNames, monthName, type MonthReport } from "./month-view";
 
 type Notify = ReturnType<typeof useToast>["show"];
@@ -68,6 +69,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   const reopen = useMutation(api.services.pay.months.reopen);
   const markPaid = useMutation(api.services.pay.months.markPaid);
   const undoPaid = useMutation(api.services.pay.months.undoPaid);
+  const { tell } = useTellPaid(report);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [reopening, setReopening] = useState<string | null>(null);
@@ -87,8 +89,8 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   }
   const closeMonth = () => run(() => close({ month, expectedRevision: status.revision }), ({ revision }) =>
     notify(`${label} closed. Later changes count in ${current}.`, { label: "Undo", run: () => reopen({ month, reason: "Undo close", expectedRevision: revision }) }));
-  const pay = () => run(() => markPaid({ month, expectedRevision: status.revision }), ({ revision }) =>
-    notify(`${label} marked paid.`, { label: "Undo", run: () => undoPaid({ month, expectedRevision: revision }) }));
+  const pay = () => run(() => markPaid({ month, expectedRevision: status.revision, ...(tell ? { tell } : {}) }), ({ revision }) =>
+    notify(`${label} marked paid.${tell ? " They’ll be told." : ""}`, { label: "Undo", run: () => undoPaid({ month, expectedRevision: revision }) }));
 
   async function submitReopen() {
     const problem = reasonProblem(reopening ?? "");
@@ -167,7 +169,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
           ) : null}
           <PayrollCsvButton month={month} />
         </div>
-        {action ? <div className="grid w-full gap-2 sm:w-72">{action}</div> : null}
+        {action ? <div className="grid w-full gap-2 sm:w-72"><TellPaidBox report={report} />{action}</div> : null}
       </div>
       {status.state === "closed" && !ticked ? (
         reopening === null ? (

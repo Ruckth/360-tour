@@ -22,6 +22,7 @@ import { DayPaySuggestion } from "./DayPaySuggestion";
 import { LevelMedal } from "./LevelMedal";
 import { PAY_PARTS, dayPayMissing, earlierText, monthName, partsText, payParts, payTerms, type MonthPerson, type MonthReport } from "./month-view";
 import { LIST, SALE_TYPE_META, baht } from "./staff-pay-copy";
+import { useTellPaid } from "./TellPaid";
 
 type Notify = ReturnType<typeof useToast>["show"];
 type Line = MonthPerson["lines"][number];
@@ -119,6 +120,7 @@ function PaidTick({ person, report, notify }: { person: MonthPerson; report: Mon
   const markPaid = useMutation(api.services.pay.months.markPersonPaid);
   const undoPaid = useMutation(api.services.pay.months.undoPersonPaid);
   const [saving, setSaving] = useState(false);
+  const { tell, unreached } = useTellPaid(report);
   const { month, status: { closedAt } } = report;
   const { staffId, paid } = person, first = firstNameOf(person.name);
   if (paid) {
@@ -128,8 +130,8 @@ function PaidTick({ person, report, notify }: { person: MonthPerson; report: Mon
   async function tick(closed: number) {
     setSaving(true);
     try {
-      const { paidAt, monthPaid } = await markPaid({ month, staffId, closedAt: closed });
-      notify(monthPaid ? `${first} marked paid. That was everybody: ${monthName(month, report.currentMonth)} is paid.` : `${first} marked paid.`,
+      const { paidAt, monthPaid } = await markPaid({ month, staffId, closedAt: closed, ...(tell ? { tell } : {}) });
+      notify([`${first} marked paid.`, tell && !unreached.includes(staffId) ? "They’ll be told." : "", monthPaid ? `That was everybody: ${monthName(month, report.currentMonth)} is paid.` : ""].filter(Boolean).join(" "),
         { label: "Undo", run: () => undoPaid({ month, staffId, paidAt }) });
     } catch (err) {
       notify(errorText(err, "That didn’t save. Try again."));

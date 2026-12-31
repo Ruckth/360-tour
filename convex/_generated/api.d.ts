@@ -494,6 +494,7 @@ import type * as notifications_private_staff_events from "../notifications/priva
 import type * as notifications_private_staff_fallback from "../notifications/private/staff/fallback.js";
 import type * as notifications_private_staff_linePush from "../notifications/private/staff/linePush.js";
 import type * as notifications_private_staff_links from "../notifications/private/staff/links.js";
+import type * as notifications_private_staff_pay from "../notifications/private/staff/pay.js";
 import type * as notifications_private_staff_people from "../notifications/private/staff/people.js";
 import type * as notifications_private_staff_queue from "../notifications/private/staff/queue.js";
 import type * as notifications_private_staff_refusal from "../notifications/private/staff/refusal.js";
@@ -791,6 +792,7 @@ import type * as services_private_pay_paid from "../services/private/pay/paid.js
 import type * as services_private_pay_plans from "../services/private/pay/plans.js";
 import type * as services_private_pay_profile from "../services/private/pay/profile.js";
 import type * as services_private_pay_programme from "../services/private/pay/programme.js";
+import type * as services_private_pay_telling from "../services/private/pay/telling.js";
 import type * as services_private_photos from "../services/private/photos.js";
 import type * as services_private_places from "../services/private/places.js";
 import type * as services_private_rosterCells from "../services/private/rosterCells.js";
@@ -1601,6 +1603,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/staff/fallback": typeof notifications_private_staff_fallback;
   "notifications/private/staff/linePush": typeof notifications_private_staff_linePush;
   "notifications/private/staff/links": typeof notifications_private_staff_links;
+  "notifications/private/staff/pay": typeof notifications_private_staff_pay;
   "notifications/private/staff/people": typeof notifications_private_staff_people;
   "notifications/private/staff/queue": typeof notifications_private_staff_queue;
   "notifications/private/staff/refusal": typeof notifications_private_staff_refusal;
@@ -1898,6 +1901,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/pay/plans": typeof services_private_pay_plans;
   "services/private/pay/profile": typeof services_private_pay_profile;
   "services/private/pay/programme": typeof services_private_pay_programme;
+  "services/private/pay/telling": typeof services_private_pay_telling;
   "services/private/photos": typeof services_private_photos;
   "services/private/places": typeof services_private_places;
   "services/private/rosterCells": typeof services_private_rosterCells;

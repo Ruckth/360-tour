@@ -1,4 +1,7 @@
 import { v } from 'convex/values';
+import { internal } from '../../_generated/api';
+import type { Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
 import { staffMutation, staffQuery } from '../../auth/model';
 import { flags } from '../../lib/env';
 import { seenOnArg } from '../../shared/customerToday';
@@ -7,7 +10,7 @@ import { addPayAdjustment, addPayAdjustments, removePayAdjustment } from '../pri
 import { countingGaps } from '../private/pay/counting';
 import { addDayPay, suggestDayPay } from '../private/pay/dayPay';
 import { closePayMonth, monthExport, monthReport, openingReport, reopenPayMonth } from '../private/pay/months';
-import { markPayMonthPaid, markPersonPaid as tickPerson, undoPayMonthPaid, undoPersonPaid as untickPerson } from '../private/pay/paid';
+import { UNDO_PAID_MS, markPayMonthPaid, markPersonPaid as tickPerson, undoPayMonthPaid, undoPersonPaid as untickPerson } from '../private/pay/paid';
 
 /**
  * Pay › Month: the owner's monthly report, closing and reopening a month, marking it or one person paid, manual bonuses
@@ -70,12 +73,19 @@ export const reopen = staffMutation({
   },
 });
 
+/** Tells the people just ticked that their pay was sent, once the tick can't be undone any more. */
+const tellLater = (ctx: MutationCtx, tick: { month: string; paidAt: number; staffIds: Id<'staff'>[] }) =>
+  ctx.scheduler.runAfter(UNDO_PAID_MS + 5_000, internal.notifications.staff.paySent, tick);
+
+/** `tell`: the box beside it. The message names the month and no amount. */
 export const markPaid = staffMutation({
   capability: 'manageTeam',
-  args: { month: v.string(), expectedRevision: v.number() },
-  handler: async (ctx, args) => {
+  args: { month: v.string(), expectedRevision: v.number(), tell: v.optional(v.boolean()) },
+  handler: async (ctx, { tell, ...args }) => {
     requirePayOn();
-    return markPayMonthPaid(ctx, { ...args, actor: ctx.staff.email });
+    const { revision, paidAt, staffIds } = await markPayMonthPaid(ctx, { ...args, actor: ctx.staff.email });
+    if (tell) await tellLater(ctx, { month: args.month, paidAt, staffIds });
+    return { revision };
   },
 });
 
@@ -91,10 +101,12 @@ export const undoPaid = staffMutation({
 /** One person's pay ticked as sent, in a closed month; the last tick marks the month paid. */
 export const markPersonPaid = staffMutation({
   capability: 'manageTeam',
-  args: { month: v.string(), staffId: v.id('staff'), closedAt: v.number() },
-  handler: async (ctx, args) => {
+  args: { month: v.string(), staffId: v.id('staff'), closedAt: v.number(), tell: v.optional(v.boolean()) },
+  handler: async (ctx, { tell, ...args }) => {
     requirePayOn();
-    return tickPerson(ctx, { ...args, actor: ctx.staff.email });
+    const ticked = await tickPerson(ctx, { ...args, actor: ctx.staff.email });
+    if (tell) await tellLater(ctx, { month: args.month, paidAt: ticked.paidAt, staffIds: [args.staffId] });
+    return ticked;
   },
 });
 

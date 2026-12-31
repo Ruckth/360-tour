@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   moved: new Set<() => void>(),
   counting: null as unknown,
   dayPay: null as unknown,
+  telling: null as unknown,
   alerts: undefined as unknown,
   catalog: undefined as unknown,
   reportArgs: [] as unknown[],
@@ -31,6 +32,7 @@ vi.mock("convex/react", () => ({
     }
     if (name === "services/pay/months:counting") return state.counting;
     if (name === "services/pay/months:dayPay") return state.dayPay;
+    if (name === "notifications/staff:payTelling") return state.telling;
     if (name === "services/pay/commission:alerts") return state.alerts;
     if (name === "services/pay/levels:challenges") return { enabled: true, challenges: [] };
     if (name === "services/pay/levels:pending") return { enabled: true, requests: [] };
@@ -377,6 +379,45 @@ describe("Pay › Month", () => {
     expect(document.body.textContent).toContain("Commission includes -฿25 from November.");
   });
 
+  it("tells people their pay was sent only when the box is ticked, and remembers it for next time", async () => {
+    const people = [person(), person({ staffId: PLOY, name: "Ploy Dee" })];
+    state.reports["2026-11"] = report("2026-11", { status: { state: "closed", revision: 1, closedAt: 77, closedBy: "Ploy" }, people });
+    state.opens = "2026-11";
+    state.telling = { unreached: [PLOY] };
+    const tick = mutation("services/pay/months:markPersonPaid").mockResolvedValue({ paidAt: 99, monthPaid: false });
+    const markPaid = mutation("services/pay/months:markPaid").mockResolvedValue({ revision: 2 });
+    const box = () => [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("Tell them November’s pay was sent"))?.querySelector("input");
+    await render();
+    expect(box()?.checked).toBe(false);
+    expect(document.body.textContent).not.toContain("no amount");
+    await click(buttonByText("Mark Bee paid"));
+    expect(tick).toHaveBeenLastCalledWith({ month: "2026-11", staffId: BEE, closedAt: 77 });
+    expect(toast()?.textContent).not.toContain("told");
+
+    await click(box()!);
+    expect(document.body.textContent).toContain("the month and a link to My pay, no amount. No LINE or email for Ploy.");
+    await click(buttonByText("Mark Bee paid"));
+    expect(tick).toHaveBeenLastCalledWith({ month: "2026-11", staffId: BEE, closedAt: 77, tell: true });
+    expect(toast()?.textContent).toContain("Bee marked paid. They’ll be told.");
+    // Nobody can reach Ploy, so nothing says Ploy is told.
+    await click(buttonByText("Mark Ploy paid"));
+    expect(toast()?.textContent).not.toContain("told");
+    await click(buttonByText("Use a confirm button instead"));
+    await click(buttonByText("Mark paid"));
+    expect(markPaid).toHaveBeenCalledWith({ month: "2026-11", expectedRevision: 1, tell: true });
+
+    await render();
+    expect(box()?.checked).toBe(true);
+    await click(box()!);
+    // My pay closed to staff, or messages off: no box, and a choice kept from before asks for nothing.
+    await click(box()!);
+    state.telling = null;
+    await render();
+    expect(box()).toBeUndefined();
+    await click(buttonByText("Mark Bee paid"));
+    expect(tick).toHaveBeenLastCalledWith({ month: "2026-11", staffId: BEE, closedAt: 77 });
+  });
+
   it("ticks one person as paid in a closed month, with Undo, and says how many are", async () => {
     const people = [person({ paid: { at: Date.UTC(2026, 11, 4, 3), by: "Ploy" } }), person({ staffId: PLOY, name: "Ploy Dee" })];
     state.reports["2026-11"] = report("2026-11", { status: { state: "closed", revision: 1, closedAt: 77, closedBy: "Ploy" }, people });
@@ -480,9 +521,11 @@ describe("Pay › Month", () => {
 
   it("says since when bills were counted, what that left out, and that nothing adds it later", async () => {
     const at = (day: string, time = "00:00") => resortDateTime(day, time), dec = at("2026-12-01"), jan = at("2027-01-01");
-    const text = (counting: Parameters<typeof countingText>[0]) => countingText(counting, "2026-12", "2026-12");
+    const text = (counting: Parameters<typeof countingText>[0]) => countingText(counting, "2026-12", "2026-12", true);
     expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false })).toBe(
       "Staff pay has counted bills since 15 Dec, 03:00. 3 bills paid earlier in December aren’t in these figures, and nothing adds them later. Add a bonus by hand if someone should be paid for them.");
+    // A closed month takes no bonus any more, so it isn't suggested.
+    expect(countingText({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 3, more: false }, "2026-12", "2027-01", false)).toMatch(/nothing adds them later\.$/);
     expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 60, more: true })).toContain("At least 60 bills");
     expect(text({ spans: [{ from: dec, to: at("2026-12-15", "03:00") }], bills: 0, more: false })).toBe("Staff pay has counted bills since 15 Dec, 03:00. No bill of December is missing.");
     expect(text({ spans: [{ from: dec, to: jan }], bills: 1, more: false })).toContain("Staff pay wasn’t counting bills in December. 1 bill paid then isn’t in these figures, and nothing adds it later.");
