@@ -89,6 +89,8 @@ test.describe("a finger on a link", () => {
 });
 
 test("a calendar left on another day is asked for that day, once", async ({ page }) => {
+  // Four whole pages of the admin, one after the other.
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   // Ten weeks on, by the resort's day; a tab keeps it until the day is over.
   const later = new Date(Date.now() + 7 * 3_600_000 + 70 * 86_400_000).toISOString().slice(0, 10);

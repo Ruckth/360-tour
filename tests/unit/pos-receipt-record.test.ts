@@ -327,6 +327,21 @@ it("shows cashiers no History; Correct payment and Void… stay, as requests", a
 
 function ReceiptWithConfirm(props: ReceiptProps<typeof ReceiptView>) { return createElement(ConfirmProvider, null, createElement(ReceiptView, props)); }
 
+it.each([["only the massage", false], ["the stay and its massage", true]])("leads to the stay once from a bill with %s (466)", async (_, stayOnBill) => {
+  const { backend, orderId } = await paidSale();
+  const stayId = "the-stay" as Id<"bookings">, massageId = "the-massage" as Id<"appointments">;
+  const guest = { guestName: "Anna", guestPhone: undefined, guestEmail: undefined };
+  const stay: OrderView["sources"][number] = { ...guest, kind: "booking", id: stayId, reference: "CONF-1", name: "Stay · Lagoon", linked: true };
+  const massage: OrderView["sources"][number] = { ...guest, kind: "appointment", id: massageId, reference: "SVC-1", name: "Thai massage", linked: false, stayId };
+  backend.override(api.pos.orders.getOrder, (args, next) => {
+    const view = next(args);
+    return view ? { ...view, lines: view.lines.map((line, index) => index ? line : { ...line, appointmentId: massageId }), sources: stayOnBill ? [stay, massage] : [massage] } : view;
+  });
+  await receipt(backend, orderId);
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((link) => /^(Stay|Massage)/.test(link.textContent ?? ""));
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Stay", expect.stringContaining(stayId)], ["Massage", expect.stringContaining(massageId)]]);
+});
+
 it("keeps raw ledger references in closed Technical details while showing human source labels", async () => {
   const { backend, orderId } = await paidSale();
   const now = Date.now();

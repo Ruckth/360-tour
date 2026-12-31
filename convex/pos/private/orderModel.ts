@@ -608,6 +608,8 @@ export type SourceRef = {
 	guestEmail: string | undefined;
 	name: string;
 	linked: boolean;
+	/** The stay an appointment was booked for, so its bill leads there too. */
+	stayId?: Id<'bookings'>;
 };
 
 export async function stayRef(ctx: ReadCtx, bookingId: Id<'bookings'>, linked: boolean, reads: OrderReads = directReads(ctx)): Promise<SourceRef> {
@@ -625,7 +627,8 @@ export async function appointmentRef(ctx: ReadCtx, appointmentId: Id<'appointmen
 	if (!appointment) return { kind: 'appointment', id: appointmentId, reference: 'Deleted appointment', guestName: undefined, guestPhone: undefined, guestEmail: undefined, name: 'Appointment', linked };
 	return {
 		kind: 'appointment', id: appointment._id, reference: appointment.confirmationCode,
-		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: await bookedServiceName(ctx, appointment, reads), linked
+		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: await bookedServiceName(ctx, appointment, reads), linked,
+		...(appointment.bookingId ? { stayId: appointment.bookingId } : {})
 	};
 }
 

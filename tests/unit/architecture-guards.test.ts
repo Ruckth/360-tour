@@ -417,6 +417,8 @@ it('refuses invalid syntax and registrations behind model interfaces', () => {
 // ESLint (architecture/ownership) checks each file and madge checks import cycles; these whole-repo
 // checks cover only what needs every file at once. One read of the repo serves both.
 let repo: Map<string, string> | undefined;
+/** Reading thousands of files takes a while on a busy machine. Set here, since `check:fast` gives every test a shorter limit. */
+const WHOLE_REPO_MS = 60_000;
 function repoSources() {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
     entry.name === '_generated' ? [] : entry.isDirectory() ? walk(join(dir, entry.name)) : SOURCE_EXTENSION.test(entry.name) ? [join(dir, entry.name)] : []);
@@ -432,7 +434,7 @@ it('keeps vendored reui components inside the browser architecture rules', () =>
 
 it('keeps endpoint registrations out of every current model interface', () => {
   expect(inspectRuntimeGraph(Object.fromEntries([...repoSources()].filter(([path]) => path.startsWith('convex/'))))).toEqual([]);
-});
+}, WHOLE_REPO_MS);
 
 it.each([
   "import { read as registeredRead } from './orders'; export const forwarded = registeredRead;",
@@ -523,4 +525,4 @@ it('gives every exported Convex function a non-test caller or a documented excep
   }
   expect([...functions].filter(path => !references.has(path) && !functionReferenceAllowlist[path]).sort(),
     'Convex exports need a production reference or a one-line allowlist reason').toEqual([]);
-});
+}, WHOLE_REPO_MS);
