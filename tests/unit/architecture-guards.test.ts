@@ -485,7 +485,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/onlinePayments:issues": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen lists online bill payments and refunds that need a person.",
   "pos/onlinePayments:resolveRefund": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen resolves a failed or manual online refund.",
   "pos/onlinePayments:confirmEmbeddedPromptPayProof": "Staged: Settings › Guest payments confirms the Thai QR test for bills again once the desk can send a bill's pay link.",
-  "services/commands/moveTogether:moveTogether": "Staged: the calendar's booking bar moves with it.",
   "branches/branches:setState": "Staged: Settings › Branches state actions return with the Phuket launch (plan step 7).",
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",

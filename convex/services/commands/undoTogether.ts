@@ -3,8 +3,8 @@ import { adminMutation } from '../../auth/model';
 import { loadSave, savedAppointments, undoSave } from '../private/together';
 
 /**
- * Takes back what this person just booked or moved with `key` (bookTogether, moveTogether): all of it or
- * nothing, once, within ten minutes. A booking is cancelled, a move goes back; the guest hears of it only if they
+ * Takes back what this person just booked, moved or cancelled with `key` (bookTogether, moveTogether, cancelTogether):
+ * all of it or nothing, once, within ten minutes. A booking is cancelled, a move or a cancellation goes back; the guest hears of it only if they
  * were told of what it takes back. Refused, with the reason, when one was changed since or its old place is taken.
  * Nobody new comes within reach: it puts back only what they themselves had in front of them.
  */

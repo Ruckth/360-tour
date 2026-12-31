@@ -29,7 +29,7 @@ export const servicesTables = {
  }).index('by_key', ['key']),
 
 	/**
-	 * What somebody booked or moved in one go, for an hour (cleaned by services/maintenance): asked again after a
+	 * What somebody booked, moved or cancelled in one go, for an hour (cleaned by services/maintenance): asked again after a
 	 * lost answer it is not saved twice, and Undo finds what was there. Ids and times only; `fingerprint` is a hash.
 	 */
 	appointmentSaves: defineTable({
@@ -38,14 +38,16 @@ export const servicesTables = {
 			appointmentId: v.id('appointments'),
 			/** Its revision after the save: a higher one means somebody changed it since. */
 			revision: v.number(),
-			/** Where a moved booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
+			/** Where a moved or cancelled booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
 			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
+			/** What it was before it was cancelled. */
+			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
 		})),
 		/** Bookings that were there before and got their mark from this save (`togetherId`). */
 		marked: v.optional(v.array(v.id('appointments'))),
-		/** A move the guest is told about; so is the way back. */
+		/** A move or a cancellation the guest is told about; so is the way back. */
 		told: v.optional(v.boolean()),
-		/** The most beds in use where they were before a move, while Settings says never. */
+		/** The most beds in use where they were before a move or a cancellation, while Settings says never. */
 		bedsBefore: v.optional(v.number()),
 		undoneAt: v.optional(v.number()),
 	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),

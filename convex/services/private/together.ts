@@ -9,15 +9,15 @@ import { refuse } from '../../shared/refuse';
 import { blocksTime, type Range } from '../../shared/schedule';
 import { resortTime24 } from '../../shared/time';
 import { loadAppointment } from './administration';
-import { assertFresh, cancelAppointmentRecord } from './appointmentChanges';
+import { assertAppointmentStatusPayment, assertFresh, cancelAppointmentRecord, recordAppointmentChange } from './appointmentChanges';
 import { checkMove, createDeskAppointment, NOTHING_MOVED, recordMove, type CheckedMove, type DeskAppointmentCaller, type DeskAppointmentInput } from './appointmentCommands';
 import { assertBedsFree, bedsFor, bedsMissing, mostBedsUsed } from './beds';
 import { teamFor } from './places';
 import { SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
 
 /**
- * What the calendar's bar saves: one to four people who start together, booked or moved in one mutation, all
- * or none, and taken back once right after. Each person goes through the same checked steps as one alone
+ * What the calendar's bar saves: one to four people who start together, booked, moved or cancelled in one mutation,
+ * all or none, and taken back once right after. Each person goes through the same checked steps as one alone
  * (createDeskAppointment, checkMove); here is only what makes them one. The caller checks permission first.
  */
 
@@ -108,7 +108,34 @@ async function unmark(ctx: MutationCtx, { marked = [], rows }: Doc<'appointmentS
 	for (const one of group) if (one.togetherId === togetherId) await ctx.db.patch(one._id, { togetherId: undefined });
 }
 
-type PersonMove = { appointmentId: Id<'appointments'>; expectedRevision: number; staffId: Id<'staff'> };
+type PersonOf = { appointmentId: Id<'appointments'>; expectedRevision: number };
+type PersonMove = PersonOf & { staffId: Id<'staff'> };
+
+/** The bookings a save is about, each once and as this person saw them. */
+async function loadPeople(ctx: MutationCtx, people: readonly PersonOf[]): Promise<Doc<'appointments'>[]> {
+	const appointments: Doc<'appointments'>[] = [];
+	for (const { appointmentId, expectedRevision } of people) {
+		const appointment = await loadAppointment(ctx, appointmentId);
+		assertFresh(appointment, expectedRevision);
+		appointments.push(appointment);
+	}
+	if (new Set(appointments.map(row => row._id)).size < people.length) refuse('refused', 'Choose each booking once');
+	return appointments;
+}
+
+/** Where they are now, for Undo: read before they change. */
+async function asBefore(ctx: MutationCtx, appointments: readonly Doc<'appointments'>[]) {
+	const all = appointments.map(row => row._id), rows: Omit<SaveRow, 'revision'>[] = [];
+	for (const { _id, start: from, blockedUntil, staffId } of appointments) {
+		const staff = await ctx.db.get(staffId);
+		// Nobody can be on a shift that was never there: Undo must not hold that against them.
+		const busy = staff ? await staffBusyRanges(ctx, staff, from, blockedUntil, all) : [];
+		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: busy.map(([from, to]) => ({ from, to })) } });
+	}
+	const beds = await bedsFor(ctx, {});
+	const bedsBefore = beds?.whenFull === 'never' ? await mostBedsUsed(ctx, appointments.map((row): Range => [row.start, row.blockedUntil])) : undefined;
+	return { rows, more: bedsBefore === undefined ? {} : { bedsBefore } };
+}
 
 const bedWindows = (moves: readonly Pick<CheckedMove, 'service' | 'window'>[]) => moves
 	.filter(({ service, window }) => usesBed(service) && window.blockedUntil > Date.now()).map(({ window }): Range => [window.start, window.blockedUntil]);
@@ -116,34 +143,33 @@ const bedWindows = (moves: readonly Pick<CheckedMove, 'service' | 'window'>[]) =
 /** Moves people who start together to one other start, or to other therapists. The answer is what `keepSave` keeps for Undo. */
 export async function movePeople(ctx: MutationCtx, start: number, people: readonly PersonMove[], { actor, told }: { actor: string; told: boolean }) {
 	assertPeople(people.length);
-	const appointments: Doc<'appointments'>[] = [];
-	for (const person of people) {
-		const appointment = await loadAppointment(ctx, person.appointmentId);
-		assertFresh(appointment, person.expectedRevision);
-		if (!blocksTime(appointment)) refuse('refused', 'This appointment cannot be rescheduled');
-		appointments.push(appointment);
-	}
+	const appointments = await loadPeople(ctx, people);
+	if (!appointments.every(blocksTime)) refuse('refused', 'This appointment cannot be rescheduled');
 	const moving = appointments.map(row => row._id);
-	if (new Set(moving).size < moving.length) refuse('refused', 'Choose each booking once');
 	if (new Set(people.map(person => person.staffId)).size < people.length) refuse('refused', SAME_THERAPIST);
 	if (appointments.some(row => row.start !== appointments[0].start)) refuse('refused', 'Only people who start together move together');
 	if (appointments.every((row, i) => row.start === start && row.staffId === people[i].staffId)) refuse('refused', NOTHING_MOVED);
 	const moves: CheckedMove[] = [];
 	for (const [i, appointment] of appointments.entries()) moves.push(await checkMove(ctx, appointment, { start, staffId: people[i].staffId, moving }));
 	if (moves.some(move => move.window.end <= Date.now())) refuse('refused', 'This time is already over. Choose a later time.');
-	const beds = await bedsFor(ctx, {});
-	await assertBedsFree(ctx, { beds, wanted: bedWindows(moves), moving: appointments });
-	const rows: Omit<SaveRow, 'revision'>[] = [];
-	for (const { _id, start: from, blockedUntil, staffId } of appointments) {
-		const staff = await ctx.db.get(staffId);
-		// Nobody can be on a shift that was never there: Undo must not hold that against them.
-		const busy = staff ? await staffBusyRanges(ctx, staff, from, blockedUntil, moving) : [];
-		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: busy.map(([from, to]) => ({ from, to })) } });
-	}
-	const bedsBefore = beds?.whenFull === 'never' ? await mostBedsUsed(ctx, appointments.map((row): Range => [row.start, row.blockedUntil])) : undefined;
+	await assertBedsFree(ctx, { beds: await bedsFor(ctx, {}), wanted: bedWindows(moves), moving: appointments });
+	const kept = await asBefore(ctx, appointments);
 	// Whoever keeps both their time and their therapist has nothing to record.
 	for (const move of moves) if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, actor, told);
-	return { rows, more: { told, ...(bedsBefore === undefined ? {} : { bedsBefore }) } };
+	return { ...kept, more: { ...kept.more, told } };
+}
+
+/** Cancels them, each with its payments as they are. The answer is what `keepSave` keeps for Undo. */
+export async function cancelPeople(ctx: MutationCtx, people: readonly PersonOf[], { actor, reason, told }: { actor: string; reason?: string; told: boolean }) {
+	const appointments = await loadPeople(ctx, people), kept = await asBefore(ctx, appointments);
+	const rows: (typeof kept.rows[number] & Pick<SaveRow, 'cancelled'>)[] = [];
+	for (const [i, appointment] of appointments.entries()) {
+		const { status } = appointment;
+		if (status !== 'booked' && status !== 'arrived') refuse('refused', `${appointment.guestName.trim() || 'This booking'} can’t be cancelled any more. Look at the calendar.`);
+		await cancelAppointmentRecord(ctx, appointment, { actor, reason, tellGuest: told });
+		rows.push({ ...kept.rows[i], cancelled: status });
+	}
+	return { rows, more: { ...kept.more, told } };
 }
 
 /** Whether `now` holds a moment that `then` did not. */
@@ -154,8 +180,9 @@ const newlyBusy = (now: readonly Range[], then: readonly { from: number; to: num
 });
 
 /**
- * Takes a save back, once: what was booked is cancelled, what was moved goes back to where it was. Refused when
- * one of them was changed since, or when something newer is in its old place. Asked again, it answers the same.
+ * Takes a save back, once: what was booked is cancelled, what was moved or cancelled is again where and as it was.
+ * Refused when one of them was changed since, or when something newer is in its old place. Asked again, it answers
+ * the same. A cancelled visit was taken off its unpaid bill; Checkout puts it on again when somebody takes payment.
  */
 export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>): Promise<void> {
 	if (save.undoneAt !== undefined) return;
@@ -180,7 +207,13 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 	if (back.length) {
 		const short = await bedsMissing(ctx, { beds: await bedsFor(ctx, {}), wanted: bedWindows(back), moving: appointments });
 		if (short && short.needed > (save.bedsBefore ?? 0)) refuse('refused', `Can’t undo: the beds are full at ${resortTime24(short.from)} now.`);
-		for (const move of back) if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, save.actor, save.told);
+		for (const [i, move] of back.entries()) {
+			const { cancelled } = save.rows[i];
+			if (cancelled) {
+				assertAppointmentStatusPayment(move.appointment, cancelled);
+				await recordAppointmentChange(ctx, move.appointment, { status: cancelled, cancelledAt: undefined, cancelledBy: undefined, cancellationReason: undefined }, { actor: save.actor, kind: 'status', reason: 'Undo', tellGuest: save.told });
+			} else if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, save.actor, save.told);
+		}
 	} else {
 		for (const appointment of appointments) await cancelAppointmentRecord(ctx, appointment, { actor: save.actor, reason: UNDONE });
 		await unmark(ctx, save);

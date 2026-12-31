@@ -712,6 +712,7 @@ import type * as services_commands_archiveService from "../services/commands/arc
 import type * as services_commands_archiveStaff from "../services/commands/archiveStaff.js";
 import type * as services_commands_bookTogether from "../services/commands/bookTogether.js";
 import type * as services_commands_cancelAppointment from "../services/commands/cancelAppointment.js";
+import type * as services_commands_cancelTogether from "../services/commands/cancelTogether.js";
 import type * as services_commands_correctAppointmentPaymentEntry from "../services/commands/correctAppointmentPaymentEntry.js";
 import type * as services_commands_correctAppointmentStatus from "../services/commands/correctAppointmentStatus.js";
 import type * as services_commands_createAppointment from "../services/commands/createAppointment.js";
@@ -1793,6 +1794,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/archiveStaff": typeof services_commands_archiveStaff;
   "services/commands/bookTogether": typeof services_commands_bookTogether;
   "services/commands/cancelAppointment": typeof services_commands_cancelAppointment;
+  "services/commands/cancelTogether": typeof services_commands_cancelTogether;
   "services/commands/correctAppointmentPaymentEntry": typeof services_commands_correctAppointmentPaymentEntry;
   "services/commands/correctAppointmentStatus": typeof services_commands_correctAppointmentStatus;
   "services/commands/createAppointment": typeof services_commands_createAppointment;

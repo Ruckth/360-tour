@@ -32,11 +32,13 @@ async function spaOfFour(rules: Parameters<typeof emptySpa>[0] = {}) {
 		by.mutation(commands.bookTogether.bookTogether, { key, start: at(time), ...(joins ? { joins } : {}), people: people.map(person => ({ serviceId, ...guest, ...person })) });
 	const move = (time: string, people: { appointmentId: AppointmentId; revision: number; staffId: StaffId }[], { key = newKey(), tellGuest = false, by = spa.admin } = {}) =>
 		by.mutation(commands.moveTogether.moveTogether, { key, start: at(time), tellGuest, people: people.map(({ appointmentId, revision, staffId }) => ({ appointmentId, expectedRevision: revision, staffId })) });
+	const cancel = (people: { appointmentId: AppointmentId; revision: number }[], { key = newKey(), tellGuest = false, reason = 'Guest unwell' } = {}) =>
+		spa.admin.mutation(commands.cancelTogether.cancelTogether, { key, tellGuest, reason, people: people.map(({ appointmentId, revision }) => ({ appointmentId, expectedRevision: revision })) });
 	const undo = (key: string, by = spa.admin) => by.mutation(commands.undoTogether.undoTogether, { key });
 	const row = (id: AppointmentId) => spa.t.run(async ctx => (await ctx.db.get(id))!);
 	const all = () => spa.t.run(ctx => ctx.db.query('appointments').collect());
 	const where = async (ids: readonly AppointmentId[]) => (await Promise.all(ids.map(row))).map(one => `${clock(one.start)} ${one.staffNameSnapshot}`);
-	return { ...spa, staff, serviceId, longId, book, move, undo, row, all, where };
+	return { ...spa, staff, serviceId, longId, book, move, cancel, undo, row, all, where };
 }
 
 describe('booking people who come together', () => {
@@ -373,6 +375,62 @@ describe('taking it back right after', () => {
 		await spa.undo(key);
 		expect(await spa.where([id])).toEqual(['20:10 Dao']);
 	});
+	it('cancels people together for one reason, keeps what was paid, and Undo makes them what they were', async () => {
+		const spa = await spaOfFour(), key = newKey();
+		const booked = await spa.book('14:00', [{}, {}]), ids = booked.map(one => one.appointmentId);
+		await spa.admin.mutation(commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: ids[1], status: 'arrived' });
+		await spa.t.run(ctx => ctx.db.patch(ids[0], { paymentStatus: 'paid', amountPaid: 100, paidAt: NOW }));
+		const plain = ({ revision, ...one }: Doc<'appointments'>) => ({ ...one, revision: typeof revision });
+		const before = (await Promise.all(ids.map(spa.row))).map(one => ({ ...plain(one), revision: 'number' }));
+		const people = [booked[0], { ...booked[1], revision: 1 }];
+		const cancelled = await spa.cancel(people, { key });
+		expect(cancelled.map(one => one.status)).toEqual(['cancelled', 'cancelled']);
+		expect(await Promise.all(ids.map(spa.row))).toMatchObject([
+			{ cancelledBy: 'admin@example.com', cancellationReason: 'Guest unwell', paymentStatus: 'paid', amountPaid: 100 }, { cancellationReason: 'Guest unwell' },
+		]);
+		// A lost answer: asked again it is the same one.
+		expect(await spa.cancel(people, { key })).toEqual(cancelled);
+		expect((await spa.undo(key)).map(one => one.status)).toEqual(['booked', 'arrived']);
+		expect((await Promise.all(ids.map(spa.row))).map(plain)).toEqual(before);
+		expect((await spa.undo(key)).map(one => one.revision)).toEqual([2, 3]);
+		// Checkout finds the one that isn't paid again, on one bill.
+		const orderId = await spa.admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: ids[1] });
+		const lines = await spa.t.run(ctx => ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', ids[1])).collect());
+		expect(lines).toHaveLength(1);
+		expect(orderId).toBeTruthy();
+	});
+	it('books a cancelled one again and keeps the tie, but not one that still stands', async () => {
+		const spa = await spaOfFour(), [first] = await spa.book('14:00', [{}]);
+		await expect(spa.book('16:00', [{ rebookedFromId: first.appointmentId }])).rejects.toThrow('Only cancelled or no-show appointments can be booked again');
+		await spa.cancel([first]);
+		const [again] = await spa.book('16:00', [{ rebookedFromId: first.appointmentId }]);
+		expect(await spa.row(again.appointmentId)).toMatchObject({ status: 'booked', rebookedFromId: first.appointmentId });
+	});
+	it('cancels all or none, and leaves alone what somebody changed', async () => {
+		const spa = await spaOfFour(), booked = await spa.book('14:00', [{ guestName: 'Maya' }, { guestName: 'Friend' }]);
+		await expect(spa.cancel([booked[0], booked[0]])).rejects.toThrow('Choose each booking once');
+		await expect(spa.cancel([booked[0], { ...booked[1], revision: 4 }])).rejects.toThrow('changed since you opened it');
+		await expect(spa.cancel([])).rejects.toThrow('Choose 1 to 4 people');
+		for (const status of ['arrived', 'in_service'] as const) await spa.admin.mutation(commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: booked[1].appointmentId, status });
+		await expect(spa.cancel([booked[0], { ...booked[1], revision: 2 }])).rejects.toThrow('Friend can’t be cancelled any more');
+		expect((await spa.row(booked[0].appointmentId)).status).toBe('booked');
+	});
+	it('gives a cancelled one back only while its place is free, nothing was changed and a bed is there', async () => {
+		const spa = await spaOfFour({ beds: 1, whenBedsFull: 'never' }), [dao, mali] = spa.staff;
+		const gone = async () => {
+			const booked = await spa.book('14:00', [{ staffId: dao }]), key = newKey();
+			await spa.cancel(booked, { key });
+			return key;
+		};
+		const taken = await gone(), [newer] = await spa.book('14:30', [{ staffId: dao }]);
+		await expect(spa.undo(taken)).rejects.toThrow('Can’t undo: Dao isn’t free at 14:00 any more.');
+		await spa.cancel([newer]);
+		await spa.undo(taken);
+		await spa.t.run(async ctx => { for (const row of await ctx.db.query('appointments').collect()) await ctx.db.patch(row._id, { status: 'cancelled' }); });
+		const bed = await gone();
+		await spa.book('14:00', [{ staffId: mali }]);
+		await expect(spa.undo(bed)).rejects.toThrow('Can’t undo: the beds are full at 14:00 now.');
+	});
 	it('forgets a save after an hour', async () => {
 		const spa = await spaOfFour();
 		await spa.book('14:00', [{}]);
@@ -387,7 +445,7 @@ describe('taking it back right after', () => {
 describe('random work on days made up at random', () => {
 	const DAY: [number, number] = [at('00:00'), at('00:00') + 1440 * MINUTE];
 	it('saves every place that is offered and no other; nobody overlaps, people stay together, Undo gives back what was there', async () => {
-		const count = { booked: 0, moved: 0, undone: 0, refused: 0, groups: 0 };
+		const count = { booked: 0, moved: 0, cancelled: 0, undone: 0, refused: 0, groups: 0 };
 		for (let seed = 1; seed <= 40; seed++) {
 			const roll = dice(seed * 911), spa = await emptySpa();
 			const { day, bedServiceId } = await insertDay(spa.t, roll, randomDay(roll, DAY[0], roll.pick([0, 0, 2, 3, 4])));
@@ -406,6 +464,19 @@ describe('random work on days made up at random', () => {
 				const before = await rows(), key = newKey();
 				const moving = groups.length && roll.chance(0.5) ? roll.pick(groups) : null;
 				const chosen = Array.from({ length: roll.pick([1, 1, 2, 2, 3]) }, () => roll.pick(kinds));
+				if (moving && roll.chance(0.25)) {
+					await spa.admin.mutation(commands.cancelTogether.cancelTogether, { key, tellGuest: false, people: moving.map(appointmentId => ({ appointmentId, expectedRevision: before.get(appointmentId)!.revision ?? 0 })) });
+					count.cancelled++;
+					const known = (row: Doc<'appointments'>) => ({ ...row, revision: 0 });
+					if (roll.chance(0.6)) {
+						await spa.admin.mutation(commands.undoTogether.undoTogether, { key });
+						for (const [id, row] of await rows()) expect(known(row)).toEqual(known(before.get(id)!));
+					} else {
+						groups.splice(groups.indexOf(moving), 1);
+						day.bookings = day.bookings.filter(row => !moving.includes(row.id as AppointmentId));
+					}
+					continue;
+				}
 				const without: string[] = moving ?? [];
 				const guests = moving ? moving.map((id): PlainGuest => {
 					const row = before.get(id)!, kind = kinds.find(one => one.serviceId === row.serviceId)!;
@@ -454,6 +525,6 @@ describe('random work on days made up at random', () => {
 				}
 			}
 		}
-		expect(count.booked > 60 && count.moved > 30 && count.undone > 40 && count.refused > 30 && count.groups > 40, JSON.stringify(count)).toBe(true);
+		expect(count.booked > 60 && count.moved > 30 && count.cancelled > 15 && count.undone > 40 && count.refused > 30 && count.groups > 40, JSON.stringify(count)).toBe(true);
 	}, 120_000);
 });
