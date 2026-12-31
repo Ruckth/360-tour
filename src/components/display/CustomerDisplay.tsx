@@ -3,6 +3,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { useTranslations } from "use-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Message, PairingCode, Screen } from "./DisplayScreens";
+import { useAwake } from "./use-awake";
 
 /**
  * The customer display's connection: pairing (link or code), the device token, heartbeats and the
@@ -191,6 +192,7 @@ function PairedDisplay() {
   }, [token, issueReceiptLink]);
   const kind = state?.state;
   const paired = kind !== undefined && kind !== "unpaired" && kind !== "pending";
+  useAwake(paired);
 
   // Revoked, unknown or expired: forget the token and show a fresh code. Re-checked after a failed claim.
   useEffect(() => {
