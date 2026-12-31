@@ -8,17 +8,18 @@ type Target = { bookingId: string; propertyId: string };
 
 /**
  * The guest register of one stay for the booking desk fixture (`?register=<registered guests>`): only what the server
- * answers a desk with, so no name or number of a registered guest is in the page.
+ * answers a desk with, so no name or number of a registered guest is in the page. `closed`: this person may open the
+ * register of the other villas, not of this one.
  */
-export function guestRegister(stay: { _id: string; propertyId: string; guests: number }, registered: number, write: (name: string, args: unknown) => void) {
+export function guestRegister(stay: { _id: string; propertyId: string; guests: number }, registered: number, write: (name: string, args: unknown) => void, closed = false) {
   const guests: Guest[] = Array.from({ length: registered }, (_, index) => ({ id: `fxguest${index + 1}`, number: index + 1, revision: 1, status: "registered", maskedDocument: "••••" }));
   const is = ({ bookingId, propertyId }: Target) => bookingId === stay._id && propertyId === stay.propertyId;
   const of = (id: string) => guests.find((guest) => guest.id === id)!;
   return {
     /** What moving to another villa would take along. */
-    moving: () => (guests.length ? { count: guests.length, registered: guests.filter((guest) => guest.status !== "pending").length, registerThere: true } : null),
+    moving: () => (guests.length ? { count: guests.length, registered: guests.filter((guest) => guest.status !== "pending").length, allowed: !closed, registerThere: true } : null),
     queries: {
-      "bookings/occupantRegistration:roster": (target: Target) => (is(target) ? { canAdd: true, canEdit: true, expected: stay.guests, scannerDocuments: [], guests: guests.map((guest) => ({ ...guest })) } : null),
+      "bookings/occupantRegistration:roster": (target: Target) => (is(target) && !closed ? { canAdd: true, canEdit: true, expected: stay.guests, scannerDocuments: [], guests: guests.map((guest) => ({ ...guest })) } : null),
     },
     mutations: {
       "bookings/occupantRegistration:addGuest": (args: Target & { requestId: string; number: number }) => {

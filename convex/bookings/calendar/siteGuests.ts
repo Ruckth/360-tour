@@ -22,6 +22,9 @@ import { acceptedForGuest, liveStays, openNights } from '../private/siteStays';
 import { cancelStayRecord } from '../private/stayCorrections';
 import { assertBookingEditable, deleteBookingRecord, loadBooking, recordsBlocker } from '../private/stays';
 
+/** The revision "Add guest" leaves a booking at: made, then confirmed. Pressed again it says this one, not the newest, so its Undo never takes a later edit along. */
+const ADDED = 1;
+
 /**
  * "Add guest" on a stay of another site: a confirmed booking on those nights, all in one save. The villa is paid on that
  * site, so it owes nothing for it, and nothing is sent to the guest. The stay stays in that site's calendar, which keeps
@@ -40,7 +43,7 @@ export const addGuest = adminMutation({
 		const actor = ctx.admin.email, key = attemptKey(idempotencyKey);
 		const fingerprint = JSON.stringify(['site', stayId, args.checkIn, args.checkOut, args.guestName, args.guestPhone, args.guestEmail, args.guests, args.guestLocale]);
 		const before = await createdBefore(ctx, { key, actor, fingerprint });
-		if (before) return { bookingId: before, revision: (await ctx.db.get(before))!.revision ?? 0 };
+		if (before) return { bookingId: before, revision: ADDED };
 
 		const today = resortTodayIso(), stay = await ctx.db.get(stayId), site = bookedThroughName(stay?.site ?? '');
 		if (!stay || stay.goneAt || stay.left) refuse('refused', 'The other site no longer lists this stay, so no guest can be added to it.');

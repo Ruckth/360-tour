@@ -113,6 +113,14 @@ no-reply@agoda.com`)).toEqual({
     expect(read("Total: €1.250,50").total).toEqual({ value: { amount: 125_050, currency: "EUR" }, sure: true });
   });
 
+  it("the thousands of a total, however a country parts them, and never a part of an amount as certain", () => {
+    for (const text of ["Total: THB 12 500", "Total price: THB 12\u00a0500", "Total: THB 12\u202f500,00", "Total: THB 12'500", "Total: THB 12’500.00", "Total: 12 500 THB"]) expect(read(text).total, text).toEqual({ value: { amount: 1_250_000, currency: "THB" }, sure: true });
+    expect(read("Total: THB 1 250 000,50").total).toEqual({ value: { amount: 125_000_050, currency: "THB" }, sure: true });
+    for (const text of ["Total: THB 12 50 0", "Total: THB 12  5000", "Total: THB 12k", "Total: THB 1 2500"]) expect(read(text).total?.sure, text).not.toBe(true);
+    // A year in front of an amount is no thousands.
+    expect(read("12 Jan 2027 500 THB").total).toEqual({ value: { amount: 50_000, currency: "THB" }, sure: false });
+  });
+
   it("reads nothing where there is nothing", () => {
     for (const text of ["", "Hello, how are you?", "See you soon!", "1234567890123", "Room 12, floor 3", "Our desk is open 24/7", "Pool 5.4 x 3.2 m"]) expect(read(text), text).toEqual({});
   });

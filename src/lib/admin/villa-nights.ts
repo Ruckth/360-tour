@@ -22,7 +22,7 @@ export type VillaRow = {
 };
 
 /** Arrival and departure of whatever a calendar event stands for. */
-export function eventNights(data: HotelEventData): { start: string; end: string } {
+function eventNights(data: HotelEventData): { start: string; end: string } {
   if (data.kind === "booking") return { start: data.booking.checkIn, end: data.booking.checkOut };
   return data.kind === "hostBlock" ? { start: data.block.start, end: data.block.end } : { start: data.start, end: data.end };
 }

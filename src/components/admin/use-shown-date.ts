@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { isCalendarDate } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { useStaffAccess } from "@/components/admin/staff-access";
-import { keep, readKept } from "@/lib/react/kept-for-tab";
+import { keep } from "@/lib/react/kept-for-tab";
 import { useAddress } from "@/platform/address-state";
+import { dateLeftOn } from "./calendar-days";
 
 /**
  * The day a calendar shows, in its address (`?date=`, left out for today), so Back, a refresh and a shared link keep
@@ -17,7 +18,7 @@ export function useShownDate(calendar: "hotel" | "spa") {
   const asked = address.params.get("date");
   const inAddress = asked && isCalendarDate(asked) ? asked : null;
   // `picked`: null while the calendar follows today.
-  const [state, setState] = useState(() => ({ seen: inAddress, picked: inAddress ?? readKept(`date:${calendar}`, owner, today) }));
+  const [state, setState] = useState(() => ({ seen: inAddress, picked: inAddress ?? dateLeftOn(calendar, owner, today) }));
   if (inAddress !== state.seen) setState({ seen: inAddress, picked: inAddress ?? state.picked });
   const { picked } = state;
   const day = picked ?? today;

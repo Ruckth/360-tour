@@ -3,6 +3,7 @@ import { addDaysIso } from "convex/shared/dates";
 import { yearBefore } from "convex/shared/occupancy";
 import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { isoDate } from "@/lib/admin/booking-calendar-events";
+import { readKept } from "@/lib/react/kept-for-tab";
 
 /*
  * The days each calendar opens on, for each of its views: what the calendar itself then says it shows, so its first
@@ -15,6 +16,9 @@ type StaffView = (typeof STAFF_VIEWS)[number];
 /** The view this person last chose, else the one that fits the screen. */
 export const hotelView = (saved: string | undefined, phone: boolean): HotelView => HOTEL_VIEWS.find((view) => view === saved) ?? (phone ? "agenda" : "month");
 export const staffView = (saved: string | undefined, phone: boolean): StaffView => STAFF_VIEWS.find((view) => view === saved) ?? (phone ? "agenda" : "resource");
+
+/** The day somebody left this calendar on in this tab (use-shown-date.ts keeps it, until that day is over). */
+export const dateLeftOn = (calendar: "hotel" | "spa", owner: string, today: string) => readKept(`date:${calendar}`, owner, today);
 
 /** Nights across in the Villas view: on a phone as many as a finger can still tell apart. */
 export const villaNights = (phone: boolean) => (phone ? 7 : 14);

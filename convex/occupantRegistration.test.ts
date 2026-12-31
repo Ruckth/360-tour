@@ -253,7 +253,7 @@ it('moves the registered guests with the stay in the same save, their records un
   await s.enableVilla(s.second.propertyId);
   const before = await s.records();
   const quote = await s.owner.query(api.bookings.admin.quoteBookingEdit, { bookingId: s.target.bookingId, propertySlug: 'garden-villa', checkIn: isoInDays(1), checkOut: isoInDays(2), guests: 2 });
-  expect(quote.movingGuests).toEqual({ count: 3, registered: 2, registerThere: true });
+  expect(quote.movingGuests).toEqual({ count: 3, registered: 2, allowed: true, registerThere: true });
   expect(JSON.stringify(quote)).not.toMatch(/Sample|SAMPLE/);
 
   // Without a yes it is refused as before, and nothing moved.
@@ -302,11 +302,58 @@ it('keeps guests and villa together: a refused move moves nobody, and a move bac
   expect((await s.events()).filter(event => event.kind === 'moved')).toHaveLength(7);
 });
 
+it('takes nobody into a register somebody may open out of one they may not', async () => {
+  const s = await stayWithGuests(), garden = s.second.propertyId, pool = s.target.propertyId;
+  await s.enableVilla(garden);
+  const third = await s.t.run(async ctx => {
+    const { _id, _creationTime, ...villa } = (await ctx.db.get(garden))!; void _id; void _creationTime;
+    return await ctx.db.insert('properties', { ...villa, name: 'Hill Villa', slug: 'hill-villa' });
+  });
+  const grant = async (villas: (typeof pool)[] | null) => {
+    const before = await s.t.run(async ctx => (await ctx.db.query('staffGrants').collect()).find(row => row.email === 'desk@example.com'));
+    if (before) await s.t.run(ctx => ctx.db.patch(before._id, { registrationPropertyIds: villas ?? undefined }));
+    else await s.grantDesk();
+  };
+  const quoted = async (propertySlug: string) => (await s.desk.query(api.bookings.admin.quoteBookingEdit, { bookingId: s.target.bookingId, propertySlug, checkIn: isoInDays(1), checkOut: isoInDays(2), guests: 2 })).movingGuests;
+  const REFUSED = 'on the guest register of a villa you can’t open';
+  await grant(null);
+
+  // This manager has the register of the garden villa only.
+  await grant([garden]);
+  expect(await quoted('garden-villa')).toEqual({ count: 3, registered: 2, allowed: false, registerThere: true });
+  await expect(s.move(garden, { moveGuests: true }, s.desk)).rejects.toThrow(REFUSED);
+  expect((await s.stay()).propertyId).toBe(pool);
+  expect((await s.events()).filter(event => event.kind === 'moved')).toEqual([]);
+
+  // Between two villas that are both closed to them they may move it, and still read nothing; from there the garden stays shut.
+  expect(await quoted('hill-villa')).toMatchObject({ allowed: true });
+  await s.move(third, { moveGuests: true }, s.desk);
+  await expect(s.desk.mutation(register.openForEdit, { bookingId: s.target.bookingId, propertyId: third, occupantId: s.ids[0] })).rejects.toThrow('unavailable');
+  await expect(s.move(garden, { moveGuests: true }, s.desk)).rejects.toThrow(REFUSED);
+
+  // With both registers, or with neither, the villa changes as for the owner.
+  await grant([garden, third]);
+  await s.move(garden, { moveGuests: true }, s.desk);
+  await grant(null);
+  await s.move(pool, { moveGuests: true }, s.desk);
+  expect((await s.rosterAt(pool))?.guests).toHaveLength(3);
+  // A villa they may open can always be left.
+  await grant([pool]);
+  expect(await quoted('garden-villa')).toMatchObject({ allowed: true });
+
+  // Without registered guests there is nothing to keep shut.
+  await grant([garden]);
+  await s.t.run(async ctx => { for (const id of s.ids) await ctx.db.patch(id, { status: 'removed' }); });
+  expect(await quoted('garden-villa')).toBeNull();
+  await s.move(garden, {}, s.desk);
+  expect((await s.stay()).propertyId).toBe(garden);
+}, 15_000);
+
 it('moves guests to a villa without a register too: they stay listed, and are deleted on their own day', async () => {
   const s = await stayWithGuests();
   const [{ purgeAt }] = await s.records();
   const quote = await s.owner.query(api.bookings.admin.quoteBookingEdit, { bookingId: s.target.bookingId, propertySlug: 'garden-villa', checkIn: isoInDays(1), checkOut: isoInDays(2), guests: 2 });
-  expect(quote.movingGuests).toEqual({ count: 3, registered: 2, registerThere: false });
+  expect(quote.movingGuests).toEqual({ count: 3, registered: 2, allowed: true, registerThere: false });
   await s.move(s.second.propertyId, { moveGuests: true });
   expect(await s.rosterAt(s.second.propertyId)).toMatchObject({ canAdd: false, canEdit: false, guests: [{ number: 1 }, { number: 2 }, { number: 3 }] });
   vi.useFakeTimers();

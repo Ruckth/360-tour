@@ -9,13 +9,15 @@ import type { BookingEditQuoteState } from "../booking-edit-price";
 export function useMovingGuests(quote: BookingEditQuoteState) {
   const [move, setMove] = useState(true);
   const guests = quote.status === "ready" ? quote.quote.movingGuests ?? null : null;
-  return { guests, move, setMove, blocked: Boolean(guests) && !move, args: guests && move ? { moveGuests: true } : {} };
+  return { guests, move, setMove, blocked: guests !== null && (!move || !guests.allowed), args: guests && move ? { moveGuests: true } : {} };
 }
 
 const going = (count: number) => (count === 1 ? "1 guest goes" : `${count} guests go`);
 
 export function MovingGuests({ id, moving: { guests, move, setMove, blocked }, villa, disabled }: { id: string; moving: ReturnType<typeof useMovingGuests>; villa: string; disabled?: boolean }) {
   if (!guests) return null;
+  // Their register is closed to this person, so there is nothing to choose.
+  if (!guests.allowed) return <p role="status" className="text-xs text-destructive">This stay’s guests are on the guest register of a villa you can’t open. Ask somebody who can to move it.</p>;
   return (
     <div className="grid gap-1">
       <label htmlFor={id} className="flex min-h-12 items-center justify-between gap-3 text-sm">

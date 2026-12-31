@@ -571,7 +571,7 @@ export const quoteBookingEdit = adminQuery({
 			} } : {}),
 			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {}),
 			...(slept !== undefined ? { leaving: { slept } } : {}),
-			...(property._id !== booking.propertyId ? { movingGuests: await movingGuests(ctx, booking, property._id) } : {})
+			...(property._id !== booking.propertyId ? { movingGuests: await movingGuests(ctx, ctx.operationsAccess, booking, property._id) } : {})
 		};
 	}
 });

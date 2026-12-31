@@ -83,11 +83,16 @@ describe('adding a guest to a stay of another site', () => {
 	});
 
 	it('is made once for one press, and once for one stay', async () => {
-		const { add, t } = await withGuest();
+		const { add, t, admin, booking } = await withGuest();
 		const [one, two] = [await add('2030-01-10', '2030-01-13', { idempotencyKey: 'same-press' }), await add('2030-01-10', '2030-01-13', { idempotencyKey: 'same-press' })];
 		expect(two).toEqual(one);
 		await expect(add('2030-01-10', '2030-01-13', { guestName: 'Robin' })).rejects.toThrow('Dana was already added');
 		expect(await t.run(ctx => ctx.db.query('bookings').collect())).toHaveLength(1);
+		// Pressed again after a colleague changed it (the first answer never arrived), its Undo leaves their change alone.
+		await admin.mutation(api.bookings.commands.editBooking.editBooking, { bookingId: one.bookingId, propertyId: (await booking(one.bookingId)).propertyId, checkIn: '2030-01-10', checkOut: '2030-01-13', guests: 1, guestName: 'Dana Lee', guestPhone: '' });
+		const late = await add('2030-01-10', '2030-01-13', { idempotencyKey: 'same-press' });
+		expect(late).toEqual(one);
+		await expect(admin.mutation(api.bookings.calendar.siteGuests.undoGuest, { bookingId: late.bookingId, expectedRevision: late.revision })).rejects.toThrow('used since');
 	});
 
 	it('needs a name, the dates the site has now, and a stay that is a guest’s', async () => {

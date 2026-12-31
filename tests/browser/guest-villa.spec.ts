@@ -25,9 +25,9 @@ const axe = async (page: Page) => {
   expect(violations.map((one) => `${one.id}: ${one.nodes.map((node) => node.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
 };
 /** Maya's stay, as a person gets there: from the list on a phone, from the month on a wider screen. */
-async function openStay(page: Page, size: string) {
+async function openStay(page: Page, size: string, more = "") {
   const month = `&prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}`;
-  await openDesk(page, `?register=2${size === "phone" ? "" : month}`);
+  await openDesk(page, `?register=2${more}${size === "phone" ? "" : month}`);
   await page.locator("[data-slot=event-calendar-event]", { hasText: "Maya Lin" }).first().click();
   if (size !== "phone") await page.getByRole("dialog", { name: "Booking for Maya Lin" }).getByRole("button", { name: "Details" }).click();
   return page.getByRole("dialog", { name: "Maya Lin", exact: true });
@@ -95,5 +95,21 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     expect(await calls(page, "editBooking")).toMatchObject([{ propertyId: "fxvilla000001", moveGuests: true }]);
     await expect(sheet.getByText("2 of 4 registered")).toBeVisible();
     expect(await calls(page, "openForEdit")).toEqual([]);
+  });
+
+  test("a register this person can't open: the stay keeps its villa, and it says who can move it", async ({ page }) => {
+    const sheet = await openStay(page, size, "&closed");
+    await sheet.getByRole("button", { name: "Edit stay" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit booking" });
+    await edit.getByRole("button", { name: /^Villa/ }).or(edit.getByRole("combobox", { name: /^Villa/ })).first().click();
+    await page.getByRole("option", { name: /Lagoon Pool Villa/ }).or(page.getByRole("button", { name: /Lagoon Pool Villa/ })).first().click();
+    const why = edit.getByText("This stay’s guests are on the guest register of a villa you can’t open. Ask somebody who can to move it.");
+    await expect(why).toBeVisible();
+    await expect(edit.getByRole("switch", { name: "Move the registered guests too" })).toHaveCount(0);
+    await expect(edit.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await why.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await axe(page);
+    await shot(page, `closed-${size}`);
   });
 });

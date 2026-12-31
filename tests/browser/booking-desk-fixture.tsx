@@ -355,13 +355,13 @@ function fresh(s: Stay, expectedRevision: number) {
   s.revision += 1;
 }
 
-// ?register=2: Maya's stay is for four guests, two of them registered, and this desk may register them.
+// ?register=2: Maya's stay is for four guests, two of them registered, and this desk may register them; not with &closed.
 const maya = desk.stays[1];
 if (params.has("register")) {
   access.capabilities.guestRegistration = true;
   maya.guests = 4;
 }
-const register = params.has("register") ? guestRegister(maya, Number(params.get("register")), write) : null;
+const register = params.has("register") ? guestRegister(maya, Number(params.get("register")), write, params.has("closed")) : null;
 
 registerFixtureFunctions({
   queries: {

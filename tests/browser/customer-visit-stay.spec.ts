@@ -92,7 +92,10 @@ for (const width of [390, 1280]) {
 
       // The key.
       await goToStep(page, /Key/);
-      await page.locator("section[aria-label='Key']").getByRole("button", { name: "Hand over key" }).tap();
+      const handOver = page.locator("section[aria-label='Key']").getByRole("button", { name: "Hand over key" });
+      // To the middle, as a hand scrolls: at the top edge the page's slim header slides in over it.
+      await handOver.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+      await handOver.tap();
       await expect(step(page, /Key/)).toContainText("Done");
       await expect(page.getByRole("heading", { level: 2 }).and(page.locator(":focus"))).toBeVisible();
       await noSideScroll();

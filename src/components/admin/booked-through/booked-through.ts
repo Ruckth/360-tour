@@ -3,7 +3,7 @@ import { agentNameOf, BOOKED_THROUGH, bookedThroughName, type BookedThrough } fr
 /** "Booked through" as it is being filled in. */
 export type Through = { through: BookedThrough | null; agent: string };
 
-export const NOT_NOTED = "Not noted";
+const NOT_NOTED = "Not noted";
 
 /** The usual ways, and the one already stored when it only comes from a linked calendar (Expedia). */
 export const throughOptions = (stored: BookedThrough | null) => [

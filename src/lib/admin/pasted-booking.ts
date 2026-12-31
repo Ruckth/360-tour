@@ -115,24 +115,25 @@ function guestsIn(text: string): Found<number> | undefined {
 
 const CURRENCIES: [RegExp, string][] = [[/฿|\bthb\b|\bbaht\b|บาท/i, "THB"], [/us\$|\busd\b/i, "USD"], [/€|\beur\b/i, "EUR"], [/£|\bgbp\b/i, "GBP"], [/\bsgd\b|s\$/i, "SGD"], [/\baud\b|a\$/i, "AUD"], [/\$/, "USD"]];
 const MARK = "(?:฿|US\\$|S\\$|A\\$|\\$|€|£|\\b(?:THB|USD|EUR|GBP|SGD|AUD|Baht)\\b|บาท)";
-const NUMBER = "\\d{1,3}(?:[,.]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?";
+/** "12,500", "12.500,00", "12 500" and "12'500": what stands between the thousands differs by country. */
+const NUMBER = "\\d{1,3}(?:[,. '’]\\d{3})+(?!\\d)(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?";
 const TOTAL_LABEL = "(?:grand total|total(?: price| amount| cost| charge| to pay)?|reference sell rate|amount(?: to collect| due)?|ยอดรวม(?:ทั้งหมด)?|ราคารวม|รวมทั้งหมด|รวมทั้งสิ้น|ทั้งหมด)";
 /** Between the word and the amount: brackets, a currency, "(3 nights)"; not another word such as "guests". */
 const LABELLED_TOTAL = new RegExp(`${TOTAL_LABEL}\\s*(?:\\([^)\\n]{0,24}\\))?\\s*[:=-]?\\s*\\n?\\s*(${MARK})?\\s*(${NUMBER})\\s*(${MARK})?(?!\\s*(?:nights?|guests?|adults?|people|คืน|คน|ท่าน|%)|[\\d/])`, "giu");
 const ANY_AMOUNT = new RegExp(`(?:(${MARK})\\s*(${NUMBER})|(?<![\\d/.,-])(${NUMBER})\\s*(${MARK}))(?!\\s*(?:/|per|a night|ต่อ|\\s*x\\b))`, "giu");
 
-/** "12,000", "12.000,00" and "12,000.50" in the smallest unit. */
+/** The amount in the smallest unit. */
 function minor(text: string): number {
-  const cents = /[.,](\d{1,2})$/.exec(text), whole = (cents ? text.slice(0, cents.index) : text).replace(/[.,]/g, "");
+  const cents = /[.,](\d{1,2})$/.exec(text), whole = (cents ? text.slice(0, cents.index) : text).replace(/[., '’]/g, "");
   return Number(whole) * 100 + Number((cents?.[1] ?? "0").padEnd(2, "0"));
 }
 const currencyOf = (mark: string | undefined) => mark ? CURRENCIES.find(([pattern]) => pattern.test(mark))?.[1] : undefined;
 
 function totalIn(text: string): PastedBooking["total"] {
-  const labelled = [...text.matchAll(LABELLED_TOTAL)].map((match) => ({ amount: minor(match[2]), currency: currencyOf(match[1] ?? match[3]) ?? currencyOf(/\(([^)\n]{1,8})\)/.exec(match[0])?.[1]) })).filter(({ amount }) => amount > 0);
+  const labelled = [...text.matchAll(LABELLED_TOTAL)].map((match) => ({ amount: minor(match[2]), currency: currencyOf(match[1] ?? match[3]) ?? currencyOf(/\(([^)\n]{1,8})\)/.exec(match[0])?.[1]), /** Digits or a "k" right behind it: it may be more than what was read. */ whole: !/^(?: ?['’]?\d|k\b)/i.test(text.slice(match.index + match[0].length)) })).filter(({ amount }) => amount > 0);
   if (labelled.length) {
     const [first] = labelled;
-    return { value: { amount: first.amount, currency: first.currency ?? "THB" }, sure: first.currency !== undefined && labelled.every(({ amount }) => amount === first.amount) };
+    return { value: { amount: first.amount, currency: first.currency ?? "THB" }, sure: first.currency !== undefined && labelled.every(({ amount, whole }) => whole && amount === first.amount) };
   }
   // What a night costs is not what the stay costs.
   const amounts = [...text.matchAll(ANY_AMOUNT)].filter((match) => !/(?:คืนละ|per night|nightly|a night|deposit|มัดจำ|fee|ค่า)[^\d\n]{0,12}$/i.test(text.slice(Math.max(0, match.index - 30), match.index)))

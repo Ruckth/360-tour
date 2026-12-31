@@ -150,7 +150,7 @@ export const editBooking = adminMutation({
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
-		if (args.propertyId !== booking.propertyId) await moveStayingGuests(ctx, booking, args.propertyId, admin.email);
+		if (args.propertyId !== booking.propertyId) await moveStayingGuests(ctx, booking, args.propertyId, ctx.operationsAccess);
 		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds, notify), admin.email, notify);
 		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
 
