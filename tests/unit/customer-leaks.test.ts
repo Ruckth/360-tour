@@ -145,6 +145,7 @@ const ROWS = table(`
   pos/orderHistoryPages:bookingRefunds                      $     -     $     $
   pos/orderHistoryPages:corrections                         NC$   -     -     N$
   pos/orderHistoryPages:orderRefunds                        $     -     $     $
+  pos/payDesk:waitingBills                                  $     -     $     $
   pos/orders:appointmentFees                                $     -     -     $
   pos/orders:getOrder                                       NC$   -     N$    N$
   pos/orders:listOpenOrders                                 N$    -     N$    N$

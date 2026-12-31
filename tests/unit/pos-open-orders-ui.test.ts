@@ -163,3 +163,20 @@ describe("a cashier's checkout", () => {
     expect(title()).toBe("Order #1042");
   }, 30000);
 });
+
+describe("bills waiting for money", () => {
+  it("come first with what is waited for, the till and who, and only once", async () => {
+    const backend = await createFixtureBackend();
+    backend.override(api.pos.orders.listOpenOrders, () => pageOf([row(1), row(2)], { isDone: true, continueCursor: "" }));
+    backend.override(api.pos.payDesk.waitingBills, () => [
+      { orderId: "bill2" as OrderId, title: "Order #2", tillId: "till", tillLabel: "Till AB12", who: "Mint", state: "waiting", method: "promptpay", amount: 120000 },
+    ] as never);
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen: vi.fn() }))));
+    const waiting = document.querySelector<HTMLElement>('ul[aria-label="Waiting for money"]')!;
+    expect(waiting.textContent).toContain("Waiting ฿1,200 PromptPay");
+    expect(waiting.textContent).toContain("Till AB12 · Mint");
+    expect(document.body.textContent).toContain("Waiting for money · 1");
+    expect(list()!.textContent).toContain("Order #1");
+    expect(list()!.textContent).not.toContain("Order #2");
+  });
+});

@@ -87,11 +87,20 @@ export async function paymentTills(ctx: QueryCtx) {
   return { tills: tills.slice(0, TILL_PAGE_SIZE), more: tills.length > TILL_PAGE_SIZE };
 }
 
-export async function openPaymentAttempts(ctx: QueryCtx) {
+async function openAttemptGroups(ctx: QueryCtx) {
   const states = ['collecting', 'refused', 'recovering'] as const;
-  const groups = await Promise.all(states.map(status => readPaymentRows(ctx, () =>
+  return await Promise.all(states.map(status => readPaymentRows(ctx, () =>
     ctx.db.query('paymentAttempts').withIndex('by_status', q => q.eq('status', status)).take(ATTEMPT_STATUS_LIMIT + 1),
   )));
+}
+
+/** The attempts still open, the oldest first. */
+export async function waitingAttempts(ctx: QueryCtx) {
+  return (await openAttemptGroups(ctx)).flatMap(group => group.slice(0, ATTEMPT_STATUS_LIMIT)).sort((a, b) => a._creationTime - b._creationTime);
+}
+
+export async function openPaymentAttempts(ctx: QueryCtx) {
+  const groups = await openAttemptGroups(ctx);
   return {
     attempts: groups.flatMap(group => group.slice(0, ATTEMPT_STATUS_LIMIT).map(attempt => ({
       attemptId: attempt._id, orderId: attempt.orderId, tillId: attempt.tillId,

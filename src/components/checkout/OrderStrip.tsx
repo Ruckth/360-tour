@@ -1,4 +1,5 @@
 import { useQuery, usePaginatedQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
@@ -591,15 +592,54 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
   );
 }
 
+const METHOD_WORDS = { cash: "cash", promptpay: "PromptPay", card: "card", transfer: "transfer" } as const;
+
+function waitingWords(bill: FunctionReturnType<typeof api.pos.payDesk.waitingBills>[number]) {
+  const amount = formatMoney(bill.amount, "THB");
+  if (bill.state === "taken") return `${amount} taken, sale not saved`;
+  return bill.state === "waiting" && bill.method ? `Waiting ${amount} ${METHOD_WORDS[bill.method]}` : `Payment open ${amount}`;
+}
+
+/** Bills with money pending, above the rest and the oldest first; `ids` keeps them out of the list below. */
+function useWaitingBills(currentId: OrderId | undefined, onOpen: (orderId: OrderId) => void, shown = true) {
+  const bills = useQuery(api.pos.payDesk.waitingBills, shown ? {} : "skip") ?? [];
+  return {
+    ids: new Set<OrderId>(bills.map((bill) => bill.orderId)),
+    list: bills.length ? (
+      <div className="grid gap-1">
+        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Waiting for money · {bills.length}</p>
+        <ul className="divide-y divide-border" aria-label="Waiting for money">
+          {bills.map((bill) => (
+            <li key={bill.orderId}>
+              <button type="button" onClick={() => onOpen(bill.orderId)} aria-current={bill.orderId === currentId ? "true" : undefined}
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{bill.title}</span>
+                  <span className="block text-sm font-medium tabular-nums">{waitingWords(bill)}</span>
+                  <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[bill.tillLabel, bill.who].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null,
+  };
+}
+
 function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
+  const waiting = useWaitingBills(currentId, onOpen);
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
-        {results.map((row) => (
+        {rest.map((row) => (
           <li key={row._id}>
             <button
               type="button"
@@ -735,14 +775,17 @@ const PAGE = 20;
 
 function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
+  const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
   return (
     <div className="grid gap-2">
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
-        {results.map((row) => (
+        {rest.map((row) => (
           // Discard is in the open order's ⋯.
           <Row
             key={row._id}

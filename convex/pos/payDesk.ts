@@ -13,6 +13,8 @@ import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { paymentCreditBranch } from './private/creditSpend';
 import { orderLines } from './private/orderLines';
 import { holdsInstruction } from './private/paymentAttempt';
+import { orderTitle } from '../shared/orderMath';
+import { waitingAttempts } from './private/tillPayments';
 import { readOrderStockRows, sumStockDemand } from './private/stockDemand';
 import { decideStock, packedLots, paymentSellsAt, variantLabel, type StockRefusalReason } from './private/stockDecision';
 
@@ -240,4 +242,36 @@ export const promptPayAccount = staffQuery({
   args: {},
   returns: v.union(v.null(), v.object({ promptPayId: v.string(), accountName: v.string() })),
   handler: async (ctx) => await readPromptPayAccount(ctx),
+});
+
+/**
+ * Bills with a payment open, oldest first: what Orders lists above the rest, and what sign-out asks
+ * this till about. A few attempts a status (the same bounded read Settings uses), one order each.
+ */
+export const waitingBills = staffQuery({
+  capability: 'checkout',
+  args: {},
+  returns: v.array(v.object({
+    orderId: v.id('orders'), title: v.string(), tillId: v.string(), tillLabel: v.union(v.string(), v.null()), who: v.union(v.string(), v.null()),
+    /** waiting: money is out; taken: the money came and the sale is not saved; open: chosen, not yet asked for. */
+    state: v.union(v.literal('waiting'), v.literal('taken'), v.literal('open')),
+    method: v.union(v.literal('cash'), v.literal('promptpay'), v.literal('card'), v.literal('transfer'), v.null()), amount: v.number(),
+  })),
+  handler: async (ctx) => {
+    const attempts = await waitingAttempts(ctx);
+    const rows = await Promise.all(attempts.map(async (attempt) => {
+      const order = await counted(ctx, () => ctx.db.get(attempt.orderId));
+      if (!order || !canReadCheckoutOrder(ctx.staff, order)) return null;
+      const legs = attempt.legs;
+      const out = legs.find((leg) => leg.state === 'instructed' || leg.state === 'unknown');
+      const taken = legs.reduce((sum, leg) => sum + (leg.state === 'taken' ? leg.amount : 0), 0);
+      const state = out ? 'waiting' as const : attempt.status !== 'collecting' ? 'taken' as const : 'open' as const;
+      return {
+        orderId: order._id, title: orderTitle(order.orderNumber), tillId: attempt.tillId, tillLabel: attempt.tillLabel ?? null,
+        who: attempt.ownerDisplayName ?? null, state, method: out?.method ?? null,
+        amount: out?.amount ?? (state === 'taken' ? taken : attempt.reviewedRequest.due - taken),
+      };
+    }));
+    return rows.filter((row) => row !== null);
+  },
 });
