@@ -94,6 +94,7 @@ import {
   type AdminProperty,
 } from "./admin-bookings-shared";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { firstName, TabTitle } from "@/lib/react/use-tab-title";
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
@@ -350,6 +351,7 @@ function BookingDetails({
         <div className="min-w-0">
           <p className="mb-1 text-xs text-muted-foreground">Villa stay</p>
           <SheetTitle className="text-balance font-serif text-2xl font-semibold">{booking.guestName}</SheetTitle>
+          <TabTitle record={firstName(booking.guestName)} />
           <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} /></SheetDescription>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">

@@ -46,6 +46,7 @@ import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-ta
 import { nearby, SendForReviewSheet, useWarmOnTouch } from "./lazy-sheets";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
 import { lotExpired } from "convex/shared/commerce/stock";
+import { useTabTitle } from "@/lib/react/use-tab-title";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
 type Variant = Id<"productVariants">;
@@ -177,6 +178,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
   const now = useNow();
   const recount = header.state === "recount";
   const title = recount ? t("sheet.recountTitle", { branch: branchName }) : t("sheet.title", { branch: branchName });
+  useTabTitle(branchName);
   // Unset: a recount opens on the lines sent back, any other round on all lines.
   const [chosen, setFilter] = useState<Filter | null>(null);
   const filter: Filter = chosen === null || (chosen === "recount" && !recount) ? (recount ? "recount" : "all") : chosen;

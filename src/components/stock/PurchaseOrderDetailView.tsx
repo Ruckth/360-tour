@@ -50,6 +50,7 @@ import { sanitizeStockReturnTo } from "./stock-return";
 import { PHONE_LIST } from "./phone-list";
 import { formatPackQuantity, formatUnitCost, formatUnits, packBreakdown, packDraft } from "./purchase-pack";
 import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
+import { TabTitle } from "@/lib/react/use-tab-title";
 
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
@@ -288,6 +289,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-mono text-xl font-semibold text-foreground">{order.reference}</h2>
+            <TabTitle record={order.reference} />
             <StatusBadge {...ORDER_STATUS_META[order.status]} />
             {order.issuedRevision > 0 ? (
               <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">

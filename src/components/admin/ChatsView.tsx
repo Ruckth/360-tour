@@ -78,6 +78,7 @@ import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
 import Link from "@/platform/link";
 import { opensInPlace } from "@/platform/opens-in-place";
+import { firstName, useTabTitle } from "@/lib/react/use-tab-title";
 
 const PRESENCE_CLOCK_MS = 10_000;
 
@@ -370,6 +371,8 @@ export function ChatsView() {
     reply.pending,
   ]);
 
+  // Only a name the guest gave: a label made of their email, handle or channel says nothing (465).
+  useTabTitle(selectedSession && visitorLabel(selectedSession) === selectedSession.visitorName?.trim() ? firstName(selectedSession.visitorName) : null);
   const isLine = selectedSession?.channel === "line";
   const lineQuota = useLinePushQuota(isLine, selectedSession?._id);
   const aiAssist = useAiTurnAssist({ session: selectedSession, messages: transcriptMessages, composer: reply,

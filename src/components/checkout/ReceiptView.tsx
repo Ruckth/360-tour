@@ -5,7 +5,7 @@ import { Check, Plus, Printer, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatMoney } from "@/shared/format";
-import { canOpenResortDesk } from "@/components/admin/admin-access";
+import { canOpenCustomers, canOpenResortDesk, linkAllowed, type StaffAccessView } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -44,6 +44,12 @@ import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { takeJustPaid } from "./just-paid";
 import { useCommerceAccess } from "./pay-desk-backend";
 import { StockCheckNotice } from "./PayStockBox";
+import { TabTitle } from "@/lib/react/use-tab-title";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
+import { customerPath } from "@/components/admin/customers/customer-ui";
+import { staffCalendarHref } from "@/lib/staff-links";
+import Link from "@/platform/link";
+import { type AppHref } from "@/platform/href";
 
 // Only managers and the owner, with staff pay on, ever need it.
 const ReceiptCommission = lazy(() => import("./ReceiptCommission").then((module) => ({ default: module.ReceiptCommission })));
@@ -91,6 +97,20 @@ function printCss(paper: Paper, lengthMm: number) {
 /** The stays this bill is for. */
 const billStays = (view: Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>) =>
   (view.sources?.length ? view.sources : view.source ? [view.source] : []).flatMap((ref) => ref.kind === "booking" ? [ref.id as Id<"bookings">] : []);
+
+/** The records this bill leads to (466), as far as this person may open them. */
+function billLinks(view: OrderView, access: StaffAccessView) {
+  const active = view.links.filter((link) => link.status === "active");
+  const stays = [...billStays(view), ...view.lines.flatMap((line) => line.bookingId ?? []), ...active.flatMap((link) => (link.kind === "booking" ? [link.target.id] : []))];
+  const massages = [...view.lines.flatMap((line) => line.appointmentId ?? []), ...active.flatMap((link) => (link.kind === "appointment" ? [link.target.id] : []))];
+  const named = (label: string, ids: string[], href: (id: string) => AppHref) =>
+    [...new Set(ids)].map((id, index, all) => ({ label: all.length > 1 ? `${label} ${index + 1}` : label, href: href(id) }));
+  const guest = view.customer && view.customer.name !== "Deleted customer" && canOpenCustomers(access) ? [{ label: "Guest", href: customerPath(view.customer._id) }] : [];
+  return [
+    ...guest,
+    ...[...named("Stay", stays, bookingPath), ...named("Massage", massages, (id) => staffCalendarHref({ appointmentId: id }))].filter((link) => linkAllowed(link.href, access)),
+  ];
+}
 
 /** Cash handed over, from the tenders that record what was received (the ones that give change). */
 export const cashReceived = (tenders: readonly { amount: number; received?: number }[]) =>
@@ -336,6 +356,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
 
   const stays = canOpenResortDesk(access, "bookings") ? billStays(view) : [];
   const receiptNumber = formatReceiptNumber(order.receiptNumber ?? 0);
+  const leadsTo = billLinks(view, access);
   const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : []), ...(view.creditPayments?.length ? ["credit"] : [])])].join(" + ");
 
   return (
@@ -358,6 +379,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       {/* What this receipt is, and the toolbar, before anything else. */}
       <header className="flex flex-wrap items-end justify-between gap-3 lg:col-span-2 print:hidden">
         <div className="min-w-0">
+          <TabTitle record={order.receiptNumber === undefined ? null : receiptNumber} />
           <h2 ref={headingRef} tabIndex={-1} aria-describedby={`${ids}-total ${ids}-change`} className="flex flex-wrap items-center gap-2 rounded font-serif text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Receipt {receiptNumber}
             {paid && view.fullyRefunded ? (
@@ -370,6 +392,11 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             {order.title} · <span className="font-medium text-foreground font-sans tabular-nums">{formatMoney(totals.total)}</span> · {isVoid ? "Void" : `Paid${paidWith ? ` by ${paidWith}` : ""}`}
             {!isVoid && view.paymentRecord.tendersAmended ? " · corrected" : ""}
           </p>
+          {leadsTo.length ? (
+            <nav aria-label="On this bill" className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+              {leadsTo.map((link) => <Link key={link.href} href={link.href} preload={false} className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground">{link.label}</Link>)}
+            </nav>
+          ) : null}
           {/* On a phone the receipt preview starts folded, so the change to hand back shows here too. */}
           {change && !isVoid ? (
             <p id={`${ids}-change`} data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">

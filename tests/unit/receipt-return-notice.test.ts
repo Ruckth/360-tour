@@ -20,7 +20,7 @@ import commerceEn from "../../messages/commerce/en.json";
  */
 const completions = vi.hoisted(() => new Map<string, (message: string) => void>());
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
-vi.mock("@/platform/navigation", () => ({ useSearchParams: () => ({ get: () => null }) }));
+vi.mock("@/platform/navigation", async () => ({ ...(await import("../browser/navigation-mock")), useSearchParams: () => ({ get: () => null }) }));
 vi.mock("@/components/checkout/ReturnItemsEntry", async (original) => ({
   ...await original<typeof import("@/components/checkout/ReturnItemsEntry")>(),
   // The open return's sheet, as the receipt wires it: keep the callback the receipt gave it.

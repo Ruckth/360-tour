@@ -38,6 +38,7 @@ import { PublishChecklist } from "./PublishChecklist";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { StatusBadge } from "./StatusBadge";
 import { Field, PROPERTY_STATUS, SaveBar, Section, useSaver, type PropertyStatus } from "./property-form";
+import { TabTitle } from "@/lib/react/use-tab-title";
 
 type Property = Doc<"properties">;
 
@@ -312,7 +313,7 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
     <section className="grid gap-2 border border-border bg-card px-4 py-3">
       <PaneHeader
         level="page"
-        title={property.name}
+        title={<>{property.name}<TabTitle record={property.name} /></>}
         badge={<StatusBadge {...PROPERTY_STATUS[property.status]} />}
         description={
           <>

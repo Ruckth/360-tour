@@ -44,6 +44,7 @@ import { formatPackQuantity, packDraft } from "./purchase-pack";
 import { orderLinesFromRequest } from "./purchase-request-lines";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { ApproveRequestSheet, BranchStockAccessSheet, nearby, OrderEditorSheet, RequestEditorSheet } from "./lazy-sheets";
+import { TabTitle } from "@/lib/react/use-tab-title";
 
 export function PurchaseRequestDetailView({ requestId }: { requestId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -222,6 +223,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-mono text-xl font-semibold text-foreground">{request.reference}</h2>
+            <TabTitle record={request.reference} />
             <StatusBadge {...(fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[request.status])} />
           </div>
           <p className="text-xs text-muted-foreground">
