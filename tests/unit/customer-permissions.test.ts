@@ -254,7 +254,7 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
   expect([...new Set(closed)].sort()).toEqual([...new Set([
     ...Object.values(OPENS).flat().filter(name => names.has(name) && !name.startsWith('visits/')), 'marketing/invites:forCustomer', 'pos/customers:setCustomerArchived', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     'pos/customers:customerQuickView', 'pos/customers:payerPreview', 'pos/commands/addItem:addItem', 'pos/commands/createOrder:createOrder', 'pos/commands/linkCustomer:linkCustomer', 'pos/commands/linkTripStay:linkTripStay',
-    'pos/commands/openStayCheckout:openStayCheckout', 'services/commands/createAppointment:createAppointment',
+    'pos/commands/openStayCheckout:openStayCheckout', 'services/commands/createAppointment:createAppointment', 'bookings/commands/createBooking:createBooking',
   ])].sort());
 });
 
