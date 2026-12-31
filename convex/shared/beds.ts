@@ -44,6 +44,10 @@ export function bedSteps(ranges: readonly Range[]): BedStep[] {
 	return steps;
 }
 
+/** The most beds in use at any moment between these two. */
+export const bedsWithin = (inUse: readonly BedStep[], from: number, to: number) =>
+	inUse.reduce((most, step) => step.from < to && step.to > from ? Math.max(most, step.count) : most, 0);
+
 /**
  * Whether `wanted` (one range per massage that uses a bed) needs more beds than there are, next to those
  * `inUse` by everybody else. `held` is what the same bookings use already, when they are moved or changed:

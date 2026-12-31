@@ -10,8 +10,9 @@ import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
 import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
-import { bedProblem, bedProblemFor, bedsFor } from './private/beds';
+import { bedProblem, bedProblemFor, bedsFor, bedTimes } from './private/beds';
 import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, wasUndone, withTurnaround } from '../shared/appointmentWindow';
+import { bedSteps } from '../shared/beds';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
 import { resortLocalParts } from '../shared/time';
@@ -231,9 +232,11 @@ export const listSchedule = adminQuery({
 			}
 			inRange.sort((a, b) => a.start - b.start);
 		};
-		const [activeRows, services] = await Promise.all([
+		const [activeRows, services, bedRule] = await Promise.all([
 			ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(MAX_ACTIVE_CALENDAR_STAFF + 1),
 			args.appointmentsOnly || args.lists === false ? [] : ctx.db.query('services').take(201),
+			// Beds are everybody's: a part of the staff would give a wrong number.
+			args.appointmentsOnly || selected ? null : bedsFor(ctx, {}),
 			readAppointments(),
 		]);
 		if (activeRows.length > MAX_ACTIVE_CALENDAR_STAFF) refuse('refused', 'Too many staff to show safely. Contact support.');
@@ -251,7 +254,7 @@ export const listSchedule = adminQuery({
 		const appointments: Array<Doc<'appointments'> & { contactHidden?: true }> = await Promise.all(inRange.filter((appointment) => staffSet.has(appointment.staffId))
 			.map(async appointment => await reach.guestContact(appointment) ? appointment : withoutGuestContact(appointment)));
 		if (args.appointmentsOnly) {
-			return { staff: [], services: [], appointments, blocks: [], shifts: [] };
+			return { staff: [], services: [], appointments, blocks: [] as ScheduleBlock[], shifts: [], beds: undefined };
 		}
 		if (services.length > 200) refuse('refused', 'Too many services to show safely. Contact support.');
 		const blocks: ScheduleBlock[] = [];
@@ -263,10 +266,10 @@ export const listSchedule = adminQuery({
 			for await (const row of overlappingTimeOff(ctx, staffId, args.from, args.to)) rows.push(row);
 			return rows;
 		};
-		const plans = await inGroups(staff.map(person => async () => {
+		const [plans, bedRanges] = await Promise.all([inGroups(staff.map(person => async () => {
 			const [days, timeOff] = await Promise.all([scheduleDays(ctx, person, args.from, args.to), timeOffOf(person._id)]);
 			return { staffId: person._id, days, timeOff };
-		}), STAFF_AT_ONCE);
+		}), STAFF_AT_ONCE), bedRule ? bedTimes(ctx, inRange, args.to) : []]);
 		for (const { staffId, days, timeOff } of plans) {
 			for (const { date, plan, override } of days) {
 				for (const [start, end] of planWorking(date, plan)) {
@@ -283,7 +286,7 @@ export const listSchedule = adminQuery({
 				blocks.push({ staffId, start: Math.max(row.start, args.from), end: Math.min(row.end, args.to), label: row.label, kind: 'time_off', timeOff: row });
 			}
 		}
-		return { staff: args.lists === false ? archived : staff, services, appointments, blocks, shifts };
+		return { staff: args.lists === false ? archived : staff, services, appointments, blocks, shifts, beds: bedRule ? { have: bedRule.have, inUse: bedSteps(bedRanges) } : undefined };
 	}
 });
 

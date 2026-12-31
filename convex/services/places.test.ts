@@ -32,6 +32,28 @@ async function fullSpa(rules: Partial<BookingRules>) {
 }
 const SHORT = '3 beds needed, you have 2 (14:00 to 14:45).';
 
+describe('the beds beside the hours', () => {
+	const day = async (spa: Awaited<ReturnType<typeof emptySpa>>, more: { staffIds?: Id<'staff'>[]; appointmentsOnly?: boolean } = {}) => {
+		const { beds } = await spa.admin.query(api.services.admin.listSchedule, { from: at('00:00'), to: at('00:00') + 86_400_000, ...more });
+		return beds && { have: beds.have, inUse: beds.inUse.map(step => `${clock(step.from)}-${clock(step.to)} ${step.count}`) };
+	};
+	it('are counted for everybody by the one rule, and only once their number is set', async () => {
+		const spa = await emptySpa();
+		const [dao, mali] = [await spa.therapist('Dao'), await spa.therapist('Mali')];
+		const serviceId = await spa.service('Thai massage', [dao, mali]), chairId = await spa.service('Foot massage', [dao, mali], { usesBed: false });
+		await appointment(spa.t, { staffId: dao, serviceId, start: at('12:00'), end: at('13:00'), blockedUntil: at('13:15') });
+		await appointment(spa.t, { staffId: mali, serviceId, start: at('12:30'), end: at('13:30'), blockedUntil: at('13:45') });
+		await appointment(spa.t, { staffId: dao, serviceId: chairId, start: at('13:15'), blockedUntil: at('14:15') });
+		await appointment(spa.t, { staffId: mali, serviceId, start: at('15:00'), blockedUntil: at('16:00'), status: 'cancelled' });
+		expect(await day(spa)).toBeUndefined();
+		await spa.setRules({ beds: 1 });
+		expect(await day(spa)).toEqual({ have: 1, inUse: ['12:00-12:30 1', '12:30-13:15 2', '13:15-13:45 1'] });
+		// A part of the people would give a wrong number.
+		expect(await day(spa, { staffIds: [dao] })).toBeUndefined();
+		expect(await day(spa, { appointmentsOnly: true })).toBeUndefined();
+	});
+});
+
 describe('when beds are full', () => {
 	it('warn, and no number: everybody is offered the time and can book it', async () => {
 		for (const rules of [{ beds: 0, whenBedsFull: 'never' as const }, { whenBedsFull: 'warn' as const }]) {

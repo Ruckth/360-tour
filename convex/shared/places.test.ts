@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bedless, dice, fits, plainFirst, randomDay, teams, type PlainDay, type PlainGuest } from '../testing/spaDay.test-support';
-import { bedSteps, bedsClosed, bedsShort, bedsShortText } from './beds';
+import { bedSteps, bedsClosed, bedsShort, bedsShortText, bedsWithin } from './beds';
 import { FIRST_PLACES, firstPlace, freeStretches, openRanges, START_STEP_MS, teamAt, uselessMs, type Therapist } from './places';
 import { mergeRanges, type Range } from './schedule';
 
@@ -28,6 +28,11 @@ function randomGuests(roll: ReturnType<typeof dice>, day: PlainDay, count: numbe
 }
 
 describe('beds', () => {
+	it('says the most in use within an hour, for the numbers beside the hours', () => {
+		const steps = bedSteps([[at('10:00'), at('11:15')], [at('10:45'), at('12:00')], [at('10:50'), at('11:00')]]);
+		const hour = (from: string, to: string) => bedsWithin(steps, at(from), at(to));
+		expect([hour('09:00', '10:00'), hour('10:00', '10:45'), hour('10:00', '11:00'), hour('11:00', '12:00'), hour('12:00', '13:00')]).toEqual([0, 1, 3, 2, 0]);
+	});
 	it('counts one bed per massage from its start until its turnaround is over', () => {
 		expect(bedSteps([[at('13:00'), at('14:00')], [at('13:30'), at('14:30')], [at('14:30'), at('15:00')]])).toEqual([
 			{ from: at('13:00'), to: at('13:30'), count: 1 }, { from: at('13:30'), to: at('14:00'), count: 2 }, { from: at('14:00'), to: at('15:00'), count: 1 },
