@@ -892,7 +892,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
     return () => clearTimeout(id);
   }, [text]);
   const active = query.length >= 2 && text.trim() === query;
-  const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
+  const results = useQuery(api.bookings.admin.findStays, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
   const shown = results?.stays;
   const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {

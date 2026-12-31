@@ -64,7 +64,7 @@ export const today = customerQuery({
     const now = Date.now();
     const date = resortTodayIso(now);
     const [stays, appointments] = await Promise.all([
-      arrivingStays(ctx, lateArrivalDay(), date).then(rows => withoutErasing(ctx, rows, stay => stay.customerId)),
+      arrivingStays(ctx, lateArrivalDay(now), date).then(rows => withoutErasing(ctx, rows, stay => stay.customerId)),
       todaysAppointments(ctx).filter(q => q.and(q.neq(q.field('status'), 'completed'), q.gt(q.field('end'), now))).take(TODAY_LINKS)
         .then(rows => withoutErasing(ctx, rows, appointment => appointment.attendeeId)),
     ]);

@@ -342,7 +342,7 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
     await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
     const bookingId = new URL(page.url()).searchParams.get("bookingId");
-    const stored = (await (await getOwner()).query(api.bookings.admin.searchBookings, { query: email })).stays
+    const stored = (await (await getOwner()).query(api.bookings.admin.findStays, { query: email })).stays
       .filter((row) => row.guestEmail === email);
     assert.equal(stored.length, 1);
     assert.equal(stored[0]._id, bookingId);
@@ -357,7 +357,7 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     assert.equal(`฿${(stored[0].total / 100).toLocaleString("en-US")}`, shownTotal);
   } finally {
     const owner = await getOwner();
-    const owned = (await owner.query(api.bookings.admin.searchBookings, { query: email })).stays
+    const owned = (await owner.query(api.bookings.admin.findStays, { query: email })).stays
       .filter((row) => row.guestEmail === email);
     for (const booking of owned) {
       await owner.mutation(api.bookings.commands.deleteBooking.deleteBooking, {

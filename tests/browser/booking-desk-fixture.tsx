@@ -372,7 +372,7 @@ registerFixtureFunctions({
       const s = find(bookingId);
       return s ? financials(s) : null;
     },
-    "bookings/admin:searchBookings": ({ query }: { query: string }) => {
+    "bookings/admin:findStays": ({ query }: { query: string }) => {
       desk.stayReads += 1;
       const text = query.trim().toLowerCase();
       const stays = desk.stays.filter((s) =>

@@ -176,7 +176,7 @@ function CustomerResults({ text, onOpen }: ResultProps) {
 }
 
 function StayResults({ text, onOpen }: ResultProps) {
-  const result = useQuery(api.bookings.admin.searchBookings, useForReach({ query: text }));
+  const result = useQuery(api.bookings.admin.findStays, useForReach({ query: text }));
   if (result === undefined) return <SearchLoading label="stays" />;
   const stayRows = result.stays.slice(0, SHOWN);
   return stayRows.length ? (

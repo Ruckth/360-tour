@@ -94,7 +94,7 @@ describe('search keeps what it found before', () => {
       ['OLD123', '2026-old', 'conf-2026-old123', 'onald', 'ดีมาก', 'ใจดี', '@example.org', 'maya@', 'EXAMPLE', 'nok2', '2538',
         '821', '4821', '1234', '234 48', '234-4821\u202c', '66812344821'],
       query => t.run(ctx => oldBookingSearch(ctx, query)),
-      async query => (await admin.query(api.bookings.admin.searchBookings, { query })).stays.map(row => row._id),
+      async query => (await admin.query(api.bookings.admin.findStays, { query })).stays.map(row => row._id),
     );
   });
 

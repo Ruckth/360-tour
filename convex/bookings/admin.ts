@@ -12,7 +12,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminQuery, alsoNeeds, canAccessResortDesk } from '../auth/model';
+import { adminQuery, alsoNeeds, canAccessResortDesk, type StaffAccess } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
@@ -354,57 +354,66 @@ function phonePrefixes(digits: string) {
  * are stays beyond them. Someone with their own list finds a guest by phone or email only where they may
  * see them.
  */
+async function staysFound(ctx: QueryCtx & { operationsAccess: StaffAccess }, query: string) {
+	const nothing = { stays: [] as AdminBooking[], more: false, older: false };
+	if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
+	const raw = query.trim();
+	const text = raw.toLowerCase();
+	if (text.length < 2 || text.length > 100) return nothing;
+	// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
+	const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
+	const digits = typed.replace(/\D/g, '');
+	const phone = looksLikePhone(typed) && digits.length >= 3;
+	const read = SEARCH_SHOWN + 1;
+	const bookings = () => ctx.db.query('bookings');
+	const startsWith = (value: string) => [value, `${value}\uffff`] as const;
+	const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
+	// A word alone is searched as a whole code only: its start would bring up every code.
+	const code = text.includes('@') ? null : raw.toUpperCase();
+	const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
+		Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
+		phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
+		phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
+		phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
+		!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
+		bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
+		bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
+	]);
+	const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
+	const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
+		(b) =>
+			b.guestName.toLowerCase().includes(text) ||
+			(b.guestEmail ?? '').toLowerCase().includes(text) ||
+			(b.confirmationCode ?? '').toLowerCase().includes(text) ||
+			(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
+	);
+	const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
+	const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
+	// Exact matches first, then name and part matches; newest first within each.
+	const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
+	for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
+	for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
+	const named = new Set([...byCode, ...byName].map(b => b._id));
+	const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
+	for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
+		if (results.length === read) break;
+		const contact = await reach.guestContact(b);
+		if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
+	}
+	return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
+}
+
+export const findStays = adminQuery({
+	right: 'bookings',
+	args: { query: v.string(), ...seenOnArg },
+	handler: async (ctx, { query }) => await staysFound(ctx, query)
+});
+
+/** The same for a page opened before `findStays`, which draws the list itself. Remove it in the next release. */
 export const searchBookings = adminQuery({
 	right: 'bookings',
 	args: { query: v.string(), ...seenOnArg },
-	handler: async (ctx, args) => {
-		const nothing = { stays: [] as AdminBooking[], more: false, older: false };
-		if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
-		const raw = args.query.trim();
-		const text = raw.toLowerCase();
-		if (text.length < 2 || text.length > 100) return nothing;
-		// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
-		const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
-		const digits = typed.replace(/\D/g, '');
-		const phone = looksLikePhone(typed) && digits.length >= 3;
-		const read = SEARCH_SHOWN + 1;
-		const bookings = () => ctx.db.query('bookings');
-		const startsWith = (value: string) => [value, `${value}\uffff`] as const;
-		const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
-		// A word alone is searched as a whole code only: its start would bring up every code.
-		const code = text.includes('@') ? null : raw.toUpperCase();
-		const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
-			Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
-			phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
-			phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
-			phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
-			!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
-			bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
-			bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
-		]);
-		const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
-		const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
-			(b) =>
-				b.guestName.toLowerCase().includes(text) ||
-				(b.guestEmail ?? '').toLowerCase().includes(text) ||
-				(b.confirmationCode ?? '').toLowerCase().includes(text) ||
-				(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
-		);
-		const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
-		const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
-		// Exact matches first, then name and part matches; newest first within each.
-		const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
-		for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
-		const named = new Set([...byCode, ...byName].map(b => b._id));
-		const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
-		for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
-			if (results.length === read) break;
-			const contact = await reach.guestContact(b);
-			if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
-		}
-		return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
-	}
+	handler: async (ctx, { query }) => (await staysFound(ctx, query)).stays
 });
 
 /** Search a bounded date-indexed range for stays that can receive a Spa appointment. */

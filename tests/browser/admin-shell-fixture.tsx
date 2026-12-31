@@ -194,7 +194,7 @@ if (scenario === "marketing-search") {
   // Sidebar search for "new": the New Year coupon, its link and campaign; no stays, chats or treatments match.
   registerFixtureFunctions({
     queries: {
-      "bookings/admin:searchBookings": () => ({ stays: [], more: false, older: false }),
+      "bookings/admin:findStays": () => ({ stays: [], more: false, older: false }),
       "messaging/adminChat:listSessions": () => ({ sessions: [], continueCursor: "", isDone: true }),
       "services/admin:searchAppointments": () => ({ results: [] }),
       "marketing/touchpoints:search": () => ({
