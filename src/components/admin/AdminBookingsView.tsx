@@ -108,6 +108,9 @@ import {
   isoDate,
   type HotelEventData,
 } from "@/lib/admin/booking-calendar-events";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/opens-in-place";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
@@ -930,15 +933,16 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
                 <ul>
                   {rows.map((booking) => (
                     <li key={booking._id}>
-                      <button
-                        type="button"
+                      <Link
+                        href={bookingPath(booking._id)}
+                        preload={false}
                         className="grid w-full gap-0.5 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                        onClick={() => {
+                        onClick={opensInPlace(() => {
                           goTo(new Date(`${booking.checkIn}T12:00:00`));
                           onPick(booking);
                           setText("");
                           setSearchOpen(false);
-                        }}
+                        })}
                       >
                         <span className="flex items-center justify-between gap-2 font-medium">
                           <span className="min-w-0 truncate">{booking.guestName}</span>
@@ -950,7 +954,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
                         <span className="text-xs text-muted-foreground">
                           {[booking.confirmationCode, booking.guestPhone].filter(Boolean).join(" · ")}
                         </span>
-                      </button>
+                      </Link>
                     </li>
                   ))}
                 </ul>

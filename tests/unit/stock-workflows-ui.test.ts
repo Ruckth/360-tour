@@ -112,10 +112,11 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   useSearchParams: () => mockNav.searchParams,
   usePageSearchParams: () => mockNav.searchParams,
+  usePagePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   // One history entry: the page writes its own URL with replace.
   useSettledEntry: () => 0,
   // Staff are on Stock balances, so its URL writes go ahead.
-  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: "/admin/stock/balances", search: "" }) }),
+  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: `/admin/stock/${mockNav.segment ?? "balances"}`, search: `?${mockNav.searchParams}` }) }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({
@@ -442,17 +443,17 @@ describe("Stock UI components and workflow regressions", () => {
     const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label);
     await render();
     const productRow = () => document.querySelector('button[aria-label="Actions for Massage Oil"]')?.closest("tr");
-    expect(productRow()?.querySelectorAll("button, summary")).toHaveLength(2);
+    expect(productRow()?.querySelectorAll("button, summary, a")).toHaveLength(2);
     product.status = "archived";
     await render();
-    expect(productRow()?.querySelectorAll("button, summary")).toHaveLength(2);
+    expect(productRow()?.querySelectorAll("button, summary, a")).toHaveLength(2);
     expect(button("Restore")).toBeDefined();
     product.status = "active";
     await render();
     expect(document.querySelector('button[aria-label="Actions for Massage Oil"]')).not.toBeNull();
     expect(button("Archive")).toBeUndefined();
     expect(button("History")).toBeUndefined();
-    await act(async () => button("Massage Oil")?.click());
+    await act(async () => [...document.querySelectorAll("a")].find(link => link.textContent === "Massage Oil")!.click());
     expect(document.querySelector('[aria-label="Status for 250 ml · OIL-250, row 1"]')).not.toBeNull();
     expect(document.querySelectorAll('button[aria-expanded="false"]')).not.toHaveLength(0);
     expect(document.body.textContent).toContain("Archive old variants to keep their history.");
@@ -928,6 +929,7 @@ describe("Stock UI components and workflow regressions", () => {
   });
 
   it("resets a linked activity item in one action and removes the old filter on reload", async () => {
+    mockNav.segment = "activity";
     mockNav.searchParams = new URLSearchParams("variantId=var_blue&returnTo=%2Fadmin%2Fstock%2Fbalances");
     mockConvex.query.mockImplementation(name => name === "commerce/stock:access" ? { read: true } : undefined);
     await act(async () => root.render(wrap(createElement(StockActivityView))));
@@ -935,7 +937,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(reset.disabled).toBe(false);
     await act(async () => reset.click());
     expect(reset.isConnected).toBe(false);
-    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/activity?returnTo=%2Fadmin%2Fstock%2Fbalances");
+    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/activity?returnTo=%2Fadmin%2Fstock%2Fbalances", expect.objectContaining({ onlyWhileOn: "/admin/stock/activity" }));
   });
 
   describe("receiving a transfer", () => {

@@ -37,6 +37,7 @@ import { useAddress, useRecordInAddress } from "@/platform/address-state";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
+import { opensInPlace } from "@/platform/opens-in-place";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -397,9 +398,9 @@ export function StockProductsView() {
                         <span className="min-w-0 wrap-anywhere">{product.name}</span>
                       </label>
                     ) : access.canManageProducts && product.status !== "archived" ? (
-                      <Button type="button" variant="link" className={cn("h-auto min-h-11 min-w-11 justify-start whitespace-normal px-0 text-left leading-tight", list.wholeRow)} {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
+                      <ButtonLink href={record.href(product._id)} preload={false} variant="link" className={cn("h-auto min-h-11 min-w-11 justify-start whitespace-normal px-0 text-left leading-tight", list.wholeRow)} {...nearby(ProductEditorSheet)} onClick={event => opensInPlace(link => openEditor(product._id, link))(event)}>
                         {product.name}
-                      </Button>
+                      </ButtonLink>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
                   </td>
                   <td className={cn("text-muted-foreground max-sm:text-xs", selecting && "max-sm:indent-8")}>{productFacts(product)}</td>

@@ -6,6 +6,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatWhen, useCardFormat } from "@/lib/ask-ai/card-format";
 import { cn } from "@/lib/utils";
 import type { ChatThreadSummary } from "./use-ask-ai-chat";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/opens-in-place";
+import type { Href } from "@/platform/href";
 
 type ChatThreadsProps = {
   threads: readonly ChatThreadSummary[] | undefined;
@@ -16,11 +19,13 @@ type ChatThreadsProps = {
   loadingMore: boolean;
   onLoadMore: () => void;
   onOpen: (id: string) => void;
+  /** The address of a past chat, for a new tab. */
+  threadHref: (id: string) => Href;
   onNew: () => void;
 };
 
 /** The header's chat controls: the Chats list (this person's own chats, a page at a time) and New chat. */
-export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore, onLoadMore, onOpen, onNew }: ChatThreadsProps) {
+export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore, onLoadMore, onOpen, onNew, threadHref }: ChatThreadsProps) {
   const format = useCardFormat();
   const { t } = format;
   const [open, setOpen] = useState(false);
@@ -49,10 +54,11 @@ export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore,
             <ul className="grid max-h-[60dvh] gap-1 overflow-y-auto">
               {threads.map((thread) => (
                 <li key={thread.id}>
-                  <button
-                    type="button"
+                  <Link
+                    href={threadHref(thread.id)}
+                    preload={false}
                     aria-current={thread.id === currentId ? "true" : undefined}
-                    onClick={() => { onOpen(thread.id); setOpen(false); }}
+                    onClick={opensInPlace(() => { onOpen(thread.id); setOpen(false); })}
                     className={cn(
                       "grid min-h-10 w-full gap-0.5 rounded-lg px-3 py-2 text-start transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       thread.id === currentId && "bg-muted",
@@ -62,7 +68,7 @@ export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore,
                     <span className="text-xs text-muted-foreground">
                       {thread.pendingSince !== null ? t("chat.replying") : formatWhen(thread.updatedAt, format, now)}
                     </span>
-                  </button>
+                  </Link>
                 </li>
               ))}
             </ul>

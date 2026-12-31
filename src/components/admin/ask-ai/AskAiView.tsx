@@ -276,6 +276,7 @@ function AskAiPage() {
             loadingMore={threadList.loadingMore}
             onLoadMore={threadList.loadMore}
             onOpen={openThread}
+            threadHref={record.href}
             onNew={() => openThread(null)}
           />
         ) : chatStatus === false ? (

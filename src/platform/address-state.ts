@@ -37,7 +37,8 @@ export function useAddress() {
   }, [router, pathname, href]);
   return {
     params,
-    href,
+    /** For a link drawn on the page: the shown address with the patch. Safe while rendering, unlike `href`. */
+    linkTo: (patch: AddressPatch) => withSearch(pathname as AppHref, patched(params.toString(), patch)),
     write,
     /** Opens a record: one more entry, or the same one when a record is open already. */
     open(name: string, id: string, also: AddressPatch = {}) {
@@ -70,7 +71,7 @@ export function useRecordInAddress(name: string) {
   return {
     id: state.id,
     byLink: state.byLink,
-    href: (id: string) => address.href({ [name]: id }),
+    href: (id: string) => address.linkTo({ [name]: id }),
     open(id: string, also?: AddressPatch) {
       setState((now) => ({ ...now, id, byLink: false }));
       address.open(name, id, also);

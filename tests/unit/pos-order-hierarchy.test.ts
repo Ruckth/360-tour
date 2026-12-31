@@ -175,7 +175,8 @@ it("lists unpaid orders without a Discard button and offers Restore… beside ea
   const action = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label} ${title}"]`);
   // Discard lives in the open order's ⋯ now.
   expect(action("Discard")).toBeNull();
-  expect(selected().closest("li")!.querySelectorAll("button")).toHaveLength(1);
+  // One target in the row: the link that opens the order.
+  expect(selected().closest("li")!.querySelectorAll("button, a")).toHaveLength(1);
 
   await run(actions.discardOrder({ orderId: saved, expectedRevision: 2, idempotencyKey: "hierarchy-discard" }));
   await press([...document.querySelectorAll("button")].find(b => b.textContent === "Discarded"));

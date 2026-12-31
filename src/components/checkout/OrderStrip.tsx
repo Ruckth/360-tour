@@ -34,6 +34,8 @@ import { useCustomerLens } from "@/components/admin/customers/use-customer-lens"
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
+import { opensInPlace } from "@/platform/opens-in-place";
+import { orderPath } from "./checkout-source";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -744,7 +746,8 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
           // Discard is in the open order's ⋯.
           <Row
             key={row._id}
-            onClick={() => onOpen(row._id)}
+            href={orderPath(row._id)}
+            onClick={opensInPlace(() => onOpen(row._id))}
             current={row._id === currentId}
             title={<span className="block truncate font-semibold">
               {row.title}
