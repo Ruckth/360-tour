@@ -1,4 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
 import { worksAtResort } from '../../auth/model';
 import { reachReader, readPreferences, requireReach, requireVisitReach } from '../../pos/model';
 import { refuse } from '../../shared/refuse';
@@ -18,7 +19,7 @@ const contactOf = ({ guestPhone, guestEmail, guestLocale }: Contact): Contact =>
  * added to (`group`): one message tells all of them. Only what this person may read is copied: what is on a booking
  * of their own they can open later. A language chosen now stays.
  */
-export async function withContacts<T extends Person>(ctx: StaffCtx, people: readonly T[], { canAttachStay, group = [] }: { canAttachStay: boolean; group?: readonly Doc<'appointments'>[] }): Promise<T[]> {
+export async function withContacts<T extends Person>(ctx: QueryCtx & Pick<StaffCtx, 'operationsAccess'>, people: readonly T[], { canAttachStay, group = [] }: { canAttachStay: boolean; group?: readonly Doc<'appointments'>[] }): Promise<T[]> {
 	const staff = ctx.operationsAccess, reach = reachReader(ctx, staff);
 	for (const one of group) await requireVisitReach(ctx, staff, one);
 	const own = await Promise.all(people.map(async person => {

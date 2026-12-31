@@ -10,6 +10,7 @@ import { looksLikePhone } from "convex/shared/phone";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
 import { resortTodayIso } from "convex/shared/time";
+import { formatDate } from "@/shared/format/dates";
 import { guestName, massageAsk } from "./calendar";
 import type { Place, Wanted } from "./places";
 
@@ -171,6 +172,13 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
 }
 
 /** What was typed to find somebody is the start of who they are. */
+/** "3 sessions left", else the last massage: what helps to choose, in a few words. */
+export function aboutGuest({ last, sessions }: FoundGuests["before"][number] | FoundGuests["stays"][number]) {
+  const left = sessions.reduce((sum, one) => sum + one.left, 0);
+  if (left) return `${left} ${left === 1 ? "session" : "sessions"} left`;
+  return last ? `${last.service}, ${last.therapist}, ${formatDate(last.start, { style: "short" })}` : "";
+}
+
 export const asNew = (text: string): Extract<HandGuest, { kind: "new" }> => ({ kind: "new", name: "", phone: "", email: "", ...(text.includes("@") ? { email: text } : looksLikePhone(text) ? { phone: text } : { name: text }) });
 
 /** What the form with every field takes over from the bar. Plain values: the form opens elsewhere too, and loads none of this file. */

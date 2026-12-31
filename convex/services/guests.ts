@@ -4,9 +4,11 @@ import type { QueryCtx } from '../_generated/server';
 import { adminQuery, canAccessResortDesk, requireListed, worksAtResort } from '../auth/model';
 import { readStayAppointments, staysCovering } from '../bookings/model';
 import { PRIMARY_BRANCH, readBranchByKey } from '../branches/model';
-import { customerProfiles, findToChoose, reachReader, usableGrants } from '../pos/model';
+import { withContacts } from './private/deskGuests';
+import { customerProfiles, erasingProfiles, findToChoose, reachReader, staysWithoutErasing, usableGrants } from '../pos/model';
 import { serviceMinutes } from '../shared/appointmentWindow';
 import { seenOnArg } from '../shared/customerToday';
+import { messageLanguage } from '../shared/guestProfileOptions';
 import { maskContact } from '../shared/phone';
 import { blocksTime } from '../shared/schedule';
 import { assertValidIsoDate } from '../shared/validation';
@@ -100,5 +102,31 @@ export const guestsToBook = adminQuery({
 			before: await Promise.all(before.customers.filter(one => !here.has(one._id)).map(async one => ({ ...await about(await profilesOf(ctx, one._id)), name: one.name, contact: maskContact(one.phone, one.email) }))),
 			more: staying.limited || before.more,
 		};
+	},
+});
+
+/**
+ * The phone, email and language of one guest who was picked, for a form that shows them: exactly what a booking
+ * made for them would copy (`withContacts`), so nobody is told what they could not read on their own booking.
+ * `bookingId`: a guest of that stay, under the name on it. Its profile comes back too, to link the booking to.
+ */
+export const guestContact = adminQuery({
+	args: { name: v.string(), customerId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')), ...seenOnArg },
+	returns: v.object({ phone: v.string(), email: v.string(), language: v.optional(messageLanguage), customerId: v.optional(v.id('customers')) }),
+	handler: async (ctx, { name, customerId, bookingId }) => {
+		const staff = ctx.operationsAccess;
+		requireListed(staff, 'book');
+		// Nothing, not an error: the form is already open when this is asked.
+		if (!await worksAtResort(ctx, staff) || (await erasingProfiles(ctx, [customerId])).size) return { phone: '', email: '' };
+		const canAttachStay = bookingId !== undefined && await canAccessResortDesk(ctx, 'bookings');
+		// A stay's own profile, when this person may open it and it can still take a visit.
+		const stay = !customerId && canAttachStay ? await ctx.db.get(bookingId) : null;
+		// A stay is offered by name, so it goes by the rule for suggestions: nothing of someone being erased.
+		if (stay && !(await staysWithoutErasing(ctx, [stay])).length) return { phone: '', email: '' };
+		const own = stay?.customerId && stay.guestName.trim() === name.trim() && await reachReader(ctx, staff).customer(stay.customerId) ? (await profilesOf(ctx, stay.customerId))[0] : undefined;
+		const linked = own && own.archivedAt === undefined && own.erasingAt === undefined ? own._id : undefined;
+		const asked = { guestName: name, guestPhone: '', guestEmail: '', guestLocale: undefined as Doc<'appointments'>['guestLocale'], customerId: customerId ?? linked, bookingId };
+		const [person] = await withContacts(ctx, [asked], { canAttachStay });
+		return { phone: person.guestPhone ?? '', email: person.guestEmail ?? '', ...(person.guestLocale ? { language: person.guestLocale } : {}), ...(linked ? { customerId: linked } : {}) };
 	},
 });
