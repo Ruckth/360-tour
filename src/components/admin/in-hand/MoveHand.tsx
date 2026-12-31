@@ -5,7 +5,6 @@ import { appointmentRevision, turnaroundMinutes } from "convex/shared/appointmen
 import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
-import { heardLine } from "@/components/admin/guest-news";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { Button } from "@/components/ui/button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -19,7 +18,7 @@ import { Choice, Lines } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { PlaceLine, therapistLines, WhenTray } from "./Places";
 import type { HandSceneStore } from "./scene";
-import { TellTick, toldAnyway, useHeard } from "./Tell";
+import { newsLine, TellTick, useHeard } from "./Tell";
 import { usePlaces, type HandSchedule } from "./use-places";
 import { useSame } from "./use-still";
 
@@ -59,7 +58,7 @@ export function MoveHand({ people: picked, only, onOnly, store, date, onDate, sc
   const nameOf = useCallback((id: string) => staff.find((person) => person._id === id)?.name ?? "Somebody", [staff]);
   const names = people.map((one) => firstName(one.guestName) || "Guest"), [name] = names, service = serviceById.get(people[0].serviceId);
   const own = useSame({ start: people[0].start, staffIds: people.map((one) => one.staffId), pieces: people.map((one, person) => ({ person, staffId: one.staffId, start: one.start, end: one.end, until: one.blockedUntil })) });
-  const [wish, setWish] = useState<StaffId>(), [tell, setTell] = useState(false), [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const [wish, setWish] = useState<StaffId>(), [tell, setTell] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState("");
   const places = usePlaces({
     people: people.map((one) => ({ appointmentId: one._id })), turnarounds: people.map(turnaroundMinutes), wishes: people.map((_, i) => i || people.length > 1 ? undefined : wish),
     massage: new Set(people.map((one) => one.serviceId)).size === 1 ? service?.name : undefined,
@@ -145,7 +144,7 @@ export function MoveHand({ people: picked, only, onOnly, store, date, onDate, sc
       line={<>
         <PlaceLine places={places} error={error} saving={saving} savingText="No connection. This is moved as soon as you are back online." mayChangeBeds={mayChangeBeds}>
           {moved ? `Was ${day === resortTodayIso(own.start) ? "" : `${formatDate(resortTodayIso(own.start), { style: "short", weekday: true })}, `}${was}.${stay}` : `Now ${was}.${stay} Tap an empty place to move ${people.length > 1 ? "them" : "it"}.`}
-          {moved && toldAnyway(heard) ? ` ${heardLine(heard, "moved")}` : ""}
+          {moved ? newsLine(heard, "moved", tell) : ""}
         </PlaceLine>
         {place && moved ? people.map((one, i) => <CommissionMove key={one._id} appointment={one} staffId={place.staffIds[i]} nameOf={nameOf} />) : null}
       </>}

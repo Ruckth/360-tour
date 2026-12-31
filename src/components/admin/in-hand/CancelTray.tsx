@@ -4,7 +4,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision } from "convex/shared/appointmentWindow";
 import { visitReceived } from "convex/shared/serviceAddOns";
 import { useEffect, useRef, useState } from "react";
-import { heardLine, type Heard } from "@/components/admin/guest-news";
+import type { Heard } from "@/components/admin/guest-news";
 import { REASONS } from "@/components/admin/CancelAppointmentDialog";
 import type { visitGiveBack } from "@/components/admin/visit-refund";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { holdsMoney } from "@/lib/admin/in-hand/opened";
 import { useConnected } from "@/shared/convex/use-connected";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
-import { canTell, TellTick, toldAnyway } from "./Tell";
+import { canTell, newsLine, TellTick } from "./Tell";
 import { TrayLine } from "./TrayLine";
 
 type Appointment = Doc<"appointments">;
@@ -40,7 +40,7 @@ export function CancelTray({ people, back, heard, onDialog, onCancelled }: {
   onCancelled: (cancelled: Cancelled) => void;
 }) {
   const cancel = useMutation(api.services.commands.cancelTogether.cancelTogether), connected = useConnected();
-  const [all, setAll] = useState(false), [tell, setTell] = useState(false), [other, setOther] = useState<string | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [all, setAll] = useState(false), [tell, setTell] = useState(true), [other, setOther] = useState<string | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [first] = people, name = firstName(first.guestName) || "this guest", chosen = all ? people : [first], names = chosen.map((one) => firstName(one.guestName) || "Guest");
   const paid = holdsMoney(first), viaDialog = !all && paid && back?.can === true;
   const ready = useRef(false), attempt = useRef<{ what: string; key: string } | null>(null);
@@ -49,7 +49,7 @@ export function CancelTray({ people, back, heard, onDialog, onCancelled }: {
     : first.coverage ? back?.can === false ? "It was paid with a session. The session stays used." : "It was paid with a session. Next: give it back."
     : money > 0 ? `${formatMoney(money, first.currency)} was paid. ${back?.can === false ? "It stays here until somebody who may gives it back." : "Next: give it back."}`
     : first.payPlan === "villa_bill" ? "It doesn’t go on the villa bill." : "Nothing was paid.";
-  const news = toldAnyway(heard) ? ` ${heardLine(heard, "dropped")}` : "", ticks = canTell(heard);
+  const news = newsLine(heard, "dropped", tell), ticks = canTell(heard);
   // What is found out meanwhile only counts when it moves the lines.
   useEffect(() => {
     ready.current = false;

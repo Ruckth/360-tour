@@ -31,7 +31,7 @@ export const servicesTables = {
 
 	/**
 	 * What somebody booked, moved or cancelled in one go, for an hour (cleaned by services/maintenance): asked again after a
-	 * lost answer it is not saved twice, and Undo finds what was there. Ids and times only; `fingerprint` is a hash.
+	 * lost answer it is not saved twice, and Undo finds what was there. Ids and times, and a bill row's own price with its reason; `fingerprint` is a hash.
 	 */
 	appointmentSaves: defineTable({
 		key: v.string(), actor: v.string(), fingerprint: v.string(), savedAt: v.number(),
