@@ -286,10 +286,18 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     const option = (label: string) => [...host.querySelectorAll("label")].find((one) => one.querySelector("input[type=radio]") && one.textContent!.startsWith(label))!.querySelector("input")!;
     const press = (element: HTMLElement) => act(async () => element.click());
     expect(beds.querySelector(".sr-only")?.textContent).toBe("No limit");
-    expect([option("Warn only").checked, option("Soonest").checked]).toEqual([true, true]);
+    // Beds without a number are never full, so there is nothing to choose yet.
+    expect(host.textContent).not.toContain("When beds are full");
+    expect(option("Soonest").checked).toBe(true);
 
     for (let i = 0; i < 3; i++) await press(beds.querySelector<HTMLButtonElement>('[aria-label="One bed more"]')!);
+    expect(option("Warn only").checked).toBe(true);
     await press(option("Warn staff, hide online"));
+    // Set to no limit and back: what was chosen is still chosen.
+    for (let i = 0; i < 3; i++) await press(beds.querySelector<HTMLButtonElement>('[aria-label="One bed less"]')!);
+    expect(host.textContent).not.toContain("When beds are full");
+    for (let i = 0; i < 3; i++) await press(beds.querySelector<HTMLButtonElement>('[aria-label="One bed more"]')!);
+    expect(option("Warn staff, hide online").checked).toBe(true);
     await press(option("Fair turns"));
     expect(beds.querySelector(".sr-only")?.textContent).toBe("3");
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));

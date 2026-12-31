@@ -322,7 +322,8 @@ for (const [device, size] of Object.entries(SIZES)) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByTestId("settings-save-bar").getByRole("button", { name: "Discard" }).click();
     await expect(beds).toContainText("No limit");
-    await expect(page.getByRole("radio", { name: /^Warn only/ })).toBeChecked();
+    // Beds that are not counted are never full: nothing to choose.
+    await expect(page.getByRole("radio", { name: /^Warn only/ })).toHaveCount(0);
     await expect(page.getByRole("radio", { name: /^Soonest/ })).toBeChecked();
   });
 }

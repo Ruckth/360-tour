@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
-import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes } from "convex/shared/appointmentWindow";
+import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes, wasUndone } from "convex/shared/appointmentWindow";
 import { Ban, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
@@ -289,16 +289,16 @@ function StaffCalendar() {
             (!search.trim() || `${appointmentGuestLabel(a)} ${serviceById.get(a.serviceId)?.name ?? ""} ${staffById.get(a.staffId)?.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())) &&
             !hiddenServices.has(a.serviceId) &&
             !hiddenStatuses.has(a.status) &&
-            (showCancelled || a.status !== "cancelled");
+            (a.status !== "cancelled" || showCancelled && !wasUndone(a));
         },
       ),
     [data?.appointments, openDayStart, now, revealed, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
   );
 
-  // Massages under one phone number on the same day: one party, whatever the filters show.
+  // Massages under one phone number on the same day, or booked together: one party, whatever the filters show.
   const phoneRules = usePhoneRules(data?.appointments);
   const parties = useMemo(() => partiesOf((data?.appointments ?? []).filter((a) => a.status !== "cancelled" && a.status !== "no_show").map((a) => ({
-    id: a._id, phone: a.contactHidden ? "" : a.guestPhone, from: resortTodayIso(a.start), to: addDaysIso(resortTodayIso(a.start), 1), order: a.start,
+    id: a._id, phone: a.contactHidden ? "" : a.guestPhone, from: resortTodayIso(a.start), to: addDaysIso(resortTodayIso(a.start), 1), order: a.start, mark: a.togetherId,
   })), phoneRules), [data?.appointments, phoneRules]);
   const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);
   const noSearchMatches = !scopedDay && data !== undefined && search.trim() !== "" && appointmentsInRange.length === 0;
@@ -936,7 +936,7 @@ function StaffCalendar() {
   );
 }
 
-const partyWords = (party: Party | undefined) => (party ? ` · ${party.index} of ${party.size} under this number` : "");
+const partyWords = (party: Party | undefined) => (party ? ` · ${party.index} of ${party.size} ${party.samePhone ? "under this number" : "who came together"}` : "");
 
 /** What one massage of a party still owes. An amount only where nothing else (a stay, a package, a deposit) changes it. */
 function owesWords(a: Appointment) {

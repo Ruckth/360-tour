@@ -8,6 +8,8 @@ import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testi
 import { bedless, dice, fits, randomDay, teams, type PlainGuest } from '../testing/spaDay.test-support';
 import { asTestOwner } from '../testing/staff.test-support';
 import { FIRST_PLACES, startsIn, teamAt } from '../shared/places';
+import { addDays } from '../shared/dates';
+import { insertFixture } from '../testing/completeFixture.test-support';
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -26,8 +28,8 @@ async function spaOfFour(rules: Parameters<typeof emptySpa>[0] = {}) {
 	const staff: StaffId[] = [];
 	for (const name of ['Dao', 'Mali', 'Nok', 'Ploy']) staff.push(await spa.therapist(name));
 	const serviceId = await spa.service('Thai massage', staff), longId = await spa.service('Oil massage', staff, { durationMin: 90 });
-	const book = (time: string, people: Record<string, unknown>[], { key = newKey(), by = spa.admin } = {}) =>
-		by.mutation(commands.bookTogether.bookTogether, { key, start: at(time), people: people.map(person => ({ serviceId, ...guest, ...person })) });
+	const book = (time: string, people: Record<string, unknown>[], { key = newKey(), by = spa.admin, joins }: { key?: string; by?: typeof spa.admin; joins?: AppointmentId[] } = {}) =>
+		by.mutation(commands.bookTogether.bookTogether, { key, start: at(time), ...(joins ? { joins } : {}), people: people.map(person => ({ serviceId, ...guest, ...person })) });
 	const move = (time: string, people: { appointmentId: AppointmentId; revision: number; staffId: StaffId }[], { key = newKey(), tellGuest = false, by = spa.admin } = {}) =>
 		by.mutation(commands.moveTogether.moveTogether, { key, start: at(time), tellGuest, people: people.map(({ appointmentId, revision, staffId }) => ({ appointmentId, expectedRevision: revision, staffId })) });
 	const undo = (key: string, by = spa.admin) => by.mutation(commands.undoTogether.undoTogether, { key });
@@ -113,6 +115,56 @@ describe('booking people who come together', () => {
 	});
 });
 
+describe('the mark on people who came together', () => {
+	const marks = async (spa: Awaited<ReturnType<typeof spaOfFour>>, ids: readonly AppointmentId[]) => (await Promise.all(ids.map(spa.row))).map(one => one.togetherId);
+	it('is one random mark for two or more, none for somebody alone, and says nothing about them', async () => {
+		const spa = await spaOfFour();
+		const pair = await spa.book('14:00', [{}, {}]), other = await spa.book('16:00', [{}, {}]), [alone] = await spa.book('18:00', [{}]);
+		const [a, b] = await marks(spa, pair.map(one => one.appointmentId)), [c] = await marks(spa, other.map(one => one.appointmentId));
+		expect(a).toMatch(/^[0-9a-f-]{36}$/);
+		expect([b === a, c === a, (await spa.row(alone.appointmentId)).togetherId]).toEqual([true, false, undefined]);
+		expect(pair.map(one => one.revision)).toEqual([0, 0]);
+	});
+	it('goes to somebody who is added, and to an older booking that had none; Undo takes back just that', async () => {
+		const spa = await spaOfFour();
+		const [first] = await spa.book('14:00', [{}]), key = newKey(), joins = [first.appointmentId];
+		const [added] = await spa.book('14:00', [{}], { key, joins });
+		const [mark, same] = await marks(spa, [first.appointmentId, added.appointmentId]);
+		expect(mark).toBeTruthy();
+		expect(same).toBe(mark);
+		// It is no change of the booking: somebody who has it open can still save.
+		expect((await spa.row(first.appointmentId)).revision).toBeUndefined();
+		await spa.undo(key);
+		expect(await marks(spa, joins)).toEqual([undefined]);
+		// Added again, then a third: taking the third back leaves the two together.
+		const [again] = await spa.book('14:00', [{}], { joins }), third = newKey();
+		await spa.book('14:00', [{}], { key: third, joins: [first.appointmentId, again.appointmentId] });
+		await spa.undo(third);
+		const [one, two] = await marks(spa, [first.appointmentId, again.appointmentId]);
+		expect([Boolean(one), one === two]).toEqual([true, true]);
+	});
+	it('stays when somebody else joined since, although the first added one is taken back', async () => {
+		const spa = await spaOfFour();
+		const [first] = await spa.book('14:00', [{}]), key = newKey();
+		await spa.book('14:00', [{}], { key, joins: [first.appointmentId] });
+		const [third] = await spa.book('14:00', [{}], { joins: [first.appointmentId] });
+		await spa.undo(key);
+		const [one, two] = await marks(spa, [first.appointmentId, third.appointmentId]);
+		expect([Boolean(one), one === two]).toEqual([true, true]);
+	});
+	it('adds nobody to a booking that moved, went, or is of another group, nor a fifth person', async () => {
+		const spa = await spaOfFour();
+		const pair = await spa.book('14:00', [{}, {}]), [apart] = await spa.book('14:00', [{}]), more = await spa.book('16:00', [{}, {}]);
+		const ids = pair.map(one => one.appointmentId), changed = 'The booking you are adding to was changed';
+		await spa.t.run(ctx => ctx.db.patch(apart.appointmentId, { togetherId: 'another' }));
+		await expect(spa.book('14:00', [{}], { joins: [ids[0], apart.appointmentId] })).rejects.toThrow(changed);
+		await expect(spa.book('14:00', [{}], { joins: [more[0].appointmentId] })).rejects.toThrow(changed);
+		await spa.t.run(ctx => ctx.db.patch(apart.appointmentId, { status: 'cancelled' }));
+		await expect(spa.book('14:00', [{}], { joins: [apart.appointmentId] })).rejects.toThrow(changed);
+		await expect(spa.book('14:00', [{}, {}, {}], { joins: ids })).rejects.toThrow('Choose 1 to 4 people');
+	});
+});
+
 describe('moving people who came together', () => {
 	it('moves them all at once, also into each other’s place, with one history line each', async () => {
 		const spa = await spaOfFour();
@@ -179,6 +231,36 @@ describe('taking it back right after', () => {
 		// A second press, or a lost answer: the same, and nothing more in the history.
 		expect(await spa.undo(key)).toEqual(undone);
 		await spa.book('09:00', [{}, {}, {}, {}]);
+	});
+	it('is no cancellation of the guest anywhere: the calendar’s lists, the customer’s page, their account, their chat and the stay', async () => {
+		const spa = await spaOfFour();
+		const { customerId, stayId, sessionId } = await spa.t.run(async ctx => {
+			const customerId = await ctx.db.insert('customers', { name: 'Sample Guest', phone: guest.guestPhone, email: 'guest@example.com', emailNormalized: 'guest@example.com', createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW });
+			const propertyId = await ctx.db.insert('properties', { slug: 'hill-villa', name: 'Hill Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
+			const stayId = await insertFixture(ctx, 'bookings', { propertyId, customerId, guestName: 'Sample Guest', guestPhone: guest.guestPhone, guests: 2, nights: 2, checkIn: DATE, checkOut: addDays(DATE, 2), subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: NOW, confirmationCode: 'STAY-1' });
+			const sessionId = await ctx.db.insert('conversations', { channel: 'whatsapp', visitorPhone: guest.guestPhone, createdAt: NOW });
+			return { customerId, stayId, sessionId };
+		});
+		const account = spa.t.withIdentity({ tokenIdentifier: 'https://clerk.test|guest', subject: 'guest', issuer: 'https://clerk.test', email: 'guest@example.com', emailVerified: true });
+		await account.mutation(api.pos.guestAccount.claim, {});
+		const key = newKey(), [slip] = await spa.book('14:00', [{ customerId, bookingId: stayId }], { key });
+		await spa.undo(key);
+		const [real] = await spa.book('16:00', [{ customerId, bookingId: stayId }]);
+		await spa.admin.mutation(commands.cancelAppointment.cancelAppointment, { appointmentId: real.appointmentId, expectedRevision: real.revision, reason: 'Guest unwell' });
+		const search = async (query: string) => (await spa.admin.query(api.services.admin.searchAppointments, { query })).results.map(one => one._id);
+		const lists = {
+			next: [(await spa.admin.query(api.services.admin.nextAppointment, { from: at('13:00'), includeCancelled: true })).appointment?._id],
+			search: await search('Sample Guest'),
+			customer: (await spa.admin.query(api.pos.customerHistory.customerTransactions, { customerId, cursor: null, kind: null, today: DATE })).rows.flatMap(one => one.kind === 'visit' ? [one.key] : []),
+			stay: (await spa.admin.query(api.bookings.admin.stayAppointments, { bookingId: stayId })).appointments.map(one => one._id),
+			chat: (await spa.t.query(internal.services.serviceBookings.listChatGuestServiceBookings, { sessionId })).map(one => one.appointmentId),
+		};
+		for (const [list, ids] of Object.entries(lists)) expect(ids, list).toEqual([real.appointmentId]);
+		const mine = await account.query(api.pos.guestAccount.bookings, { today: DATE });
+		expect([...mine!.current, ...mine!.past].filter(row => row.kind === 'service')).toHaveLength(1);
+		expect((await account.query(api.pos.guestAccount.bookingHistory, { kind: 'service', paginationOpts: { cursor: null, numItems: 10 } })).page).toHaveLength(1);
+		// Its own reference still finds it, with its history.
+		expect(await search(slip.confirmationCode)).toContain(slip.appointmentId);
 	});
 	it('puts what was moved back exactly where it was', async () => {
 		const spa = await spaOfFour();

@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalQuery } from '../_generated/server';
 import { internalMutation } from '../auth/model';
 import { cancelAppointmentRecord } from './private/appointmentChanges';
-import { appointmentRevision, blockMinutes, serviceMinutes } from '../shared/appointmentWindow';
+import { appointmentRevision, blockMinutes, serviceMinutes, wasUndone } from '../shared/appointmentWindow';
 import { bookingsByPhone } from '../bookings/model';
 import { assertChatWriteAllowed } from '../messaging/model';
 import { assertSameProposalIdentity } from '../shared/chatWriteGuard';
@@ -507,7 +507,7 @@ async function guestAppointments(ctx: ReadCtx, session: Doc<'conversations'>) {
 	const byPhone = phone
 		? await ctx.db.query('appointments').withIndex('by_guestPhone', (q) => q.eq('guestPhone', phone)).order('desc').take(20)
 		: [];
-	return [...new Map([...fromChat, ...byPhone].map((row) => [row._id, row])).values()];
+	return [...new Map([...fromChat, ...byPhone].map((row) => [row._id, row])).values()].filter((row) => !wasUndone(row));
 }
 
 export const listChatGuestServiceBookings = internalQuery({

@@ -27,6 +27,7 @@ const UNDO_MS = 10 * 60_000;
 export const UNDO_LATE = 'Too late to undo. Move or cancel it on the calendar.';
 export const UNDO_CHANGED = 'Can’t undo: this booking was changed since.';
 const SAME_THERAPIST = 'Choose a different therapist for each person';
+const GROUP_CHANGED = 'The booking you are adding to was changed. Look at the calendar, then start again.';
 const KEY_USED = 'This was saved already with other details. Look at the calendar, then start again.';
 
 type SaveRow = Doc<'appointmentSaves'>['rows'][number];
@@ -41,7 +42,7 @@ export async function savedBefore(ctx: MutationCtx, key: string, actor: string, 
 }
 
 /** Keeps the save for a retry and for Undo, with each booking's revision as it is now: call it last. */
-export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore'> = {}): Promise<Doc<'appointmentSaves'>> {
+export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked'> = {}): Promise<Doc<'appointmentSaves'>> {
 	const saved: SaveRow[] = [];
 	for (const row of rows) saved.push({ ...row, revision: appointmentRevision(await loadAppointment(ctx, row.appointmentId)) });
 	const id = await ctx.db.insert('appointmentSaves', { ...save, savedAt: Date.now(), rows: saved, ...more });
@@ -71,6 +72,40 @@ export async function bookPeople(ctx: MutationCtx, start: number, people: readon
 	const booked: Id<'appointments'>[] = [];
 	for (const [i, person] of people.entries()) booked.push((await createDeskAppointment(ctx, { ...person, start, staffId: team[i] }, caller)).appointmentId);
 	return booked;
+}
+
+/** Bookings somebody is added to: still there, all at this start, and of one group. */
+export async function loadGroup(ctx: MutationCtx, ids: readonly Id<'appointments'>[], start: number): Promise<Doc<'appointments'>[]> {
+	const group = await Promise.all([...new Set(ids)].map(id => ctx.db.get(id)));
+	const there = group.filter((one): one is Doc<'appointments'> => one !== null && blocksTime(one) && one.start === start);
+	if (there.length < group.length || new Set(there.flatMap(one => one.togetherId ?? [])).size > 1) refuse('refused', GROUP_CHANGED);
+	return there;
+}
+
+/**
+ * Gives people who came together their mark, and those they join theirs if they have none. It is not a change of
+ * the booking: no revision, no history. The answer: which of `group` had none, for Undo.
+ */
+export async function markTogether(ctx: MutationCtx, booked: readonly Id<'appointments'>[], group: readonly Doc<'appointments'>[]): Promise<Id<'appointments'>[]> {
+	if (booked.length + group.length < 2) return [];
+	const togetherId = group.find(one => one.togetherId)?.togetherId ?? crypto.randomUUID();
+	const marked = group.filter(one => !one.togetherId).map(one => one._id);
+	for (const id of [...booked, ...marked]) await ctx.db.patch(id, { togetherId });
+	return marked;
+}
+
+/** Undo of an added person: whoever got their mark from it has none again, unless somebody else shares it by now. */
+async function unmark(ctx: MutationCtx, { marked = [], rows }: Doc<'appointmentSaves'>) {
+	const mine = new Set<string>([...marked, ...rows.map(row => row.appointmentId)]);
+	const group = (await Promise.all(marked.map(id => ctx.db.get(id)))).filter(one => one !== null);
+	const togetherId = group.find(one => one.togetherId)?.togetherId;
+	if (!togetherId) return;
+	for (const start of new Set(group.map(one => one.start))) {
+		for await (const other of ctx.db.query('appointments').withIndex('by_start', q => q.eq('start', start))) {
+			if (other.togetherId === togetherId && !mine.has(other._id) && blocksTime(other)) return;
+		}
+	}
+	for (const one of group) if (one.togetherId === togetherId) await ctx.db.patch(one._id, { togetherId: undefined });
 }
 
 type PersonMove = { appointmentId: Id<'appointments'>; expectedRevision: number; staffId: Id<'staff'> };
@@ -148,6 +183,7 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 		for (const move of back) if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, save.actor, save.told);
 	} else {
 		for (const appointment of appointments) await cancelAppointmentRecord(ctx, appointment, { actor: save.actor, reason: UNDONE });
+		await unmark(ctx, save);
 	}
 	await ctx.db.patch(save._id, { undoneAt: Date.now() });
 }

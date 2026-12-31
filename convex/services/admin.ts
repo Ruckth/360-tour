@@ -11,7 +11,7 @@ import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
 import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
 import { bedProblem, bedProblemFor, bedsFor } from './private/beds';
-import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, withTurnaround } from '../shared/appointmentWindow';
+import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, wasUndone, withTurnaround } from '../shared/appointmentWindow';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
 import { resortLocalParts } from '../shared/time';
@@ -77,6 +77,7 @@ const NEXT_WINDOW_DAYS = 30;
 /**
  * Cross-date lookup for the calendar search: guest-name matches (word prefix) and an exact reference,
  * within a year either side of today, at most 20, upcoming nearest first and then the most recent past.
+ * One taken back with Undo is found by its reference only.
  */
 export const searchAppointments = adminQuery({
 	args: { query: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
@@ -94,7 +95,7 @@ export const searchAppointments = adminQuery({
 			cursor: args.cursor, numItems: SEARCH_RESULT_LIMIT - found.size,
 		});
 		const byName = page ? page.page : await names.take(SEARCH_CANDIDATE_LIMIT);
-		for (const row of byName) found.set(row._id, row);
+		for (const row of byName) if (!wasUndone(row)) found.set(row._id, row);
 		const sampled = page ? !page.isDone : byName.length === SEARCH_CANDIDATE_LIMIT;
 		const inWindow = (await withoutErasing(ctx, [...found.values()], row => row.attendeeId)).filter((row) => Math.abs(row.start - now) <= SEARCH_WINDOW_DAYS * DAY);
 		const upcoming = inWindow.filter((row) => row.end >= now).sort((a, b) => a.start - b.start);
@@ -147,7 +148,7 @@ export const nextAppointment = adminQuery({
 		const hiddenServices = new Set<string>(args.hiddenServiceIds);
 		const hiddenStatuses = new Set(args.hiddenStatuses);
 		const visible = (row: Doc<'appointments'>) =>
-			(row.status !== 'cancelled' || args.includeCancelled) &&
+			(row.status !== 'cancelled' || args.includeCancelled && !wasUndone(row)) &&
 			!hiddenStaff.has(row.staffId) && !hiddenServices.has(row.serviceId) && !hiddenStatuses.has(row.status);
 		const result = (row: Doc<'appointments'>) => ({ appointment: { _id: row._id, start: row.start, staffId: row.staffId }, until });
 		if (args.verify) {

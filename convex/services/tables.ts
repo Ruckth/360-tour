@@ -41,6 +41,8 @@ export const servicesTables = {
 			/** Where a moved booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
 			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
 		})),
+		/** Bookings that were there before and got their mark from this save (`togetherId`). */
+		marked: v.optional(v.array(v.id('appointments'))),
 		/** A move the guest is told about; so is the way back. */
 		told: v.optional(v.boolean()),
 		/** The most beds in use where they were before a move, while Settings says never. */
@@ -345,6 +347,12 @@ export const servicesTables = {
 		bookingId: v.optional(v.id('bookings')),
 		/** How it will be paid, as said when booking: a plan only (shared/payPlan). Missing means nobody said. */
 		payPlan: v.optional(payPlanValidator),
+		/**
+		 * People who came together: a random mark, the same on each of them, made when they are booked in one save or
+		 * somebody is added. It ties only those with the same start. Missing: the phone number ties them
+		 * (src/lib/admin/parties.ts).
+		 */
+		togetherId: v.optional(v.string()),
 		chatSessionId: v.optional(v.id('conversations')),
 		source: v.union(
 			v.literal('web'),

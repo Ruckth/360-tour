@@ -1,4 +1,4 @@
-import { appointmentRevision } from '../shared/appointmentWindow';
+import { appointmentRevision, wasUndone } from '../shared/appointmentWindow';
 import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
 import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
 import { planStayFinal } from './private/rangeFinal';
@@ -649,7 +649,7 @@ export const bookingHistory = adminQuery({
 	}
 });
 
-/** Appointments belonging to this stay, including paid/cancelled rows and their active order. */
+/** Appointments belonging to this stay, including paid/cancelled rows (not those taken back with Undo) and their active order. */
 export const stayAppointments = adminQuery({
 	right: 'bookings',
 	args: { bookingId: v.id('bookings'), ...seenOnArg },
@@ -657,7 +657,7 @@ export const stayAppointments = adminQuery({
 		const booking = await loadBooking(ctx, bookingId);
 		const rows = await readStayAppointments(ctx, bookingId);
 		const { spa: spaDue, byVisit } = await stayDue(ctx, booking, { rows });
-		const appointments = await Promise.all(rows.slice(0, MAX_STAY_APPOINTMENTS).map(async (appointment) => {
+		const appointments = await Promise.all(rows.slice(0, MAX_STAY_APPOINTMENTS).filter(row => !wasUndone(row)).map(async (appointment) => {
 			const order = await activeOrderFor(ctx, { appointmentId: appointment._id });
 			const serviceName = appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name ?? 'Spa';
 			return {

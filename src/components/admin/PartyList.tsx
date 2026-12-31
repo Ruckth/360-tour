@@ -13,10 +13,10 @@ export type PartyMember = { id: string; name: string; detail: string; owes: stri
 /** The rest of the family, with what each still owes: each is its own booking with its own bill. */
 export function PartyList({ party, members, current, onOpen }: { party: Party; members: readonly PartyMember[]; current: string; onOpen: (id: string) => void }) {
   return (
-    <section aria-label="Same phone number" className="grid gap-1">
+    <section aria-label={party.samePhone ? "Same phone number" : "Came together"} className="grid gap-1">
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <span aria-hidden className="h-4 w-1 rounded-full" style={{ backgroundColor: party.color }} />
-        Same phone · {party.size} bookings
+        {party.samePhone ? "Same phone" : "Came together"} · {party.size} bookings
       </h3>
       <ul className="grid">
         {members.map((member, index) => (

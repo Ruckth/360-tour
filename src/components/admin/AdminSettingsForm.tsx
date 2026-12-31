@@ -419,7 +419,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     },
     {
       title: "Massages",
-      names: ["beds", "whenBedsFull", "firstPlace"],
+      // Without a number they are never full; what was chosen comes back with one.
+      names: Number(values.beds) > 0 ? ["beds", "whenBedsFull", "firstPlace"] : ["beds", "firstPlace"],
     },
   ];
 

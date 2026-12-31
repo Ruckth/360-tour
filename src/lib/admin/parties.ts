@@ -1,6 +1,7 @@
 /*
- * Bookings under one phone number on overlapping days read as one party on the calendar. Worked out from what
- * this person was sent, so a hidden number joins nothing. It is never stored and never used for money.
+ * Bookings under one phone number on overlapping days read as one party on the calendar, and so do people who
+ * were booked together (the same mark and the same start). Worked out from what this person was sent, so a
+ * hidden number joins nothing. It is never used for money.
  */
 
 export type PartyEntry = {
@@ -10,10 +11,13 @@ export type PartyEntry = {
   /** The days it covers: `from` included, `to` not (`yyyy-MM-dd`). */
   from: string;
   to: string;
-  /** Breaks ties between entries of the same day: earlier first. */
+  /** Breaks ties between entries of the same day: earlier first. A massage's start. */
   order: number;
+  /** People booked together carry the same one (`appointments.togetherId`). It counts for those with the same start. */
+  mark?: string;
 };
-export type Party = { index: number; size: number; color: string; ids: string[] };
+/** `samePhone`: a phone number is what ties some of them. */
+export type Party = { index: number; size: number; color: string; ids: string[]; samePhone: boolean };
 
 /** Mid tones that read as a spine on light and dark bars; "1 of 3" says it without them. */
 const COLORS = ["#7c3aed", "#0f766e", "#c2410c", "#be185d", "#1d4ed8"];
@@ -43,17 +47,12 @@ function phoneKey(phone = "", rules?: PhoneRules) {
 /** Without `rules`, an `oddPhone` only joins a number written the same way. */
 export function partiesOf(entries: readonly PartyEntry[], rules?: PhoneRules): Map<string, Party> {
   const byPhone = new Map<string, PartyEntry[]>();
-  for (const entry of [...entries].sort((a, b) => a.from.localeCompare(b.from) || a.order - b.order)) {
+  for (const entry of [...entries].sort(inOrder)) {
     const key = phoneKey(entry.phone, rules);
     if (key) byPhone.set(key, [...(byPhone.get(key) ?? []), entry]);
   }
-  const parties = new Map<string, Party>();
-  let found = 0;
-  const add = (members: PartyEntry[]) => {
-    if (members.length < 2) return;
-    const color = COLORS[found++ % COLORS.length], ids = members.map((member) => member.id);
-    ids.forEach((id, index) => parties.set(id, { index: index + 1, size: ids.length, color, ids }));
-  };
+  const groups: { members: PartyEntry[]; samePhone: boolean }[] = [];
+  const add = (members: PartyEntry[]) => { if (members.length > 1) groups.push({ members, samePhone: true }); };
   for (const group of byPhone.values()) {
     let members: PartyEntry[] = [], until = "";
     for (const entry of group) {
@@ -66,5 +65,34 @@ export function partiesOf(entries: readonly PartyEntry[], rules?: PhoneRules): M
     }
     add(members);
   }
+  const byMark = new Map<string, PartyEntry[]>(), given = new Map(entries.map((entry, i) => [entry.id, i]));
+  for (const entry of entries) if (entry.mark) byMark.set(markKey(entry), [...(byMark.get(markKey(entry)) ?? []), entry]);
+  for (const members of byMark.values()) {
+    if (members.length < 2) continue;
+    const touched = groups.filter((group) => group.members.some((member) => members.some(({ id }) => id === member.id)));
+    const all = new Map([...touched.flatMap((group) => group.members), ...members].map((member) => [member.id, member]));
+    for (const group of touched) groups.splice(groups.indexOf(group), 1);
+    groups.push({ members: [...all.values()].sort((a, b) => inOrder(a, b) || given.get(a.id)! - given.get(b.id)!), samePhone: touched.length > 0 });
+  }
+  const parties = new Map<string, Party>();
+  groups.forEach(({ members, samePhone }, i) => {
+    const ids = members.map((member) => member.id);
+    ids.forEach((id, index) => parties.set(id, { index: index + 1, size: ids.length, color: COLORS[i % COLORS.length], ids, samePhone }));
+  });
   return parties;
+}
+
+const inOrder = (a: PartyEntry, b: PartyEntry) => a.from.localeCompare(b.from) || a.order - b.order;
+const markKey = ({ mark, order }: PartyEntry) => `${mark}@${order}`;
+
+/**
+ * Who came with this one, without it: the one answer for Move, "Only Maya", Cancel and Add person. The same start
+ * and the same mark; without a mark, the same phone number. Somebody without one goes with the first marked
+ * group under their number, so two pairs under one number stay two pairs.
+ */
+export function cameTogether(id: string, entries: readonly PartyEntry[], parties: ReadonlyMap<string, Party>): string[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry])), me = byId.get(id);
+  const sameStart = (parties.get(id)?.ids ?? []).flatMap((other) => { const entry = byId.get(other); return entry && me && entry.order === me.order ? [entry] : []; });
+  const first = sameStart.find((entry) => entry.mark)?.mark;
+  return sameStart.filter((entry) => entry.id !== id && (entry.mark ?? first) === (me!.mark ?? first)).map((entry) => entry.id);
 }

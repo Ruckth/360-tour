@@ -1,5 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
-import { UNDONE } from '../appointmentWindow';
+import { wasUndone } from '../appointmentWindow';
 import { monthOf, shiftMonth } from '../calendar';
 import { isCalendarDate } from '../dates';
 import { BASIS_POINTS, roundRatio } from '../money';
@@ -86,7 +86,7 @@ export function isStaffCancel(cancelledBy: string | undefined): boolean {
 
 /** A cancellation by the team less than `lateCancelHours` before the appointment's start. A booking taken back with Undo never was one. */
 export function isLateCancel(appointment: Pick<MetricAppointment, 'status' | 'start' | 'cancelledAt' | 'cancelledBy' | 'cancellationReason'>, lateCancelHours: number): boolean {
-  return appointment.status === 'cancelled' && appointment.cancelledAt !== undefined && isStaffCancel(appointment.cancelledBy) && appointment.cancellationReason !== UNDONE
+  return appointment.status === 'cancelled' && appointment.cancelledAt !== undefined && isStaffCancel(appointment.cancelledBy) && !wasUndone(appointment)
     && appointment.start - appointment.cancelledAt < lateCancelHours * 3_600_000;
 }
 
