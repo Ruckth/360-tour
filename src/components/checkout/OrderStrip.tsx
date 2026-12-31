@@ -809,8 +809,10 @@ function PaidOrders({ cashier = false, currentId, onOpen }: { cashier?: boolean;
 }
 
 function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: { filter: OrderFilter; paid?: PaidSearch; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore?: (id: OrderId) => void }) {
-  // Both answer the same rows.
-  const { results, status, loadMore } = usePaginatedQuery((paid ? api.pos.orders.listPaidOrders : api.pos.orders.listOrders) as typeof api.pos.orders.listOrders, (paid ?? { filter }) as { filter: OrderFilter }, { initialNumItems: 20 });
+  // Both answer the same rows; only one of the two is asked.
+  const all = usePaginatedQuery(api.pos.orders.listOrders, paid ? "skip" : { filter }, { initialNumItems: 20 });
+  const found = usePaginatedQuery(api.pos.orders.listPaidOrders, paid ?? "skip", { initialNumItems: 20 });
+  const { results, status, loadMore } = paid ? found : all;
   const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
   const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
