@@ -8,6 +8,7 @@ import {
 import type { IntakeField } from "convex/shared/intakeRules";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
@@ -107,13 +108,15 @@ function ScannerPolicy({ policy, onChange, disabled }: {
   );
 }
 
-function IntakeProfileEditor({ profile, target, save, services, moreServices, onDirtyChange }: {
+function IntakeProfileEditor({ profile, target, save, services, moreServices, onDirtyChange, fold = false }: {
   profile: Profile;
   target: Target;
   save: Save;
   services?: AffectedService[];
   moreServices?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /** One row that opens, saying how many questions guests are asked (Booking rules). */
+  fold?: boolean;
 }) {
   const [draft, setDraft] = useState<{ base: Profile; preferences: IntakePreferences; placements: IntakePlacements; policy?: PropertyIntakePolicy } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -162,9 +165,8 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
     }
   }
 
-  return (
-    <section aria-labelledby={heading} className="grid min-w-0 gap-3 rounded-lg border bg-card p-4">
-      <h2 id={heading} className="font-semibold">{property ? "Arrival registration profile" : "Guest details"}</h2>
+  const body = (
+    <>
       {target === "defaults" ? <p className="text-sm text-muted-foreground">These questions apply to services that inherit them. Each service also has its own approved questions.</p> : null}
       {target === "service" && Object.keys(base.preset ?? {}).length ? (
         <div className="grid justify-items-start gap-2">
@@ -267,6 +269,27 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
         <Button variant="outline" type="button" disabled={!draft || busy} onClick={() => { setDraft(null); setError(""); }}>{stale ? "Reload current rules" : "Cancel guest details"}</Button>
         <Button type="button" disabled={!draft || busy || stale} onClick={submit}>{busy ? <Spinner className="text-current" /> : null}Save guest details</Button>
       </div>
+    </>
+  );
+
+  if (fold) {
+    const asked = effectiveIntakeFields(profile.catalog, profile.baseline, profile.preferences, { ...profile.baselinePlacements, ...profile.placements }).length;
+    return (
+      <Disclosure
+        data-testid="guest-details"
+        label={<span className="font-semibold">Guest details: {asked ? `${asked} extra question${asked === 1 ? "" : "s"}` : "no extra questions"}</span>}
+        hint={hasDraft ? <span className="text-destructive">not saved</span> : undefined}
+        className="rounded-lg border bg-card px-4"
+        contentClassName="grid min-w-0 gap-3 pt-1 pb-4"
+      >
+        {body}
+      </Disclosure>
+    );
+  }
+  return (
+    <section aria-labelledby={heading} className="grid min-w-0 gap-3 rounded-lg border bg-card p-4">
+      <h2 id={heading} className="font-semibold">{property ? "Arrival registration profile" : "Guest details"}</h2>
+      {body}
     </section>
   );
 }
@@ -275,7 +298,7 @@ export function AppointmentDefaultsEditor({ onDirtyChange }: { onDirtyChange: (d
   const defaults = useQuery(api.settings.intakeProfiles.getAppointmentDefaults, {});
   const publish = useMutation(api.settings.intakeProfiles.publishAppointmentDefaults);
   if (!defaults) return <Spinner label="Loading guest details" />;
-  return <IntakeProfileEditor target="defaults" profile={defaults} save={publish} onDirtyChange={onDirtyChange} services={defaults.services} moreServices={defaults.moreServices} />;
+  return <IntakeProfileEditor fold target="defaults" profile={defaults} save={publish} onDirtyChange={onDirtyChange} services={defaults.services} moreServices={defaults.moreServices} />;
 }
 
 export function ServiceIntakeEditor({ serviceId, onDirtyChange }: { serviceId: Id<"services">; onDirtyChange: (dirty: boolean) => void }) {
