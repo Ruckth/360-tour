@@ -752,6 +752,7 @@ function EventCalendarResourceColumn({
           </div>
         )
       })}
+      {viewConfig.renderColumnOverlay?.({ resource, day: dayStart, boundsStartMin })}
       {/* Standardized ghost (EVENT_CALENDAR_GHOST): faint drop placeholder
           for moves (the cursor-attached carry clone owns the visual), dashed
           clone for resizes, destructive marking when invalid. */}

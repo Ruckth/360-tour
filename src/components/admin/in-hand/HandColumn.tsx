@@ -1,0 +1,78 @@
+import type { Id } from "convex/_generated/dataModel";
+import { bedsShortText } from "convex/shared/beds";
+import { resortMidnight, resortTime24 } from "convex/shared/time";
+import { Plus } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { minuteBlockStyle } from "@/components/reui/event-calendar/event-calendar-time-grid";
+import { cn } from "@/lib/utils";
+import { useHandScene, type HandPiece, type HandSceneStore, type HandTile } from "./scene";
+
+/** The empty places and the held booking in one therapist's column of the day. */
+export function HandColumn({ store, staffId, name, date, from }: { store: HandSceneStore; staffId: Id<"staff">; name: string; date: string; from: number }) {
+  const scene = useHandScene(store);
+  if (!scene || scene.date !== date) return null;
+  const midnight = resortMidnight(date), style = (start: number, until: number) => minuteBlockStyle((start - midnight) / 60_000, (until - midnight) / 60_000, from);
+  return (
+    <>
+      {scene.tiles.filter((tile) => tile.staffId === staffId).map((tile) => (
+        <EmptyPlace key={tile.start} tile={tile} name={name} style={style(tile.start, tile.until)} waiting={scene.waiting} onTake={scene.take} />
+      ))}
+      {scene.held.filter((piece) => piece.staffId === staffId).map((piece) => (
+        <HeldPlace key={piece.person} piece={piece} style={style(piece.start, piece.end)} rest={style(piece.end, piece.until)} waiting={scene.waiting} />
+      ))}
+    </>
+  );
+}
+
+function EmptyPlace({ tile, name, style, waiting, onTake }: { tile: HandTile; name: string; style: CSSProperties; waiting: boolean; onTake: (tile: HandTile, keyboard: boolean) => void }) {
+  const [start, end] = [resortTime24(tile.start), resortTime24(tile.end)];
+  return (
+    <button
+      type="button"
+      data-empty-place=""
+      aria-disabled={waiting}
+      aria-label={`${name}, ${start} to ${end}, free${tile.short ? `. ${bedsShortText(tile.short)}` : ""}`}
+      // The mouse leaves the focus where it is, so Enter keeps meaning the button in the bar.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!waiting) onTake(tile, event.detail === 0);
+      }}
+      style={style}
+      className={cn(
+        "@container absolute inset-x-0.5 z-20 flex min-h-6 items-center justify-center overflow-hidden rounded-md border-[1.5px] border-dashed bg-card text-sm tabular-nums outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
+        // The calendar's card gives everything in it one border colour.
+        tile.short ? "border-amber-700! text-amber-800 dark:border-amber-400! dark:text-amber-300" : "border-emerald-700! text-emerald-800 dark:border-emerald-500! dark:text-emerald-300",
+        waiting && "opacity-60",
+      )}
+    >
+      <span className="flex items-center gap-1 @min-[7rem]:gap-1.5">
+        <Plus aria-hidden className="size-3.5 shrink-0" />
+        <span><b className="font-semibold">{start}</b><span className="hidden text-xs @min-[8rem]:inline"> to {end}</span></span>
+      </span>
+    </button>
+  );
+}
+
+/** The only filled block on the calendar. The bar says the same in words, so a screen reader skips it here. */
+function HeldPlace({ piece, style, rest, waiting }: { piece: HandPiece; style: CSSProperties; rest: CSSProperties; waiting: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [piece.start, piece.staffId]);
+  return (
+    <>
+      <div
+        ref={box}
+        aria-hidden
+        data-held-place=""
+        style={style}
+        className={cn("@container pointer-events-none absolute inset-x-0.5 z-30 block min-h-6 scroll-my-8 overflow-hidden leading-tight rounded-md bg-primary px-2 py-1 text-primary-foreground shadow-md dark:bg-[#f1ede4] dark:text-[#1c2433]", waiting && "opacity-70")}
+      >
+        <span className="block text-sm font-semibold tabular-nums">{resortTime24(piece.start)}<span className="hidden @min-[7rem]:inline">–{resortTime24(piece.end)}</span></span>
+        <span className="block text-xs break-words">{piece.title}<span className="hidden @min-[7rem]:inline">{piece.title ? " · " : ""}{piece.what}</span></span>
+      </div>
+      {piece.until > piece.end ? <div aria-hidden style={rest} className="pointer-events-none absolute inset-x-0.5 z-20 rounded-md bg-primary/25 dark:bg-[#f1ede4]/30" /> : null}
+    </>
+  );
+}

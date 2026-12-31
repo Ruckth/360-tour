@@ -1568,6 +1568,12 @@ interface EventCalendarViewConfig<TData = unknown> {
   renderResourceHeader?: (props: {
     resource: EventCalendarResource
   }) => ReactNode
+  /** Drawn over a resource column, after its events; place things with `minuteBlockStyle` from `boundsStartMin`. */
+  renderColumnOverlay?: (props: {
+    resource: EventCalendarResource
+    day: Date
+    boundsStartMin: number
+  }) => ReactNode
   /** Agenda date gutter (day badge + weekday + collapse toggle). */
   renderAgendaDayHeader?: (props: {
     day: Date
@@ -1695,6 +1701,7 @@ const VIEW_CONFIG_KEYS: Array<keyof EventCalendarViewConfig> = [
   "renderNoEvents",
   "renderAgendaEventDetails",
   "renderResourceHeader",
+  "renderColumnOverlay",
   "renderAgendaDayHeader",
   "renderAgendaDaySummary",
   "dayCountPresets",

@@ -30,6 +30,7 @@ import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
+import { spaDeskBackend, type SpaDesk } from "./spa-desk-backend";
 import "@/app.css";
 
 /*
@@ -232,6 +233,36 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
     .map((start) => ({ start, staffIds: who, autoStaffId: who[0] }));
 }
 
+// ---------- A booking in the hand ----------
+
+const addOn = (n: number, name: string, durationMin: number, price: number, of: number[]) => ({
+  _id: fid<"serviceAddOns">("addon", n) as Id<"serviceAddOns">, _creationTime: 0, name, durationMin, price: bahtToSatang(price), serviceIds: of.map((i) => services[i]._id), categories: [], status: "active" as const, sort: n, createdAt: 0, updatedAt: 0,
+}) as unknown as Doc<"serviceAddOns">;
+/** `?beds=2` sets the number of beds, `?whenFull=never` what happens then, `?firstPlace=fair_turns` which place is first. */
+let placesHeld = params.has("holdPlaces"), saveHeld: (() => void)[] | null = null, answersLost = false;
+const spa: SpaDesk = {
+  appointments: desk.appointments, staff, services, addOns: params.has("addOns") ? [addOn(1, "Herbal compress", 30, 400, [0, 1]), addOn(2, "Foot scrub", 0, 300, [0])] : [],
+  hours: { from: "09:00", to: "20:00" }, breaks: [],
+  beds: { have: Number(params.get("beds") ?? 0), whenFull: (params.get("whenFull") ?? "warn") as SpaDesk["beds"]["whenFull"] },
+  rule: (params.get("firstPlace") ?? "soonest") as SpaDesk["rule"],
+  held: () => placesHeld,
+  add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
+};
+const timesFor = (start: number, minutes: number) => ({ end: start + minutes * 60_000, blockedUntil: start + (minutes + 15) * 60_000, serviceDurationMin: minutes });
+const spaBackend = spaDeskBackend(spa);
+/** Every write of the spa is listed; `window.desk.holdSaves()` keeps the answers back until it is called again. */
+const spaMutations = Object.fromEntries(Object.entries(spaBackend.mutations).map(([name, run]) => [name, async (args: never) => {
+  write(name.split(":")[1], args);
+  const result = structuredClone(run(args));
+  if (answersLost) throw new Error("The connection dropped. Try again.");
+  if (saveHeld) {
+    // Saved, but nobody hears of it yet.
+    notifyFixtureStore();
+    await new Promise<void>((resolve) => saveHeld!.push(resolve));
+  }
+  return result;
+}]));
+
 /*
  * Calendar layouts saved on "the server", one set per signed-in identity: like the real rows (keyed by
  * the token identifier), they follow the mock Clerk user id (clerk-mock.tsx: ?clerkUser=, else
@@ -273,6 +304,7 @@ function fresh(s: Stay, expectedRevision: number) {
 
 registerFixtureFunctions({
   queries: {
+    ...spaBackend.queries,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
     "bookings/admin:listCalendarProperties": () => properties,
     "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
@@ -363,6 +395,7 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    ...spaMutations,
     "bookings/calendar/siteStays:openStays": (args: { stayIds: string[] }) => {
       write("openStays", args);
       otherSite = { ...otherSite, opened: true };
@@ -536,10 +569,17 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
 
 declare global {
   interface Window {
-    desk: { calls: () => { name: string; args: unknown }[]; payments: () => Promise<Record<string, unknown>[]>; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts };
+    desk: { calls: () => { name: string; args: unknown }[]; payments: () => Promise<Record<string, unknown>[]>; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts;
+      /** Somebody else at another desk: changes the spa and tells every screen. */
+      spa: (change: (spa: SpaDesk) => void) => void; holdPlaces: (held: boolean) => void; holdSaves: (held: boolean) => void; /** Saves, but the answer never comes back. */ loseAnswers: (lost: boolean) => void };
   }
 }
-window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
+window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts,
+  spa: (change) => { change(spa); notifyFixtureStore(); },
+  holdPlaces: (held) => { placesHeld = held; notifyFixtureStore(); },
+  loseAnswers: (lost) => { answersLost = lost; },
+  holdSaves: (held) => { const waiting = saveHeld; saveHeld = held ? [] : null; waiting?.forEach((go) => go()); },
+};
 
 const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
 
@@ -594,7 +634,7 @@ createRoot(document.getElementById("root")!).render(
         <UnsavedChangesBlocker />
         {/* `?tabbar` puts the real phone tab bar under the desk, as the admin frame does. */}
         {!checkout ? <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>
-          : params.has("tabbar") ? <SidebarProvider className="flex-col"><Desk checkout={checkout} /><AdminTabBar /></SidebarProvider>
+          : params.has("tabbar") ? <SidebarProvider className="flex-col [--admin-tab-bar:4.0625rem] md:[--admin-tab-bar:0px]"><Desk checkout={checkout} /><AdminTabBar /></SidebarProvider>
             : <Desk checkout={checkout} />}
       </ConfirmProvider>
     </StaffAccessProvider>

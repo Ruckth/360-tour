@@ -37,6 +37,8 @@ import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import { blockMinutes, serviceMinutes } from "convex/shared/appointmentWindow";
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { AddOnChecklist } from "@/components/admin/AddOnChecklist";
+import type { HandBooking } from "@/lib/admin/in-hand/hold";
+import { readLastLengths, readLastService, rememberMassage } from "@/components/admin/in-hand/last-massage";
 import { AppointmentTimeSection } from "@/components/admin/AppointmentTimeSection";
 import { useNow } from "@/lib/staff-bookings";
 import { DAY_MS, resortTodayIso, resortMidnight, resortTime24 } from "convex/shared/time";
@@ -56,40 +58,13 @@ export type AppointmentDraft = {
   rebook?: Doc<"appointments">;
   /** "Add another person, same time": everything of the first booking but the name. Nothing is booked until Book. */
   another?: { serviceId: Id<"services">; durationMin?: number; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage };
+  /** What was in the hand on the calendar, for a start or work the bar can't take. */
+  held?: Pick<HandBooking, "guest" | "people">;
   stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
 };
 
-const LAST_SERVICE_KEY = "admin.staff.lastServiceId";
-/** The last booked length per service, as `{ [serviceId]: minutes }`. */
-const LAST_DURATIONS_KEY = "admin.staff.lastDurations";
 /** Up to this many services show as one-tap chips; more get the searchable picker. */
 const SERVICE_CHIPS = 6;
-
-function readLastService() {
-  try {
-    return window.localStorage.getItem(LAST_SERVICE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function readLastDurations(): Record<string, number> {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(LAST_DURATIONS_KEY) ?? "{}");
-    return value && typeof value === "object" ? (value as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function rememberService(serviceId: string, durationMin: number) {
-  try {
-    window.localStorage.setItem(LAST_SERVICE_KEY, serviceId);
-    window.localStorage.setItem(LAST_DURATIONS_KEY, JSON.stringify({ ...readLastDurations(), [serviceId]: durationMin }));
-  } catch {
-    // Private mode or full storage: remembering is only a convenience.
-  }
-}
 
 /** What was just booked, for the offer to add the next person. */
 export type BookedPerson = { guestName: string; serviceId: Id<"services">; durationMin?: number; someoneElseFree: boolean };
@@ -114,23 +89,25 @@ export function NewAppointmentDialog({
   const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
   const { rebook, stay, another } = draft;
+  const [massage] = draft.held?.people ?? [], guest = draft.held?.guest?.kind === "new" ? draft.held.guest : undefined;
+  const openingName = rebook?.guestName ?? guest?.name ?? "";
   const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
   const allServices = useQuery(api.services.admin.listServices, { includeArchived: true });
   const allStaff = useQuery(api.services.admin.listStaff, { includeArchived: true });
   const services = allServices ?? initialServices;
   const staff = allStaff ?? initialStaff;
-  const [wanted] = useState(() => another?.serviceId ?? rebook?.serviceId ?? readLastService());
+  const [wanted] = useState(() => another?.serviceId ?? rebook?.serviceId ?? massage?.serviceId ?? readLastService());
   const [pickedServiceId, setServiceId] = useState<Id<"services"> | undefined>();
   // The picked service, else the rebooked or last used one (once services load), as long as the
   // staff member picked on the calendar performs it.
   const fits = (s: Service) => !draft.staffId || s.staffIds.includes(draft.staffId);
   const serviceId = pickedServiceId ?? (services.find((s) => s._id === wanted && fits(s)) ?? services.find(fits) ?? services[0])?._id;
   const service = services.find((s) => s._id === serviceId);
-  const [lastDurations] = useState(readLastDurations);
+  const [lastDurations] = useState(readLastLengths);
   const [pickedDuration, setDuration] = useState<number | undefined>();
   // The picked length, else the rebooked one, else the last booked for this service, else the default.
   const option = service
-    ? serviceOption(service, pickedDuration ?? (another?.serviceId === service._id ? another.durationMin : undefined) ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? lastDurations[service._id])
+    ? serviceOption(service, pickedDuration ?? (another?.serviceId === service._id ? another.durationMin : undefined) ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? (massage?.serviceId === service._id ? massage.durationMin : undefined) ?? lastDurations[service._id])
     : undefined;
   const multiple = service ? hasDurations(service) : false;
   // Only a service with several lengths names one, so a single-length service books as before.
@@ -140,7 +117,7 @@ export function NewAppointmentDialog({
   const offered = service && catalogue ? addOnsForService(catalogue, service) : [];
   // Booking again starts with the add-ons booked last time, as long as they are still offered.
   const [picked, setPicked] = useState<{ serviceId?: Id<"services">; ids: Id<"serviceAddOns">[] }>(() => ({
-    serviceId: rebook?.serviceId, ids: rebook?.addOns?.map((addOn) => addOn.addOnId) ?? [],
+    serviceId: rebook?.serviceId ?? massage?.serviceId, ids: rebook?.addOns?.map((addOn) => addOn.addOnId) ?? massage?.addOnIds ?? [],
   }));
   const chosenAddOns = picked.serviceId === serviceId ? offered.filter((addOn) => picked.ids.includes(addOn._id)) : [];
   const addOnIds = chosenAddOns.map((addOn) => addOn._id);
@@ -178,13 +155,13 @@ export function NewAppointmentDialog({
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? "" }));
+  const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? guest?.phone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? guest?.email ?? "" }));
   const [contact, setContact] = useState(opening);
-  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale);
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale ?? guest?.language);
   // Book spa: whose massage it is. The phone, messages and money stay with whoever booked the villa.
   const [who, setWho] = useState(another ? "" : stay?.guestName ?? "");
   const party = [...new Set([stay?.guestName, ...(linked?.appointments ?? []).map((appointment) => appointment.guestName)].filter(Boolean))] as string[];
-  const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
+  const [guestName, setGuestName] = useState(openingName);
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
   const [linkedByName, setLinkedByName] = useState(false);
   const [unlinked, setUnlinked] = useState(false);
@@ -249,7 +226,7 @@ export function NewAppointmentDialog({
   const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
   // Only what was typed is worth a question on the way out; a tap on a chip is one tap to redo.
   const [booked, setBooked] = useState(false);
-  const typed = !booked && (guestName.trim() !== (rebook?.guestName ?? "").trim() || contact.phone !== opening.phone || contact.email !== opening.email || who !== (another ? "" : stay?.guestName ?? "")
+  const typed = !booked && (guestName.trim() !== openingName.trim() || contact.phone !== opening.phone || contact.email !== opening.email || who !== (another ? "" : stay?.guestName ?? "")
     || Boolean(historicalReason.trim()) || Object.values(intakeAnswers).some((answer) => answer !== "" && answer !== false));
   const { confirmDiscard } = useUnsavedGuard(typed);
   const close = async () => { if (!submitting.current && await confirmDiscard()) onClose(); };
@@ -297,7 +274,7 @@ export function NewAppointmentDialog({
         ...(rebook ? { rebookedFromId: rebook._id } : {}),
         guestLocale: language,
       });
-      rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
+      rememberMassage(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       // Booked: nothing is lost by leaving, so where the page goes next is not asked about.
       flushSync(() => setBooked(true));
       onCreated(result.appointmentId, selectedSlot.start, {
@@ -575,7 +552,7 @@ export function NewAppointmentDialog({
                   <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={openingName} onChange={(event) => changeName(event.target.value)} />
                     {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
                     {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                   </div>
