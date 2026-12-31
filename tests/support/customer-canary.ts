@@ -25,9 +25,9 @@ export const GIFT_CODE = 'GV-QXAW-7K4M';
 
 export type Mark = 'N' | 'C' | 'E' | 'W' | 'G' | '$';
 const MARKS: readonly [Mark, RegExp][] = [['N', /Quill Away/], ['C', /555 ?0199|815550199|quill@away/], ['E', /(?<!555 ?)\b0199\b|\*@away/], ['W', /quill words/], ['G', /quill guarded/], ['$', /76[ ,.]?543|7,654,300/]];
-/** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs are left out first. */
+/** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs and an address's token are left out first. */
 const DIGITS_ONLY: readonly Mark[] = ['E', '$'];
-const RANDOM_RUN = /[\w-]{20,}/g;
+const RANDOM_RUN = /(?<=[?&]token=)[\w.-]+|[\w-]{20,}/g;
 /** Fields that hold a sum, whatever the number is. */
 const SUM = /amount|price|total|spend|^due|due(Minor|Satang)?$|balance|^paid(?!At)|credit|^net|satang|revenue|refunded|collected|owed|deposit(?!PaidAt)|commission|payable|margin/i;
 
@@ -106,7 +106,7 @@ type AnyDb = { insert: (table: string, row: unknown) => Promise<string>; query: 
 const tableJson = (table: string) => (schema.tables as unknown as Record<string, { validator: { json: Json } }>)[table].validator.json;
 const TABLES = Object.keys(schema.tables);
 /** Tables never about a guest, whatever they point at: shared catalogues, staff, campaigns, and the stock with its suppliers. */
-const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|siteSettings|commerceSettings)$/;
+const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|tills|siteSettings|commerceSettings)$/;
 
 /** Every table that holds a customer, a stay, a visit, a bill or a chat of one, at any distance. */
 function tablesAboutCustomers(): ReadonlySet<string> {

@@ -27,7 +27,7 @@ it('gets the phone, email and language of the guest’s profile, and is linked t
 	const { t, book, get, undo, everything, customer } = await desk();
 	const customerId = await customer({ name: 'Maya Lin', phone: '+66811111111', phoneDigits: '66811111111', email: 'maya@example.com', emailNormalized: 'maya@example.com' });
 	await t.run(ctx => ctx.db.insert('guestStayPreferences', { customerId, messageLanguage: 'fr', revision: 1, updatedAt: 1, updatedBy: 'test' }));
-	const before = await everything(), saved = await book(0, day(3), day(5), { guestName: 'Maya Lin', guestPhone: '', customerId });
+	const before = await everything(), saved = await book(0, day(3), day(5), { guestName: 'Maya Lin', guestPhone: '', found: true, customerId });
 	expect(await get(saved.id)).toMatchObject({ guestPhone: '+66811111111', guestEmail: 'maya@example.com', guestLocale: 'fr', customerId });
 	await undo(saved);
 	expect(await everything()).toEqual(before);
@@ -36,32 +36,39 @@ it('gets the phone, email and language of the guest’s profile, and is linked t
 it('is linked to whoever was chosen, also without a phone, and what was typed stays', async () => {
 	const { book, get, undo, everything, customer } = await desk();
 	const [first, second] = [await customer({ name: 'Sam Reed' }), await customer({ name: 'Sam Reed' })], before = await everything();
-	const saved = await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '', customerId: second });
+	const saved = await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '', found: true, customerId: second });
 	expect(await get(saved.id)).toMatchObject({ guestPhone: '', customerId: second });
 	await undo(saved);
 	expect(await everything()).toEqual(before);
-	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '+66822222222', customerId: first })).id)).toMatchObject({ guestPhone: '+66822222222', customerId: first });
+	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '+66822222222', found: true, customerId: first })).id)).toMatchObject({ guestPhone: '+66822222222', found: true, customerId: first });
 });
 
 it('has the contact of the stay in their name, for a second villa', async () => {
 	const { book, get } = await desk(), first = await book(0, day(0), day(5), { guestName: 'Maya Lin', guestPhone: '66811111111', guestEmail: 'maya@example.com', guestLocale: 'fr' });
-	const same = await book(1, day(0), day(5), { guestName: 'Maya Lin', guestPhone: '', sameGuestAs: first.id });
+	const same = await book(1, day(0), day(5), { guestName: 'Maya Lin', guestPhone: '', found: true, sameGuestAs: first.id });
 	expect(await get(same.id)).toMatchObject({ guestPhone: '66811111111', guestEmail: 'maya@example.com', guestLocale: 'fr' });
 	// Another name is another person: nothing of the first one is copied.
-	expect(await get((await book(2, day(0), day(5), { guestName: 'Somebody Else', guestPhone: '', sameGuestAs: first.id })).id)).toMatchObject({ guestPhone: '' });
+	expect(await get((await book(2, day(0), day(5), { guestName: 'Somebody Else', guestPhone: '', found: true, sameGuestAs: first.id })).id)).toMatchObject({ guestPhone: '' });
 });
 
 it('copies nothing somebody may not read: a customer without a visit today, or a stay of another day', async () => {
 	const { book, get, today, customer } = await desk(), by = await today();
 	const customerId = await customer({ name: 'Maya Lin', phone: '+66811111111', phoneDigits: '66811111111' });
-	await expect(book(0, day(3), day(5), { guestName: 'Maya Lin', guestPhone: '', customerId }, by)).rejects.toThrow();
+	await expect(book(0, day(3), day(5), { guestName: 'Maya Lin', guestPhone: '', found: true, customerId }, by)).rejects.toThrow();
 	const later = await book(1, day(10), day(12), { guestName: 'Sam Reed', guestPhone: '66822222222' });
-	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '', sameGuestAs: later.id }, by)).id)).toMatchObject({ guestPhone: '' });
+	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '', found: true, sameGuestAs: later.id }, by)).id)).toMatchObject({ guestPhone: '' });
+});
+
+it('from the form, where phone and email can be read and emptied, an empty one stays empty', async () => {
+	const { book, get, customer } = await desk(), customerId = await customer({ name: 'Maya Lin', email: 'maya@example.com', emailNormalized: 'maya@example.com' });
+	const saved = await get((await book(0, day(3), day(5), { guestName: 'Maya Lin', guestPhone: '', customerId })).id);
+	expect(saved).toMatchObject({ customerId, guestPhone: '' });
+	expect(saved!.guestEmail).toBeUndefined();
 });
 
 it('sent twice is one stay, linked once', async () => {
 	const { t, admin, customer } = await desk(), customerId = await customer({ name: 'Maya Lin', phone: '+66811111111', phoneDigits: '66811111111' });
-	const send = () => admin.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa-0', guestName: 'Maya Lin', guestPhone: '', guests: 2, checkIn: day(3), checkOut: day(5), confirmed: true, idempotencyKey: 'the-same-press', undo: true, customerId });
+	const send = () => admin.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa-0', guestName: 'Maya Lin', guestPhone: '', guests: 2, checkIn: day(3), checkOut: day(5), confirmed: true, idempotencyKey: 'the-same-press', undo: true, found: true, customerId });
 	expect(await send()).toBe(await send());
 	expect(await t.run(ctx => ctx.db.query('bookings').collect())).toHaveLength(1);
 });

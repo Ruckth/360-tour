@@ -78,16 +78,13 @@ export const extrasOf = (stay: HandStay, extras: readonly StayExtra[], villaId?:
 export type FromHand = {
   guests: number; agreed: Agreed; reason: string; untilPaid: boolean; tell: boolean;
   notes: string; extras: readonly StayExtra[];
-  /** Who was found, by name: their own phone and email are on file. */
-  customerId?: Id<"customers">; sameGuestAs?: Id<"bookings">;
+  /** Who was found: the form starts with them picked, and reads their phone and email itself. */
+  found?: { name: string; customerId?: Id<"customers">; bookingId?: Id<"bookings"> };
 };
-/** What the form sends of it: the extras counted for the nights and guests that are there now, and the guest who was found while the name is still theirs. */
-export function handArgs({ notes, extras, customerId, sameGuestAs }: FromHand, now: { guests: number; nights: number; villaId?: string; sameName: boolean }) {
+/** What the form sends of it: the extras counted for the nights and guests that are there now. */
+export function handArgs({ notes, extras }: FromHand, now: { guests: number; nights: number; villaId?: string }) {
   const chosen = extraRows(extras, now, now.villaId);
-  return {
-    ...(chosen.length ? { extras: chosen.map(({ extra, qty }) => ({ stayAddOnId: extra._id, qty })) } : {}), ...(notes ? { notes } : {}),
-    ...(now.sameName && customerId ? { customerId } : {}), ...(now.sameName && sameGuestAs ? { sameGuestAs } : {}),
-  };
+  return { ...(chosen.length ? { extras: chosen.map(({ extra, qty }) => ({ stayAddOnId: extra._id, qty })) } : {}), ...(notes ? { notes } : {}) };
 }
 /** "Breakfast × 6, Late check-out": what comes along, in words. */
 export const extraWords = (extras: readonly StayExtra[], stay: { guests: number; nights: number; villaId?: string }) =>
@@ -95,6 +92,12 @@ export const extraWords = (extras: readonly StayExtra[], stay: { guests: number;
 
 /** "2 adults, 1 child" first: the booking itself keeps one number. */
 const notesOf = (stay: HandStay) => [stay.children ? guestsWords(stay) : "", stay.notes.trim()].filter(Boolean).join(". ");
+
+/** The guest who was found, by their profile or their stay here; nothing for one who was typed. */
+function foundIn<Out extends object>(guest: HandGuest | null, out: (customerId: Id<"customers"> | undefined, bookingId: Id<"bookings"> | undefined) => Out): Out | object {
+  const customerId = guest && "customerId" in guest ? guest.customerId ?? undefined : undefined, bookingId = guest?.kind === "stay" ? guest.bookingId : undefined;
+  return customerId || bookingId ? out(customerId, bookingId) : {};
+}
 
 export type StayArgs = Omit<FunctionArgs<typeof api.bookings.commands.createBooking.createBooking>, "idempotencyKey" | "undo">;
 
@@ -107,8 +110,7 @@ export function stayArgs(stay: HandStay, place: Pick<StayPlace, "from" | "to">, 
     guestName: guestName(guest).trim(), guestPhone: typed?.phone.trim() ?? "", guestEmail: typed?.email.trim() || undefined,
     ...(typed?.language ? { guestLocale: typed.language } : {}),
     // Who was found brings their own phone, email and language.
-    ...(guest && "customerId" in guest && guest.customerId ? { customerId: guest.customerId } : {}),
-    ...(guest?.kind === "stay" ? { sameGuestAs: guest.bookingId } : {}),
+    ...foundIn(guest, (customerId, bookingId) => ({ found: true, ...(customerId ? { customerId } : {}), ...(bookingId ? { sameGuestAs: bookingId } : {}) })),
     confirmed: !stay.held, ...(stay.held ? { holdUntilPaid: true } : {}), notifyGuest: stay.tell,
     ...(agreed === null ? { expectedPrice: { total, currency } } : { priceOverride: { total: agreed, reason: agreedReason(stay) } }),
     ...(chosen.length ? { extras: chosen.map(({ extra, qty }) => ({ stayAddOnId: extra._id, qty })) } : {}),
@@ -126,7 +128,7 @@ export function forStayForm(stay: HandStay, place: StayPlace | null, extras: rea
     heardFrom: stay.heardFrom ?? undefined, bookedThrough: stay.through.through ?? undefined, agentName: stay.through.agent || undefined,
     held: {
       guests: guestsOf(stay), agreed: stay.agreed, reason: stay.reason, untilPaid: stay.held, tell: stay.tell, notes: notesOf(stay), extras: extras.filter((extra) => stay.extras.includes(extra._id)),
-      ...(guest && "customerId" in guest && guest.customerId ? { customerId: guest.customerId } : {}), ...(guest?.kind === "stay" ? { sameGuestAs: guest.bookingId } : {}),
+      ...foundIn(guest, (customerId, bookingId) => ({ found: { name: guestName(guest).trim(), ...(customerId ? { customerId } : {}), ...(bookingId ? { bookingId } : {}) } })),
     },
   };
 }

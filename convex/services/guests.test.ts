@@ -39,11 +39,11 @@ async function resort() {
 	return { ...spa, staffId, serviceId, oilId, branchId, villa, customer, stay, visit, grant, ask };
 }
 
-/** A manager with their own list, or of another branch. */
-async function manager(spa: Awaited<ReturnType<typeof resort>>, { access, branch }: { access?: Doc<'staffGrants'>['customerAccess']; branch?: string }) {
+/** A manager with their own list, or of another branch; or a cashier. */
+async function manager(spa: Awaited<ReturnType<typeof resort>>, { access, branch, role = 'manager' }: { access?: Doc<'staffGrants'>['customerAccess']; branch?: string; role?: 'manager' | 'cashier' }) {
 	const email = `${[branch, ...access ?? []].filter(Boolean).join('-')}@example.com`;
 	await spa.t.run(async ctx => {
-		await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role: 'manager', branchIds: [await seedTestBranch(ctx, branch)], ...(access ? { customerAccess: access } : {}), createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' });
+		await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role, branchIds: [await seedTestBranch(ctx, branch)], ...(access ? { customerAccess: access } : {}), createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' });
 	});
 	return spa.t.withIdentity({ email, emailVerified: true, tokenIdentifier: email });
 }
@@ -223,4 +223,55 @@ it('a massage paid with a package session has it again when its cancellation is 
 	await spa.admin.mutation(commands.undoTogether.undoTogether, { key: 'session-2' });
 	const { total, creditBranchId, line } = before;
 	expect(await bill()).toMatchObject({ total, creditBranchId, line });
+});
+
+describe('what comes with a guest picked in a form', () => {
+	const file = (by: Awaited<ReturnType<typeof manager>>, args: { name: string; customerId?: Id<'customers'>; bookingId?: Id<'bookings'> }) => by.query(api.services.guests.guestContact, args);
+	it('gives the phone, email and language of the profile, or of the stay under that name', async () => {
+		const spa = await resort(), villa = await spa.villa('Villa 1');
+		const maya = await spa.customer('Maya Sample', { phone: '+66810004821', email: 'maya@example.com', emailNormalized: 'maya@example.com' });
+		expect(await file(spa.admin, { name: 'Maya Sample', customerId: maya })).toEqual({ phone: '+66810004821', email: 'maya@example.com' });
+		const bookingId = await spa.stay(villa, 'Ben Sample', { guestPhone: '+66810000222', guestEmail: 'ben@example.com', guestLocale: 'de', customerId: maya });
+		expect(await file(spa.admin, { name: 'Ben Sample', bookingId })).toEqual({ phone: '+66810000222', email: 'ben@example.com', language: 'de', customerId: maya });
+		// A companion on the stay is not the person it is booked under.
+		expect(await file(spa.admin, { name: 'Tom Sample', bookingId })).toEqual({ phone: '', email: '' });
+	});
+	it('tells nobody what they could not read on their own booking, and nothing of someone being erased', async () => {
+		const spa = await resort();
+		const maya = await spa.customer('Maya Sample', { phone: '+66810004821' });
+		expect(await file(await manager(spa, { branch: 'other-branch' }), { name: 'Maya Sample', customerId: maya })).toEqual({ phone: '', email: '' });
+		// Someone who opens only today's customers, and this one has no visit today.
+		expect(await file(await manager(spa, { access: ['book'] }), { name: 'Maya Sample', customerId: maya })).toEqual({ phone: '', email: '' });
+		await expect(file(await manager(spa, { access: ['openAll'] }), { name: 'Maya Sample', customerId: maya })).rejects.toThrow('Not authorized');
+		const leaving = await spa.customer('Maya Leaving', { phone: '+66810005555', erasingAt: NOW });
+		expect(await file(spa.admin, { name: 'Maya Leaving', customerId: leaving })).toEqual({ phone: '', email: '' });
+	});
+});
+
+describe('a stay booked for a guest picked from the saved ones', () => {
+	const book = async (spa: Awaited<ReturnType<typeof resort>>, by: Awaited<ReturnType<typeof manager>>, customerId?: Id<'customers'>) => {
+		await spa.villa('Villa 1');
+		return await by.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa-1', guestName: 'Maya Sample', guestPhone: '', checkIn: addDays(DATE, 5), checkOut: addDays(DATE, 7), guests: 2, confirmed: false, ...(customerId ? { customerId } : {}) });
+	};
+	it('is linked to their profile, also when a phone or email would not say who', async () => {
+		const spa = await resort();
+		const maya = await spa.customer('Maya Sample');
+		const id = await book(spa, spa.admin, maya);
+		const stay = await spa.t.run(ctx => ctx.db.get(id));
+		expect([stay?.customerId, stay?.customerLink?.source]).toEqual([maya, 'staff']);
+	});
+	it('refuses a profile this person may not open, and books nothing', async () => {
+		const spa = await resort();
+		const maya = await spa.customer('Maya Sample');
+		await expect(book(spa, await manager(spa, { access: ['book'] }), maya)).rejects.toThrow('isn\'t open to you');
+		expect(await spa.t.run(ctx => ctx.db.query('bookings').take(2))).toEqual([]);
+	});
+	it('front desk books villas, but links no profile: they can link none anywhere else', async () => {
+		const spa = await resort(), other = await resort(), who = { access: ['today', 'bookings'], role: 'cashier' } satisfies Parameters<typeof manager>[1];
+		const maya = await spa.customer('Maya Sample');
+		await expect(book(spa, await manager(spa, who), maya)).rejects.toThrow('Not authorized');
+		expect(await spa.t.run(ctx => ctx.db.query('bookings').take(2))).toEqual([]);
+		const id = await book(other, await manager(other, who));
+		expect((await other.t.run(ctx => ctx.db.get(id)))?.customerId).toBeUndefined();
+	});
 });

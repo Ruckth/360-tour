@@ -4,6 +4,7 @@ import { CopyWeekDialog, type CopyResult } from "./RosterCopyWeekDialog";
 import { cellKey, fullDay, plural, weekRange } from "./roster-format";
 import { addDays } from 'convex/shared/dates';
 import { RecordHistoryPanel } from "./RecordHistoryPanel";
+import { RosterTimeUse } from "./RosterTimeUse";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
@@ -799,6 +800,8 @@ export function StaffRosterView() {
           Click or drag to select. Shift-click for a range. Click a name or day to select the whole row or column.
         </span>
       </div>
+
+      {data && staff.length && shownDay ? <RosterTimeUse staff={staff} time={data.time} dates={dates} shownDay={shownDay} /> : null}
 
       {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
       {historyStaff.length ? <div className="space-y-3 border-t border-border pt-4">

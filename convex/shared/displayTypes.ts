@@ -46,6 +46,8 @@ export type DisplayOrderState =
 			/** A package on the bill has no VAT figure yet, so the display names none. */
 			vatUnknown?: true;
 			due: number;
+			/** A PromptPay part is being asked for: who to pay and how much, in satang. */
+			promptPay?: { promptPayId: string; accountName: string; amount: number };
 			/** Last activity: the order's last change or its last publish. The display idles a draft left untouched too long. */
 			activeAt: number;
 	  })

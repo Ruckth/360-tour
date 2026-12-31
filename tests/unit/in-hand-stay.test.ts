@@ -25,10 +25,10 @@ describe("what Save sends", () => {
   });
   it("sends who was found, never a phone or email nobody typed here", () => {
     const args = stayArgs(stay({ guest: before }), place, villa, extras);
-    expect(args).toMatchObject({ guestName: "Ruth Sample", guestPhone: "", customerId: "c1" });
+    expect(args).toMatchObject({ guestName: "Ruth Sample", guestPhone: "", found: true, customerId: "c1" });
     expect(args).not.toHaveProperty("sameGuestAs");
     const here: HandGuest = { kind: "stay", bookingId: "b1" as Id<"bookings">, name: "Lena", villaName: "Garden Villa", checkIn: "2026-11-11", checkOut: "2026-11-12", customerId: null, last: null, sessions: [] };
-    expect(stayArgs(stay({ guest: here }), place, villa, extras)).toMatchObject({ sameGuestAs: "b1" });
+    expect(stayArgs(stay({ guest: here }), place, villa, extras)).toMatchObject({ found: true, sameGuestAs: "b1" });
     expect(stayArgs(stay({ guest: here }), place, villa, extras)).not.toHaveProperty("customerId");
   });
   it("holds until paid only together with not confirmed", () => {
@@ -82,11 +82,12 @@ describe("the form with every field", () => {
     expect(forStayForm(newStay({ search: "+66 81 234 5678" }), null, extras)).toMatchObject({ guestName: "", guestPhone: "+66 81 234 5678" });
     expect(forStayForm(newStay({ search: "Maya", villaId: villa._id }), null, extras)).toMatchObject({ guestName: "Maya", propertyId: "v1" });
   });
-  it("the guest who was found is sent only while the name is still theirs, and extras follow the nights", () => {
+  it("the guest who was found stands picked in the form, and extras follow the nights", () => {
     const { held } = forStayForm(stay({ guest: before, extras: ids("Breakfast", "Boat") }), place, extras);
-    expect(held).toMatchObject({ customerId: "c1" });
-    expect(handArgs(held!, { guests: 2, nights: 5, villaId: "v1", sameName: true })).toEqual({ customerId: "c1", extras: [{ stayAddOnId: "Breakfast", qty: 10 }] });
-    expect(handArgs(held!, { guests: 2, nights: 5, villaId: "v2", sameName: false })).toEqual({ extras: [{ stayAddOnId: "Breakfast", qty: 10 }, { stayAddOnId: "Boat", qty: 1 }] });
+    expect(held!.found).toEqual({ name: "Ruth Sample", customerId: "c1" });
+    expect(forStayForm(stay(), place, extras).held).not.toHaveProperty("found");
+    expect(handArgs(held!, { guests: 2, nights: 5, villaId: "v1" })).toEqual({ extras: [{ stayAddOnId: "Breakfast", qty: 10 }] });
+    expect(handArgs(held!, { guests: 2, nights: 5, villaId: "v2" })).toEqual({ extras: [{ stayAddOnId: "Breakfast", qty: 10 }, { stayAddOnId: "Boat", qty: 1 }] });
     expect(extraWords(held!.extras, { guests: 2, nights: 5, villaId: "v2" })).toBe("Breakfast × 10, Boat");
   });
 });

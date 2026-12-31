@@ -4,7 +4,7 @@ import { Taps } from "./helpers/desk-taps";
 /*
  * W2A·L3 · Pay desk in a real browser on the fixture database, wired as the live checkout is.
  * Journeys count taps from the order (v27 "Thirteen desk journeys": a tap that opens or focuses
- * counts; the card terminal doesn't). Below 1024 px the order is a sheet, one more tap.
+ * counts; the card terminal doesn't). On a phone the order is a sheet, one more tap.
  * CAPTURE_SCREENSHOTS=1 saves evidence in test-results/pay-desk/ at 390, 820 (keyboard open), 1180 and 1440.
  */
 
@@ -24,9 +24,12 @@ async function open(page: Page, width: Width, query: string) {
   await page.locator("[data-fixture-ready]").waitFor();
 }
 
-/** The order: beside the catalog from 1024 px, else the sheet (one tap). */
+/** The order stands beside the catalog from 1024 px, and from 768 px on a screen tall enough; else it is a sheet. */
+const beside = ({ width, height }: { width: number; height: number }) => width >= 1024 || (width >= 768 && height >= 512);
+
+/** The order: beside the catalog, else the sheet (one tap). */
 async function order(page: Page, taps: Taps) {
-  if ((page.viewportSize()?.width ?? 0) >= 1024) return page.getByRole("complementary", { name: "Order", exact: true });
+  if (beside(page.viewportSize()!)) return page.getByRole("complementary", { name: "Order", exact: true });
   await taps.tap(page.getByRole("button", { name: /open the order/ }), "open order");
   return page.getByRole("dialog");
 }
@@ -74,7 +77,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     const tapped = taps.summary();
     console.log(`card ${width}: ${JSON.stringify(tapped.log)}`);
-    expect(tapped.log).toEqual([...(WIDTHS[width].width < 1024 ? ["tap open order"] : []), "tap Card", "tap Confirm ฿1,200"]);
+    expect(tapped.log).toEqual([...(beside(WIDTHS[width]) ? [] : ["tap open order"]), "tap Card", "tap Confirm ฿1,200"]);
     expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
   });
 
@@ -189,6 +192,18 @@ test("a lost answer after Confirm, then a reload, settles the same payment once"
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
 });
 
+test("asking by PromptPay draws the QR for that amount and names who is paid", async ({ page }) => {
+  await open(page, "phone", "qr");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await expect(panel.getByRole("img", { name: /PromptPay QR/ })).toHaveCount(0);
+  await taps.tap(panel.getByRole("button", { name: "PromptPay", exact: true }), "PromptPay");
+  await expect(panel.getByRole("img", { name: "PromptPay QR for ฿1,200" })).toBeVisible();
+  await expect(panel.getByText("Cove Company Limited")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Confirm ฿1,200" })).toBeInViewport();
+  await shot(page, "promptpay-qr");
+});
+
 test("a sale saved without an answer opens its receipt by itself, once", async ({ page }) => {
   await open(page, "landscape", "");
   const taps = new Taps(page);
@@ -241,6 +256,25 @@ test("split payment across parts survives a reload, and the untouched rest chang
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 300000 }, { method: "promptpay", amount: 200000 }]);
 });
 
+test("÷3 fills equal parts, the last taking the satang, and is gone once a part is paid", async ({ page }) => {
+  await open(page, "phone", "");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: "Split payment" }), "Split");
+  await panel.getByRole("button", { name: "Split into 3 equal parts" }).click();
+  await expect(panel.getByLabel("Payment 1 amount")).toHaveValue("400");
+  await expect(panel.getByLabel("Payment 2 amount")).toHaveValue("400");
+  await expect(panel.getByLabel("Payment 3 amount", { exact: true })).toHaveText("400");
+  await panel.getByRole("button", { name: "Split into 2 equal parts" }).click();
+  await expect(panel.getByLabel("Payment 1 amount")).toHaveValue("600");
+  await expect(panel.getByTestId("split-part")).toHaveCount(2);
+  await shot(page, "equal-parts");
+  await panel.getByRole("button", { name: "Collect ฿600" }).first().click();
+  await panel.getByRole("button", { name: /^Confirm/ }).click();
+  await expect(panel.getByTestId("split-part").first()).toHaveAttribute("data-state", "taken");
+  await expect(panel.getByRole("button", { name: /equal parts/ })).toHaveCount(0);
+});
+
 test("Pay the room first splits the stay before any instruction, then charges the room", async ({ page }) => {
   await open(page, "landscape", "scenario=room");
   const taps = new Taps(page);
@@ -280,13 +314,13 @@ test("another till's payment locks the order and shows who is taking it", async 
     await desk.runFixtureMutation("pos/commands/armPaymentLeg:armPaymentLeg", { attemptId: started.attempt.attemptId, ownerRevision: 0, ...own, legKey: "card-1" });
   }, orderId);
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await expect(panel.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till [A-Z0-9]{8}/);
+  await expect(panel.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till \d+/);
   await expect(panel.getByRole("button", { name: "Card", exact: true })).toHaveCount(0);
   for (const w of Object.keys(WIDTHS) as Width[]) {
     await page.setViewportSize(WIDTHS[w]);
-    if (WIDTHS[w].width < 1024) { await page.getByRole("button", { name: /open the order/ }).click(); await expect(page.getByRole("dialog").getByTestId("payment-elsewhere")).toBeVisible(); }
+    if (!beside(WIDTHS[w])) { await page.getByRole("button", { name: /open the order/ }).click(); await expect(page.getByRole("dialog").getByTestId("payment-elsewhere")).toBeVisible(); }
     await shot(page, "elsewhere");
-    if (WIDTHS[w].width < 1024) await page.keyboard.press("Escape");
+    if (!beside(WIDTHS[w])) await page.keyboard.press("Escape");
   }
 });
 
@@ -374,7 +408,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
     await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     // Below 1024 px the order is a sheet: a tap beside it or Escape used to close it with the part out.
-    if (WIDTHS[width].width < 1024) await page.mouse.click(20, 12);
+    if (!beside(WIDTHS[width])) await page.mouse.click(20, 12);
     await page.keyboard.press("Escape");
     await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
@@ -515,7 +549,7 @@ test("a duplicated tab sees the payment as another tab's, and only the first tab
   await second.addInitScript((entries) => { if (!sessionStorage.length) for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v); }, copied);
   await open(second, "landscape", "");
   const other = second.getByRole("complementary", { name: "Order", exact: true });
-  await expect(other.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till [A-Z0-9]{8}/);
+  await expect(other.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till \d+/);
   await expect(other.getByText(/on the terminal/)).toHaveCount(0);
   await expect(other.getByTestId("check-previous")).toHaveCount(0);
   expect(await second.evaluate(() => sessionStorage.getItem("checkout.tabKey"))).not.toBe(copied["checkout.tabKey"]);
@@ -711,8 +745,10 @@ type OtherTill = { tillId: string; label: string; deviceKey: string; load: objec
 /** Another till (another browser): its own device key, made a till by its own first visit. */
 const otherTill = (page: Page) => page.evaluate(async () => {
   const deviceKey = "other-till-device-key-0001";
-  const { tillId } = await (window as unknown as { payDesk: Desk }).payDesk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
-  return { tillId, label: `Till ${tillId.slice(-8).toUpperCase()}`, deviceKey, load: { tillId, deviceKey } } satisfies OtherTill;
+  const desk = (window as unknown as { payDesk: Desk }).payDesk;
+  const { tillId } = await desk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
+  const till = (await desk.fixtureRows("tills")).find((row) => row._id === tillId)!;
+  return { tillId, label: `Till ${till.number}`, deviceKey, load: { tillId, deviceKey } } satisfies OtherTill;
 });
 
 /** The collecting attempt on this page's order, as stored. */
@@ -763,7 +799,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
     await expect.poll(() => liveAttempt(page)).toMatchObject({ _id: attempt._id, tillId: tillA, ownerRevision: attempt.ownerRevision + 3 });
     const receiving = panel.getByTestId("payment-handed-here");
     await expect(receiving.getByText("Handed over to this till", { exact: true })).toBeVisible();
-    await expect(receiving.getByText(`Till ${tillA!.slice(-8).toUpperCase()}`, { exact: true })).toBeVisible();
+    await expect(receiving.getByText(`Till ${await page.evaluate(async (id) => (await (window as unknown as { payDesk: Desk }).payDesk.fixtureRows("tills")).find((row) => row._id === id)!.number, tillA)}`, { exact: true })).toBeVisible();
     await taps.tap(panel.getByRole("button", { name: "Accept the payment" }), "Accept the payment");
     await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿1,200 · \d\d:\d\d/);
     await expect(panel.getByText("on the terminal")).toHaveCount(0);

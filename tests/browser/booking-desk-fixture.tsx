@@ -319,7 +319,7 @@ const spa: SpaDesk = {
   guests: [
     ...desk.stays.filter((s) => s.status !== "cancelled").map((s) => ({ name: s.guestName, phone: s.guestPhone, bookingId: s._id, villaName: properties.find((p) => p._id === s.propertyId)!.name, checkIn: s.checkIn, checkOut: s.checkOut })),
     { name: "Mayumi Sato", phone: "+81 90 5555 4821", customerId: "fxcust000001" as Id<"customers">, last: lastMassage(1, 0, 90, 30) },
-    { name: "Ruth Sample", phone: "+44 20 5555 7777", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
+    { name: "Ruth Sample", phone: "+44 20 5555 7777", email: "ruth@example.com", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
   rules: {}, offBill: [], tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),

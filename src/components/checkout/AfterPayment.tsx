@@ -24,6 +24,7 @@ import Link from "@/platform/link";
 import type { Id } from "convex/_generated/dataModel";
 import { newAttemptKey } from "./pay-desk";
 import type { LinkCandidate, OrderLine, OrderLink, OrderView } from "./types";
+import { useBookingMessage } from "./use-booking-message";
 import { useCheckoutActions } from "./checkout-actions";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { checkoutErrorText } from "@/shared/format/errors";
@@ -115,9 +116,11 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<LinkCandidate | null>(null);
   const [reason, setReason] = useState("");
-  const [notifyGuest, setNotifyGuest] = useState(false);
+  const [emailChoice, setEmailChoice] = useState<boolean | null>(null);
+  const message = useBookingMessage(chosen?.kind === "booking" ? [chosen.id] : []);
+  const notifyGuest = emailChoice ?? message.on;
   const [selectionEdited, setSelectionEdited] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || notifyGuest);
+  const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || emailChoice !== null);
   const candidates = useQuery(api.pos.sourceReads.linkCandidates, useForToday({ orderId: view.order._id, lineId: line._id, query: query.trim() || undefined }));
   const { operations, bookings } = useStaffAccess().capabilities, mayBook = target === "appointment" ? operations : bookings;
   // The only appointment or stay that fits opens straight on its review; Back still shows the list.
@@ -137,7 +140,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
     if (saving || !await confirmDiscard()) return;
     setChosen(null);
     setReason("");
-    setNotifyGuest(false);
+    setEmailChoice(null);
     setSelectionEdited(false);
   }
 
@@ -204,8 +207,8 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
             <ReasonField value={reason} onChange={setReason} chips={REASON_CHIPS.link} id={`link-reason-${line._id}`} disabled={saving} />
             {chosen.kind === "booking" ? (
               <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={notifyGuest} disabled={saving} onChange={(e) => setNotifyGuest(e.target.checked)} />
-                Send booking payment confirmation email
+                <input type="checkbox" checked={notifyGuest} disabled={saving} onChange={(e) => setEmailChoice(e.target.checked)} />
+                Send booking payment confirmation {message.app && message.app !== "email" ? `by ${message.app}` : "email"}
               </label>
             ) : null}
           </div>

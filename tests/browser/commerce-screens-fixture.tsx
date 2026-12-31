@@ -198,7 +198,7 @@ const tree = params.get("queue") === "filtered" ? <FilteredQueue />
   : params.get("history") === "publish" ? <PublishHistory />
   : params.get("history")?.startsWith("cold") ? <ColdHistory empty={params.get("history") === "cold-empty"} />
   : params.get("display") === "order" ? (
-    <IntlProvider locale="en" messages={displayEn} timeZone="Asia/Bangkok"><Screen state={roomOrder as never} /></IntlProvider>
+    <IntlProvider locale="en" messages={displayEn} timeZone="Asia/Bangkok"><Screen state={(params.has("promptpay") ? { ...roomOrder, promptPay: { promptPayId: "0105555123450", accountName: "Cove Company Limited", amount: 434950 } } : roomOrder) as never} /></IntlProvider>
   ) : <CommerceScreens />;
 
 createRoot(document.getElementById("root")!).render(

@@ -837,21 +837,25 @@ const pokingOut = (group: Locator, controls: string) => group.evaluate((el, sele
 }, controls);
 
 /** Services view options by label (app copy). */
-const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix" };
+const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix", Prices: "prices" };
 
-layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what switch", async ({ page }, info) => {
+layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what | Prices switch", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roster.html?layout&tab=services");
   const group = page.locator('[aria-label="Services view"]');
   const options = group.locator("button");
-  await expect(options).toHaveCount(2);
+  await expect(options).toHaveCount(3);
   const allow = [
     tabStrip("Staff bookings sections"),
     { check: "pane-scroll-x" as const, selector: ".overflow-x-auto:has(> table)", reason: "the staff × services table scrolls in its own box, its service column sticky" },
   ];
-  for (const state of ["list", "who does what"] as const) {
+  for (const state of ["list", "who does what", "prices"] as const) {
     if (state === "who does what") {
       await options.nth(1).click();
       await expect(page.getByRole("checkbox", { name: / performs / }).first()).toBeVisible();
+    }
+    if (state === "prices") {
+      await options.nth(2).click();
+      await expect(page.getByRole("textbox", { name: /^New price for / }).first()).toBeVisible();
     }
     await run.check(state, { allow });
     // F-11: each option stays inside the switch's border, at 44px on touch.

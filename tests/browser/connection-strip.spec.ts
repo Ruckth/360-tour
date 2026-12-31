@@ -144,7 +144,9 @@ test("phone: a side sheet and the New booking window start below the line and en
   // The desk fixture has no line, so only the room is made here.
   const room = (px: number) => page.evaluate((height) => document.documentElement.style.setProperty("--strip", height), `${px}px`);
   await openBookingForm(page);
-  await expect(dialog.getByRole("heading", { name: "New booking" })).toBeVisible();
+  // The form itself: on a first open a frame with the same title stands in until its code arrives.
+  await expect(dialog.getByRole("textbox").first()).toBeVisible();
+  await box();
   const title = async () => (await dialog.getByRole("heading", { name: "New booking" }).boundingBox())!.y, before = await title();
   await room(20);
   expect(await title()).toBe(before + 20);

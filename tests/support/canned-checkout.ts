@@ -82,6 +82,7 @@ export function cannedCheckout(
         : commerce && args.orderId === COMMERCE_REDEMPTION_ID ? commerceRedemptionReceipt
           : args.orderId ? snapshot.view : null),
     "pos/orders:listOrders": paged(snapshot.orders),
+    "pos/orders:listPaidOrders": paged(snapshot.orders.filter((order) => order.state === "paid")),
     "pos/orders:listOpenOrders": paged(snapshot.orders.filter((order) => order.state === "unpaid")),
     "pos/orders:orderHistory": empty,
     "pos/orderHistoryPages:corrections": paged(snapshot.view?.corrections ?? []),

@@ -105,6 +105,8 @@ export function buildAdminHead(page?: { routeId: string; pathname: string; searc
       { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#0b0f17" },
       { title: name ? `${name} · Admin` : adminPageTitle(page?.pathname ?? "", typeof tab === "string" ? tab : null) },
     ],
+    // Staff pages only: a guest who saves the website to their home screen must not get the staff's start page.
+    links: [{ rel: "manifest", href: "/admin.webmanifest" }, { rel: "apple-touch-icon", href: "/icon.png" }],
   };
 }
 

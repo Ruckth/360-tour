@@ -644,6 +644,7 @@ import type * as pos_private_finalizeOrderPayment from "../pos/private/finalizeO
 import type * as pos_private_followUpModel from "../pos/private/followUpModel.js";
 import type * as pos_private_grantEdits from "../pos/private/grantEdits.js";
 import type * as pos_private_guestBookingPolicy from "../pos/private/guestBookingPolicy.js";
+import type * as pos_private_guestHolds from "../pos/private/guestHolds.js";
 import type * as pos_private_guestIdentity from "../pos/private/guestIdentity.js";
 import type * as pos_private_guestPreferences from "../pos/private/guestPreferences.js";
 import type * as pos_private_guestSession from "../pos/private/guestSession.js";
@@ -679,6 +680,7 @@ import type * as pos_private_paymentCommerce from "../pos/private/paymentCommerc
 import type * as pos_private_paymentCorrections from "../pos/private/paymentCorrections.js";
 import type * as pos_private_paymentRecovery from "../pos/private/paymentRecovery.js";
 import type * as pos_private_paymentReview from "../pos/private/paymentReview.js";
+import type * as pos_private_promptPayAccount from "../pos/private/promptPayAccount.js";
 import type * as pos_private_putPayer from "../pos/private/putPayer.js";
 import type * as pos_private_receiptLinkModel from "../pos/private/receiptLinkModel.js";
 import type * as pos_private_referralCredit from "../pos/private/referralCredit.js";
@@ -692,6 +694,7 @@ import type * as pos_private_returnPlan from "../pos/private/returnPlan.js";
 import type * as pos_private_returnedOrders from "../pos/private/returnedOrders.js";
 import type * as pos_private_saleCompletion from "../pos/private/saleCompletion.js";
 import type * as pos_private_sessionDesk from "../pos/private/sessionDesk.js";
+import type * as pos_private_soldList from "../pos/private/soldList.js";
 import type * as pos_private_sourceDue from "../pos/private/sourceDue.js";
 import type * as pos_private_sourceModel from "../pos/private/sourceModel.js";
 import type * as pos_private_staffApprovalState from "../pos/private/staffApprovalState.js";
@@ -741,6 +744,7 @@ import type * as services_commands_removeTimeOff from "../services/commands/remo
 import type * as services_commands_rescheduleAppointment from "../services/commands/rescheduleAppointment.js";
 import type * as services_commands_setAppointmentAttendee from "../services/commands/setAppointmentAttendee.js";
 import type * as services_commands_setAppointmentWhatsapp from "../services/commands/setAppointmentWhatsapp.js";
+import type * as services_commands_setServicePrices from "../services/commands/setServicePrices.js";
 import type * as services_commands_setServiceStaffMatrix from "../services/commands/setServiceStaffMatrix.js";
 import type * as services_commands_undoTogether from "../services/commands/undoTogether.js";
 import type * as services_commands_updateAppointmentDetails from "../services/commands/updateAppointmentDetails.js";
@@ -1026,6 +1030,7 @@ import type * as shared_tenderProjection from "../shared/tenderProjection.js";
 import type * as shared_thaiId from "../shared/thaiId.js";
 import type * as shared_time from "../shared/time.js";
 import type * as shared_timeOff from "../shared/timeOff.js";
+import type * as shared_timeUse from "../shared/timeUse.js";
 import type * as shared_validation from "../shared/validation.js";
 import type * as shared_villaPublish from "../shared/villaPublish.js";
 import type * as shared_visitActivities from "../shared/visitActivities.js";
@@ -1744,6 +1749,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/followUpModel": typeof pos_private_followUpModel;
   "pos/private/grantEdits": typeof pos_private_grantEdits;
   "pos/private/guestBookingPolicy": typeof pos_private_guestBookingPolicy;
+  "pos/private/guestHolds": typeof pos_private_guestHolds;
   "pos/private/guestIdentity": typeof pos_private_guestIdentity;
   "pos/private/guestPreferences": typeof pos_private_guestPreferences;
   "pos/private/guestSession": typeof pos_private_guestSession;
@@ -1779,6 +1785,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/paymentCorrections": typeof pos_private_paymentCorrections;
   "pos/private/paymentRecovery": typeof pos_private_paymentRecovery;
   "pos/private/paymentReview": typeof pos_private_paymentReview;
+  "pos/private/promptPayAccount": typeof pos_private_promptPayAccount;
   "pos/private/putPayer": typeof pos_private_putPayer;
   "pos/private/receiptLinkModel": typeof pos_private_receiptLinkModel;
   "pos/private/referralCredit": typeof pos_private_referralCredit;
@@ -1792,6 +1799,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/returnedOrders": typeof pos_private_returnedOrders;
   "pos/private/saleCompletion": typeof pos_private_saleCompletion;
   "pos/private/sessionDesk": typeof pos_private_sessionDesk;
+  "pos/private/soldList": typeof pos_private_soldList;
   "pos/private/sourceDue": typeof pos_private_sourceDue;
   "pos/private/sourceModel": typeof pos_private_sourceModel;
   "pos/private/staffApprovalState": typeof pos_private_staffApprovalState;
@@ -1841,6 +1849,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/rescheduleAppointment": typeof services_commands_rescheduleAppointment;
   "services/commands/setAppointmentAttendee": typeof services_commands_setAppointmentAttendee;
   "services/commands/setAppointmentWhatsapp": typeof services_commands_setAppointmentWhatsapp;
+  "services/commands/setServicePrices": typeof services_commands_setServicePrices;
   "services/commands/setServiceStaffMatrix": typeof services_commands_setServiceStaffMatrix;
   "services/commands/undoTogether": typeof services_commands_undoTogether;
   "services/commands/updateAppointmentDetails": typeof services_commands_updateAppointmentDetails;
@@ -2126,6 +2135,7 @@ declare const fullApi: ApiFromModules<{
   "shared/thaiId": typeof shared_thaiId;
   "shared/time": typeof shared_time;
   "shared/timeOff": typeof shared_timeOff;
+  "shared/timeUse": typeof shared_timeUse;
   "shared/validation": typeof shared_validation;
   "shared/villaPublish": typeof shared_villaPublish;
   "shared/visitActivities": typeof shared_visitActivities;

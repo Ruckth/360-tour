@@ -119,7 +119,8 @@ test('a service row takes an optional date and time, each cleared on its own, an
   await order.getByRole('button', { name: /^Schedule/ }).click();
   await expect(order.getByText('Date (optional)', { exact: true })).toBeVisible();
   await expect(order.getByText('Time (optional)', { exact: true })).toBeVisible();
-  await expect(order.getByRole('button', { name: 'Now', exact: true })).toHaveCount(0);
+  // "Now" is offered, and nothing is filled in until it is pressed.
+  await expect(order.getByRole('button', { name: 'Now', exact: true })).toBeVisible();
   const schedule = order.getByRole('button', { name: /^Schedule/ });
   await expect(schedule).toContainText('Any therapist · Not scheduled');
   await order.getByLabel('Service time').fill('15:45');

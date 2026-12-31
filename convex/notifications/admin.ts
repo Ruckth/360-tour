@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminAction, adminMutation, adminQuery, canAccessResortDesk, deskCustomerQuery, internalMutation } from '../auth/model';
+import { adminAction, adminMutation, adminQuery, canAccessResortDesk, deskCustomerQuery, internalMutation, staffQuery } from '../auth/model';
 import { readEnv } from '../lib/env';
 import { enforceRateLimit } from '../messaging/model';
 import { reachReader } from '../pos/model';
@@ -13,7 +13,7 @@ import { seenOnArg } from '../shared/customerToday';
 import { guestPolicyFrom } from '../shared/guestPolicy';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
-import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
+import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, appId, type App, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
 import { customerProfiles, requireReach } from '../pos/model';
 import { DAY_MS, resortTodayIso } from '../shared/time';
@@ -254,6 +254,9 @@ export const decideHeld = adminMutation({
 	},
 });
 
+/** Stays on one bill the till's message box looks at. */
+const TILL_STAYS = 5;
+
 const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 /** One message as it would read, in one language, with an invented guest: no guest's data. */
@@ -264,6 +267,30 @@ export const beforeStayChange = adminQuery({
 	handler: async (ctx, { bookingId, message, ...contact }) => {
 		const stay = await ctx.db.get(bookingId);
 		return stay ? await stayHears(ctx, stay, message, contact) : null;
+	},
+});
+
+/**
+ * How the till's "send the guest a booking payment message" box starts, while booking messages are on: ticked when
+ * the message this payment sends is on and an app reaches the guest. Null while they are off: the box is as before.
+ * A cashier may not read the stay, so this answers yes or no and the apps, never a contact.
+ */
+export const tillPaymentChoice = staffQuery({
+	capability: 'checkout',
+	args: { bookingIds: v.array(v.id('bookings')), today: v.string() },
+	returns: v.union(v.null(), v.object({ on: v.boolean(), apps: v.array(appId) })),
+	handler: async (ctx, { bookingIds, today }) => {
+		const apps = new Set<App>();
+		let sending = false;
+		for (const bookingId of bookingIds.slice(0, TILL_STAYS)) {
+			const stay = await ctx.db.get(bookingId);
+			// The first payment confirms the stay; a later one sends the receipt.
+			const heard = stay ? await stayHears(ctx, stay, stay.status === 'confirmed' ? 'receipt' : 'confirmed') : null;
+			if (!heard) continue;
+			sending = true;
+			if (stay!.checkIn >= today) for (const app of heard.apps) apps.add(app);
+		}
+		return sending ? { on: apps.size > 0, apps: [...apps] } : null;
 	},
 });
 

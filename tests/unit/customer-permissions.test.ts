@@ -231,6 +231,8 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
 const OTHER_RULE_FIRST = [
   'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent',
 ];
+/** Asked by a booking form that is already open, so it answers an empty contact instead of refusing. */
+const EMPTY_CONTACT = 'services/guests:guestContact';
 /** Company-wide customer work, which stays outside every list. */
 const OUTSIDE_LISTS = 'Your access doesn\'t include this part of a customer.';
 test('without openAll, someone who isn\'t here today is closed in every endpoint, and answers like nobody at all', async () => {
@@ -243,6 +245,11 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
       const about = (customerId: string) => ({ given: 'customerId', customers: customerId });
       const away = await desk.ask(endpoint, about(customers.priya));
       if (away === await stranger.ask(endpoint, about(customers.priya)) || away.includes(OUTSIDE_LISTS)) continue;
+      if (endpoint.name === EMPTY_CONTACT) {
+        expect(JSON.parse(away)).toEqual({ phone: '', email: '' });
+        expect(await desk.ask(endpoint, about(gone))).toBe(away);
+        continue;
+      }
       if (!away.includes(REFUSED)) { others.push(endpoint.name); continue; }
       closed.push(endpoint.name);
       expect(await desk.ask(endpoint, about(gone)), endpoint.name).toBe(away);
@@ -317,7 +324,7 @@ test('a manager keeps running the branch; a list closes only what its switches s
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
     ...['addGuest', 'answer', 'undoGuest'].map(name => `bookings/calendar/siteGuests:${name}`),

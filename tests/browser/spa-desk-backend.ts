@@ -26,7 +26,7 @@ export type SpaDesk = {
   beds: BedRule;
   rule: FirstPlace;
   /** Everybody who can be found: those with `checkIn` stay here. */
-  guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string })[];
+  guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string; email?: string })[];
   /** What a doctor said about somebody, told when a massage is booked for them. */
   rules: Record<string, "hold" | "gentle" | "doctor">;
   /** Their bill changed since they were cancelled: Undo can't put them back on it. */
@@ -130,6 +130,10 @@ export function spaDeskBackend(desk: SpaDesk) {
       "notifications/admin:beforeVisitChange": ({ appointmentId }: { appointmentId: string }) => desk.tells ? { apps: byId(appointmentId).guestEmail ? ["email"] : [], soon: true, held: false, nothing: byId(appointmentId).guestEmail ? null : "no_app", confirmation: false, canSkip: true } : null,
       "services/intake:bookingFields": ({ serviceId }: { serviceId: string }) => intakeOf(serviceId),
       "services/guests:guestsToBook": ({ query, date }: { query: string; date: string }) => guestsToBook(query, date),
+      "services/guests:guestContact": ({ customerId, bookingId }: { customerId?: string; bookingId?: string }) => {
+        const one = desk.guests.find((guest) => customerId ? guest.customerId === customerId : guest.bookingId === bookingId);
+        return { phone: one?.phone ?? "", email: one?.email ?? "" };
+      },
     },
     mutations: {
       "services/roster:addBreak": ({ staffId, start, minutes }: { staffId: Id<"staff">; start: number; minutes: number }) => {

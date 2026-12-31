@@ -9,7 +9,7 @@ import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/Gues
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { asNew, type FoundGuests, type HandGuest } from "@/lib/admin/in-hand/hold";
+import { aboutGuest, asNew, type FoundGuests, type HandGuest } from "@/lib/admin/in-hand/hold";
 import { formatDate } from "@/shared/format/dates";
 import { Lines, type Line } from "./Choice";
 import { useStill } from "./use-still";
@@ -60,8 +60,8 @@ function FindGuest({ guest, search, day, today, walkIn, onSearch, onChoose }: { 
   const staying = day === today ? "Staying here" : `Staying here on ${formatDate(day, { style: "short", weekday: true })}`;
   const lines: Line[] = [
     ...(walkIn ? [{ value: WALK_IN, label: "Walk-in", detail: "No name needed", icon: <UserRound aria-hidden className="size-4 shrink-0" /> }] : []),
-    ...(found?.stays ?? []).map((one): Line => ({ value: one.bookingId, label: one.name || "Guest", detail: [one.villaName, about(one)].filter(Boolean).join(" · "), group: staying })),
-    ...(found?.before ?? []).map((one): Line => ({ value: one.customerId ?? one.name, label: one.name || "Guest", detail: [contactLabel(one.contact), about(one)].filter(Boolean).join(" · "), group: "Been before" })),
+    ...(found?.stays ?? []).map((one): Line => ({ value: one.bookingId, label: one.name || "Guest", detail: [one.villaName, aboutGuest(one)].filter(Boolean).join(" · "), group: staying })),
+    ...(found?.before ?? []).map((one): Line => ({ value: one.customerId ?? one.name, label: one.name || "Guest", detail: [contactLabel(one.contact), aboutGuest(one)].filter(Boolean).join(" · "), group: "Been before" })),
     ...(text ? [{ value: NEW, label: `Add “${text}” as a new guest`, icon: <UserPlus aria-hidden className="size-4 shrink-0" />, group: found?.stays.length || found?.before.length ? "Somebody else" : undefined } satisfies Line] : []),
   ];
   // While it is still looking, nobody on screen is an answer to what is typed.
@@ -85,13 +85,6 @@ function FindGuest({ guest, search, day, today, walkIn, onSearch, onChoose }: { 
       </p>
     </>
   );
-}
-
-/** "3 sessions left", else the last massage: what helps to choose, in a few words. */
-function about({ last, sessions }: FoundGuests["before"][number] | FoundGuests["stays"][number]) {
-  const left = sessions.reduce((sum, one) => sum + one.left, 0);
-  if (left) return `${left} ${left === 1 ? "session" : "sessions"} left`;
-  return last ? `${last.service}, ${last.therapist}, ${formatDate(last.start, { style: "short" })}` : "";
 }
 
 function NewGuest({ guest, onGuest, onDone, onOther }: { guest: New; onGuest: (guest: HandGuest) => void; onDone: () => void; onOther: () => void }) {

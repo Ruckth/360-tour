@@ -13,10 +13,11 @@ import { keepStaySave, STAY_UNDO_MS } from '../private/staySaves';
 import { refuse } from '../../shared/refuse';
 import { heardFromValidator } from '../../shared/heardFrom';
 import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
-import { linkFoundGuest, withFoundContact } from '../private/foundGuest';
+import { withFoundContact } from '../private/foundGuest';
 import { createdBefore, rememberCreated } from '../private/createAttempts';
 import { messageLanguage } from '../../shared/guestProfileOptions';
-import { onlyToday } from '../../pos/model';
+import { onlyToday, requireReach } from '../../pos/model';
+import { linkState, staffLinkGuest } from '../private/guestLinks';
 
 /**
  * Manual / phone booking entered by the host. Pending ones are exempt from the 24h expiry, unless `holdUntilPaid`.
@@ -59,13 +60,15 @@ export const createBooking = adminMutation({
 		/** Extras of the stay (bookings/stayAddOns), sold with it. */
 		extras: v.optional(v.array(v.object({ stayAddOnId: v.id('stayAddOns'), qty: v.number() }))),
 		notes: v.optional(v.string()),
-		/** Who was found instead of typed: they bring their own phone, email and language. */
+		/** A saved guest who was picked: the stay is linked to their profile. */
 		customerId: v.optional(v.id('customers')),
+		/** The guest was found by name on the calendar, not typed: what is empty comes from their profile, or from this stay of theirs. */
+		found: v.optional(v.boolean()),
 		sameGuestAs: v.optional(v.id('bookings')),
 		/** Needs `idempotencyKey`: that is what undoStay is asked with. */
 		undo: v.optional(v.boolean())
 	},
-	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, expectedPrice, extras, notes, undo, customerId, sameGuestAs, ...typed }) => {
+	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, expectedPrice, extras, notes, undo, customerId, found, sameGuestAs, ...typed }) => {
 		const admin = ctx.admin;
 		requireListed(ctx.operationsAccess, 'book');
 		if (priceOverride) requireApproval(ctx.operationsAccess);
@@ -73,14 +76,19 @@ export const createBooking = adminMutation({
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
 		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.bookedThrough ? [`through:${args.bookedThrough}:${agentNameOf(args.bookedThrough, args.agentName) ?? ''}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : []), ...(args.chatSessionId ? [`chat:${args.chatSessionId}`] : []),
-			...(args.holdUntilPaid ? ['held'] : []), ...(expectedPrice ? [expectedPrice] : []), ...(extras?.length ? [extras] : []), ...(notes ? [`notes:${notes}`] : []), ...(undo ? ['undo'] : []), ...(customerId ? [`customer:${customerId}`] : []), ...(sameGuestAs ? [`guest:${sameGuestAs}`] : [])]);
+			...(args.holdUntilPaid ? ['held'] : []), ...(expectedPrice ? [expectedPrice] : []), ...(extras?.length ? [extras] : []), ...(notes ? [`notes:${notes}`] : []), ...(undo ? ['undo'] : []), ...(customerId ? [`customer:${customerId}`] : []), ...(found ? ['found'] : []), ...(sameGuestAs ? [`guest:${sameGuestAs}`] : [])]);
 		if (key) {
 			const before = await createdBefore(ctx, { key, actor: admin.email, fingerprint });
 			if (before) return before;
 		}
 		if (undo && !key || args.holdUntilPaid && confirmed) refuse('refused', 'Choose again how this booking is saved.');
 		if (args.chatSessionId && !(await ctx.db.get(args.chatSessionId))) refuse('refused', 'This chat no longer exists.');
-		if (customerId || sameGuestAs) args = { ...args, ...await withFoundContact(ctx, args, { customerId, sameGuestAs }) };
+		// As for a massage: only someone who books those too, and only a profile they may open.
+		if (customerId || sameGuestAs) {
+			if (!ctx.operationsAccess.capabilities.operations) refuse('not_authorized', 'Not authorized');
+			if (customerId) await requireReach(ctx, ctx.operationsAccess, customerId);
+			if (found) args = { ...args, ...await withFoundContact(ctx, args, { customerId, sameGuestAs }) };
+		}
 		const notify = resolveNotify(notifyGuest, args);
 		const archived = archivedVillaReason?.trim() ? archivedVillaReason : undefined;
 		if (archived && args.checkIn >= resortTodayIso()) refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
@@ -91,8 +99,11 @@ export const createBooking = adminMutation({
 			{ allowPastCheckIn: true, allowArchivedProperty: Boolean(archived), staffCapacity: true, phoneOptional: true, exactGuestLink: onlyToday(ctx.operationsAccess) }
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
-		await linkFoundGuest(ctx, (await ctx.db.get(bookingId))!, customerId, admin.email);
 		let booking = (await ctx.db.get(bookingId))!;
+		if (customerId) {
+			await staffLinkGuest(ctx, booking, await ctx.db.get(customerId), linkState(booking), admin.email);
+			booking = (await ctx.db.get(bookingId))!;
+		}
 		if (booking.rangeOffer && (custom || confirmed)) refuse('refused', 'Create the ranged stay pending and collect its disclosed deposit before confirming.');
 		if (expectedPrice && !custom && !booking.rangeOffer) assertReviewedPrice(expectedPrice, booking);
 		if (custom) {

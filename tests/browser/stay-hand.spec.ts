@@ -183,6 +183,34 @@ test("the form with every field takes over what was chosen, and closing it leave
   await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*20 to 21 Nov/);
 });
 
+test("a guest who was found stands picked in the form with every field, their phone and email there to read and to change", async ({ page }) => {
+  await openHotel(page);
+  await pressNew(page);
+  await page.getByRole("searchbox", { name: "Name, phone or villa" }).fill("Ruth");
+  await page.getByRole("button", { name: /^Ruth Sample/ }).click();
+  await choice(bar(page), "Confirmed or held").click();
+  await page.getByRole("button", { name: "All fields: paste a booking, coupon, past stay…" }).click();
+  const form = page.getByRole("dialog", { name: "New booking", exact: true });
+  await expect(form.getByLabel("Guest name")).toHaveValue("Ruth Sample");
+  await expect(form.getByLabel(/^Email/).first()).toHaveValue("ruth@example.com");
+  await expect(form.getByText("Linked to their saved profile.")).toBeVisible();
+  // Nothing was typed, so nothing is asked on the way out.
+  await form.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(main(page)).toContainText("Book");
+  await choice(bar(page), "Confirmed or held").click();
+  await page.getByRole("button", { name: "All fields: paste a booking, coupon, past stay…" }).click();
+  await expect(form.getByLabel(/^Email/).first()).toHaveValue("ruth@example.com");
+  await form.getByLabel(/^Email/).first().fill("");
+  await form.getByRole("button", { name: "Create booking" }).click();
+  await expect.poll(async () => (await calls(page, "createBooking")).length).toBe(1);
+  const [sent] = await calls(page, "createBooking");
+  expect(sent).toMatchObject({ guestName: "Ruth Sample", customerId: "fxcust000002" });
+  expect(String(sent.guestPhone).replace(/\D/g, "")).toBe("442055557777");
+  // The form shows what is saved: an email taken out there is not put back by the server.
+  for (const own of ["guestEmail", "found", "sameGuestAs"]) expect(sent[own]).toBeUndefined();
+});
+
 test("closing with a guest says it isn’t booked, and Undo has all of it back", async ({ page }) => {
   await holdZoe(page);
   await page.getByRole("button", { name: "One night more" }).click();

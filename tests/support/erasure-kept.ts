@@ -115,7 +115,7 @@ export const KEPT: Record<string, string> = {
   orderAudit: 'actor',
   orderCounters: 'key',
   posCatalogRanking: 'keys[]',
-  tills: 'paymentDeviceHash driverId leaseId paymentRollout.panels[].panelKey paymentRollout.panels[].actor paymentRollout.retired.actor',
+  tills: 'name paymentDeviceHash driverId leaseId paymentRollout.panels[].panelKey paymentRollout.panels[].actor paymentRollout.retired.actor',
   displayDriverLeases: 'leaseId',
   displays: 'name tokenHash pairCode',
   displayPairLinks: 'secretHash createdByEmail driverId',
