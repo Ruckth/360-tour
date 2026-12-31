@@ -419,7 +419,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
         <BulkActionBar count={selection.selectedKeys.length} noun={selection.selectedKeys.length === 1 ? "customer" : "customers"} onClear={selection.clear}
           className="top-auto bottom-(--admin-tab-bar,0px) border-t bg-card">
           {selection.selectedKeys.length > BULK_TAG ? <p className="text-sm text-muted-foreground">Tick {BULK_TAG} or fewer to add a tag.</p> : null}
-          <TagPicker canCreate={manageTags} onPick={tagSelected} label="Add tag" disabled={tagging || selection.selectedKeys.length > BULK_TAG} className="min-h-11 text-sm" />
+          <TagPicker canCreate={manageTags} onPick={tagSelected} label="Add tag" disabled={tagging || selection.selectedKeys.length > BULK_TAG} className="min-h-11 border-solid text-sm text-foreground" />
         </BulkActionBar>
       ) : null}
       <Toast {...toast} />
@@ -603,11 +603,11 @@ function CustomerRow({ row, today, money, selected, onQuickView, tick, picking }
     },
   } : {};
   return (
-    <tr data-return-id={row._id} data-selected={selected || undefined} {...(onQuickView ? { onPointerEnter: CustomerQuickView.preload, onFocus: CustomerQuickView.preload, onTouchStart: CustomerQuickView.preload } : {})} className={cn(STACKED_TABLE.row, (selected || tick?.checked) && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:flex max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:gap-y-0 max-sm:px-3 max-sm:py-3")}>
+    <tr data-return-id={row._id} data-selected={selected || undefined} {...(onQuickView ? { onPointerEnter: CustomerQuickView.preload, onFocus: CustomerQuickView.preload, onTouchStart: CustomerQuickView.preload } : {})} className={cn(STACKED_TABLE.row, (selected || tick?.checked) && "bg-muted/60", "hover:bg-muted/50 max-lg:relative max-sm:flex max-sm:flex-wrap max-sm:gap-x-1.5 max-sm:gap-y-0 max-sm:px-3 max-sm:py-3", picking && tick !== undefined && "max-sm:relative max-sm:pl-14")}>
       <td className={cn(STACKED_TABLE.cell, "max-sm:w-full")}>
         <div className="flex items-center gap-3">
-          {tick ? <SelectCheckbox checked={tick.checked} onChange={tick.toggle} label={`Select ${row.name}`} className={cn("relative z-10 -my-2 -mr-1 shrink-0", !picking && "max-lg:hidden")} />
-            : tick === null ? <span aria-hidden className={cn("w-10 shrink-0", !picking && "max-lg:hidden")} /> : null}
+          {tick ? <SelectCheckbox checked={tick.checked} onChange={tick.toggle} label={`Select ${row.name}`} className={cn("relative z-10 -my-2 -mr-1 shrink-0", !picking && "max-lg:hidden", "max-sm:absolute max-sm:top-1/2 max-sm:left-1.5 max-sm:my-0 max-sm:-translate-y-1/2")} />
+            : tick === null ? <span aria-hidden className={cn("w-10 shrink-0 max-sm:hidden", !picking && "max-lg:hidden")} /> : null}
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold max-sm:hidden">{initials(row.name)}</span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2">

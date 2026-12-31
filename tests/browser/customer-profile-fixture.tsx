@@ -118,15 +118,18 @@ const listRows = [
   listRow("fxcust000005", "Somchai Prasert", { tier: "bronze", stayStatus: "none", stayDate: null, spend: 120_000 }),
   listRow("fxcust000006", "Anna Lindqvist", { tier: "platinum", stayStatus: "arriving", stayDate: day(0), spend: 21_000_000 }),
 ];
+const listPage = { page: listRows, isDone: true, continueCursor: "" };
+const creditOptions = { usable: true, partial: false, branches: [{ branchId: "fxbranch1", name: "Main", balance: 150_000 }], selected: { branchId: "fxbranch1", balance: 150_000, removable: 0, partial: false } };
 registerFixtureFunctions({
   queries: {
-    "pos/customers:listCustomers": () => ({ page: mode === "desk" ? listRows.map((row) => ({ ...row, value: { ...row.value, spend: undefined } })) : listRows, isDone: true, continueCursor: "" }),
+    // The same answer every time, as a live query keeps it.
+    "pos/customers:listCustomers": () => listPage,
     "bookings/guestLinks:linkReviewCount": () => ({ count: 2, more: false }),
     "pos/customerSearch:customerSuggest": () => ({ customers: [], tags: [], records: [] }),
     "visits/erasure:available": () => true,
     "visits/erasure:status": () => ({ phase: "none" }),
     "visits/erasure:preview": () => ({ points: 120, blockers: [], questions: [] }),
-    "pos/customerCredit:creditOptions": () => ({ usable: true, partial: false, branches: [{ branchId: "fxbranch1", name: "Main", balance: 150_000 }], selected: { branchId: "fxbranch1", balance: 150_000, removable: 0, partial: false } }),
+    "pos/customerCredit:creditOptions": () => creditOptions,
     "pos/customers:getCustomer": () => profile,
     "pos/customers:customerLens": () => lens,
     "pos/customers:customerMoney": () => ({ posSpend: 8_640_000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: at(-12), openBills: 1, moreOpenBills: false, partial: { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false } }),
