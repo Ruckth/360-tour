@@ -4,6 +4,8 @@ import { needsServiceDeposit } from "convex/shared/serviceRange";
 import { addOnsForService, appointmentAddOnsMinutes, visitCost } from "convex/shared/serviceAddOns";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
+import { canOpenCustomers } from "@/components/admin/admin-access";
+import { customerPath } from "@/components/admin/customers/customer-ui";
 import { visitKey } from "convex/shared/visitKey";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentEditForm } from "@/components/admin/AppointmentEditForm";
@@ -221,7 +223,9 @@ export function AppointmentSheet({
         </Button>
       ) : null}
       {/* On the status line: a line of its own pushed the answers below the fold on a phone. */}
-      <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
+      <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }}
+        // With the visit page off, the guest's own page is the way to them, as in Chats.
+        off={appointment.attendeeId && access.companyScope && canOpenCustomers(access) ? <ButtonLink href={customerPath(appointment.attendeeId)} variant="ghost">View customer</ButtonLink> : null}>
         {href => <ButtonLink href={href} variant="outline">Open visit</ButtonLink>}
       </PageLink>
     </SheetDescription>

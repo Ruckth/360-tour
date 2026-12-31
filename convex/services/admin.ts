@@ -331,6 +331,22 @@ export const unclosedVisits = adminQuery({
 	}
 });
 
+/** A stay with more visits than this says there are more. */
+const STAY_VISITS = 40;
+
+/** The massages booked on one stay, soonest first, for the stay's own page. Cancelled and undone ones are left out. */
+export const stayVisits = adminQuery({
+	args: { bookingId: v.id('bookings') },
+	handler: async (ctx, { bookingId }) => {
+		const rows = await ctx.db.query('appointments').withIndex('by_booking', q => q.eq('bookingId', bookingId)).take(STAY_VISITS + 1);
+		const shown = await withoutErasing(ctx, rows.slice(0, STAY_VISITS).filter(row => row.status !== 'cancelled' && !wasUndone(row)), row => row.attendeeId);
+		return {
+			more: rows.length > STAY_VISITS,
+			visits: shown.sort((a, b) => a.start - b.start).map(({ _id, start, guestName, serviceNameSnapshot, status }) => ({ _id, start, guestName, service: serviceNameSnapshot, status })),
+		};
+	}
+});
+
 /** Minutes the chosen add-ons add to this service, or null when they can't go with it (then no time is open). */
 async function addOnsMinutesFor(ctx: QueryCtx, service: Doc<'services'>, addOnIds: Id<'serviceAddOns'>[] | undefined, serviceMin: number) {
 	if (!addOnIds?.length) return 0;

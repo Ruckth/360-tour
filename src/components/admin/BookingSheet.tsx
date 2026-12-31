@@ -1,6 +1,7 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
 import { useResortBusinessDate } from "@/shared/format/dates";
+import { StaySpaVisits } from "./StaySpaVisits";
 import { visitKey } from "convex/shared/visitKey";
 import { didNotArrive } from "convex/shared/stayCancel";
 import { LATE_ARRIVAL_MS } from "convex/shared/time";
@@ -436,6 +437,7 @@ function BookingDetails({
           />
         }
       >
+      <StaySpaVisits bookingId={booking._id} guestName={booking.guestName} />
       <StayExtras extras={booking.extras ?? []} forOthers={booking.extrasForOthers} complete={booking.spaComplete} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}

@@ -285,3 +285,11 @@ it('lets staff remove add-ons once the service is priced as a range, and shows l
   expect(document.body.textContent).not.toContain('No longer offered');
   expect(button('Save add-ons').disabled).toBe(true);
 });
+
+it('offers the guest’s own page from the appointment while the visit page is off', async () => {
+  const linked = () => document.querySelector('a[href="/admin/customers/cust0somchai"]');
+  await renderSheet(appointment);
+  expect(linked()).toBeNull();
+  await renderSheet({ ...appointment, attendeeId: 'cust0somchai' as Id<'customers'> });
+  expect(linked()?.textContent).toBe('View customer');
+});

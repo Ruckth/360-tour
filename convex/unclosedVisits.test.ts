@@ -73,3 +73,15 @@ it('sends the guest nothing when an old visit is marked done or no-show, and one
 	expect((await jobs()).filter((job) => job.includes(' sent'))).toEqual([]);
 	expect((await s.admin.query(api.services.admin.unclosedVisits, { today: resortTodayIso(Date.now()) })).count).toBe(0);
 });
+
+it('lists the massages of one stay, soonest first, without the cancelled ones', async () => {
+	const s = await world();
+	const bookingId = await s.book({ checkIn: resortTodayIso(at(0, '12:00')), checkOut: resortTodayIso(at(6, '12:00')), status: 'confirmed' });
+	await s.t.run(async (ctx) => {
+		for (const id of [s.arrived, s.paid, s.unpaid]) await ctx.db.patch(id, { bookingId });
+		await ctx.db.patch(s.unpaid, { status: 'cancelled' });
+	});
+	const found = await s.admin.query(api.services.admin.stayVisits, { bookingId });
+	expect(found.visits.map((visit) => [visit._id, visit.status])).toEqual([[s.paid, 'booked'], [s.arrived, 'arrived']]);
+	expect(found.more).toBe(false);
+});
