@@ -1,3 +1,6 @@
+import { api } from "convex/_generated/api";
+import { useQuery } from "convex/react";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import Link from "@/platform/link";
 import { usePathname, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
@@ -29,6 +32,15 @@ const navLinks = [
 function bookingPathFor(path: string): AppHref {
   const villa = /^\/rooms\/([^/?#]+)\/?$/.exec(path)?.[1];
   return villa ? `/booking?unit=${villa}` : "/booking";
+}
+
+/** My trip in the phone menu, behind the same switch as the footer's link: only while it can email a link. */
+function MenuTripLink({ href, onClick }: { href: AppHref; onClick: () => void }) {
+  const t = useTranslations("Footer");
+  const findTrip = useQuery(api.bookings.tripRecovery.status, {});
+  return findTrip?.available === true
+    ? <Link href={href} onClick={onClick} className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition hover:bg-muted">{t("myTrip")}</Link>
+    : null;
 }
 
 export function SiteHeader() {
@@ -197,6 +209,9 @@ export function SiteHeader() {
                 {t(link.labelKey)}
               </Link>
             ))}
+            <InlineErrorBoundary message="" renderFallback={() => null}>
+              <MenuTripLink href={localizeHref("/trip", locale)} onClick={() => setMobileMenuOpen(false)} />
+            </InlineErrorBoundary>
             <ButtonLink
               href={bookingHref}
               size="nav"

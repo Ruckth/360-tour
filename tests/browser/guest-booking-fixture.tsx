@@ -51,6 +51,8 @@ let live = !params.has("opening");
 window.addEventListener("fixture-villas-live", () => { live = true; notifyFixtureStore(); });
 registerFixtureFunctions({
   queries: {
+    // `?trip`: Find my trip can email a link.
+    "bookings/tripRecovery:status": () => ({ available: params.has("trip") }),
     // `?opening`: the page has the server's villas, and the live list comes when the spec dispatches `fixture-villas-live`.
     "catalog/properties:list": () => live ? catalog : undefined,
     // `?compare`: the owner entered what another site asks for the same night.

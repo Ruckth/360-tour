@@ -1387,7 +1387,14 @@
     "call": "Call {phone}",
     "termsTitle": "Cancellation terms",
     "termsNone": "No cancellation terms were set for this stay. Ask us if you have a question.",
-    "termsUnknown": "Ask us about the cancellation terms for this stay."
+    "termsUnknown": "Ask us about the cancellation terms for this stay.",
+    "addMassage": "Add a massage",
+    "aboutBooking": "About booking {reference}: ",
+    "changeDates": "Change dates",
+    "askCancel": "Ask to cancel",
+    "changeDatesMessage": "I would like to change the dates.",
+    "askCancelMessage": "I would like to cancel.",
+    "staffDecide": "This sends us a message. Nothing changes until our team replies."
   },
   "FindTrip": {
     "pageTitle": "Find my trip",

@@ -208,6 +208,20 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     expect(analytics.trackGuestEvent).toHaveBeenCalledTimes(1);
   });
 
+  it("321: the footer offers WhatsApp, LINE and phone only as the owner filled them in, never the stand-ins", async () => {
+    const { SiteFooter } = await import("@/components/global/SiteFooter");
+    const contacts = (container: HTMLElement) => [...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href")!)
+      .filter((href) => href.startsWith("https://wa.me/") || href.startsWith("tel:") || href.includes("line.me") || href.startsWith("mailto:"));
+    convexQueries.answers = { "settings/settings:publicProfile": { whatsapp: "", lineId: "", lineUrl: " ", contactPhone: "" } };
+    expect(contacts(await renderWithIntl("en", en, React.createElement(SiteFooter)))).toEqual([expect.stringContaining("mailto:")]);
+    await act(async () => root!.unmount());
+    root = null;
+    convexQueries.answers = { "settings/settings:publicProfile": { whatsapp: "+66 80 000 1111", lineId: "@sample", lineUrl: "", contactPhone: "+66 2 000 1111" } };
+    expect(contacts(await renderWithIntl("en", en, React.createElement(SiteFooter)))).toEqual([
+      expect.stringContaining("https://wa.me/66800001111?"), "https://line.me/R/ti/p/%40sample", "tel:+6620001111", expect.stringContaining("mailto:"),
+    ]);
+  });
+
   it("WIRE-1c: a failed live read only leaves its own link out of the footer", async () => {
     // React reports the caught error; the point here is what still renders.
     vi.spyOn(console, "error").mockImplementation(() => undefined);

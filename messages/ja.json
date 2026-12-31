@@ -1387,7 +1387,14 @@
     "call": "{phone}に電話",
     "termsTitle": "キャンセル規定",
     "termsNone": "このご滞在にはキャンセル規定が設定されていません。ご不明な点はお問い合わせください。",
-    "termsUnknown": "このご滞在のキャンセル規定についてはお問い合わせください。"
+    "termsUnknown": "このご滞在のキャンセル規定についてはお問い合わせください。",
+    "addMassage": "マッサージを追加",
+    "aboutBooking": "予約 {reference} について：",
+    "changeDates": "日程を変更",
+    "askCancel": "キャンセルを相談",
+    "changeDatesMessage": "日程を変更したいです。",
+    "askCancelMessage": "キャンセルしたいです。",
+    "staffDecide": "メッセージが送られます。スタッフが返信するまで何も変わりません。"
   },
   "FindTrip": {
     "pageTitle": "マイトリップを探す",

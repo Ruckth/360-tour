@@ -1387,7 +1387,14 @@
     "call": "{phone}로 전화",
     "termsTitle": "취소 규정",
     "termsNone": "이 숙박에는 취소 규정이 설정되지 않았습니다. 궁금한 점은 문의해 주세요.",
-    "termsUnknown": "이 숙박의 취소 규정은 문의해 주세요."
+    "termsUnknown": "이 숙박의 취소 규정은 문의해 주세요.",
+    "addMassage": "마사지 추가",
+    "aboutBooking": "예약 {reference} 관련: ",
+    "changeDates": "날짜 변경",
+    "askCancel": "취소 요청",
+    "changeDatesMessage": "날짜를 변경하고 싶습니다.",
+    "askCancelMessage": "취소하고 싶습니다.",
+    "staffDecide": "메시지만 전송됩니다. 직원이 답하기 전까지는 아무것도 바뀌지 않습니다."
   },
   "FindTrip": {
     "pageTitle": "내 여행 찾기",

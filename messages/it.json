@@ -1387,7 +1387,14 @@
     "call": "Chiama il {phone}",
     "termsTitle": "Condizioni di cancellazione",
     "termsNone": "Per questo soggiorno non sono state fissate condizioni di cancellazione. Chiedici se hai domande.",
-    "termsUnknown": "Chiedici le condizioni di cancellazione di questo soggiorno."
+    "termsUnknown": "Chiedici le condizioni di cancellazione di questo soggiorno.",
+    "addMassage": "Aggiungi un massaggio",
+    "aboutBooking": "Sulla prenotazione {reference}: ",
+    "changeDates": "Cambia date",
+    "askCancel": "Chiedi di annullare",
+    "changeDatesMessage": "Vorrei cambiare le date.",
+    "askCancelMessage": "Vorrei annullare.",
+    "staffDecide": "Ci invia un messaggio. Nulla cambia finché il team non risponde."
   },
   "FindTrip": {
     "pageTitle": "Trova il mio viaggio",

@@ -1387,7 +1387,14 @@
     "call": "致电 {phone}",
     "termsTitle": "取消政策",
     "termsNone": "此次入住未设置取消政策。如有疑问，请联系我们。",
-    "termsUnknown": "请向我们咨询此次入住的取消政策。"
+    "termsUnknown": "请向我们咨询此次入住的取消政策。",
+    "addMassage": "加订按摩",
+    "aboutBooking": "关于预订 {reference}：",
+    "changeDates": "更改日期",
+    "askCancel": "申请取消",
+    "changeDatesMessage": "我想更改日期。",
+    "askCancelMessage": "我想取消预订。",
+    "staffDecide": "这会给我们发送消息。在团队回复前不会有任何变动。"
   },
   "FindTrip": {
     "pageTitle": "查找我的行程",

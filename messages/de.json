@@ -1387,7 +1387,14 @@
     "call": "{phone} anrufen",
     "termsTitle": "Stornobedingungen",
     "termsNone": "Für diesen Aufenthalt wurden keine Stornobedingungen festgelegt. Fragen Sie uns gern.",
-    "termsUnknown": "Fragen Sie uns nach den Stornobedingungen für diesen Aufenthalt."
+    "termsUnknown": "Fragen Sie uns nach den Stornobedingungen für diesen Aufenthalt.",
+    "addMassage": "Massage dazubuchen",
+    "aboutBooking": "Zur Buchung {reference}: ",
+    "changeDates": "Daten ändern",
+    "askCancel": "Stornierung anfragen",
+    "changeDatesMessage": "Ich möchte die Daten ändern.",
+    "askCancelMessage": "Ich möchte stornieren.",
+    "staffDecide": "Das schickt uns eine Nachricht. Nichts ändert sich, bis unser Team antwortet."
   },
   "FindTrip": {
     "pageTitle": "Meine Reise finden",

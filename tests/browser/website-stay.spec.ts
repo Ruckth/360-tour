@@ -149,3 +149,30 @@ test("the contact of a first villa fills the second one once, only when asked fo
   expect(page.url()).not.toContain("Mali");
   expect(await page.evaluate(() => sessionStorage.getItem("booking-next-villa:v1"))).toBeNull();
 });
+
+test("My trip is in the phone menu only while it can email a link", async ({ page }) => {
+  for (const [query, count] of [["", 0], ["&trip", 1]] as const) {
+    await page.goto(`/tests/browser/guest-booking.html?header=1&path=/booking${query}`);
+    await page.getByRole("button", { name: en.A11y.toggleMenu }).click();
+    await expect(page.getByRole("banner").getByRole("link", { name: en.Footer.myTrip })).toHaveCount(count);
+  }
+});
+
+test("on My trip, help says which booking, asks are plain messages, and add-ons open beside the trip", async ({ page }) => {
+  await page.goto("/tests/browser/line-updates.html?page=trip");
+  await expect(page.getByTestId("trip-help")).toBeVisible();
+  await expect(page.getByTestId("trip-add-ons")).toHaveCount(0);
+  const about = en.Trip.aboutBooking.replace("{reference}", "SAMPLE-1");
+  const words = async (name: string) => new URL((await page.getByTestId("trip-help").getByRole("link", { name, exact: true }).getAttribute("href"))!).searchParams.get("text");
+  expect(await words(en.Trip.whatsapp)).toBe(about);
+  expect(await words(en.Trip.changeDates)).toBe(about + en.Trip.changeDatesMessage);
+  expect(await words(en.Trip.askCancel)).toBe(about + en.Trip.askCancelMessage);
+  expect(decodeURIComponent((await page.getByRole("link", { name: en.Trip.email }).getAttribute("href"))!)).toContain(about);
+  for (const href of await page.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).not.toContain("fixture-token");
+
+  await page.goto("/tests/browser/line-updates.html?page=trip&services");
+  const addOns = page.getByTestId("trip-add-ons");
+  await expect(addOns).toHaveAttribute("href", "/services");
+  await expect(addOns).toHaveAttribute("target", "_blank");
+  await expect(addOns).toHaveAttribute("rel", "noopener noreferrer");
+});

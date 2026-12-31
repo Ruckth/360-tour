@@ -23,6 +23,8 @@ const stay = { reference: "SAMPLE-1", propertyName: "Tideglass Pool Residence", 
 
 registerFixtureFunctions({
   queries: {
+    // `?services`: the resort has a service to offer.
+    "services/publicServices:list": () => ({ page: params.has("services") ? [{ slug: "massage" }] : [], isDone: true, continueCursor: "" }),
     "notifications/lineGuest:offer": () => {
       if (offer === "broken") throw new Error("Fixture offer unavailable");
       return offer === "none" ? null : { linked: linkedAt !== null, linkedAt };
