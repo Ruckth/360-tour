@@ -90,6 +90,7 @@ import type * as bookings_private_confirmationDelivery from "../bookings/private
 import type * as bookings_private_createAttempts from "../bookings/private/createAttempts.js";
 import type * as bookings_private_dateBlockWrites from "../bookings/private/dateBlockWrites.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
+import type * as bookings_private_foundGuest from "../bookings/private/foundGuest.js";
 import type * as bookings_private_guestCapability from "../bookings/private/guestCapability.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
@@ -1189,6 +1190,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/createAttempts": typeof bookings_private_createAttempts;
   "bookings/private/dateBlockWrites": typeof bookings_private_dateBlockWrites;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
+  "bookings/private/foundGuest": typeof bookings_private_foundGuest;
   "bookings/private/guestCapability": typeof bookings_private_guestCapability;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
