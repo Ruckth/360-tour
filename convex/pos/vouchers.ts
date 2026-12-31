@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -25,6 +26,7 @@ import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWr
 import { readOrderProjection } from './private/orderLifecycle';
 import { orderAllows } from './private/orderStates';
 import { rewardsToSpend } from './private/referralCredit';
+import { soldPage } from './private/soldList';
 import { giftVoucher, lostValue, stoppedPastEnd, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
 import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
@@ -200,6 +202,17 @@ export const find = staffMutation({
 
 const EDITS = ['rename', 'extend', 'pause', 'resume', 'addGoodwill', 'removeGoodwill', 'reissue', 'disable', 'shorten'] as const;
 const route = v.union(v.literal('direct'), v.literal('approval'));
+
+/** The voucher page's list of what was sold (pos/private/soldList). */
+export const sold = staffQuery({
+  capability: 'operations',
+  args: { date: v.optional(v.string()), amount: v.optional(v.number()), name: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts, ...search }) => {
+    // eslint-disable-next-line convex-queries/no-clock -- expiry: what a sold one can still pay
+    const now = Date.now();
+    return soldPage(ctx, ctx.staff, search, paginationOpts, now);
+  },
+});
 
 /** The full code may be shown again: to a manager any day, to a cashier on the day the code was made. */
 const canOpenSlip = (actor: StaffActor, code: Doc<'voucherCodes'>, now: number) =>

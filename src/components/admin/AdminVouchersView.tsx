@@ -8,6 +8,7 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { PackagesCard } from "@/components/admin/packages/PackagesCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { useCatchFocus } from "@/components/ui/hold-button";
 import { Card } from "@/components/ui/card";
@@ -25,6 +26,7 @@ import { errorText } from "@/shared/format/errors";
 
 const VoucherLookup = lazy(() => import("@/components/checkout/VoucherLookup"));
 const History = lazy(() => import("@/components/checkout/EditHistory").then((module) => ({ default: module.HistoryList })));
+const SoldList = lazy(() => import("@/components/admin/SoldList"));
 
 type Products = FunctionReturnType<typeof api.commerce.vouchers.products>;
 type Product = Products["products"][number];
@@ -51,6 +53,10 @@ export function AdminVouchersView() {
   const add = <Button className="h-11" onClick={() => { setEditing("new"); setNotice(""); }}><PlusIcon aria-hidden className="size-4" />Add voucher</Button>;
   return (
     <div className="grid gap-4" data-testid="vouchers-page">
+      {/* First: finding one a guest asks about is the everyday job here. */}
+      <InlineErrorBoundary message="What was sold didn't load. Check the connection, or ask the owner whether your access includes amounts.">
+        <Suspense fallback={<Spinner label="Loading what was sold" />}><SoldList /></Suspense>
+      </InlineErrorBoundary>
       {packages.status === "success" ? <PackagesCard list={packages.data} /> : packages.status === "pending" ? <Spinner label="Loading packages" />
         : <p role="alert" className="text-sm text-destructive">Packages didn&apos;t load. Check the connection and try again.</p>}
       {selling === "everyone" ? null : (

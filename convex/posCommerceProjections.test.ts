@@ -529,3 +529,35 @@ it('says on an open bill what its guest already holds, with a visit of today a p
   });
   expect(await onOrder(bare)).not.toHaveProperty('holds');
 });
+
+it('lists what was sold, newest first, and finds one by name, price or day without ever saying its code', async () => {
+  const { t, owner } = await setup();
+  const code = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const guest = await ctx.db.insert('customers', { name: 'Malee', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const first = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: await line(ctx, sold, 'voucher', 50000) }, branchId);
+    await ctx.db.patch(first.voucherId, { customerId: guest, paidBalance: 30000 });
+    const second = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: await line(ctx, sold, 'voucher', 50000) }, branchId);
+    await ctx.db.patch(second.voucherId, { name: 'Aunt Dao' });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    await ctx.db.insert('sessionGrants', {
+      ownerId: guest, orderId: sold, lineId: await line(ctx, sold, 'package', 500000), contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    return (await ctx.db.query('voucherCodes').first())!.code;
+  });
+  const list = async (search: { date?: string; amount?: number; name?: string }) => (await owner.query(api.pos.vouchers.sold, { ...search, paginationOpts: { cursor: null, numItems: 20 } })).page;
+  const all = await list({});
+  expect(all.map(row => [row.kind, row.who, row.amount, row.left])).toEqual([['package', 'Malee', 500000, 3], ['voucher', 'Aunt Dao', 50000, 50000], ['voucher', 'Malee', 50000, 30000]]);
+  expect(JSON.stringify(all)).not.toContain(code);
+  expect(JSON.stringify(all)).not.toContain(code.slice(-4));
+  expect((await list({ name: 'dao' })).map(row => row.who)).toEqual(['Aunt Dao']);
+  expect((await list({ name: 'five' })).map(row => row.kind)).toEqual(['package']);
+  expect((await list({ amount: 500000 })).map(row => row.kind)).toEqual(['package']);
+  const day = new Date(all[0].soldAt + 7 * 3600000).toISOString().slice(0, 10);
+  expect(await list({ date: day })).toHaveLength(3);
+  expect(await list({ date: '2001-01-01' })).toEqual([]);
+});

@@ -180,6 +180,7 @@ const ROWS = table(`
   pos/vouchers:detail                                       N$    -     N$    N$
   pos/vouchers:onOrder                                      $     -     -     -
   pos/vouchers:openSlip                                     N$    -     N$    N$
+  pos/vouchers:sold                                         N$    -     -     $
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -
   visits/answers:compare                                    W     W     -     -
@@ -272,6 +273,7 @@ const HERE_ROWS = `
   visits/care:current                                       W     -     W     W     -     -
   visits/care:history                                       W     -     W     W     -     -
   pos/vouchers:onOrder                                      $     $     $     $     $     $
+  pos/vouchers:sold                                         -     N     N     N     N     N
   visits/day:bookOptions                                    $     $     -     -     -     -
   visits/day:contact                                        C     C     -     -     -     -
   visits/day:list                                           N     N     N     N     N     N
