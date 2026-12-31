@@ -155,11 +155,16 @@ export const getExportToken = adminQuery({
 
 /** What the link with this token lists for the site it names (`for`), a year ahead. */
 export const getExport = internalQuery({
-  args: { token: v.string(), for: v.optional(v.string()) },
+  /** `from`: the resort's day, which the export sends. Booking sites ask all day long, and one answer can then serve them until a booking changes. */
+  args: { token: v.string(), for: v.optional(v.string()), from: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const property = await ctx.db.query('properties').withIndex('by_icalExportToken', q => q.eq('icalExportToken', args.token)).unique();
     if (!property) return null;
-    const key = linkKeyOf(args.for ?? null), nights = await nightsToTell(ctx, property._id, key);
+    // eslint-disable-next-line convex-queries/no-clock -- an export already running during a deploy sends no day
+    const from = args.from ?? resortTodayIso();
+    // eslint-disable-next-line convex-queries/no-clock -- an unpaid hold keeps its nights only until it runs out; told a little too long, the site only opens them later
+    const now = Date.now();
+    const key = linkKeyOf(args.for ?? null), nights = await nightsToTell(ctx, property._id, key, from, now);
     return { propertyId: property._id, key, ...nights, told: rangesTold(nights) };
   },
 });

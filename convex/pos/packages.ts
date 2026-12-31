@@ -143,6 +143,7 @@ export const sessionsFor = staffQuery({
     const lines = await readOrderProjection(ctx, () => orderLines(ctx, order._id));
     const visits = lines.filter(line => line.appointmentId);
     if (!visits.length) return { block: null, visits: [] };
+    // eslint-disable-next-line convex-queries/no-clock -- package expiry: which sessions this bill may use
     const now = Date.now(), reach = reachReader(ctx, ctx.staff), branchId = await creditBranchId(ctx, order, preferred);
     const view = async (grant: Doc<'sessionGrants'>, lineId: Id<'orderLines'>) => {
       const name = await packageName(ctx, grant), left = sessionsLeft(grant) - usedOnBill(lines, grant._id, lineId);
@@ -268,6 +269,7 @@ export const detail = staffQuery({
     const grant = await readOrderProjection(ctx, () => ctx.db.get(grantId));
     const reach = reachReader(ctx, ctx.staff);
     if (!grant || !coversBranch(ctx.staff, grant.branchId) || !await reach.customer(grant.ownerId)) return null;
+    // eslint-disable-next-line convex-queries/no-clock -- package expiry: whether its sessions can still be used
     const now = Date.now(), read = packageReader(ctx);
     const names = async (ids: readonly Id<'services'>[]) => await Promise.all(ids.map(async serviceId => ({ serviceId, name: (await read.service(serviceId))?.name ?? 'Service' })));
     const [name, branch, owner, services, sold] = await Promise.all([

@@ -55,6 +55,7 @@ export const sourceStatus = marketingQuery({
   handler: async (ctx, { id }) => {
     const view = await ctx.db.get(id);
     if (!view || view.parentViewId || view.owner !== await viewOwner(ctx) ||
+      // eslint-disable-next-line convex-queries/no-clock -- access: a report view ends at its own time
       view.named !== ctx.marketing.capabilities.serviceFinance || view.expiresAt <= Date.now()) return 'expired';
     return 'ready';
   },

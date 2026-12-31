@@ -626,7 +626,7 @@ describe('source changes', () => {
 			createdAt: 0, updatedAt: 0, updatedByEmail: 'admin@example.com'
 		}));
 		const outsider = t.withIdentity(otherBranch);
-		expect((await outsider.query(api.bookings.admin.searchBookings, { query: 'Mia' })).stays).toEqual([]);
+		expect((await outsider.query(api.bookings.admin.findStays, { query: 'Mia' })).stays).toEqual([]);
 		await expect(outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay, guestName: 'Mia', guestPhone: '0811111111', bookingId })).rejects.toThrow('no longer exists');
 		const standalone = await outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay + 3_600_000 * 4, guestName: 'Mia', guestPhone: '0811111111' });
 		const standaloneOrder = (await admin.query(api.pos.orders.ordersForBooking, { appointmentId: standalone.appointmentId }))!.activeOrder!;

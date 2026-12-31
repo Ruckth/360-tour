@@ -71,7 +71,11 @@ const tripViewResult = v.union(
 	v.object({
 		state: v.literal('trip'),
 		...stayHeader,
+		/** As of this read. The open page goes on from `startsAt` and `endsAt` (components/trip/trip-stage). */
 		stage: tripStage,
+		/** The booked check-in and check-out as instants. Absent from an older backend. */
+		startsAt: v.optional(v.number()),
+		endsAt: v.optional(v.number()),
 		nights: v.number(),
 		guests: v.number(),
 		/** Resort clock (HH:mm), as the stay was booked; today's Settings for older stays. */
@@ -156,6 +160,7 @@ export const view = publicQuery({
 	args: { token: v.string() },
 	returns: tripViewResult,
 	handler: async (ctx, { token }): Promise<Infer<typeof tripViewResult>> => {
+		// eslint-disable-next-line convex-queries/no-clock -- link expiry and what is owed; the open page moves its stage on by `startsAt` and `endsAt`
 		const now = Date.now();
 		const link = await readTripLink(ctx, token, now);
 		if (!link) return { state: 'unavailable' };
@@ -180,7 +185,7 @@ export const view = publicQuery({
 		const cancelled = stage === 'cancelled';
 		const owed = await guestAmountOwed(ctx, booking, property, now);
 		return {
-			state: 'trip', ...header, stage, nights: booking.nights, guests: booking.guests,
+			state: 'trip', ...header, stage, startsAt, endsAt, nights: booking.nights, guests: booking.guests,
 			checkInLocal: calendar.checkInLocal, checkOutLocal: calendar.checkOutLocal,
 			awaitingPayment: booking.status === 'pending' && !cancelled && owed > 0,
 			money: {

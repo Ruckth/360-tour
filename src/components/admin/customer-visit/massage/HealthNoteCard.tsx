@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { warningActive } from "convex/shared/visitSteps";
@@ -6,12 +5,13 @@ import { resortTodayIso } from "convex/shared/time";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatDate } from "@/shared/format/dates";
 import { CardShell, RULE_WORDS } from "../health/ui/common";
+import { useAboutToday } from "../load/use-about-today";
 import type { VisitCardProps } from "../types";
 
 /** What the health check means for this treatment: the rule and who set it, never a result. */
 function Rules({ customerId, hideEmpty }: { customerId: Id<"customers">; hideEmpty: boolean }) {
   // As the header asks, so it is one read; here the newest comes first.
-  const list = useQuery(api.visits.warnings.list, { customerId, today: true });
+  const list = useAboutToday(api.visits.warnings.list, { customerId, today: true });
   const today = resortTodayIso();
   const rules = list?.warnings.flatMap((row) => row.rule && warningActive({ open: true, from: row.from, until: row.until ?? undefined }, today) ? [{ ...row, rule: row.rule }] : [])
     .sort((a, b) => b.at - a.at);

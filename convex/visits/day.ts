@@ -64,6 +64,7 @@ export const list = customerQuery({
   returns: listResult,
   handler: async (ctx, args): Promise<Infer<typeof listResult>> => {
     const actor = ctx.customerStaff;
+    // eslint-disable-next-line convex-queries/no-clock -- access: whose visit is today; asked again each day through `seenOn`
     const day = resortDayRange();
     const answer = (rows: DayRow[], more: boolean) => ({ date: day.date, dayEndsAt: day.end, rows, count: rows.length, more });
     if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > DAY_MAX) refuse('invalid_input', `Ask for 1 to ${DAY_MAX} visits.`);

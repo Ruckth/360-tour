@@ -180,6 +180,7 @@ export const bookingHistory = authenticatedQuery({
 		const { owners } = await ownerRecords(ctx, guest.customer);
 		const db = streams(ctx.db);
 		const options = cappedPage(args.paginationOpts, LIST);
+		// eslint-disable-next-line convex-queries/no-clock -- booking state: an unpaid hold past its deadline is over
 		const now = Date.now();
 		if (args.kind === 'service') {
 			const page = await mergedStream(owners.map(owner => db.query('appointments').withIndex('by_attendeeId_and_start',
@@ -297,6 +298,7 @@ export const booking = authenticatedQuery({
 		if (!guest) return null;
 		const [kind, raw, extra] = args.key.split(':');
 		if (!raw || extra !== undefined) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- booking state and what is owed: both end with the hold
 		const now = Date.now();
 		const day = resortTodayIso(now);
 		const entriesFor = async (rows: Doc<'pointsEntries'>[]) => Promise.all(rows.filter(entry => entry.customerId === guest.customer._id).sort((a, b) => b.at - a.at).map(entry => entryView(ctx, entry, guest)));
@@ -378,6 +380,7 @@ export const wallet = authenticatedQuery({
 	handler: async ctx => {
 		const guest = await linkedGuest(ctx);
 		if (!guest) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- voucher and package expiry: the server's day decides; `today` only asks again
 		const now = Date.now();
 		const day = resortTodayIso(now);
 		const membership = await currentMembership(ctx, guest.customer._id, day);

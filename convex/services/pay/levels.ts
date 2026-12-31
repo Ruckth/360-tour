@@ -122,6 +122,7 @@ export const pending = staffQuery({
   args: {},
   handler: async ctx => {
     if (!flags.staffPay()) return { enabled: false as const };
+    // eslint-disable-next-line convex-queries/no-clock -- pay: the rules in force now, for the requests that wait
     const now = Date.now();
     const today = resortTodayIso(now);
     const { programme } = await payProgrammeAt(ctx, now);

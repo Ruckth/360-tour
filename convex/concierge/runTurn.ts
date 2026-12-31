@@ -20,6 +20,7 @@ export const load = internalQuery({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
   handler: async (ctx, args) => {
     const event = await ctx.db.get(args.eventId);
+    // eslint-disable-next-line convex-queries/no-clock -- lease: the run must still own this message
     if (maintenancePaused() || !event || event.status !== 'processing' || event.claimToken !== args.claimToken || (event.leaseExpiresAt ?? 0) <= Date.now()) throw new Error('Stale turn');
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
     if (!session || session.aiPaused) throw new Error('AI paused');

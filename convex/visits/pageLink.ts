@@ -60,9 +60,11 @@ export const today = customerQuery({
   returns: v.array(v.object({ visit: v.string(), found: result })),
   handler: async ctx => {
     if (!await seesToday(ctx, await requireCustomerPermission(ctx, 'any'))) return [];
-    const date = resortTodayIso(), now = Date.now();
+    // eslint-disable-next-line convex-queries/no-clock -- which visits Today lists; asked again each day (seenOn), and a row without its link asks for it by itself
+    const now = Date.now();
+    const date = resortTodayIso(now);
     const [stays, appointments] = await Promise.all([
-      arrivingStays(ctx, lateArrivalDay(), date).then(rows => withoutErasing(ctx, rows, stay => stay.customerId)),
+      arrivingStays(ctx, lateArrivalDay(now), date).then(rows => withoutErasing(ctx, rows, stay => stay.customerId)),
       todaysAppointments(ctx).filter(q => q.and(q.neq(q.field('status'), 'completed'), q.gt(q.field('end'), now))).take(TODAY_LINKS)
         .then(rows => withoutErasing(ctx, rows, appointment => appointment.attendeeId)),
     ]);

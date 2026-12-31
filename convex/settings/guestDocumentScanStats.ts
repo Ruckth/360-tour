@@ -51,6 +51,7 @@ export const recent = staffQuery({
   returns: v.array(v.object({ day: v.string(), document: intakeDocumentTypeValidator, device: scanDeviceValidator, counts: scanCountsValidator })),
   handler: async (ctx, { propertyId }) => {
     if (!await ctx.db.get(propertyId)) return [];
+    // eslint-disable-next-line convex-queries/no-clock -- report for the days up to when it was opened
     const oldest = dayLabel(resortDayNumber(Date.now()) - WINDOW_DAYS + 1);
     const rows = await ctx.db.query("guestDocumentScanDaily").withIndex("by_propertyId_and_slot_and_document_and_device",
       (q) => q.eq("propertyId", propertyId)).take(WINDOW_DAYS * 4);

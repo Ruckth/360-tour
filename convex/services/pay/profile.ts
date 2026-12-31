@@ -33,6 +33,7 @@ export const profile = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     const staff = await ctx.db.get(staffId);
     if (!staff) return { enabled: true as const, found: false as const };
+    // eslint-disable-next-line convex-queries/no-clock -- pay: this month so far, as of when it was opened
     const now = Date.now();
     const pay = await personPay(ctx, staff, now, { chart: true });
     const hireDate = hireDateOf(staff);
@@ -67,6 +68,7 @@ export const history = staffQuery({
     if (!flags.staffPay()) return { enabled: false as const };
     const staff = await ctx.db.get(staffId);
     if (!staff) return { enabled: true as const, rows: [] };
+    // eslint-disable-next-line convex-queries/no-clock -- pay: the rules in force now
     const now = Date.now();
     const { programme } = await payProgrammeAt(ctx, now);
     const requests = budgetPage(ctx, {

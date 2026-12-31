@@ -233,7 +233,8 @@ it('the stage follows the resort clock and the recorded stay, and the calendar f
 	const booking = await book();
 	const link = (await issue(booking.bookingId))!;
 	const before = (await view(link.token)) as Extract<Awaited<ReturnType<typeof view>>, { state: 'trip' }>;
-	expect(before.stage).toBe('before');
+	// The open page goes on by these (tests/unit/trip-stage.test.ts).
+	expect(before).toMatchObject({ stage: 'before', startsAt: resortDateTime(day(10), before.checkInLocal), endsAt: resortDateTime(day(12), before.checkOutLocal) });
 	await patch(booking.bookingId, { status: 'confirmed', paymentStatus: 'paid', amountPaid: before.money.total! });
 
 	vi.setSystemTime(resortDateTime(day(10), before.checkInLocal) - 60_000);

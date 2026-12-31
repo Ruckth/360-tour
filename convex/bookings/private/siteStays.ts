@@ -59,8 +59,8 @@ function pendingHolds(booking: Doc<'bookings'>, now: number) {
  * particular, so it lists only ours. Nights that are only ours coming back are told to nobody. Refuses rather than
  * answer in part.
  */
-export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, key: string) {
-	const from = resortTodayIso(), to = addDays(from, NIGHTS_AHEAD), now = Date.now(), budget = readBudget(ctx);
+export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, key: string, from: string, now: number) {
+	const to = addDays(from, NIGHTS_AHEAD), budget = readBudget(ctx);
 	let read = 0;
 	const count = (doc: unknown) => {
 		if (++read > EXPORT_ROW_LIMIT || !budget.document(doc)) refuse('refused', 'Too many records to export this calendar');
@@ -120,7 +120,7 @@ export async function recordLinkRead(ctx: MutationCtx, propertyId: Id<'propertie
  * from the first link: those are ours coming back. A single one stays a question on Today, it may be a guest there.
  */
 async function knowFirstLink(ctx: MutationCtx, propertyId: Id<'properties'>, key: string) {
-	const today = resortTodayIso(), ours = rangesTold(await nightsToTell(ctx, propertyId, ''));
+	const today = resortTodayIso(), ours = rangesTold(await nightsToTell(ctx, propertyId, '', today, Date.now()));
 	for (const source of await sourcesFor(ctx, propertyId, key)) {
 		const rows = new Map((await comingRows(ctx, source._id, today)).map(row => [row.date, row]));
 		const listed = ours.map(range => nightsAhead(range, today)).filter(nights => nights.length && nights.every(night => rows.has(night)));
@@ -273,7 +273,7 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 	const rows = new Map((await comingRows(ctx, source._id, today)).map(row => [row.date, row]));
 	if (baseline && rows.size && (await ctx.db.get(source.propertyId))?.icalExportToken) {
 		// Closed before we kept whose night it is, on nights of ours: the site may have them from our first link.
-		for (const night of rangesTold(await nightsToTell(ctx, source.propertyId, '')).flatMap(range => nightsAhead(range, today))) {
+		for (const night of rangesTold(await nightsToTell(ctx, source.propertyId, '', today, now)).flatMap(range => nightsAhead(range, today))) {
 			const row = rows.get(night);
 			if (!row || row.echo) continue;
 			await ctx.db.patch(row._id, { echo: 'unsure', echoAt: now });

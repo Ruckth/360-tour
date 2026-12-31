@@ -139,6 +139,7 @@ export const stockLines = staffQuery({
     if (sellsAt && branch.state !== 'active' && !(attempt && holdsInstruction(attempt))) return { ...head, branchUnavailable: true, rows: [] };
 
     const packing = packedLots(rows);
+    // eslint-disable-next-line convex-queries/no-clock -- availability at payment; the panel asks again at `recheckAt`
     const now = Date.now();
     const stockHoldUntil = charge ? now + CHECKOUT_STOCK_HOLD_MS : undefined;
     const result = [];

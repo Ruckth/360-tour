@@ -223,6 +223,7 @@ export const itemUse = staffQuery({
   returns: v.object({ used: v.number(), days: v.number(), busy: v.optional(v.literal(true)) }),
   handler: async (ctx, { branchId, variantId }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    // eslint-disable-next-line convex-queries/no-clock -- a suggestion from the last days' use, as of when the dialog was opened
     return await readItemUse(ctx, branchId, variantId, Date.now());
   },
 });

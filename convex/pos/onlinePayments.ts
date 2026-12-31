@@ -96,6 +96,7 @@ export const createRetryInput = internalQuery({
   args: { attemptKey: v.string() },
   handler: async (ctx, { attemptKey }): Promise<FrozenCreateInput | null> => {
     const attempt = await ctx.db.query('onlinePaymentAttempts').withIndex('by_attemptKey', q => q.eq('attemptKey', attemptKey)).unique();
+    // eslint-disable-next-line convex-queries/no-clock -- payment: whether this attempt may be sent to the provider again
     return attempt ? createDue(attempt, Date.now()) : null;
   },
 });

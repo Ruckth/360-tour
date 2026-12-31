@@ -12,7 +12,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { asciiPhoneText, looksLikePhone, phoneLookupDigits } from '../shared/phone';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminQuery, alsoNeeds, canAccessResortDesk } from '../auth/model';
+import { adminQuery, alsoNeeds, canAccessResortDesk, type StaffAccess } from '../auth/model';
 import { assertBookingRevision, isHistoricalStay, resolveNotify } from '../shared/bookingMoney';
 import { stayMoney } from '../shared/stayMoney';
 import { calculateDirectQuote } from '../shared/pricing';
@@ -199,7 +199,9 @@ export const listForAdmin = adminQuery({
 		}
 		await readGroup();
 
-		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(Date.now());
+		// eslint-disable-next-line convex-queries/no-clock -- money: whose balance is worked out first; the page asks with its own days, new ones at midnight
+		const now = Date.now();
+		const reach = reachReader(ctx, ctx.operationsAccess), member = memberPrices(ctx), lateDay = lateArrivalDay(now);
 		const withMoney = (list: Doc<'bookings'>[]) => inGroups(list.map(booking => async () => {
 			// Its visits, and the bills with something of it: its own, those naming it, those charging its villa. What else
 			// they take grows with its bills, so what the function really has left is asked too.
@@ -216,7 +218,7 @@ export const listForAdmin = adminQuery({
 			return { ...toAdminBooking(booking, contact), ...(bills && due ? { extras: (await stayExtraRows(ctx, booking, due.goods, bills, Boolean(contact), reach)).extras } : {}), villaDue: due?.villa ?? 0, spaDue: due?.spa ?? 0, spaApart: due?.apart ?? 0, extrasDue: due?.extras ?? 0, extrasApart: due?.extrasApart ?? 0 };
 		}), MONEY_AT_ONCE);
 		// Today's guests first, before those who left in the days asked for too: whatever is read after them can never leave one of them looking as if nothing is owed.
-		const day = resortTodayIso(), here = (booking: Doc<'bookings'>) => booking.stayStatus === 'checked_in' || !booking.stayStatus && booking.checkIn <= day && booking.checkOut >= lateDay;
+		const day = resortTodayIso(now), here = (booking: Doc<'bookings'>) => booking.stayStatus === 'checked_in' || !booking.stayStatus && booking.checkIn <= day && booking.checkOut >= lateDay;
 		const rows = [...await withMoney(bookings.filter(here)), ...await withMoney(bookings.filter(booking => !here(booking)))];
 		if (args.bookingsOnly && args.includeRecordedStays) {
 			// A guest who should have left, was never recorded as leaving and still owes stays listed for a month.
@@ -299,6 +301,7 @@ export const getForAdmin = adminQuery({
 			paidAt: booking.paidAt,
 			refundedAt: booking.refundedAt,
 			hasStripePayment: Boolean(booking.stripePaymentIntentId),
+			// eslint-disable-next-line convex-queries/no-clock -- payment state: whether Stripe's checkout can still be paid; its own expiry event changes the booking
 			checkoutLive: checkoutExpiresAt(booking) > Date.now(),
 			adminNotes: contact ? booking.adminNotes : undefined,
 			accessToken: payable && contact ? booking.accessToken : undefined,
@@ -351,57 +354,66 @@ function phonePrefixes(digits: string) {
  * are stays beyond them. Someone with their own list finds a guest by phone or email only where they may
  * see them.
  */
+async function staysFound(ctx: QueryCtx & { operationsAccess: StaffAccess }, query: string) {
+	const nothing = { stays: [] as AdminBooking[], more: false, older: false };
+	if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
+	const raw = query.trim();
+	const text = raw.toLowerCase();
+	if (text.length < 2 || text.length > 100) return nothing;
+	// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
+	const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
+	const digits = typed.replace(/\D/g, '');
+	const phone = looksLikePhone(typed) && digits.length >= 3;
+	const read = SEARCH_SHOWN + 1;
+	const bookings = () => ctx.db.query('bookings');
+	const startsWith = (value: string) => [value, `${value}\uffff`] as const;
+	const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
+	// A word alone is searched as a whole code only: its start would bring up every code.
+	const code = text.includes('@') ? null : raw.toUpperCase();
+	const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
+		Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
+		phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
+		phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
+		phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
+		!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
+		bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
+		bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
+	]);
+	const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
+	const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
+		(b) =>
+			b.guestName.toLowerCase().includes(text) ||
+			(b.guestEmail ?? '').toLowerCase().includes(text) ||
+			(b.confirmationCode ?? '').toLowerCase().includes(text) ||
+			(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
+	);
+	const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
+	const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
+	// Exact matches first, then name and part matches; newest first within each.
+	const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
+	for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
+	for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
+	const named = new Set([...byCode, ...byName].map(b => b._id));
+	const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
+	for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
+		if (results.length === read) break;
+		const contact = await reach.guestContact(b);
+		if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
+	}
+	return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
+}
+
+export const findStays = adminQuery({
+	right: 'bookings',
+	args: { query: v.string(), ...seenOnArg },
+	handler: async (ctx, { query }) => await staysFound(ctx, query)
+});
+
+/** The same for a page opened before `findStays`, which draws the list itself. Remove it in the next release. */
 export const searchBookings = adminQuery({
 	right: 'bookings',
 	args: { query: v.string(), ...seenOnArg },
-	handler: async (ctx, args) => {
-		const nothing = { stays: [] as AdminBooking[], more: false, older: false };
-		if (!(await canAccessResortDesk(ctx, 'bookings'))) return nothing;
-		const raw = args.query.trim();
-		const text = raw.toLowerCase();
-		if (text.length < 2 || text.length > 100) return nothing;
-		// A number copied from a phone's contacts can carry hidden marks and unusual dashes.
-		const typed = asciiPhoneText(raw.replace(/\p{Cf}/gu, '')).trim();
-		const digits = typed.replace(/\D/g, '');
-		const phone = looksLikePhone(typed) && digits.length >= 3;
-		const read = SEARCH_SHOWN + 1;
-		const bookings = () => ctx.db.query('bookings');
-		const startsWith = (value: string) => [value, `${value}\uffff`] as const;
-		const whole = phone && phoneLookupDigits(typed).length ? phoneLookupDigits(typed) : digits.length >= 3 ? [digits] : [];
-		// A word alone is searched as a whole code only: its start would bring up every code.
-		const code = text.includes('@') ? null : raw.toUpperCase();
-		const [byPhone, byEnding, byStart, byEmail, byCode, byName, newest] = await Promise.all([
-			Promise.all(whole.map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.eq('guestPhoneDigits', form)).order('desc').take(read))).then(rows => rows.flat()),
-			phone && digits.length >= 4 ? bookings().withIndex('by_guestPhoneLast4', (q) => q.eq('guestPhoneLast4', digits.slice(-4))).order('desc').take(digits.length === 4 ? read : ENDING_READ) : [],
-			phone ? Promise.all(phonePrefixes(digits).map(form => bookings().withIndex('by_guestPhoneDigits', (q) => q.gte('guestPhoneDigits', startsWith(form)[0]).lt('guestPhoneDigits', startsWith(form)[1])).take(read))).then(rows => rows.flat()) : [],
-			phone ? [] : bookings().withIndex('by_guestEmailNormalized', (q) => q.gte('guestEmailNormalized', startsWith(text)[0]).lt('guestEmailNormalized', startsWith(text)[1])).take(read),
-			!code ? [] : bookings().withIndex('by_confirmationCode', (q) => /[\d-]/.test(code) ? q.gte('confirmationCode', startsWith(code)[0]).lt('confirmationCode', startsWith(code)[1]) : q.eq('confirmationCode', code)).take(read),
-			bookings().withSearchIndex('search_guestName', (q) => q.search('guestName', raw)).take(read),
-			bookings().order('desc').take(SEARCH_SCAN_LIMIT + 1)
-		]);
-		const newestFirst = (a: Doc<'bookings'>, b: Doc<'bookings'>) => b.createdAt - a.createdAt;
-		const substring = newest.slice(0, SEARCH_SCAN_LIMIT).filter(
-			(b) =>
-				b.guestName.toLowerCase().includes(text) ||
-				(b.guestEmail ?? '').toLowerCase().includes(text) ||
-				(b.confirmationCode ?? '').toLowerCase().includes(text) ||
-				(digits.length >= 3 && b.guestPhone.replace(/\D/g, '').includes(digits))
-		);
-		const exact = [...byPhone, ...byEmail.filter(b => b.guestEmailNormalized === text), ...byCode.filter(b => b.confirmationCode === code)];
-		const partial = [...byName, ...substring, ...byEnding.filter(b => b.guestPhoneDigits.endsWith(digits)), ...byStart, ...byEmail, ...byCode];
-		// Exact matches first, then name and part matches; newest first within each.
-		const merged = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const b of exact.sort(newestFirst)) merged.set(b._id, b);
-		for (const b of partial.sort(newestFirst)) merged.set(b._id, b);
-		const named = new Set([...byCode, ...byName].map(b => b._id));
-		const reach = reachReader(ctx, ctx.operationsAccess), results: AdminBooking[] = [];
-		for (const b of await withoutErasing(ctx, [...merged.values()], row => row.customerId)) {
-			if (results.length === read) break;
-			const contact = await reach.guestContact(b);
-			if (contact || named.has(b._id) || b.guestName.toLowerCase().includes(text) || (b.confirmationCode ?? '').toLowerCase().includes(text)) results.push(toAdminBooking(b, contact));
-		}
-		return { stays: results.slice(0, SEARCH_SHOWN), more: results.length > SEARCH_SHOWN, older: newest.length > SEARCH_SCAN_LIMIT };
-	}
+	handler: async (ctx, { query }) => (await staysFound(ctx, query)).stays
 });
 
 /** Search a bounded date-indexed range for stays that can receive a Spa appointment. */
@@ -575,6 +587,7 @@ export const listCleanupCandidates = adminQuery({
 	handler: async (ctx, args) => {
 		alsoNeeds(ctx.operationsAccess, 'bookings');
 		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
+		// eslint-disable-next-line convex-queries/no-clock -- decides which bookings may be deleted: unpaid holds that have run out
 		const now = Date.now();
 		const cutoff = now - args.olderThanDays * DAY_MS;
 		const byStatus = (status: 'pending' | 'cancelled') =>

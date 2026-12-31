@@ -38,6 +38,9 @@ const SLOW_SECONDS = {
 const SECONDS_PER_FILE = 2.1;
 const SECONDS_PER_KB = 0.072;
 
+/** Estimated CI seconds; check:fast picks its tests with it too. @param {string} file @param {number} size in bytes */
+export const secondsOf = (file, size) => SECONDS_PER_FILE + (SLOW_SECONDS[file] ?? (size / 1000) * SECONDS_PER_KB);
+
 /**
  * Partition discovered Vitest files into balanced shards, longest first onto the least-loaded shard.
  * Serial guards go round-robin first, so no shard runs two of them back to back.
@@ -47,14 +50,12 @@ const SECONDS_PER_KB = 0.072;
  */
 export function planUnitShards(projects, sizeOf, total) {
   const shards = Array.from({ length: total }, () => ({ files: /** @type {string[]} */ ([]), seconds: 0 }));
-  /** @param {string} file */
-  const secondsOf = (file) => SECONDS_PER_FILE + (SLOW_SECONDS[file] ?? (sizeOf(file) / 1000) * SECONDS_PER_KB);
   const { guards, ...rest } = projects;
   guards.forEach((file, index) => {
     shards[index % total].files.push(file);
-    shards[index % total].seconds += secondsOf(file);
+    shards[index % total].seconds += secondsOf(file, sizeOf(file));
   });
-  const entries = Object.values(rest).flat().map((file) => ({ file, seconds: secondsOf(file) }));
+  const entries = Object.values(rest).flat().map((file) => ({ file, seconds: secondsOf(file, sizeOf(file)) }));
   entries.sort((a, b) => (b.seconds - a.seconds) || a.file.localeCompare(b.file));
 
   for (const { file, seconds } of entries) {

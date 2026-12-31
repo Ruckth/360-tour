@@ -261,7 +261,7 @@ Use Bun 1.4.5 (see `.bun-version`), Node 22 and `VITEST_MAX_WORKERS=2` locally (
 ```sh
 bun install --frozen-lockfile
 bun check                   # full static gate
-bun run check:fast              # TS 7 types, typed oxlint, cached untyped ESLint
+bun run check:fast              # since the last green run: TS 7 types, both linters on changed files, nearest tests
 bun run typecheck               # app/test/Convex TS 7 checks in parallel
 bun run lint                    # untyped ESLint --max-warnings 0 + typed oxlint
 bun run knip
