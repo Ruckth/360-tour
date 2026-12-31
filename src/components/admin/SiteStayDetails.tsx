@@ -30,6 +30,12 @@ export function useMayBook() {
   return !ownList || !customerPermissions || customerPermissions.includes("book");
 }
 
+/** Who may look a guest up by name while booking. The server keeps that to those who book massages: front desk with only the stays types the name. */
+export function useFindsGuests() {
+  const { capabilities } = useStaffAccess(), mayBook = useMayBook();
+  return mayBook && capabilities.operations;
+}
+
 /** The guest's name, which the other site doesn't tell: typed once, shown on the calendar and on Today. */
 export function SiteStayName({ stayId, name = "", onDone }: { stayId: Id<"icalStays">; name?: string; onDone?: () => void }) {
   const save = useMutation(api.bookings.calendar.siteStays.setName);

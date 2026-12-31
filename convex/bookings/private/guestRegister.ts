@@ -45,11 +45,11 @@ export async function movingGuests(ctx: QueryCtx, actor: StaffActor, booking: Pi
 /**
  * Moves the registered guests with their stay. Their private records are not read, copied or touched: a record hangs on
  * the guest, and keeps its answers, document number and the day it is deleted. The register's history says who moved
- * whom, from which villa to which.
+ * whom, from which villa to which. `back`: whoever just moved them takes that back, and nothing on them changed since.
  */
-export async function moveStayingGuests(ctx: MutationCtx, booking: Pick<Doc<'bookings'>, '_id' | 'propertyId'>, to: Id<'properties'>, actor: StaffActor) {
+export async function moveStayingGuests(ctx: MutationCtx, booking: Pick<Doc<'bookings'>, '_id' | 'propertyId'>, to: Id<'properties'>, actor: StaffActor, back = false) {
   const guests = await guestsToMove(ctx, booking);
-  if (guests.length && !await mayTakeAlong(ctx, actor, booking.propertyId, to)) refuse('refused', 'This stay’s guests are on the guest register of a villa you can’t open. Ask somebody who can to move it.');
+  if (guests.length && !back && !await mayTakeAlong(ctx, actor, booking.propertyId, to)) refuse('refused', 'This stay’s guests are on the guest register of a villa you can’t open. Ask somebody who can to move it.');
   for (const guest of guests) {
     const revision = guest.revision + 1;
     await ctx.db.patch(guest._id, { propertyId: to, revision });

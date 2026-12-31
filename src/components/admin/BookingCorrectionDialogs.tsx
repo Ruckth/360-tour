@@ -95,7 +95,7 @@ export function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCa
  * give back any part of it here, each payment the way it was paid; its spa visits go with it. One save does all of
  * it. The guest email choice is explicit and defaults to no for past stays. A no-show fee is a bill of its own.
  */
-export function CancelStayDialog({ booking, noShow = false, onClose }: { booking: BookingDetail; noShow?: boolean; onClose: () => void }) {
+export function CancelStayDialog({ booking, noShow = false, onClose, onSaved }: { booking: BookingDetail; noShow?: boolean; onClose: () => void; /** Cancelled from the calendar, which says so; `undo`: with this key the server can take it back. */ onSaved?: (saved: { kept: number; undo?: string }) => void }) {
   const cancelStay = useMutation(api.bookings.commands.cancelStay.cancelStay);
   const addStayFee = useMutation(api.pos.commands.addStayFee.addStayFee);
   const router = useRouter();
@@ -160,7 +160,8 @@ export function CancelStayDialog({ booking, noShow = false, onClose }: { booking
             ...(visits.chosen.length ? { visits: visits.chosen } : {}),
           };
           if (refunding) setAttempt(args);
-          await cancelStay(args);
+          const done = await cancelStay(onSaved ? { ...args, undoKey: reviewed.key } : args);
+          onSaved?.({ kept: money.net - parts.reduce((sum, part) => sum + part.back, 0), ...(done.undo ? { undo: reviewed.key } : {}) });
         }
         if (!charging || !fee) return;
         setCancelled(true);

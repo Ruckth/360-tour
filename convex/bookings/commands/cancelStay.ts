@@ -8,6 +8,7 @@ import { requestStayStripeRefund, requestStripeRows } from '../private/rangeRefu
 import { cleanExceptionReason } from '../private/bookingTerms';
 import { refuse } from '../../shared/refuse';
 import { assertVisitsOnce, cancelStayVisits, visitsInput } from '../private/stayVisits';
+import { cancelVisitsForUndo, feedNights, keepStaySave, onOpenBill, STAY_UNDO_MS, stayPress } from '../private/staySaves';
 
 /**
  * Cancels a stay and optionally records an already-issued refund. For ranged stays that require a
@@ -35,10 +36,18 @@ export const cancelStay = adminMutation({
 		 * window). Owners and managers only, like every booking correction; the reason is required
 		 * and kept on the booking and in its history.
 		 */
-		policyExceptionReason: v.optional(v.string())
+		policyExceptionReason: v.optional(v.string()),
+		/**
+		 * Cancelled on the calendar: it can be taken back with undoStay, and the guest hears of it when the time for that is
+		 * over. The answer says whether it can: money that went back, a price range and a stay on an unpaid bill can't be undone.
+		 */
+		undoKey: v.optional(v.string())
 	},
-	handler: async (ctx, args) => {
+	returns: v.object({ replayed: v.boolean(), undo: v.optional(v.boolean()) }),
+	handler: async (ctx, { undoKey, ...args }) => {
 		const admin = ctx.admin;
+		const { save: press, done } = await stayPress(ctx, undoKey, admin.email, args);
+		if (done) return { replayed: true, undo: true };
 		const policyException = cleanExceptionReason(args.policyExceptionReason);
 		const visits = args.visits ?? [], asked = args.refunds ?? (args.refund ? [args.refund] : []);
 		if (asked.length || policyException) requireApproval(ctx.operationsAccess);
@@ -66,13 +75,16 @@ export const cancelStay = adminMutation({
 				}
 			}
 		}
+		const save = !press || booking.rangeOffer || refunds.length || await onOpenBill(ctx, booking._id) ? null : press, known = save ? await feedNights(ctx, booking) : [];
 		const recorded = await requestStripeRows(ctx, booking, refunds, tell);
 		// Not told of the stay, they are not told of its spa visits either.
-		await cancelStayVisits(ctx, booking, visits, { actor: admin.email, reason: args.reason, tellGuest: args.notifyGuest });
+		if (save && visits.length) await cancelVisitsForUndo(ctx, save, booking, visits, { reason: args.reason, told: args.notifyGuest ?? true });
+		else await cancelStayVisits(ctx, booking, visits, { actor: admin.email, reason: args.reason, tellGuest: args.notifyGuest });
 		await cancelStayRecord(ctx, booking, {
 			actor: admin.email, reason: args.reason, effectiveAt: args.effectiveAt, notifyGuest: args.notifyGuest, refunds: recorded, noShow: args.noShow, policyException,
-			fullRangeRefund: fullRefund ? money.net : undefined,
+			fullRangeRefund: fullRefund ? money.net : undefined, wait: save ? STAY_UNDO_MS : 0,
 		});
-		return { replayed: false };
+		if (save) await keepStaySave(ctx, save, booking._id, 'cancelled', { feedNights: known, ...(visits.length ? { visits: true as const } : {}) });
+		return { replayed: false, ...(press ? { undo: save !== null } : {}) };
 	}
 });

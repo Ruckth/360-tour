@@ -84,13 +84,12 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   useUnsavedGuard(typed || saving, { search: false });
 
   const save = useMutation(api.services.commands.bookTogether.bookTogether);
-  const attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  // One key for this bar, also when it is sent again after a lost answer: the booking may stand by then, and the place has
+  // moved on to the next free one. The server knows the key, so nobody is booked twice.
+  const [key] = useState(() => crypto.randomUUID()), busy = useRef(false);
   async function submit() {
     if (!place || waiting || busy.current) return;
-    const args = bookArgs(booking, place, serviceById, addOnById, intakes), what = JSON.stringify(args);
-    // One key for one booking, also when it is sent again after a lost answer: it is never booked twice.
-    const key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const args = bookArgs(booking, place, serviceById, addOnById, intakes);
     busy.current = true;
     setSaving(true);
     setError("");

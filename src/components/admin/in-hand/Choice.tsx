@@ -31,7 +31,7 @@ export function Choice({ label, value, quiet = false, icon, open, onOpenChange, 
         <button
           type="button"
           disabled={disabled}
-          aria-label={typeof value === "string" ? `${label}: ${value}` : label}
+          aria-label={value && typeof value === "string" ? `${label}: ${value}` : label}
           className={cn(
             "flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg px-2 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
             quiet ? "text-muted-foreground" : "font-semibold", !value && "justify-center",
@@ -46,7 +46,11 @@ export function Choice({ label, value, quiet = false, icon, open, onOpenChange, 
         side="top" align="start" collisionPadding={8} aria-label={label}
         // Without a keyboard on screen the list stays in sight; a finger taps the field to type.
         onOpenAutoFocus={(event) => { if (window.matchMedia("(pointer: coarse)").matches) event.preventDefault(); }}
-        onCloseAutoFocus={(event) => { if (chose) { event.preventDefault(); focusMain(); } }}
+        onCloseAutoFocus={(event) => {
+          // What was chosen opened a window: the focus is in there, and stays.
+          if (document.querySelector("[data-modal-content][data-state=open]")) event.preventDefault();
+          else if (chose) { event.preventDefault(); focusMain(); }
+        }}
         className={cn("p-1.5", wide ? "w-[22.5rem]" : "w-80")}
       >
         {children}
@@ -125,7 +129,7 @@ export function Lines({ label, lines, value, onChoose, searchable = false, searc
           </button>
         </div>
       ))}
-      {!shown.length ? <p className="px-2.5 py-3 text-sm text-muted-foreground">{empty}</p> : null}
+      {!shown.length && empty ? <p className="px-2.5 py-3 text-sm text-muted-foreground">{empty}</p> : null}
     </div>
   );
 }

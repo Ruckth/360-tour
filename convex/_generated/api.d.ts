@@ -39,6 +39,7 @@ import type * as bookings_calendar_addDateBlocks from "../bookings/calendar/addD
 import type * as bookings_calendar_availability from "../bookings/calendar/availability.js";
 import type * as bookings_calendar_ical from "../bookings/calendar/ical.js";
 import type * as bookings_calendar_icalExport from "../bookings/calendar/icalExport.js";
+import type * as bookings_calendar_openStays from "../bookings/calendar/openStays.js";
 import type * as bookings_calendar_removeDateBlock from "../bookings/calendar/removeDateBlock.js";
 import type * as bookings_calendar_siteGuests from "../bookings/calendar/siteGuests.js";
 import type * as bookings_calendar_siteStays from "../bookings/calendar/siteStays.js";
@@ -57,6 +58,7 @@ import type * as bookings_commands_reopenBooking from "../bookings/commands/reop
 import type * as bookings_commands_resendBookingEmails from "../bookings/commands/resendBookingEmails.js";
 import type * as bookings_commands_setHeardFrom from "../bookings/commands/setHeardFrom.js";
 import type * as bookings_commands_setWhatsappUpdates from "../bookings/commands/setWhatsappUpdates.js";
+import type * as bookings_commands_undoStay from "../bookings/commands/undoStay.js";
 import type * as bookings_commands_updateBooking from "../bookings/commands/updateBooking.js";
 import type * as bookings_commands_updateNotes from "../bookings/commands/updateNotes.js";
 import type * as bookings_emails from "../bookings/emails.js";
@@ -88,6 +90,7 @@ import type * as bookings_private_confirmationDelivery from "../bookings/private
 import type * as bookings_private_createAttempts from "../bookings/private/createAttempts.js";
 import type * as bookings_private_dateBlockWrites from "../bookings/private/dateBlockWrites.js";
 import type * as bookings_private_deliveryJobs from "../bookings/private/deliveryJobs.js";
+import type * as bookings_private_foundGuest from "../bookings/private/foundGuest.js";
 import type * as bookings_private_guestCapability from "../bookings/private/guestCapability.js";
 import type * as bookings_private_guestEmailCopy from "../bookings/private/guestEmailCopy.js";
 import type * as bookings_private_guestEmailLayout from "../bookings/private/guestEmailLayout.js";
@@ -108,6 +111,7 @@ import type * as bookings_private_stayEmailFacts from "../bookings/private/stayE
 import type * as bookings_private_stayFinder from "../bookings/private/stayFinder.js";
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
+import type * as bookings_private_staySaves from "../bookings/private/staySaves.js";
 import type * as bookings_private_stayStatus from "../bookings/private/stayStatus.js";
 import type * as bookings_private_stayVisits from "../bookings/private/stayVisits.js";
 import type * as bookings_private_stays from "../bookings/private/stays.js";
@@ -710,6 +714,7 @@ import type * as pos_returnedOrders from "../pos/returnedOrders.js";
 import type * as pos_sourceReads from "../pos/sourceReads.js";
 import type * as pos_sourceRows from "../pos/sourceRows.js";
 import type * as pos_staffApprovals from "../pos/staffApprovals.js";
+import type * as pos_stayExtraRows from "../pos/stayExtraRows.js";
 import type * as pos_tables from "../pos/tables.js";
 import type * as pos_taxDocuments from "../pos/taxDocuments.js";
 import type * as pos_validators from "../pos/validators.js";
@@ -1139,6 +1144,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/calendar/availability": typeof bookings_calendar_availability;
   "bookings/calendar/ical": typeof bookings_calendar_ical;
   "bookings/calendar/icalExport": typeof bookings_calendar_icalExport;
+  "bookings/calendar/openStays": typeof bookings_calendar_openStays;
   "bookings/calendar/removeDateBlock": typeof bookings_calendar_removeDateBlock;
   "bookings/calendar/siteGuests": typeof bookings_calendar_siteGuests;
   "bookings/calendar/siteStays": typeof bookings_calendar_siteStays;
@@ -1157,6 +1163,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/commands/resendBookingEmails": typeof bookings_commands_resendBookingEmails;
   "bookings/commands/setHeardFrom": typeof bookings_commands_setHeardFrom;
   "bookings/commands/setWhatsappUpdates": typeof bookings_commands_setWhatsappUpdates;
+  "bookings/commands/undoStay": typeof bookings_commands_undoStay;
   "bookings/commands/updateBooking": typeof bookings_commands_updateBooking;
   "bookings/commands/updateNotes": typeof bookings_commands_updateNotes;
   "bookings/emails": typeof bookings_emails;
@@ -1188,6 +1195,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/createAttempts": typeof bookings_private_createAttempts;
   "bookings/private/dateBlockWrites": typeof bookings_private_dateBlockWrites;
   "bookings/private/deliveryJobs": typeof bookings_private_deliveryJobs;
+  "bookings/private/foundGuest": typeof bookings_private_foundGuest;
   "bookings/private/guestCapability": typeof bookings_private_guestCapability;
   "bookings/private/guestEmailCopy": typeof bookings_private_guestEmailCopy;
   "bookings/private/guestEmailLayout": typeof bookings_private_guestEmailLayout;
@@ -1208,6 +1216,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayFinder": typeof bookings_private_stayFinder;
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
+  "bookings/private/staySaves": typeof bookings_private_staySaves;
   "bookings/private/stayStatus": typeof bookings_private_stayStatus;
   "bookings/private/stayVisits": typeof bookings_private_stayVisits;
   "bookings/private/stays": typeof bookings_private_stays;
@@ -1810,6 +1819,7 @@ declare const fullApi: ApiFromModules<{
   "pos/sourceReads": typeof pos_sourceReads;
   "pos/sourceRows": typeof pos_sourceRows;
   "pos/staffApprovals": typeof pos_staffApprovals;
+  "pos/stayExtraRows": typeof pos_stayExtraRows;
   "pos/tables": typeof pos_tables;
   "pos/taxDocuments": typeof pos_taxDocuments;
   "pos/validators": typeof pos_validators;

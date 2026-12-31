@@ -159,10 +159,15 @@ if (scenario) {
 }
 
 // Static server answers; the real hotel calendar owns selection and resort-day policy.
+const nobody = { stays: [], before: [] };
 const hotelData = { properties, bookings: [], dateBlocks: [], blocks: [], complete: true };
 if (params.get("mode") === "hotel-calendar") registerFixtureFunctions({
   queries: {
     "bookings/admin:listCalendarProperties": () => properties,
+    "settings/settings:publicProfile": () => ({ guestPolicy: { newStayHoldMinutes: 30 } }),
+    // Which nights are free is the desk fixture's to answer; here a press only has to open the bar.
+    "bookings/calendar/openStays:openStays": () => undefined,
+    "services/guests:guestsToBook": () => nobody,
     "bookings/admin:listForAdmin": ({ propertyId }: { propertyId?: string }) => ({
       ...hotelData, properties: properties.filter((property) => !propertyId || property._id === propertyId),
     }),

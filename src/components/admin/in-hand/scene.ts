@@ -39,24 +39,28 @@ export type HandScene = {
   week: (by: 1 | -1) => void;
 };
 
-export function createHandScene() {
-  let scene: HandScene | null = null;
+/** What a bar says to its calendar: null while nothing is held, or it isn't known yet where it fits. */
+export type SceneStore<Scene extends object> = { get: () => Scene | null; set: (next: Scene | null) => void; subscribe: (listener: () => void) => () => void };
+
+export function createScene<Scene extends object>(): SceneStore<Scene> {
+  let scene: Scene | null = null;
   const listeners = new Set<() => void>();
   return {
     get: () => scene,
-    set(next: HandScene | null) {
+    set(next) {
       if (next === scene) return;
       scene = next;
       for (const listener of listeners) listener();
     },
-    subscribe(listener: () => void) {
+    subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
   };
 }
-export type HandSceneStore = ReturnType<typeof createHandScene>;
-export const useHandScene = (store: HandSceneStore) => useSyncExternalStore(store.subscribe, store.get, () => null);
+export type HandSceneStore = SceneStore<HandScene>;
+export const createHandScene = createScene<HandScene>;
+export const useHandScene = <Scene extends object>(store: Pick<SceneStore<Scene>, "get" | "subscribe">) => useSyncExternalStore(store.subscribe, store.get, () => null);
 
 /**
  * Brings a booking or a place on the calendar into sight. In a low window, or with large text, the bar lies over the

@@ -26,8 +26,11 @@ import {
   payLink,
   bookedAhead,
   checkoutDue,
+  serverTodayIso,
   statusKey,
 } from "./admin-bookings-shared";
+import { canLeaveEarly } from "./leaving-early";
+import { isAhead, MOST_NIGHTS } from "@/lib/admin/in-hand/nights";
 
 export type QuickTarget = { booking: AdminBooking; rect: { left: number; top: number; width: number; height: number } };
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
@@ -36,14 +39,15 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 export type QuickAction =
   | { kind: "pay"; booking: BookingDetail }
   | { kind: "cancel"; booking: BookingDetail }
-  | { kind: "bookSpa"; booking: AdminBooking };
+  | { kind: "leave"; booking: BookingDetail }
+  | { kind: "move" | "block" | "bookSpa"; booking: AdminBooking };
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 
 /**
  * Popover on a calendar booking chip: Take payment (the stay's balance with its unpaid spa, at
- * checkout), Book spa and Details; Record payment…, Copy pay link, Copy reference and Cancel stay
- * sit in ⋯ and open their own dialogs. Results are reported through
+ * checkout), Move, Book spa and Details, and under them one more night; Record payment…, Copy pay link, Copy reference,
+ * Leaving early…, Block nights… and Cancel stay sit in ⋯ and open their own dialogs. Results are reported through
  * `onNotice` because the popover closes before the action runs.
  */
 export function BookingQuickActions({
@@ -53,6 +57,7 @@ export function BookingQuickActions({
   onOpenDetails,
   onAction,
   onNotice,
+  night,
   children,
 }: {
   target: QuickTarget;
@@ -61,6 +66,8 @@ export function BookingQuickActions({
   onOpenDetails: () => void;
   onAction: (action: QuickAction) => void;
   onNotice: (notice: { text: string; error?: boolean }) => void;
+  /** "1 more night", for a stay that can get longer. */
+  night?: ReactNode;
   /** The rest of the party, when there is one. */
   children?: ReactNode;
 }) {
@@ -76,7 +83,8 @@ export function BookingQuickActions({
   const owed = detail && editable && detail.paymentStatus !== "failed" ? detail.money.owed : 0;
   const canPay = owed > 0;
   const due = detail ? checkoutDue(detail) : 0;
-  const canBookSpa = useStaffAccess().capabilities.operations && canBookStaySpa(booking);
+  const today = serverTodayIso(), ahead = isAhead(booking, today);
+  const { approve, operations } = useStaffAccess().capabilities, canBookSpa = operations && canBookStaySpa(booking);
 
   async function run(work: () => Promise<unknown>, done: string) {
     onClose();
@@ -102,11 +110,15 @@ export function BookingQuickActions({
     }
   }
 
-  /** The cancel dialog says what happens to the money and to the stay's spa bookings. */
-  function cancel() {
+  /** The dialogs of Cancel and Leaving early say what happens to the money and to the stay's spa bookings. */
+  function end(kind: "cancel" | "leave") {
     if (!detail || checkoutLive) return;
     onClose();
-    onAction({ kind: "cancel", booking: detail });
+    onAction({ kind, booking: detail });
+  }
+  function start(kind: "move" | "block" | "bookSpa") {
+    onClose();
+    onAction({ kind, booking });
   }
 
   return (
@@ -114,7 +126,7 @@ export function BookingQuickActions({
       <PopoverAnchor asChild>
         <span aria-hidden className="pointer-events-none fixed" style={rect} />
       </PopoverAnchor>
-      <PopoverContent align="start" className="grid w-80 gap-4 overflow-visible rounded-xl p-4 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
+      <PopoverContent align="start" collisionPadding={8} className="grid w-80 gap-4 overflow-visible rounded-xl p-4 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
         <div>
           <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-foreground">
             {booking.guestName}
@@ -126,7 +138,8 @@ export function BookingQuickActions({
           </p>
         </div>
         <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
           {editable && booking.status === "pending" ? (
             <Button
               size="sm"
@@ -146,21 +159,14 @@ export function BookingQuickActions({
               </Button>
             </DisabledReason>
           ) : null}
-          {canBookSpa ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                onClose();
-                onAction({ kind: "bookSpa", booking });
-              }}
-            >
-              Book spa
-            </Button>
-          ) : null}
+        </div>
+        <div className="-mx-1.5 flex flex-wrap items-center">
+          {ahead && booking.nights <= MOST_NIGHTS ? <Button size="sm" variant="ghost" className="px-2" onClick={() => start("move")}>Move</Button> : null}
+          {canBookSpa ? <Button size="sm" variant="ghost" className="px-2" onClick={() => start("bookSpa")}>Book spa</Button> : null}
           <Button
             size="sm"
             variant="ghost"
+            className="px-2"
             onClick={() => {
               onClose();
               onOpenDetails();
@@ -192,9 +198,13 @@ export function BookingQuickActions({
                 hidden: !booking.confirmationCode,
                 onSelect: () => void run(() => navigator.clipboard.writeText(booking.confirmationCode!), `Copied ${booking.confirmationCode}.`),
               },
-              { label: "Cancel stay", destructive: true, hidden: !canCancelStay(booking), disabled: !detail || checkoutLive, onSelect: cancel },
+              { label: "Leaving early…", hidden: !canLeaveEarly(booking, today), disabled: !detail || checkoutLive || !approve, ...(approve ? {} : { description: "Ask someone who approves refunds." }), onSelect: () => end("leave") },
+              { label: "Block nights…", description: booking.status === "cancelled" ? "The nights of this stay." : "From the day they leave.", onSelect: () => start("block") },
+              { label: "Cancel stay", destructive: true, hidden: !canCancelStay(booking), disabled: !detail || checkoutLive, onSelect: () => end("cancel") },
             ]}
           />
+        </div>
+        {night ? <div className="-mx-1.5 border-t border-border pt-1.5 empty:hidden">{night}</div> : null}
         </div>
         {editable && detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
         {checkoutLive ? <p className="text-xs text-muted-foreground">{CHECKOUT_LIVE}</p> : null}

@@ -26,7 +26,7 @@ export type SpaDesk = {
   beds: BedRule;
   rule: FirstPlace;
   /** Everybody who can be found: those with `checkIn` stay here. */
-  guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string })[];
+  guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string; email?: string })[];
   /** What a doctor said about somebody, told when a massage is booked for them. */
   rules: Record<string, "hold" | "gentle" | "doctor">;
   /** Their bill changed since they were cancelled: Undo can't put them back on it. */
@@ -41,7 +41,7 @@ export type SpaDesk = {
 };
 
 export function spaDeskBackend(desk: SpaDesk) {
-  const saves = new Map<string, { made?: Id<"appointments">[]; moved?: { id: Id<"appointments">; start: number; staffId: Id<"staff"> }[]; cancelled?: { id: Id<"appointments">; status: Appointment["status"] }[]; result: unknown; undone?: boolean }>();
+  const saves = new Map<string, { made?: Id<"appointments">[]; moved?: { id: Id<"appointments">; start: number; staffId: Id<"staff"> }[]; cancelled?: { id: Id<"appointments">; status: Appointment["status"] }[]; result: unknown; what?: string; undone?: boolean }>();
   const rests = new Map<string, SpaDesk["breaks"][number]>();
   const blocks = (one: Appointment) => one.status !== "cancelled" && one.status !== "no_show";
   const service = (id: string) => desk.services.find((one) => one._id === id)!;
@@ -121,6 +121,8 @@ export function spaDeskBackend(desk: SpaDesk) {
   const answer = (one: Appointment) => ({ appointmentId: one._id, confirmationCode: one.confirmationCode, status: one.status, staffId: one.staffId, start: one.start, revision: one.revision ?? 0, rule: null, offBill: desk.offBill.includes(one._id) });
 
   return {
+    /** Booked by createAppointment with a key for Undo. */
+    keepMade: (key: string, id: Id<"appointments">) => { saves.set(key, { made: [id], result: [] }); },
     queries: {
       "services/places:openPlaces": openPlaces,
       "services/addOns:listAddOns": () => desk.addOns,
@@ -128,6 +130,10 @@ export function spaDeskBackend(desk: SpaDesk) {
       "notifications/admin:beforeVisitChange": ({ appointmentId }: { appointmentId: string }) => desk.tells ? { apps: byId(appointmentId).guestEmail ? ["email"] : [], soon: true, held: false, nothing: byId(appointmentId).guestEmail ? null : "no_app", confirmation: false, canSkip: true } : null,
       "services/intake:bookingFields": ({ serviceId }: { serviceId: string }) => intakeOf(serviceId),
       "services/guests:guestsToBook": ({ query, date }: { query: string; date: string }) => guestsToBook(query, date),
+      "services/guests:guestContact": ({ customerId, bookingId }: { customerId?: string; bookingId?: string }) => {
+        const one = desk.guests.find((guest) => customerId ? guest.customerId === customerId : guest.bookingId === bookingId);
+        return { phone: one?.phone ?? "", email: one?.email ?? "" };
+      },
     },
     mutations: {
       "services/roster:addBreak": ({ staffId, start, minutes }: { staffId: Id<"staff">; start: number; minutes: number }) => {
@@ -142,14 +148,15 @@ export function spaDeskBackend(desk: SpaDesk) {
         return { ok: true, restored: 1, running: false };
       },
       "services/commands/bookTogether:bookTogether": ({ key, start, people, joins = [] }: { key: string; start: number; people: BookPerson[]; joins?: Id<"appointments">[] }) => {
-        const before = saves.get(key);
+        const before = saves.get(key), what = JSON.stringify([start, people, joins]);
+        if (before && before.what !== what) throw new Error("This was saved already with other details. Look at the calendar, then start again.");
         if (before) return before.result;
         check(people, start, people.map((one) => one.staffId));
         const made = people.map((one) => desk.add({ ...one, staffId: one.staffId!, start })), theirs = joins.map(byId), mark = people.length > 1 || joins.length ? { togetherId: theirs[0]?.togetherId ?? `mark-${key}` } : {};
         for (const one of [...made, ...theirs]) Object.assign(one, mark);
         made.forEach((one, i) => { if (people[i].rebookedFromId) one.rebookedFromId = people[i].rebookedFromId; });
         const result = made.map((one, i) => ({ ...answer(one), rule: desk.rules[people[i].customerId ?? ""] ?? null }));
-        saves.set(key, { made: made.map((one) => one._id), result });
+        saves.set(key, { made: made.map((one) => one._id), result, what });
         return result;
       },
       "services/commands/moveTogether:moveTogether": ({ key, start, people }: { key: string; start: number; people: { appointmentId: Id<"appointments">; expectedRevision: number; staffId: Id<"staff"> }[] }) => {
