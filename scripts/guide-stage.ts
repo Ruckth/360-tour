@@ -161,7 +161,7 @@ function filesTogether(guides: Built): Plugin {
       const needs = Object.fromEntries([
         ["frame", number(frame)], ["shared", number(shared)], ["way", number(all("/stage/way.tsx", frame))],
         // Come after the first screen (LATER, and what Checkout itself fetches ahead): the checks know them from this.
-        ["late", number(new Set(["/components/ui/more-menu.tsx", "/components/ui/calendar.tsx", "/components/ui/motion-features.ts", "/components/admin/CustomerDisplayDialog.tsx",
+        ["late", number(new Set(["/components/admin/search-shortcut.ts", "/components/ui/more-menu.tsx", "/components/ui/calendar.tsx", "/components/ui/motion-features.ts", "/components/admin/CustomerDisplayDialog.tsx",
           "/components/checkout/PayDeskPanel.tsx", "/components/checkout/PayDeskNotices.tsx", "/components/checkout/pay-desk-attempts.ts"].flatMap((end) => (chunks.some(({ moduleIds }) => moduleIds.some((id) => id.endsWith(end))) ? [...all(end, frame)] : []))))],
         ...["en", "th"].map((language) => [`shared/${language}`, number(texts(everyText, language))]),
         ...scenes.flatMap(({ id, code, texts: files }) => [[id, number(code)], ...["en", "th"].map((language) => [`${id}/${language}`, number(texts(files, language))])]),
