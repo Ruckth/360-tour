@@ -69,7 +69,7 @@
       "off": "Désactivé",
       "managers": "Responsables uniquement",
       "everyone": "Tout le monde",
-      "offHelp": "Personne ne peut encore les vendre. Ce qui a déjà été vendu reste valable.",
+      "offHelp": "Désactivé: personne ne peut encore les vendre. Ce qui a déjà été vendu reste valable.",
       "managersHelp": "Propriétaires et responsables peuvent les vendre, pour un essai à l’accueil.",
       "everyoneHelp": "Tout le monde peut les vendre en caisse.",
       "notOnSale": "Pas encore en vente"
@@ -697,7 +697,6 @@
       "checkoutRules": "Règles de caisse",
       "saleSwitches": "Ce que la caisse peut vendre",
       "rulesDisclaimer": "Les valeurs par défaut suivent les usages courants en Thaïlande. Vérifiez-les avec vos propres conseillers ; vous êtes responsable des règles que vous fixez.",
-      "rulesApplyToNewSales": "Les modifications s’appliquent aux ventes faites après l’enregistrement. Ce qui a déjà été vendu garde ses conditions.",
       "pinnedToFrequent": "Épinglé dans Fréquents · {count} sur {max}",
       "variantCount": "{count, plural, one {# variante} other {# variantes}}",
       "archive": "Archiver",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Propriétaire uniquement",
-      "intro": "Règles qui dépendent du droit, de la fiscalité ou de la comptabilité, pour les forfaits, les bons et les remboursements.",
       "managerNote": "Seul le propriétaire modifie les règles de caisse et ce qui peut être vendu. Les responsables peuvent retirer une caisse.",
       "rulesTitle": "Règles des forfaits, bons et remboursements",
       "rulesOwnerOnly": "Seul le propriétaire peut modifier ces règles.",
@@ -875,7 +873,9 @@
         "adviser": "Conseil d’un expert",
         "correction": "Rectification"
       },
-      "historyChange": "{label} : {before} → {after}"
+      "historyChange": "{label} : {before} → {after}",
+      "why": "Pourquoi",
+      "whyAbout": "Pourquoi: {name}"
     },
     "terms": {
       "expiry": {

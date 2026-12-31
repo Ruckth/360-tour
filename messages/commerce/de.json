@@ -69,7 +69,7 @@
       "off": "Aus",
       "managers": "Nur Manager",
       "everyone": "Alle",
-      "offHelp": "Niemand kann diese bisher verkaufen. Bereits Verkauftes bleibt gültig.",
+      "offHelp": "Aus: niemand kann diese bisher verkaufen. Bereits Verkauftes bleibt gültig.",
       "managersHelp": "Inhaber und Manager können diese verkaufen, zum Testlauf an der Rezeption.",
       "everyoneHelp": "Alle an der Kasse können diese verkaufen.",
       "notOnSale": "Noch nicht im Verkauf"
@@ -697,7 +697,6 @@
       "checkoutRules": "Kassenregeln",
       "saleSwitches": "Was die Kasse verkaufen darf",
       "rulesDisclaimer": "Die Standardwerte folgen gängiger Praxis in Thailand. Prüfen Sie sie mit Ihren eigenen Beratern; Sie sind für die festgelegten Regeln verantwortlich.",
-      "rulesApplyToNewSales": "Änderungen gelten für Verkäufe nach dem Speichern. Bereits Verkauftes behält seine Bedingungen.",
       "pinnedToFrequent": "Unter Häufig angeheftet · {count} von {max}",
       "variantCount": "{count, plural, one {# Variante} other {# Varianten}}",
       "archive": "Archivieren",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Nur Inhaber",
-      "intro": "Regeln, die von Recht, Steuern oder Buchhaltung abhängen, für Pakete, Gutscheine und Erstattungen.",
       "managerNote": "Nur der Inhaber ändert Kassenregeln und was die Kasse verkaufen darf. Manager können eine Kasse abmelden.",
       "rulesTitle": "Regeln für Pakete, Gutscheine und Erstattungen",
       "rulesOwnerOnly": "Nur der Inhaber kann diese Regeln ändern.",
@@ -875,7 +873,9 @@
         "adviser": "Empfehlung des Beraters",
         "correction": "Korrektur"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Warum",
+      "whyAbout": "Warum: {name}"
     },
     "terms": {
       "expiry": {

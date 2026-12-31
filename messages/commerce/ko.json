@@ -69,7 +69,7 @@
       "off": "끄기",
       "managers": "매니저만",
       "everyone": "전체",
-      "offHelp": "아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
+      "offHelp": "끄기: 아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
       "managersHelp": "오너와 매니저가 판매할 수 있습니다. 카운터에서 미리 연습할 때 사용합니다.",
       "everyoneHelp": "결제 담당자 모두 판매할 수 있습니다.",
       "notOnSale": "아직 판매 전"
@@ -697,7 +697,6 @@
       "checkoutRules": "결제 규칙",
       "saleSwitches": "결제에서 판매 가능한 항목",
       "rulesDisclaimer": "기본값은 태국의 일반적인 관행을 따릅니다. 자체 자문가와 확인하세요. 설정한 규칙에 대한 책임은 사업장에 있습니다.",
-      "rulesApplyToNewSales": "변경 사항은 저장 후 판매분부터 적용됩니다. 이미 판매된 항목은 기존 조건을 유지합니다.",
       "pinnedToFrequent": "자주 사용에 고정 · {count}/{max}",
       "variantCount": "{count, plural, other {옵션 #개}}",
       "archive": "보관",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "오너 전용",
-      "intro": "패키지, 상품권, 환불에 관해 법률·세금·회계에 따라 정해지는 규칙입니다.",
       "managerNote": "계산 규칙과 판매 항목은 소유자만 변경할 수 있습니다. 관리자는 계산대 사용을 중지할 수 있습니다.",
       "rulesTitle": "패키지, 상품권, 환불 규칙",
       "rulesOwnerOnly": "이 규칙은 오너만 바꿀 수 있습니다.",
@@ -875,7 +873,9 @@
         "adviser": "자문가 권고",
         "correction": "정정"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "이유",
+      "whyAbout": "이유: {name}"
     },
     "terms": {
       "expiry": {

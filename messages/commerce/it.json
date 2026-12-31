@@ -69,7 +69,7 @@
       "off": "Disattivato",
       "managers": "Solo responsabili",
       "everyone": "Tutti",
-      "offHelp": "Nessuno può ancora venderli. Ciò che è già stato venduto resta valido.",
+      "offHelp": "Disattivato: nessuno può ancora venderli. Ciò che è già stato venduto resta valido.",
       "managersHelp": "Titolari e responsabili possono venderli, per una prova alla cassa.",
       "everyoneHelp": "Tutti alla cassa possono venderli.",
       "notOnSale": "Non ancora in vendita"
@@ -697,7 +697,6 @@
       "checkoutRules": "Regole di cassa",
       "saleSwitches": "Cosa si può vendere in cassa",
       "rulesDisclaimer": "Le impostazioni predefinite seguono la prassi comune in Thailandia. Verificale con i tuoi consulenti: sei responsabile delle regole che imposti.",
-      "rulesApplyToNewSales": "Le modifiche valgono per le vendite successive al salvataggio. Ciò che è già stato venduto mantiene le sue condizioni.",
       "pinnedToFrequent": "Fissati in Frequenti · {count} di {max}",
       "variantCount": "{count, plural, one {# variante} other {# varianti}}",
       "archive": "Archivia",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Solo titolare",
-      "intro": "Regole che dipendono da legge, fisco o contabilità, per pacchetti, buoni e rimborsi.",
       "managerNote": "Solo il proprietario cambia le regole di cassa e cosa si può vendere. I responsabili possono ritirare una cassa.",
       "rulesTitle": "Regole per pacchetti, buoni e rimborsi",
       "rulesOwnerOnly": "Solo il titolare può modificare queste regole.",
@@ -875,7 +873,9 @@
         "adviser": "Consiglio del consulente",
         "correction": "Correzione"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Perché",
+      "whyAbout": "Perché: {name}"
     },
     "terms": {
       "expiry": {

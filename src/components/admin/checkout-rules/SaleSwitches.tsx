@@ -21,11 +21,14 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
   const [change, setChange] = useState<{ kind: SaleKind; to: SwitchState } | null>(null);
   const raising = change ? switchRank(change.to) > switchRank(view.switches[change.kind] ?? "off") : false;
 
+  const anyOff = SALE_KINDS.some((kind) => (view.switches[kind] ?? "off") === "off");
+
   return (
     <Card role="region" aria-labelledby="rules-sell-title" className="grid gap-4 p-5 lg:p-6" data-testid="sale-switches">
       <header>
         <h3 id="rules-sell-title" className="text-[15px] font-semibold">{t("admin.saleSwitches")}</h3>
         <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{t("sell.intro")}</p>
+        {anyOff ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{t("switches.offHelp")}</p> : null}
       </header>
       <ul className="-mx-5 -mb-5 divide-y divide-border border-t border-border lg:-mx-6 lg:-mb-6">
         {SALE_KINDS.map((kind) => {
@@ -33,14 +36,11 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
           const state = view.switches[kind] ?? "off";
           const label = t(`kinds.${kind}`);
           return (
-            <li key={kind} className="grid gap-3 px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-6 lg:px-6" data-testid={`switch-${kind}`}>
-              <div className="min-w-0">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                  {label}
-                  {view.canEdit ? null : <StatusBadge tone={TONE[state]} label={t(`switches.${state}`)} />}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{t(HELP[state])}</p>
-              </div>
+            <li key={kind} className="grid gap-2 px-5 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-6 lg:px-6" data-testid={`switch-${kind}`}>
+              <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
+                {label}
+                {view.canEdit ? null : <StatusBadge tone={TONE[state]} label={t(`switches.${state}`)} />}
+              </p>
               {view.canEdit ? (
                 <ToggleGroup<SwitchState>
                   aria-label={label}

@@ -69,7 +69,7 @@
       "off": "オフ",
       "managers": "マネージャーのみ",
       "everyone": "全員",
-      "offHelp": "まだ誰も販売できません。販売済みのものは引き続き使えます。",
+      "offHelp": "オフ：まだ誰も販売できません。販売済みのものは引き続き使えます。",
       "managersHelp": "オーナーとマネージャーが販売できます。受付での試行用です。",
       "everyoneHelp": "会計担当者全員が販売できます。",
       "notOnSale": "販売前"
@@ -697,7 +697,6 @@
       "checkoutRules": "会計ルール",
       "saleSwitches": "会計で販売できるもの",
       "rulesDisclaimer": "初期設定はタイの一般的な慣行に基づいています。顧問の専門家に確認してください。設定したルールの責任は貴社にあります。",
-      "rulesApplyToNewSales": "変更は保存後の販売に適用されます。販売済みのものは元の条件のままです。",
       "pinnedToFrequent": "よく使うに固定 · {count}/{max}",
       "variantCount": "{count, plural, other {#種類}}",
       "archive": "アーカイブ",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "オーナーのみ",
-      "intro": "パッケージ、ギフト券、返金について、法律・税務・会計によって決まるルールです。",
       "managerNote": "会計ルールと会計で販売できるものを変更できるのはオーナーだけです。マネージャーはレジを廃止できます。",
       "rulesTitle": "パッケージ、ギフト券、返金のルール",
       "rulesOwnerOnly": "これらのルールを変更できるのはオーナーだけです。",
@@ -875,7 +873,9 @@
         "adviser": "専門家の助言",
         "correction": "訂正"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "理由",
+      "whyAbout": "理由: {name}"
     },
     "terms": {
       "expiry": {

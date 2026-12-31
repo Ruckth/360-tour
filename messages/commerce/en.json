@@ -69,7 +69,7 @@
       "off": "Off",
       "managers": "Managers only",
       "everyone": "Everyone",
-      "offHelp": "Nobody can sell these yet. What was already sold keeps working.",
+      "offHelp": "Off: nobody can sell these yet. What was already sold keeps working.",
       "managersHelp": "Owners and managers can sell these, for a rehearsal at the desk.",
       "everyoneHelp": "Everyone at checkout can sell these.",
       "notOnSale": "Not on sale yet"
@@ -697,7 +697,6 @@
       "checkoutRules": "Checkout rules",
       "saleSwitches": "What checkout can sell",
       "rulesDisclaimer": "Defaults follow common Thai practice. Check them with your own advisers; you are responsible for the rules you set.",
-      "rulesApplyToNewSales": "Changes apply to sales made after you save. What was already sold keeps its terms.",
       "pinnedToFrequent": "Pinned to Frequent · {count} of {max}",
       "variantCount": "{count, plural, one {# variant} other {# variants}}",
       "archive": "Archive",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Owner only",
-      "intro": "Rules that depend on law, tax or accounting, for packages, vouchers and refunds.",
       "managerNote": "Only the owner changes checkout rules and what checkout can sell. Managers can retire a till.",
       "rulesTitle": "Rules for packages, vouchers and refunds",
       "rulesOwnerOnly": "Only the owner can change these rules.",
@@ -875,7 +873,9 @@
         "adviser": "Adviser's advice",
         "correction": "Correction"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Why",
+      "whyAbout": "Why: {name}"
     },
     "terms": {
       "expiry": {
