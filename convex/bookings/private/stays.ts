@@ -1,6 +1,6 @@
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { queueBookingEmails } from './confirmationDelivery';
-import { removeGuestEmails } from './deliveryJobs';
+import { queueLifecycleGuestEmail, removeGuestEmails } from './deliveryJobs';
 import { refuse } from '../../shared/refuse';
 export { queueBookingEmails };
 import { stayDepositDue } from '../../shared/stayRange';
@@ -179,13 +179,15 @@ export async function markBookingPaid(ctx: MutationCtx, bookingId: Id<'bookings'
 	return booking;
 }
 
-/** Tells the guest their stay is cancelled: `booking` is the stay as it was before. */
-export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'bookings'>) {
+/** Tells the guest their stay is cancelled: `booking` is the stay as it was before. `wait`: how long that stays unsent, while whoever cancelled can still take it back. */
+export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'bookings'>, wait = 0) {
 	if (booking.status === 'cancelled' || booking.cancellationEmailQueuedAt) return;
-	const told = await notifyStay(ctx, booking._id, 'cancelled');
+	const told = await notifyStay(ctx, booking._id, 'cancelled', { wait });
 	if (!told && !booking.guestEmail?.trim()) return;
 	await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
-	if (!told) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
+	if (told) return;
+	if (wait) await queueLifecycleGuestEmail(ctx, booking._id, 'cancellation', wait);
+	else await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
 }
 
 export const SEARCH_SCAN_LIMIT = 1000;
@@ -269,6 +271,13 @@ export async function loadBooking(ctx: QueryCtx | MutationCtx, bookingId: Id<'bo
 	const booking = await ctx.db.get(bookingId);
 	if (!booking) refuse('not_found', 'Booking not found');
 	return booking;
+}
+
+/** Staff's own notes on a stay; none when empty. */
+export function cleanNotes(value: string): string | undefined {
+	const notes = value.trim();
+	if (notes.length > 2000) refuse('refused', 'Notes are limited to 2,000 characters.');
+	return notes || undefined;
 }
 
 /** Confirms a pending stay without payment (pay later / on arrival) and holds its nights. */

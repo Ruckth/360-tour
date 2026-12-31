@@ -573,7 +573,7 @@ export const getConfirmProposal = publicQuery({
 			termsVersion: terms.version,
 			termsAlreadyAccepted: Boolean(booking?.termsAcceptance),
 			unpaidHoldMinutes: settings.bookingRules.unpaidHoldMinutes,
-			holdExpiresAt: booking && booking.source !== 'admin' ? ownHoldUntil(booking) : null
+			holdExpiresAt: booking && !(booking.source === 'admin' && booking.rangeOffer) ? ownHoldUntil(booking) : null
 		};
 	}
 });

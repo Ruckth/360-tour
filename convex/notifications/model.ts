@@ -88,9 +88,10 @@ const FIRST = 'first';
 /**
  * Tells the guest that their stay is confirmed, changed or cancelled, in the transaction that writes it.
  * False when sending is off, or when the stay was entered without telling the guest: the caller then does
- * what the app always did. `again`: confirmed once more after it was cancelled.
+ * what the app always did. `again`: confirmed once more after it was cancelled. `wait`: how long it stays unsent,
+ * while whoever saved can still take it back (`takeBackStayNews`).
  */
-export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false, before }: { again?: boolean; before?: Doc<'bookings'> } = {}): Promise<boolean> {
+export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false, before, wait = 0 }: { again?: boolean; before?: Doc<'bookings'>; wait?: number } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	const stay = row?.on ? await ctx.db.get(bookingId) : null;
 	if (!row || !stay || stay.guestEmailsOff) return false;
@@ -102,11 +103,25 @@ export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, me
 	const useful = message === 'cancelled' || message === 'receipt' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
-		locale: languageOf(row.config.language, stay), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
+		locale: languageOf(row.config.language, stay), due: now + wait, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now + wait, createdAt: now,
 		...(message === 'changed' && before ? { was: await heardBefore(ctx, before) } : {}),
 		...(on ? { state: 'due' } : { state: 'skipped', reason: 'off' }),
 	});
-	if (on) await scheduleStep(ctx, jobId, now, now);
+	if (on) await scheduleStep(ctx, jobId, now + wait, now);
+	return true;
+}
+
+/** What a save of a stay tells by itself, to the guest and to staff. */
+const SAVE_NEWS: ReadonlySet<Job['message']> = new Set(['confirmed', 'changed', 'cancelled', 'newb']);
+
+/**
+ * Takes back what a save at `since` would still tell the guest and staff of a stay. False, and nothing changed, when
+ * one of these messages is on its way or gone: they know of it, so it can only be told anew.
+ */
+export async function takeBackStayNews(ctx: MutationCtx, bookingId: Id<'bookings'>, since: number): Promise<boolean> {
+	const jobs = [...await subjectJobs(ctx, 'stay', bookingId), ...await subjectJobs(ctx, 'day', bookingId)].filter((job) => job.createdAt >= since && SAVE_NEWS.has(job.message));
+	if (jobs.some((job) => job.tries.length > 0 || job.state !== 'due' && job.state !== 'skipped')) return false;
+	for (const job of jobs) await ctx.db.delete(job._id);
 	return true;
 }
 

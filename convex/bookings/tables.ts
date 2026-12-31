@@ -155,6 +155,33 @@ export const bookingsTables = {
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),
 
+	/**
+	 * What somebody saved from the hotel calendar in one go, for an hour (cleaned by bookings/maintenance): asked again
+	 * after a lost answer it is not saved twice, and Undo finds what was there. Ids, days and amounts only; `fingerprint` is a hash.
+	 */
+	staySaves: defineTable({
+		key: v.string(), actor: v.string(), fingerprint: v.string(), savedAt: v.number(), bookingId: v.id('bookings'),
+		kind: v.union(v.literal('new'), v.literal('changed'), v.literal('cancelled')),
+		/** Its revision after the save: a higher one means somebody changed it since. */
+		revision: v.number(),
+		/** The history row with what the save changed, as it was before. */
+		changeId: v.optional(v.id('recordChanges')),
+		/** The stay's `nightPrices` before, which its history doesn't keep. */
+		nightPrices: v.optional(v.array(v.object({ nights: v.number(), subtotal: v.number(), discount: v.number() }))),
+		/** Nights another site's calendar closed there though the stay had them. */
+		feedNights: v.optional(v.array(v.string())),
+		/** The villa its registered guests came from, and their rows after the move. */
+		movedFrom: v.optional(v.id('properties')),
+		guests: v.optional(v.array(v.object({ guestId: v.id('stayingGuests'), revision: v.number() }))),
+		/** The bill made for the extras of a new stay, and its revision then. */
+		extras: v.optional(v.object({ orderId: v.id('orders'), revision: v.number() })),
+		/** Spa visits were cancelled with it (`appointmentSaves`). */
+		visits: v.optional(v.literal(true)),
+		undoneAt: v.optional(v.number()),
+		/** Undo: the massages that could not go back on the unpaid bill they were on. */
+		offBill: v.optional(v.array(v.string())),
+	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
+
 
 	bookings: defineTable({
 		propertyId: v.id('properties'),

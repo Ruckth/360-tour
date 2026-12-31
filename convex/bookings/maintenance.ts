@@ -31,6 +31,20 @@ export const expireBookingHold = internalMutation({
   }
 });
 
+/** A retry after a lost answer, and Undo, come within minutes: what they need of a save is forgotten after an hour. */
+const SAVE_KEPT_MS = 60 * 60_000;
+
+export const cleanStaySaves = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (maintenancePaused()) return 0;
+    const rows = await ctx.db.query('staySaves').withIndex('by_savedAt', q => q.lt('savedAt', Date.now() - SAVE_KEPT_MS)).take(100);
+    for (const row of rows) await ctx.db.delete(row._id);
+    if (rows.length === 100) await ctx.scheduler.runAfter(0, internal.bookings.maintenance.cleanStaySaves, {});
+    return rows.length;
+  },
+});
+
 export const expirePending = internalMutation({
   args: { cutoff: v.optional(v.number()), cursor: v.optional(v.string()) },
   handler: async (ctx, args) => {
