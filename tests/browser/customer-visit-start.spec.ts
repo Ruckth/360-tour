@@ -238,6 +238,30 @@ test("the side panel asks before it drops body map marks", async ({ page }) => {
   await expect(panel).toHaveCount(0);
 });
 
+test("customer settings: Layout and Not shown are folded with a count, and a folded change is marked (27)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(URL.replace("/admin/today", "/admin/customers/settings?tab=activities"));
+  await page.getByRole("group", { name: "Activities" }).getByRole("button", { name: /^Massage/ }).click();
+  const layout = page.getByRole("group", { name: "Layout" });
+  const summary = layout.locator("summary").first();
+  await expect(summary).toContainText(/Layout · \d+ cards? shown/);
+  await expect(layout.getByRole("switch", { name: "Hide empty cards" })).toBeHidden();
+  await summary.click();
+  const notShown = layout.locator("summary", { hasText: "Not shown" });
+  await expect(notShown).toContainText(/\d+ cards?/);
+  const shown = layout.getByRole("switch", { name: /^Show / }).locator("visible=true");
+  const name = (await shown.first().getAttribute("aria-label"))!;
+  await shown.first().click();
+  // It moves into Not shown, which opens so it stays in view.
+  await expect(layout.getByRole("switch", { name, exact: true })).toBeVisible();
+  await expect(notShown).toContainText("Not saved");
+  await summary.click();
+  await expect(layout.getByRole("switch", { name, exact: true })).toBeHidden();
+  await expect(summary).toContainText("Not saved");
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(summary).not.toContainText("Not saved");
+});
+
 test("\"Save map only\" keeps the answers and the map and starts nothing", async ({ page }) => {
   await guest(page, "nicha", { returning: true });
   const before = await stored(page);

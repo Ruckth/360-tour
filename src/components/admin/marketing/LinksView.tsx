@@ -1,10 +1,10 @@
 import type { Id } from "convex/_generated/dataModel";
-import { Archive, CopyPlus, Link2, MapPin, Pause, Pencil, Play, Plus, QrCode, Send, TriangleAlert } from "lucide-react";
+import { Archive, ChevronDown, CopyPlus, Link2, MapPin, Pause, Pencil, Play, Plus, QrCode, Send, TriangleAlert } from "lucide-react";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { type Href, withSearch } from "@/platform/href";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,10 +34,10 @@ const TABS: { value: Tab; label: string }[] = [
 ];
 
 const QUICK_STARTS = [
-  { name: "Facebook page", slug: "f", hint: "Page button and pinned posts", app: "facebook" },
-  { name: "Google Maps", slug: "m", hint: "Business profile website link", app: null },
-  { name: "Instagram bio", slug: "ig", hint: "The one link in your profile", app: "instagram" },
-  { name: "LINE official account", slug: "l", hint: "Rich menu or broadcasts", app: "line" },
+  { name: "Facebook page", slug: "f", app: "facebook" },
+  { name: "Google Maps", slug: "m", app: null },
+  { name: "Instagram bio", slug: "ig", app: "instagram" },
+  { name: "LINE official account", slug: "l", app: "line" },
 ] as const;
 
 const ALL_CAMPAIGNS = "all";
@@ -109,6 +109,42 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
   const setQuery = (query: string) => changeFilters({ ...currentFilters, campaignFilter, query });
   const setCampaignFilter = (campaignFilter: string) => changeFilters({ ...currentFilters, campaignFilter });
   const setOfferIssuesOnly = (offerIssuesOnly: boolean) => changeFilters({ ...currentFilters, campaignFilter, offerIssuesOnly });
+  // Which rows show their details (88).
+  const [expanded, setExpanded] = useState<ReadonlySet<Id<"marketingLinks">>>(() => new Set());
+  const toggleDetails = (id: Id<"marketingLinks">) => setExpanded((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const detailsButton = (link: LinkRow, id: string) => (
+    <Button type="button" variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+      aria-label={`Details for ${link.shortUrlPath}`} aria-expanded={expanded.has(link._id)} aria-controls={id} onClick={() => toggleDetails(link._id)}>
+      <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", expanded.has(link._id) && "rotate-180")} />
+    </Button>
+  );
+  const linkDetails = (link: LinkRow, id: string) => {
+    const campaign = campaignOf(link);
+    const coupon = couponOf(link);
+    const fields: [string, ReactNode][] = [
+      ["Campaign", link.campaignName],
+      ["Source", campaign?.source !== undefined && campaign.medium !== undefined ? <span className="font-mono">{campaign.source} · {campaign.medium}</span> : null],
+      ["Coupon", link.couponCode || coupon ? <CouponCell link={link} coupon={coupon} today={today} /> : null],
+      ["Entry", <EntryLabel key="entry" link={link} />],
+      ["Placement", link.placement],
+      ["Status", <StatusNote key="note" link={link} />],
+    ];
+    const known = fields.filter(([name, value]) => value && (name !== "Status" || link.status !== "active"));
+    return (
+      <dl id={id} className="grid grid-cols-[minmax(4.5rem,max-content)_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 text-xs">
+        {known.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="min-w-0 text-foreground [overflow-wrap:anywhere]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  };
   const [qrLink, setQrLink] = useState<LinkRow | null>(null);
   const qrTrigger = useRef<HTMLButtonElement>(null);
 
@@ -287,7 +323,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
         </>
       }
     >
-      {editing && campaigns && coupons && properties ? (
+      {editing && links && campaigns && coupons && properties ? (
         <LinkEditor
           key={editing.key}
           link={savedLink ?? editing.link}
@@ -318,7 +354,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
       <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6">
         <NoticeBar notice={notice} onClose={clear} />
         <Toast {...toast} />
-        <FirstRun origin={origin} onNew={openNew} canDraft={access.capabilities.draft} />
+        <FirstRun onNew={openNew} canDraft={access.capabilities.draft} />
         {editorSheet}
       </div>
     );
@@ -415,18 +451,6 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                     <th scope="col" className="px-4 py-3">
                       Link
                     </th>
-                    <th scope="col" className="px-4 py-3">
-                      Campaign · source
-                    </th>
-                    <th scope="col" className="px-4 py-3">
-                      Coupon
-                    </th>
-                    <th scope="col" className="px-4 py-3">
-                      Entry
-                    </th>
-                    <th scope="col" className="px-4 py-3">
-                      Status
-                    </th>
                     <th scope="col" className="px-4 py-3 text-right">
                       Opens
                     </th>
@@ -441,9 +465,10 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                 <tbody>
                   {shown.map((link) => {
                     const url = shortUrl(origin, link.shortUrlPath);
-                    const campaign = campaignOf(link);
+                    const detailsId = `link-row-${link._id}`;
                     return (
-                      <tr key={link._id} className="border-b border-border align-top transition-colors last:border-b-0 hover:bg-muted/30">
+                      <Fragment key={link._id}>
+                      <tr className="border-b border-border align-top transition-colors last:border-b-0 hover:bg-muted/30">
                         <td className="px-4 py-3">
                           <div className="flex items-start gap-3">
                             <SlugChip path={link.shortUrlPath} />
@@ -455,6 +480,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                               >
                                 {link.name}
                               </button>
+                              {link.status !== "active" ? <StatusBadge {...LINK_STATUS[link.status]} className="ms-2" /> : null}
                               {canonicalPartnerLink(link) ? <Link href={partnerHref(link)} className="block text-xs font-semibold underline underline-offset-2">{access.capabilities.partners ? "Manage partner" : "View partner"}</Link> : null}
                               <div className="flex min-w-0 items-center gap-0.5">
                                 <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{url.display}</span>
@@ -464,26 +490,9 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                                   <CopyButton text={url.full} label={`Copy ${url.display}`} className="size-7 [&_svg]:size-3.5" />
                                 )}
                               </div>
+                              {offerIssue(link) ? <OfferGone coupon={couponOf(link)!} today={today} /> : null}
                             </div>
                           </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="text-foreground">{link.campaignName}</p>
-                          {campaign?.source !== undefined && campaign.medium !== undefined ? (
-                            <p className="mt-0.5 whitespace-nowrap font-mono text-xs text-muted-foreground">
-                              {campaign.source} · {campaign.medium}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3">
-                          <CouponCell link={link} coupon={couponOf(link)} today={today} />
-                        </td>
-                        <td className="px-4 py-3">
-                          <EntryLabel link={link} />
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge {...LINK_STATUS[link.status]} />
-                          <StatusNote link={link} />
                         </td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</td>
                         <td className="px-4 py-2 text-right">
@@ -505,9 +514,14 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                               </Button>
                             ) : null}
                             <RowMenu label={`More actions for ${link.shortUrlPath}`} actions={rowActions(link)} className="size-9" />
+                            {detailsButton(link, detailsId)}
                           </div>
                         </td>
                       </tr>
+                      {expanded.has(link._id) ? (
+                        <tr className="border-b border-border last:border-b-0"><td colSpan={4} className="px-4 py-3">{linkDetails(link, detailsId)}</td></tr>
+                      ) : null}
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -518,46 +532,29 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
             <ul className="divide-y divide-border md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-4 lg:hidden">
               {shown.map((link) => {
                 const url = shortUrl(origin, link.shortUrlPath);
-                const campaign = campaignOf(link);
+                const detailsId = `link-card-${link._id}`;
                 return (
                   <li key={link._id} className="grid min-w-0 grid-cols-1 content-start gap-3 p-4 md:rounded-lg md:border md:border-border md:bg-background/60">
-                    <div className="flex items-start gap-3">
+                    {/* With very large text the name takes a line of its own instead of one letter at a time. */}
+                    <div className="flex flex-wrap items-start gap-3">
                       <SlugChip path={link.shortUrlPath} large />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-24 flex-1">
                         {link.status === "archived" ? <p className="font-medium text-foreground">{link.name}</p> : (
                           <button type="button" className="min-h-11 max-w-full text-start font-medium text-foreground hover:underline" onClick={() => openEdit(link)}>{link.name}</button>
                         )}
                         {canonicalPartnerLink(link) ? <Link href={partnerHref(link)} className="text-xs font-semibold underline underline-offset-2">{access.capabilities.partners ? "Manage partner" : "View partner"}</Link> : null}
                         <p className="break-all font-mono text-xs text-muted-foreground">{url.display}</p>
                       </div>
-                      <StatusBadge {...LINK_STATUS[link.status]} />
+                      {link.status !== "active" ? <StatusBadge {...LINK_STATUS[link.status]} /> : null}
+                      {detailsButton(link, detailsId)}
                     </div>
-                    <dl className="grid grid-cols-[72px_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 text-xs">
-                      <dt className="text-muted-foreground">Campaign</dt>
-                      <dd className="min-w-0 text-foreground">{link.campaignName}</dd>
-                      {campaign?.source !== undefined && campaign.medium !== undefined ? (
-                        <>
-                          <dt className="text-muted-foreground">Source</dt>
-                          <dd className="min-w-0 font-mono text-foreground">
-                            {campaign.source} · {campaign.medium}
-                          </dd>
-                        </>
-                      ) : null}
-                      <dt className="pt-0.5 text-muted-foreground">Coupon</dt>
-                      <dd className="min-w-0">
-                        <CouponCell link={link} coupon={couponOf(link)} today={today} />
-                      </dd>
-                      <dt className="text-muted-foreground">Entry</dt>
-                      <dd className="min-w-0">
-                        <EntryLabel link={link} />
-                      </dd>
-                    </dl>
+                    {expanded.has(link._id) ? linkDetails(link, detailsId) : null}
+                    {offerIssue(link) ? <OfferGone coupon={couponOf(link)!} today={today} /> : null}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
                       <span>
                         <span className="font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</span>{" "}
                         <span className="text-muted-foreground">opens</span>
                       </span>
-                      <StatusNote link={link} inline />
                       <span className="ms-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
                         30 d
                         <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} today={today} />
@@ -614,8 +611,18 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
 }
 
 
+/** A live link whose coupon guests can't use: said on the row itself, never folded away. */
+function OfferGone({ coupon, today }: { coupon: CouponRow; today: string }) {
+  const state = couponState(coupon, today);
+  return (
+    <p className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+      <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{coupon.code}: {COUPON_STATE[state].label}, guests see no discount</span>
+    </p>
+  );
+}
+
 function CouponCell({ link, coupon, today }: { link: LinkRow; coupon?: CouponRow; today: string }) {
-  if (!link.couponCode && !coupon) return <span className="text-muted-foreground">None</span>;
   const code = coupon?.code ?? link.couponCode ?? "";
   const state = coupon ? couponState(coupon, today) : null;
   const live = state === "active";
@@ -669,11 +676,8 @@ function EntryLabel({ link }: { link: LinkRow }) {
   );
 }
 
-function StatusNote({ link, inline = false }: { link: LinkRow; inline?: boolean }) {
-  const note =
-    link.status === "paused" ? "Opens without the offer" : link.status === "draft" ? "Not live yet" : link.status === "archived" ? "Kept for reports" : null;
-  if (!note) return null;
-  return <span className={inline ? "text-xs text-muted-foreground" : "mt-1 block text-xs text-muted-foreground"}>{note}</span>;
+function StatusNote({ link }: { link: LinkRow }) {
+  return link.status === "paused" ? "Opens without the offer" : link.status === "draft" ? "Not live yet" : link.status === "archived" ? "Kept for reports" : null;
 }
 
 function LinksSkeleton() {
@@ -695,8 +699,7 @@ function LinksSkeleton() {
   );
 }
 
-function FirstRun({ origin, onNew, canDraft }: { origin: string; onNew: (preset?: LinkPreset) => void; canDraft: boolean }) {
-  const host = shortUrl(origin, "/").display;
+function FirstRun({ onNew, canDraft }: { onNew: (preset?: LinkPreset) => void; canDraft: boolean }) {
   return (
     <section aria-labelledby="links-first-run" className="rounded-xl border border-border bg-card shadow-sm">
       <div className="mx-auto grid max-w-2xl justify-items-center gap-5 px-5 py-10 text-center sm:px-8 sm:py-14">
@@ -707,13 +710,9 @@ function FirstRun({ origin, onNew, canDraft }: { origin: string; onNew: (preset?
           <h2 id="links-first-run" className="text-lg font-semibold leading-tight text-foreground">
             {canDraft ? "Make your first short link" : "No short links yet"}
           </h2>
-          <p className="text-sm text-muted-foreground">
-            Give each place you share its own link, like <span className="font-mono text-foreground">{host}f</span> for your Facebook page. You’ll
-            see which places bring guests, and you can turn any link into a QR offer card.
-          </p>
         </div>
         {canDraft ? <><div className="grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Quick start">
-          {QUICK_STARTS.map(({ name, slug, hint, app }) => (
+          {QUICK_STARTS.map(({ name, slug, app }) => (
             <button
               key={slug}
               type="button"
@@ -725,7 +724,6 @@ function FirstRun({ origin, onNew, canDraft }: { origin: string; onNew: (preset?
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium text-foreground">{name}</span>
-                <span className="block text-xs text-muted-foreground">{hint}</span>
               </span>
               <span className="font-mono text-xs font-semibold text-foreground">/{slug}</span>
             </button>

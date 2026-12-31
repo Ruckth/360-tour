@@ -16,7 +16,7 @@ describe("staff reply composer counters", () => {
 });
 
 describe("LinePushQuotaView", () => {
-  it("renders normal, low (<10%), exhausted, unlimited and error states honestly", () => {
+  it("shows only a low, used-up or failed quota; the everyday number lives in Notifications (28)", () => {
     expect(renderToStaticMarkup(createElement(LinePushQuotaView, { status: { state: "idle" } }))).toBe("");
     expect(
       renderToStaticMarkup(
@@ -32,7 +32,11 @@ describe("LinePushQuotaView", () => {
         },
       }),
     );
-    expect(normalHtml).toContain("LINE push quota: 150 of 200 remaining");
+    expect(normalHtml).toBe("");
+    expect(renderToStaticMarkup(createElement(LinePushQuotaView, {
+      status: { state: "ready", quota: { state: "unlimited", used: 5, fetchedAt: 1 } },
+    }))).toBe("");
+    expect(renderToStaticMarkup(createElement(LinePushQuotaView, { status: { state: "loading" } }))).toBe("");
 
     const lowHtml = renderToStaticMarkup(
       createElement(LinePushQuotaView, {

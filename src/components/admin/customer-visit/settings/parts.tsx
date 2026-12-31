@@ -103,6 +103,8 @@ export function useDraft<T>(server: T, revision: number) {
   if (revision !== state.revision && !dirty) setState({ revision, base: server, draft: server });
   return {
     draft: state.draft,
+    /** What `draft` is compared with: the copy last saved or read. */
+    base: state.base,
     revision: state.revision,
     dirty,
     set: (change: (draft: T) => T) => setState(current => ({ ...current, draft: change(current.draft) })),

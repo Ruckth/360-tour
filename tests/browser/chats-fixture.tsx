@@ -212,8 +212,14 @@ const shareables = {
   ],
 };
 if (scenario?.startsWith("reply-")) {
+  // One object: the picker reads it again on every draw.
+  const answers = { more: false, facts: [
+    { factId: "fact-breakfast", title: "Breakfast", body: "Breakfast is served from 7:00 to 10:00 and is not in the villa price.", terms: "breakfast food morning" },
+    { factId: "fact-pool", title: "Pool heating", body: "The pool is heated from November to February.", terms: "pool warm heated", villa: "Garden Villa" },
+  ] };
   registerFixtureFunctions({
     queries: {
+      "concierge/businessFacts:forReply": () => answers,
       "marketing/touchpoints:shareables": () => shareables,
       "settings/googleReviews:reviewRequestLink": () => "https://g.page/r/CaUrAlIsCoVe/review",
     },

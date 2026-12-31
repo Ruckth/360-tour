@@ -2,7 +2,7 @@ import { useAction } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { linePushQuotaSummary, type LinePushQuota } from "convex/shared/lineQuota";
-import { AlertTriangle, Gauge, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
@@ -83,15 +83,8 @@ export function LinePushQuotaView({
   onRefresh?: () => void;
   className?: string;
 }) {
-  if (status.state === "idle") return null;
-
-  if (status.state === "loading") {
-    return (
-      <p role="status" className={cn("mt-2 text-xs text-muted-foreground", className)}>
-        Checking LINE monthly push quota…
-      </p>
-    );
-  }
+  // Only what needs a person shows in the chat; the everyday number is in Settings › Notifications › LINE (28).
+  if (status.state === "idle" || status.state === "loading") return null;
 
   if (status.state === "error") {
     return (
@@ -116,29 +109,15 @@ export function LinePushQuotaView({
   }
 
   const summary = linePushQuotaSummary(status.quota);
-  if (!summary) return null;
-
-  const isWarning = summary.tone === "warning";
-  const isDanger = summary.tone === "danger";
+  if (!summary || summary.tone === "neutral") return null;
+  const tone = TONES[summary.tone];
 
   return (
     <div
-      role={isDanger || isWarning ? "alert" : "status"}
-      className={cn(
-        "mt-2 flex flex-wrap items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs",
-        isDanger
-          ? cn(TONES.danger.bg, TONES.danger.border, TONES.danger.text)
-          : isWarning
-            ? cn(TONES.warning.bg, TONES.warning.border, TONES.warning.text)
-            : "border-border/70 bg-muted/40 text-muted-foreground",
-        className,
-      )}
+      role="alert"
+      className={cn("mt-2 flex flex-wrap items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs", tone.bg, tone.border, tone.text, className)}
     >
-      {isDanger || isWarning ? (
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      ) : (
-        <Gauge aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      )}
+      <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       <div className="min-w-0 flex-1">
         <span className="font-medium">{summary.label}</span>
         <span className="ml-1.5 opacity-90">{summary.detail}</span>

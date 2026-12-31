@@ -16,6 +16,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { formatDate, formatDateRange, formatDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { Callout } from "../MarketingBits";
+import { ProgrammeOff } from "./ProgrammeOff";
 import { useMarketingAccess } from "../MarketingAccess";
 import { ChecksRow } from "./payouts/PayoutChecks";
 import { downloadCsv, StatementsTable, transferListCsv } from "./payouts/StatementsTable";
@@ -61,7 +62,7 @@ function Payouts() {
   if (!view.enabled) {
     return (
       <div className={WRAP}>
-        <Callout title="The affiliate programme is off">Statements close once it is switched on (AFFILIATE_PROGRAMME_ENABLED).</Callout>
+        <ProgrammeOff title="The affiliate programme is off" what="Statements close once it is on." settings="AFFILIATE_PROGRAMME_ENABLED" />
       </div>
     );
   }

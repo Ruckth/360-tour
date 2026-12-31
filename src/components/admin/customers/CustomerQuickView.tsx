@@ -2,7 +2,8 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ExternalLink } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
+import { escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import type { CustomerId } from "@/components/checkout/types";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -50,6 +51,11 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   onStep?: (customerId: string) => void;
 }) {
   const [tab, setTab] = useState<ProfileTab | undefined>(undefined);
+  // Set while Erase or Adjust credit is the panel's content: the way back to the profile.
+  const [back, setBack] = useState<(() => Promise<boolean>) | null>(null);
+  const onPane = useCallback((next: (() => Promise<boolean>) | null) => setBack(() => next), []);
+  // ✕ closes it all, unless the open step has something to ask or is saving.
+  const close = async () => { if (!back || await back()) onClose(); };
   const headingId = useId();
   const desk = mode === "desk";
   // Desk mode: a merged profile's kept customer opens in place.
@@ -78,12 +84,20 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
     </Link>
   );
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) void close(); }}>
       <DialogContent
         panel
         data-testid="customer-quick-view"
         aria-labelledby={named ? headingId : undefined}
-        className="md:w-[34rem] max-md:max-h-[92dvh] max-md:p-4 md:p-5"
+        className="md:w-[34rem] max-md:max-h-[92dvh] max-md:p-4 max-md:[--pane-pad:1rem] md:p-5 md:[--pane-pad:1.25rem]"
+        // Escape, browser Back and a press outside leave an open step first; the panel closes from the profile.
+        onEscapeKeyDown={(event) => {
+          escapeClosesInfoTipFirst(event);
+          if (event.defaultPrevented || !back) return;
+          event.preventDefault();
+          void back();
+        }}
+        onPointerDownOutside={(event) => { if (back) { event.preventDefault(); void back(); } }}
         // First focus goes to Close, not to the first control inside (Show contact).
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -100,14 +114,15 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
         <DialogDescription className="sr-only">{desk
           ? "A summary of this customer for the front desk: stays and visits, open bills and usable balances."
           : "A summary of this customer with tabs for transactions, balances, activity and details."}</DialogDescription>
-        <div className="flex min-h-9 items-center gap-3 pr-10">
+        {/* The arrows are left out of a step: it is about this customer. */}
+        <div className={cn("flex min-h-9 items-center gap-3 pr-10", back && "hidden")}>
           <span className="admin-eyebrow">Quick view</span>
-          {onStep ? <RecordSteps what="customer" onPrevious={previousId ? () => onStep(previousId) : undefined} onNext={nextId ? () => onStep(nextId) : undefined} /> : null}
+          {onStep && !back ? <RecordSteps what="customer" onPrevious={previousId ? () => onStep(previousId) : undefined} onNext={nextId ? () => onStep(nextId) : undefined} /> : null}
           <PageLink target={{ customerId: target }} off={full ? fullLink(customerPath(target)) : null}>{href => fullLink(href)}</PageLink>
         </div>
         <InlineErrorBoundary resetKey={`${target} ${today}`} message="Couldn't load this customer." renderFallback={(retry, error) => refusalData(error)?.code === "customer_unavailable" ? <EmptyState compact>This customer isn’t open to you today.</EmptyState>
           : <Failure className="p-0" message="Couldn't load this customer. Try again." retry={retry} />}>
-          {!desk ? <QuickProfile profile={profile} headingId={headingId} tab={tab} onTab={setTab} />
+          {!desk ? <QuickProfile profile={profile} headingId={headingId} tab={tab} onTab={setTab} onPane={onPane} />
             : lens ? <DeskQuickView key={shown} view={quick} headingId={headingId} lens={lens} onOpenBill={onOpenBill} onOpenCustomer={setShown} />
             : status === "error" ? <Failure className="p-0" message="Couldn't check what you can see here. Close this and try again." retry={() => window.location.reload()} />
             : <SkeletonRows label="Loading customer" rows={4} />}
@@ -117,8 +132,9 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   );
 }
 
-function QuickProfile({ profile, headingId, tab, onTab }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void }) {
+function QuickProfile({ profile, headingId, tab, onTab, onPane }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void; onPane: (back: (() => Promise<boolean>) | null) => void }) {
   if (profile === undefined) return <SkeletonRows label="Loading customer" rows={5} />;
   if (profile === null) return <EmptyState compact>Customer not found. It may have been removed.</EmptyState>;
-  return <ProfileView profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} />;
+  // Keyed: nothing typed about one customer is ever left for the next.
+  return <ProfileView key={profile._id} profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} onPane={onPane} />;
 }
