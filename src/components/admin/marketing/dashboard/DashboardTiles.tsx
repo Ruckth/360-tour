@@ -23,7 +23,7 @@ const HINTS: Record<string, string> = {
   Collected: "Payments in this period",
   Refunds: "Refunds in this period",
   "First-payment sales": "First paid in this period",
-  "Discounts granted": "Coupon savings",
+  "Coupon savings": "Taken off by coupons",
   "Tracked visits": "With tracking consent",
   "Paid bookings": "From tracked links",
   "Booked rate": "Distinct converted sessions ÷ tracked visits",
@@ -224,7 +224,7 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
         Sales receiving their first payment in range · tracked <Strong>{tracked.paid.toLocaleString("en-US")}</Strong>
         <span className="block">{pluralize(all.couponOnlySettlements, "coupon-only checkout settlement")}</span>
       </Tile>
-      <Tile key="cash-discounts" label="Discounts granted" value={formatMoney(all.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
+      <Tile key="cash-discounts" label="Coupon savings" value={formatMoney(all.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
         Coupons at first payment or checkout settlement in range · tracked <Strong>{formatMoney(tracked.discount)}</Strong>
       </Tile>
       <RoasTile key="cash-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
@@ -240,7 +240,7 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
       <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} change={changes?.rate} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Visits that led to a paid web stay ÷ all tracked visits, direct ones included. Each visit counts once."}
       </Tile>
-      <Tile key="cohort-discounts" label="Discounts granted" value={formatMoney(tracked.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
+      <Tile key="cohort-discounts" label="Coupon savings" value={formatMoney(tracked.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
         Coupons on tracked sales · <Strong>{formatMoney(all.discount)}</Strong> business total
       </Tile>
       <RoasTile key="cohort-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />

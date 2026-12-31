@@ -83,6 +83,8 @@ export type DashboardViewProps = {
   previous?: ReportData;
   /** Nights and money by "Booked through", under the figures and for the same dates and property. */
   bookedThrough?: (scope: { from: string; to: string; property: string | null }) => ReactNode;
+  /** Finance, all properties: what was given away in the dates. `asOf` changes when the figures are read again. */
+  givenAway?: (scope: { from: string; to: string; asOf: number }) => ReactNode;
 };
 
 export const DEFAULT_REQUEST = (today: string): ReportRequest => ({ range: { preset: "last30", ...presetRange("last30", today) }, basis: "cohort" });
@@ -284,6 +286,7 @@ export function DashboardView({
   now,
   previous,
   bookedThrough,
+  givenAway,
 }: DashboardViewProps) {
   const [localProperty, setLocalProperty] = useState("all");
   const [localTouch, setLocalTouch] = useState<Touch>("last");
@@ -558,6 +561,7 @@ export function DashboardView({
         <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref}
           afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} onOpen={openFromBars} /><DashboardChart p={p} /></> : null} />
         {p.cash ? <MoneyByMethod report={p.report} everywhere={propertyFilter === "all"} /> : null}
+        {p.cash && propertyFilter === "all" ? givenAway?.({ from: shown.from, to: shown.to, asOf: p.report.asOf }) : null}
         {isPhone ? null : <DashboardChart p={p} />}
         <DashboardBreakdown
           p={p}
