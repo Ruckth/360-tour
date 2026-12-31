@@ -5,9 +5,10 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { slugify } from "convex/shared/slug";
-import { ArrowDown, ArrowUp, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { ExpandableContent } from "@/components/ui/expandable";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
@@ -45,7 +46,7 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
       >
         <LighterCopiesBar copies={copies} waiting={heavy.map((room) => ({ roomId: room._id, name: room.name, of: room.imagePath }))} />
         {rooms.length ? (
-          <ol className="grid gap-3">
+          <ol className="divide-y divide-border">
             {rooms.map((room, index) => (
               <RoomCard
                 key={room._id}
@@ -94,15 +95,23 @@ function RoomCard({
   const confirm = useConfirm();
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [imagePath, setImagePath] = useState(room.imagePath);
+  // An uploaded picture whose room save failed: Save tries it again instead of uploading again.
+  const [unsavedPath, setUnsavedPath] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const [typedName, setTypedName] = useState<string>();
+  const [arrowsTyped, setArrowsTyped] = useState(false);
   const [retryFile, setRetryFile] = useState<File>();
   const [warning, setWarning] = useState<string | null>(null);
   const linkedFrom = rooms.filter((other) => other.hotspots.some((hotspot) => hotspot.targetRoomSlug === room.slug));
+  const unsaved = (typedName !== undefined && typedName !== room.name) || (unsavedPath !== undefined && unsavedPath !== room.imagePath) || retryFile !== undefined || arrowsTyped;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get("name") ?? "");
-    void save.run(() => updateRoom({ roomId: room._id, name, imagePath: imagePath.trim() }));
+    void save.run(async () => {
+      await updateRoom({ roomId: room._id, name, ...(unsavedPath ? { imagePath: unsavedPath } : {}) });
+      setUnsavedPath(undefined);
+    });
   }
 
   async function replacePanorama(file: File | undefined) {
@@ -111,10 +120,11 @@ function RoomCard({
       setRetryFile(file);
       setWarning(await panoramaWarning(file));
       const { url } = await upload(file, "panorama");
-      // Put the upload in the field first: if saving the room fails, Save retries with it instead of re-uploading.
+      // Kept first: if saving the room fails, Save retries with it instead of re-uploading.
       setRetryFile(undefined);
-      setImagePath(url);
+      setUnsavedPath(url);
       await updateRoom({ roomId: room._id, imagePath: url });
+      setUnsavedPath(undefined);
       copies.add([{ roomId: room._id, name: room.name, of: url, source: file }]);
     });
   }
@@ -133,20 +143,31 @@ function RoomCard({
   }
 
   return (
-    <li className="grid gap-3 rounded-lg border border-border p-3">
-      {/* Phones stack the panorama above a full-width form; wider cards keep them side by side. */}
-      <div className="flex flex-wrap items-start gap-3">
-        <Thumb src={room.imagePath} className="aspect-[2/1] w-full sm:w-40" />
-        <form onSubmit={submit} className="grid min-w-0 flex-1 basis-56 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end">
-          <Field label={`${position}. Room name · ${room.slug}`} htmlFor={`room-${room._id}-name`}>
-            <Input id={`room-${room._id}-name`} name="name" defaultValue={room.name} required />
-          </Field>
-          <Field label="Panorama image" htmlFor={`room-${room._id}-image`}>
-            <Input id={`room-${room._id}-image`} value={imagePath} onChange={(event) => setImagePath(event.target.value)} required />
-          </Field>
-          <SaveBar save={save} compact />
-        </form>
-      </div>
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={`room-${room._id}`}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-14 w-full items-center gap-3 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <Thumb src={room.imagePath} className="aspect-[2/1] w-20 shrink-0" />
+        <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
+          {position}. {room.name}
+          {unsaved ? <span className="font-normal text-muted-foreground"> · not saved</span> : null}
+        </span>
+        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+      </button>
+      {/* A closed row with something unsaved stays mounted, out of sight, so nothing typed is lost. */}
+      <ExpandableContent open={open || unsaved} id={`room-${room._id}`} className={open ? undefined : "hidden"}>
+      <div className="grid gap-3 pb-3 pt-1">
+      <Thumb src={room.imagePath} className="aspect-[2/1] w-full sm:w-80" />
+      <form onSubmit={submit} className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <Field label={`Room name · ${room.slug}`} htmlFor={`room-${room._id}-name`}>
+          <Input id={`room-${room._id}-name`} name="name" defaultValue={room.name} onChange={(event) => setTypedName(event.target.value)} required />
+        </Field>
+        <SaveBar save={save} compact />
+      </form>
       {warning ? <p className={cn("text-xs", TONES.warning.text)}>{warning}</p> : null}
       <div className="flex flex-wrap items-center gap-1">
         <input
@@ -161,7 +182,7 @@ function RoomCard({
         />
         <Button size="sm" variant="outline" disabled={save.saving} onClick={() => fileInput.current?.click()}>
           <Upload aria-hidden className="size-4" />
-          Replace panorama
+          Replace
         </Button>
         {retryFile && !save.saving && <Button size="sm" onClick={() => void replacePanorama(retryFile)}>Retry upload</Button>}
         <HotspotEditorButton room={room} rooms={rooms} />
@@ -181,11 +202,13 @@ function RoomCard({
       {rooms.length > 1 ? (
         <Disclosure label="More" hint="exact hotspot positions">
           <div>
-            <RoomHotspotList key={room._id} room={room} rooms={rooms} />
+            <RoomHotspotList key={room._id} room={room} rooms={rooms} onTyped={setArrowsTyped} />
           </div>
         </Disclosure>
       ) : null}
       <HistoryDisclosure><RecordHistoryPanel entityType="room" entityId={room._id} /></HistoryDisclosure>
+      </div>
+      </ExpandableContent>
     </li>
   );
 }

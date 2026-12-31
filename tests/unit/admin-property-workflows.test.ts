@@ -73,6 +73,7 @@ vi.mock("convex/react", () => ({
 import { AdminPropertiesView } from "@/components/admin/AdminPropertiesView";
 import { AdminPropertyEditor } from "@/components/admin/AdminPropertyEditor";
 import { PropertyPhotosEditor } from "@/components/admin/PropertyPhotosEditor";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { PropertyRoomsEditor } from "@/components/admin/PropertyRoomsEditor";
 import { RoomHotspotList } from "@/components/admin/RoomHotspotList";
 
@@ -587,6 +588,20 @@ describe("Lighter copies of room pictures (73)", () => {
     await act(async () => button("Make lighter copies")!.click());
     await vi.waitFor(() => expect(saved()).toEqual(["Pool"]));
     expect(posts).toEqual(["Pool-4096.png", "Pool-2048.png", "Pool-2048.png"]);
+  });
+
+  it("shows a room as one row that opens, with Replace instead of the picture's address, and marks what is typed (82)", async () => {
+    await render(createElement(TooltipProvider, null, createElement(PropertyRoomsEditor, { propertyId: "prop-1" as Id<"properties">, rooms: [room("Pool", uploaded)] })));
+    const row = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(row().textContent).toBe("1. Pool");
+    expect(host.querySelector("#room-Pool-name")).toBeNull();
+    await act(async () => row().click());
+    expect(button("Replace")).toBeDefined();
+    expect([...host.querySelectorAll("input")].map((input) => input.value)).not.toContain(uploaded);
+    await setInput(host.querySelector<HTMLInputElement>("#room-Pool-name")!, "Pool deck");
+    await act(async () => row().click());
+    expect(row().textContent).toBe("1. Pool · not saved");
+    expect(host.querySelector<HTMLInputElement>("#room-Pool-name")!.value).toBe("Pool deck");
   });
 
   it("makes them from the picked file when a room is added", async () => {
