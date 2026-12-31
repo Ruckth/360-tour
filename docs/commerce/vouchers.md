@@ -52,6 +52,10 @@ later sales only: a sold voucher keeps its amount and its days. A new resort sta
   month of that day. It adds up the ledger's `expire` entries, and the vouchers that have ended and wait for the nightly
   job. Bringing a voucher back changes nothing in it: the money stays counted once, and a second end adds only paid value
   that came back since. No VAT is recorded for it, and goodwill isn't counted.
+- "Still owed to guests" stands beside it: what vouchers, package sessions and credit can still be used for today, with what
+  was sold, used and refunded this month. A session counts its share of what the package cost. Goodwill has its own line and
+  is in no sum, and so has the money of packages past their last day. A stopped voucher still counts until its last day: a
+  new code brings it back. Only who may see every guest's amounts sees it.
 - A last day set while a voucher is paused already counts the days paused so far. It moves on only by the days still to
   come, and the form says so.
 

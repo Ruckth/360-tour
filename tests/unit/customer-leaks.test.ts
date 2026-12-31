@@ -183,6 +183,7 @@ const ROWS = table(`
   pos/vouchers:detail                                       N$    -     N$    N$
   pos/vouchers:onOrder                                      $     -     -     -
   pos/vouchers:openSlip                                     N$    -     N$    N$
+  pos/vouchers:owed                                         $     -     -     -
   pos/vouchers:sold                                         N$    -     -     $
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -
