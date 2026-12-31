@@ -42,7 +42,7 @@ function EmptyPlace({ tile, name, style, waiting, onTake }: { tile: HandTile; na
       }}
       style={style}
       className={cn(
-        "@container absolute inset-x-0.5 z-20 flex min-h-6 items-center justify-center overflow-hidden rounded-md border-[1.5px] border-dashed bg-card text-sm tabular-nums outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring",
+        "@container absolute inset-x-0.5 z-20 flex min-h-6 scroll-my-4 scroll-ms-(--ec-gutter-width,4.5rem) items-center justify-center overflow-hidden rounded-md border-[1.5px] border-dashed bg-card text-sm tabular-nums outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring",
         // The day is drawn high enough for a finger; only a stretch for a break can be lower.
         tile.last === undefined && "pointer-coarse:min-h-11",
         // The calendar's card gives everything in it one border colour.
@@ -71,7 +71,7 @@ function HeldPlace({ piece, style, rest, waiting }: { piece: HandPiece; style: C
         aria-hidden
         data-held-place=""
         style={style}
-        className={cn("@container pointer-events-none absolute inset-x-0.5 z-30 block min-h-6 scroll-my-8 overflow-hidden leading-tight rounded-md px-2 py-1 shadow-md", piece.stays ? "border-2 border-foreground! bg-card text-foreground" : "bg-primary text-primary-foreground dark:bg-[#f1ede4] dark:text-[#1c2433]", waiting && "opacity-70")}
+        className={cn("@container pointer-events-none absolute inset-x-0.5 z-30 block min-h-6 scroll-my-8 scroll-ms-(--ec-gutter-width,4.5rem) overflow-hidden leading-tight rounded-md px-2 py-1 shadow-md", piece.stays ? "border-2 border-foreground! bg-card text-foreground" : "bg-primary text-primary-foreground dark:bg-[#f1ede4] dark:text-[#1c2433]", waiting && "opacity-70")}
       >
         <span className={cn("text-sm font-semibold tabular-nums", low ? "me-1.5" : "block")}>{resortTime24(piece.start)}<span className="hidden @min-[7rem]:inline">–{resortTime24(piece.end)}</span></span>
         <span className={cn("text-xs", low ? "whitespace-nowrap" : "block break-words")}>{piece.title}<span className="hidden @min-[7rem]:inline">{piece.title ? " · " : ""}{piece.what}</span></span>

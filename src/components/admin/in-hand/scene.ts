@@ -58,9 +58,20 @@ export function createHandScene() {
 export type HandSceneStore = ReturnType<typeof createHandScene>;
 export const useHandScene = (store: HandSceneStore) => useSyncExternalStore(store.subscribe, store.get, () => null);
 
+/**
+ * Brings a booking or a place on the calendar into sight. In a low window, or with large text, the bar lies over the
+ * calendar's lower part: then it goes above the bar.
+ */
+export function intoSight(box: HTMLElement | null, behavior: ScrollBehavior = "auto") {
+  if (!box) return;
+  const bar = document.querySelector("[data-in-hand]")?.getBoundingClientRect(), calendar = box.closest("[data-bar]")?.firstElementChild?.getBoundingClientRect();
+  const covered = bar && calendar && calendar.bottom > bar.top + 1;
+  // Counted from the calendar's own end and from the screen's: both scroll.
+  box.style.scrollMarginBottom = covered ? `${Math.round(Math.max(window.innerHeight, calendar.bottom) - bar.top) + 16}px` : "";
+  box.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
+}
 /** What is held stays in sight, wherever it goes. */
-export const showHeld = (box: Element | null) =>
-  box?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+export const showHeld = (box: HTMLElement | null) => intoSight(box, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /** The therapist and the time under a press in the day view, on the quarter hour; null outside a therapist's column. */
 export function placeUnder(event: { target: EventTarget | null; clientY: number }): { staffId: StaffId; start: number } | null {

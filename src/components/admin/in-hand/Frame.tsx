@@ -58,8 +58,9 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
       data-in-hand=""
       onKeyDown={(event) => { if (escapes && event.key === "Escape" && !event.defaultPrevented && !busy) { event.preventDefault(); onClose(); } }}
       className={cn(
-        "@container shrink-0 bg-card md:border-t md:border-border",
-        "max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:z-30 max-md:max-h-[70dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]",
+        // In a low window, or with large text, the calendar goes on below the screen: the bar stays on it, half of it at most.
+        "@container z-30 max-h-[50dvh] shrink-0 overflow-y-auto overscroll-contain bg-card md:sticky md:bottom-0 md:border-t md:border-border",
+        "max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:rounded-t-2xl max-md:shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]",
       )}
     >
       {/* It follows its own width: a phone, an iPad beside the menu, a computer. */}
@@ -73,6 +74,8 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
         <div className={cn("-mx-2 flex min-w-0 flex-wrap items-center [grid-area:choices]", wide && "@min-[62rem]:flex-nowrap")}>{choices}</div>
         <div className="min-w-0 [grid-area:line] empty:hidden">{line}</div>
         {main ? (
+          // The button stays in reach while the rest is scrolled.
+          <div className="sticky bottom-0 -mb-3 bg-card pb-3 [grid-area:main]">
           <Button
             id={HAND_MAIN}
             type="button"
@@ -87,11 +90,12 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
             }}
             // Enter kept down on a choice goes no further than that choice.
             onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
-            className={cn("h-auto min-h-12 w-full flex-col gap-0 px-5 py-2 whitespace-normal [grid-area:main] @min-[38rem]:w-auto @min-[38rem]:min-w-44 @min-[38rem]:max-w-72", busy ? "opacity-80" : main.off && "bg-muted text-muted-foreground shadow-none hover:bg-muted")}
+            className={cn("h-auto min-h-12 w-full flex-col gap-0 px-5 py-2 whitespace-normal @min-[38rem]:w-auto @min-[38rem]:min-w-44 @min-[38rem]:max-w-72", busy ? "opacity-80" : main.off && "bg-muted text-muted-foreground shadow-none hover:bg-muted")}
           >
             <span className="flex items-center gap-2 text-sm">{busy ? <Spinner className="text-current" /> : null}{main.label}</span>
             {main.detail ? <span className="text-xs font-normal opacity-85">{main.detail}</span> : null}
           </Button>
+          </div>
         ) : null}
         <Button ref={closeRef} variant="ghost" size="icon" className={cn("border-0 [grid-area:close]", wide && "self-start @min-[62rem]:self-center")} aria-label={closeLabel} disabled={busy} onClick={onClose}><X aria-hidden className="size-4" /></Button>
       </div>

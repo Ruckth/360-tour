@@ -11,7 +11,7 @@ import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./Staff
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes, wasUndone } from "convex/shared/appointmentWindow";
 import { format, isSameDay, isSameMonth, isSameYear, subMilliseconds } from "date-fns";
 import { Ban, BedDouble, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { AdminCalendarHeader, AdminCalendarSearch, CalendarViewSelect, CalendarViewSwitch } from "@/components/admin/AdminCalendarHeader";
@@ -36,7 +36,7 @@ import { cameTogether, partiesOf, type Party, type PartyEntry } from "@/lib/admi
 import { usePhoneRules } from "./use-phone-rules";
 import { useMayBook } from "./SiteStayDetails";
 import { useStaffAccess } from "./staff-access";
-import { createHandScene, placeUnder, type HandStart } from "./in-hand/scene";
+import { createHandScene, intoSight, placeUnder, type HandStart } from "./in-hand/scene";
 import type { HandSnapshot } from "@/lib/admin/in-hand/hold";
 import { firstName, guestName } from "@/lib/admin/in-hand/hold";
 import { canMove } from "@/lib/admin/in-hand/opened";
@@ -783,7 +783,7 @@ function StaffCalendar() {
     const there = document.querySelector<HTMLElement>(landing.current);
     if (!there) return;
     landing.current = null;
-    (chipOf(there) ?? there).scrollIntoView({ block: "nearest", inline: "nearest" });
+    intoSight(chipOf(there) ?? there);
   });
   const lands = (appointmentId: string) => { landing.current = `[data-appointment="${appointmentId}"]`; };
   const openDay = (day: string, staffId?: string) => {
@@ -908,7 +908,7 @@ function StaffCalendar() {
           <Button size="sm" variant="outline" onClick={() => setDismissedScope(scopedDay)}>Show full calendar</Button>
         </div>
       )}
-      <Card ref={card} data-bar={bar !== null || undefined} style={{ "--in-hand-hour": `min(6rem, ${(2.75 * 60) / shortest}rem)` } as CSSProperties} className="max-md:data-bar:mb-(--in-hand-bar) scroll-mt-(--admin-top) max-sm:-mx-4 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
+      <Card ref={card} data-bar={bar !== null || undefined} onFocus={bar ? seeFocused : undefined} style={{ "--in-hand-hour": `min(6rem, ${(2.75 * 60) / shortest}rem)` } as CSSProperties} className="max-md:data-bar:mb-(--in-hand-bar) scroll-mt-(--admin-top) max-sm:-mx-4 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col gap-0 overflow-hidden md:overflow-clip py-0 [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
@@ -928,7 +928,7 @@ function StaffCalendar() {
           scrollToHour={Math.max(6, Math.min(22, scrollToHour))}
           i18n={CALENDAR_I18N}
           interactions={{ drag: !holding, resize: !holding, selectSlot: false }}
-          classNames={holding ? HOLDING_CLASSES : { noEvents: noSearchMatches ? "hidden" : undefined, event: "scroll-my-4 max-md:scroll-mb-[calc(var(--in-hand-bar,0px)+var(--admin-tab-bar,0px)+1rem)] [&:has([data-opened])]:ring-2 [&:has([data-opened])]:ring-foreground [&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color) [&:has([data-appointment-chip])]:bg-card [&:has([data-appointment-chip])]:hover:bg-muted", dayColumn: "[&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!" }}
+          classNames={holding ? HOLDING_CLASSES : { noEvents: noSearchMatches ? "hidden" : undefined, event: "scroll-my-4 scroll-ms-(--ec-gutter-width,0px) max-md:scroll-mb-[calc(var(--in-hand-bar,0px)+var(--admin-tab-bar,0px)+1rem)] [&:has([data-opened])]:ring-2 [&:has([data-opened])]:ring-foreground [&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color) [&:has([data-appointment-chip])]:bg-card [&:has([data-appointment-chip])]:hover:bg-muted", dayColumn: "[&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!" }}
           renderEvent={renderEvent}
           renderEventAction={renderEventAction}
           renderAgendaEvent={renderEvent}
@@ -1023,8 +1023,10 @@ function StaffCalendar() {
           loading={data === undefined}
           // Only the phone list grows with the page; from tablet up the calendar fills a fixed-height card and scrolls inside it.
           scrollMode={pageList ? "page" : "contained"}
-          className={cn(DENSITY_CLASS[prefs.density], pageList ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1",
-            fills && "max-md:h-[calc(100dvh-var(--admin-tab-bar,0px)-var(--in-hand-bar,14rem)-var(--strip,0px))] max-md:min-h-48")}
+          className={cn(DENSITY_CLASS[prefs.density], pageList ? "w-full" : "h-[calc(100dvh-10rem)] min-h-[28rem] w-full md:h-auto md:min-h-0 md:flex-1",
+            fills && "max-md:h-[calc(100dvh-var(--admin-tab-bar,0px)-var(--in-hand-bar,14rem)-var(--strip,0px))]",
+            // On a small phone, or with large text, the page scrolls as well, so some hours stay above the bar.
+            holding && "max-md:min-h-72")}
         >
           {!holding ? header : view === "week" ? <AdminCalendarHeader bare layoutLoading={!layout.ready} /> : (
             <Suspense fallback={header}>
@@ -1274,7 +1276,9 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 const chipOf = (part: Element | null) => part?.closest<HTMLElement>("[data-slot=event-calendar-event],[data-slot=week-booking]") ?? null;
 const openedChip = () => chipOf(document.querySelector("[data-opened]"));
 /** It stays in sight above the bar. The calendar gets its new height first. */
-const seeOpened = () => { requestAnimationFrame(() => openedChip()?.scrollIntoView({ block: "nearest", inline: "nearest" })); };
+const seeOpened = () => { requestAnimationFrame(() => intoSight(openedChip())); };
+/** With the keyboard nothing on the calendar gets the focus behind the bar. */
+const seeFocused = ({ target }: FocusEvent<HTMLElement>) => { if (target.matches("[data-empty-place]:focus-visible, [data-slot=event-calendar-event]:focus-visible, [data-slot=week-booking]:focus-visible")) intoSight(target); };
 
 /** While a booking is in the hand everything taken is flat grey, so what is empty stands out. */
 const HOLDING_CLASSES = {
