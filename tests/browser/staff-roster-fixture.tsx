@@ -1,5 +1,8 @@
 import type { Id } from "convex/_generated/dataModel";
 import { addDays } from "convex/shared/dates";
+import type { Range } from "convex/shared/schedule";
+import { resortDateTime } from "convex/shared/time";
+import { timeUse } from "convex/shared/timeUse";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { IntlProvider } from "use-intl";
@@ -50,8 +53,19 @@ registerFixtureFunctions({
     "services/roster:getWeek": (args) => {
       const { weekStart } = args as { weekStart: string };
       const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+      const hour = (date: string, at: number) => resortDateTime(date, `${String(at).padStart(2, "0")}:00`);
       return {
         dates,
+        // Person n has n+1 hours booked on each of the first five days, so the bars differ.
+        time: staff.map(({ _id }, n) => ({
+          staffId: _id,
+          ...timeUse(
+            [hour(weekStart, 0), hour(addDays(weekStart, 7), 0)],
+            dates.slice(0, 6).map((date) => [hour(date, 9), hour(date, 17)]),
+            [[hour(dates[3], 0), hour(addDays(dates[3], 1), 0)], ...dates.map((date): Range => [hour(date, 12), hour(date, 13)])],
+            dates.slice(0, 5).map((date) => ({ start: hour(date, 9), end: hour(date, 10 + (n % 3)), blockedUntil: hour(date, 10 + (n % 3)) + 900_000 })),
+          ),
+        })),
         staff: staff.map(({ _id, name, role, color, avatarUrl }) => ({ _id, name, role, color, avatarUrl })),
         cells: staff.flatMap((person) => dates.map((date, col) => ({
           staffId: person._id, date,

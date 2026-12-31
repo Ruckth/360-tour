@@ -1013,6 +1013,7 @@ import type * as shared_tenderProjection from "../shared/tenderProjection.js";
 import type * as shared_thaiId from "../shared/thaiId.js";
 import type * as shared_time from "../shared/time.js";
 import type * as shared_timeOff from "../shared/timeOff.js";
+import type * as shared_timeUse from "../shared/timeUse.js";
 import type * as shared_validation from "../shared/validation.js";
 import type * as shared_villaPublish from "../shared/villaPublish.js";
 import type * as shared_visitActivities from "../shared/visitActivities.js";
@@ -2100,6 +2101,7 @@ declare const fullApi: ApiFromModules<{
   "shared/thaiId": typeof shared_thaiId;
   "shared/time": typeof shared_time;
   "shared/timeOff": typeof shared_timeOff;
+  "shared/timeUse": typeof shared_timeUse;
   "shared/validation": typeof shared_validation;
   "shared/villaPublish": typeof shared_villaPublish;
   "shared/visitActivities": typeof shared_visitActivities;
