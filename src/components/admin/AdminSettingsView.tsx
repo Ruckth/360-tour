@@ -9,6 +9,7 @@ import { MobileSectionPicker } from "./MobileSectionPicker";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { ADMIN_SETTINGS_TABS, adminSettingsTab, adminSettingsTabPath, isOwnerOnlySettingsTab, type AdminSettingsTab } from "./admin-routes";
 import { AppointmentDefaultsEditor } from "./IntakeProfileEditor";
+import { NotSwitchedOn } from "./NotSwitchedOn";
 import { SetupChecklistCard } from "./SetupChecklist";
 import { useStaffAccess } from "./staff-access";
 import { TeamSettings } from "./TeamSettings";
@@ -78,6 +79,7 @@ export function AdminSettingsView() {
       </div>
       <div className="flex justify-end empty:hidden"><HowTo page={adminSettingsTabPath(tab)} /></div>
       {tab === "business" ? <SetupChecklistCard /> : null}
+      {tab === "business" ? <NotSwitchedOn /> : null}
 
       <div {...tabPanelProps("settings", tab)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         {tab === "channels" ? (

@@ -7,6 +7,7 @@ import Link from "@/platform/link";
 import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
 import { canOpenResortDesk } from "./admin-access";
 import { todayBookingArgs } from "./calendar-days";
+import { SetupLink } from "./SetupChecklist";
 import { useStaffAccess } from "./staff-access";
 import { Counts } from "./today/Counts";
 import { DayLists } from "./today/DayLists";
@@ -39,6 +40,8 @@ export function AdminTodayView() {
   const open = scheduleRead.data?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
   const upcoming = open?.filter((appointment) => appointment.end > now).sort((a, b) => a.start - b.start);
   const waiting = useWaiting(today, now, groups, stayRead);
+  // A day with nothing on it is when there is time to finish setting up.
+  const emptyDay = Boolean(groups) && ![groups!.arriving, groups!.leaving, groups!.balanceDue, groups!.inHouse].some((list) => list.length) && !(canOpenSpa && open?.length !== 0) && !waiting.pending && !waiting.jobs.length;
 
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-4 px-4 py-4 sm:px-6">
@@ -49,6 +52,7 @@ export function AdminTodayView() {
       {access.marketingCapabilities?.sales ? <MoneyToday today={today} /> : null}
       {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
       <WaitingList waiting={waiting} />
+      {emptyDay && access.capabilities.manageTeam ? <SetupLink /> : null}
       {canOpenHotel ? <Counts groups={groups} complete={stays?.complete !== false} failed={stayRead.failed} retry={stayRead.again} /> : null}
       {scheduleRead.failed ? (
         <p className="flex flex-wrap items-center gap-x-2 text-sm"><span role="status">Could not read the spa day.</span><Button variant="ghost" className="min-h-11" aria-label="Try again: Spa" onClick={scheduleRead.again}>Try again</Button></p>

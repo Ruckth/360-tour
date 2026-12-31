@@ -129,6 +129,29 @@ describe("Today home (D01)", () => {
     expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
   });
 
+  it("links an empty day to the setup list, for who may do it, until it is done (171)", async () => {
+    const facts = { profileSaved: false, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true, ownCancellationPolicy: true, reviewsLink: true, mapsLink: true, paymentMethods: ["card"], notUsed: [], channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true }, channelsAi: {}, channelConfig: Object.fromEntries(["line", "facebook", "instagram", "whatsapp"].map((key) => [key, { configured: true, vars: {} }])) };
+    const link = () => [...host.querySelectorAll('a[href="/admin/settings"]')].map((a) => a.textContent);
+    localStorage.clear();
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    mocks.reads["settings/settings:setupChecklist"] = facts;
+    mocks.reads["services/admin:listSchedule"] = { appointments: [] };
+    mocks.reads["pos/customerFollowUps:chaseDueCount"] = { count: 0, more: false };
+    // A day with guests on it says nothing, and asks nothing.
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(mocks.calls.some(([name]) => name === "settings/settings:setupChecklist")).toBe(false);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("manager"));
+    expect(link()).toEqual([]);
+    await show(boss());
+    expect(link()).toEqual(["Finish setting up · 1 left"]);
+    mocks.reads["settings/settings:setupChecklist"] = { ...facts, profileSaved: true };
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(localStorage.getItem("setup-done")).toBe("1");
+  });
+
   it("keeps a count of nothing in its place, quietly", async () => {
     mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
     await show();

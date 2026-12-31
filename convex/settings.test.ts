@@ -355,6 +355,31 @@ describe('setup checklist', () => {
 		await expect(t.query(api.settings.settings.setupChecklist, {})).rejects.toThrow();
 	});
 
+	it('says which finished features are on as yes or no, never a variable’s value', async () => {
+		const { t, admin } = await setup();
+		const read = () => admin.query(api.settings.settings.setupChecklist, {});
+		const before = (await read()).switchedOn;
+		expect(Object.values(before)).toEqual(Array(12).fill(false));
+		vi.stubEnv('STAFF_PAY_ENABLED', 'true');
+		vi.stubEnv('ASK_AI_ENABLED', '1');
+		expect((await read()).switchedOn).toMatchObject({ staffPay: true, askAi: true, customerVisit: false });
+		await expect(t.query(api.settings.settings.setupChecklist, {})).rejects.toThrow();
+	});
+
+	it('remembers what the resort does not use, and takes it back, for who runs the team', async () => {
+		const { t, admin } = await setup();
+		const { setSetupUse, setupChecklist } = api.settings.settings;
+		const notUsed = async () => (await admin.query(setupChecklist, {})).notUsed;
+		await admin.mutation(setSetupUse, { item: 'products', used: false });
+		await admin.mutation(setSetupUse, { item: 'spa', used: false });
+		await admin.mutation(setSetupUse, { item: 'spa', used: false });
+		expect(await notUsed()).toEqual(['products', 'spa']);
+		await admin.mutation(setSetupUse, { item: 'products', used: true });
+		expect(await notUsed()).toEqual(['spa']);
+		await expect(t.mutation(setSetupUse, { item: 'spa', used: true })).rejects.toThrow();
+		expect(await notUsed()).toEqual(['spa']);
+	});
+
 	it('sends a test email to the owner address, or explains what is missing', async () => {
 		const { t, admin } = await setup();
 		expect(await admin.action(api.settings.emails.sendTestEmail, {})).toMatchObject({ ok: false, to: 'admin@example.com' });

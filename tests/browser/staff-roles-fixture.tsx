@@ -300,6 +300,7 @@ registerFixtureFunctions({
       channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelsAi: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelConfig: {},
+      spaReady: true, therapistReady: false, productsReady: false, bankAccount: false, paymentMethods: [], notUsed: [], switchedOn: {},
     } : undefined,
     "settings/settings:channelHealth": () => ({
       channels: (["line", "whatsapp", "facebook", "instagram"] as const).map((channel, index) => ({ channel, lastEventAt: params.get("channelHealth") === "states" && index === 3 ? null : now - (index + 1) * 3_600_000, lastRepliedAt: now - (index + 1) * 3_500_000, failed24h: params.get("channelHealth") === "states" && index === 2 ? 1 : 0, failed7d: index === 1 ? 2 : params.get("channelHealth") === "states" && index === 2 ? 1 : 0, failedCapped: false, latestError: null })),
