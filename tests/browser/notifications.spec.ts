@@ -32,7 +32,7 @@ test.describe("desktop", () => {
   test("off: the emails guests get now, look first, then Start asks once with real numbers", async ({ page }) => {
     await open(page);
     await expect(card(page)).toContainText("Guest messages are off");
-    await expect(card(page)).toContainText("Guests get these emails now.");
+    await expect(page.getByRole("region", { name: "Emails guests get now" })).toBeVisible();
     await card(page).getByRole("button", { name: "See what would go out" }).click();
     const coming = page.getByRole("region", { name: "Next 7 days" });
     await expect(coming.getByRole("heading")).toContainText("message");
@@ -106,7 +106,7 @@ test.describe("desktop", () => {
       await expect(card(page)).toContainText("Returned emails can't be noticed yet: not set up.");
       // The keyboard reaches the button, a screen reader hears why, and pressing it asks nothing.
       await expect(start).toHaveAttribute("aria-disabled", "true");
-      await expect(start).toHaveAccessibleDescription(/can't start yet.*EMAIL_FROM/);
+      await expect(start).toHaveAccessibleDescription(/can't start yet.*the sender address/);
       await start.focus();
       await expect(start).toBeFocused();
       await page.keyboard.press("Enter");

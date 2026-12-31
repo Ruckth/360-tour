@@ -2776,7 +2776,7 @@
       "page": {
         "ownersOnlyTitle": "KI fragen ist für Inhaber",
         "ownersOnlyBody": "Bitten Sie einen Inhaber, diese Aufgaben auszuführen.",
-        "subtitle": "Jede Änderung erscheint zuerst als Karte, und Sie können sie rückgängig machen.",
+        "subtitle": "Nichts läuft, bevor Sie eine Karte bestätigen, und Sie können es rückgängig machen.",
         "ownerOnly": "Nur Inhaber",
         "tasks": "Aufgaben",
         "panes": "Bereiche von „KI fragen“",
@@ -2790,7 +2790,7 @@
         "fromMenu": "Aus dem Aufgabenmenü (ohne KI)",
         "empty": {
           "title": "Was soll erledigt werden?",
-          "body": "Für seltene Aufgaben ohne eigene Seite. Wählen Sie eine unter „Aufgaben“: Eine Karte zeigt genau, was sich ändert, und nichts läuft, bevor Sie bestätigen.",
+          "body": "Für seltene Aufgaben ohne eigene Seite.",
           "cta": "Aufgaben öffnen"
         },
         "dismiss": "Schließen"
@@ -3394,7 +3394,7 @@
         "typing": "„KI fragen“ antwortet…",
         "empty": {
           "title": "Was soll erledigt werden?",
-          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
+          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“."
         },
         "starters": {
           "howTo": "Wie zähle ich den Bestand?",

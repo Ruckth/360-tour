@@ -2776,7 +2776,7 @@
       "page": {
         "ownersOnlyTitle": "Demander à l’IA est réservé aux propriétaires",
         "ownersOnlyBody": "Demandez à un propriétaire d’effectuer ces tâches.",
-        "subtitle": "Chaque changement s’affiche d’abord sur une carte, et vous pouvez l’annuler.",
+        "subtitle": "Rien ne s’exécute avant que vous confirmiez une carte, et vous pouvez annuler.",
         "ownerOnly": "Propriétaires uniquement",
         "tasks": "Tâches",
         "panes": "Sections de Demander à l’IA",
@@ -2790,7 +2790,7 @@
         "fromMenu": "Depuis le menu Tâches (sans IA)",
         "empty": {
           "title": "Que faut-il faire ?",
-          "body": "Pour les tâches rares qui n’ont pas d’écran. Choisissez-en une dans Tâches : une carte montre exactement ce qui va changer, et rien ne s’exécute avant votre confirmation.",
+          "body": "Pour les tâches rares qui n’ont pas d’écran.",
           "cta": "Ouvrir les tâches"
         },
         "dismiss": "Fermer"
@@ -3394,7 +3394,7 @@
         "typing": "Demander à l’IA répond…",
         "empty": {
           "title": "Que faut-il faire ?",
-          "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
+          "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches."
         },
         "starters": {
           "howTo": "Comment compter le stock ?",

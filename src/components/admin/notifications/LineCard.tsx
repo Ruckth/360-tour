@@ -21,7 +21,7 @@ export function LineCard({ state }: { state: NotificationState }) {
     <div role="region" aria-label="LINE" className="min-w-0 bg-card px-4 py-1 has-[[data-need]]:order-first sm:px-5">
       {owner
         ? <InlineErrorBoundary resetKey={String(ready)} message="Couldn't load how LINE is set up."><Owner state={state} /></InlineErrorBoundary>
-        : <SetupRow title="LINE" state={ready ? "Set up" : "Not set up yet"}><p className="text-sm text-muted-foreground">Only the owner can set it up.</p></SetupRow>}
+        : <SetupRow title="LINE" state={ready ? "Set up" : "Not set up yet"}><p className="text-sm text-muted-foreground"><span className="sr-only">{ready ? "Set up." : "Not set up yet."} </span>Only the owner can set it up.</p></SetupRow>}
     </div>
   );
 }

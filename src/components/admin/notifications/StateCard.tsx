@@ -102,7 +102,8 @@ export function StateCard({ state, unsaved, own }: {
   // Wanted and not set up: whoever has no other app gets nothing. Said before Start and after it.
   const noEmail = state.config.allowed.email && email && !email.ready && (state.on || canStart) ? email : null;
   const heading = !state.on ? "Guest messages are off" : paused ? "Guest messages are paused" : "Guest messages are on";
-  const line = !state.on ? "Guests get these emails now."
+  // Off says it once: the card below is headed "Emails guests get now".
+  const line = !state.on ? null
     : paused ? `Paused ${staffDateTime(state.paused!.at)}. Messages due now wait here.`
     : `Sending since ${staffDateTime(state.since!)}.`;
 
@@ -110,7 +111,7 @@ export function StateCard({ state, unsaved, own }: {
     <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-4 sm:p-5 lg:p-6" data-testid="notification-state">
       <div className="min-w-0">
         <h3 ref={title} tabIndex={-1} className="text-lg font-semibold">{heading}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">{line}</p>
+        {line ? <p className="mt-1 text-sm text-muted-foreground">{line}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {!state.on ? (

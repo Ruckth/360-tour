@@ -2776,7 +2776,7 @@
       "page": {
         "ownersOnlyTitle": "Ask AI is for owners",
         "ownersOnlyBody": "Ask an owner to run these jobs.",
-        "subtitle": "Every change shows a card first, and you can undo it.",
+        "subtitle": "Nothing runs until you confirm a card, and you can undo it.",
         "ownerOnly": "Owner only",
         "tasks": "Tasks",
         "panes": "Ask AI sections",
@@ -2790,7 +2790,7 @@
         "fromMenu": "From the Tasks menu (no AI)",
         "empty": {
           "title": "What do you need done?",
-          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "body": "For rare jobs that have no screen.",
           "cta": "Open Tasks"
         },
         "dismiss": "Dismiss"
@@ -3394,7 +3394,7 @@
         "typing": "Ask AI is replying…",
         "empty": {
           "title": "What do you need done?",
-          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+          "body": "Ask in your own words, or pick a job from Tasks."
         },
         "starters": {
           "howTo": "How do I count stock?",

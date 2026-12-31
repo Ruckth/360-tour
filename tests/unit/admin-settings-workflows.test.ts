@@ -257,7 +257,7 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     expect(details.textContent).toContain("HTTP 429 from the provider.");
   });
 
-  it("M31: groups booking timers with a joint summary and writes only chatQuoteValidityMinutes when only that field changes", async () => {
+  it("M31: groups booking timers and writes only chatQuoteValidityMinutes when only that field changes", async () => {
     state.tab = "bookingRules";
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
@@ -265,11 +265,10 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     expect(host.textContent).toContain("Reservation and chat timers");
     expect(host.textContent).toContain("Reservation held while awaiting payment");
     expect(host.textContent).toContain("Guest confirmation window for chat quotes");
-    expect(host.textContent).toContain("Awaiting payment: 30 min · Chat quote confirmation: 15 min");
+    expect(host.textContent).not.toContain("Awaiting payment:");
 
     const chatQuoteInput = host.querySelector<HTMLInputElement>("#settings-bookingRules-chatQuoteValidityMinutes")!;
     await setInput(chatQuoteInput, "25");
-    expect(host.textContent).toContain("Awaiting payment: 30 min · Chat quote confirmation: 25 min");
 
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(state.update).toHaveBeenCalledTimes(1);

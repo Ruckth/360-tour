@@ -2776,7 +2776,7 @@
       "page": {
         "ownersOnlyTitle": "Chiedi all’IA è riservato ai titolari",
         "ownersOnlyBody": "Chiedi a un titolare di eseguire queste attività.",
-        "subtitle": "Ogni modifica mostra prima una scheda, e puoi annullarla.",
+        "subtitle": "Nulla parte finché non confermi una scheda, e puoi annullare.",
         "ownerOnly": "Solo titolari",
         "tasks": "Attività",
         "panes": "Sezioni di Chiedi all’IA",
@@ -2790,7 +2790,7 @@
         "fromMenu": "Dal menu Attività (senza IA)",
         "empty": {
           "title": "Cosa devi fare?",
-          "body": "Per attività rare che non hanno una schermata. Scegline una da Attività: una scheda mostra esattamente cosa cambierà e nulla parte finché non confermi.",
+          "body": "Per attività rare che non hanno una schermata.",
           "cta": "Apri Attività"
         },
         "dismiss": "Chiudi"
@@ -3394,7 +3394,7 @@
         "typing": "Chiedi all’IA sta rispondendo…",
         "empty": {
           "title": "Cosa serve fare?",
-          "body": "Chiedi con parole tue o scegli un lavoro da Attività. L’IA prepara solo una scheda: nulla viene eseguito finché non confermi."
+          "body": "Chiedi con parole tue o scegli un lavoro da Attività."
         },
         "starters": {
           "howTo": "Come conto le scorte?",

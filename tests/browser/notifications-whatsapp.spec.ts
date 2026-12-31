@@ -24,6 +24,9 @@ const text = (page: Page, name: string) => card(page).getByRole("button", { name
 const server = (page: Page) => page.evaluate(() => (window as unknown as { fixture: { server(): unknown } }).fixture.server()) as Promise<{ askedAt: number | null; revision: number; whatsappTests: unknown[]; config: { allowed: { whatsapp: boolean }; messages: { before: { on: boolean } } } }>;
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
+/** A row that needs nothing is closed: one press opens it. */
+const unfold = (page: Page) => card(page).locator("summary").filter({ has: page.getByRole("heading", { name: "WhatsApp" }) }).click();
+
 test.describe("desktop", () => {
   test.use({ viewport: DESKTOP });
 
@@ -99,6 +102,7 @@ test.describe("desktop", () => {
   test("a test goes to the typed number after a question, also with Enter, and saves nothing", async ({ page }) => {
     await open(page, "&state=on&whatsapp=on");
     const before = await server(page);
+    await unfold(page);
     await card(page).locator("summary").filter({ hasText: "Texts" }).click();
     await text(page, "Booking confirmed, with the trip page").click();
     const phone = card(page).getByRole("textbox", { name: "Try it on a phone" }), send = card(page).getByRole("button", { name: "Send test" }), question = page.getByRole("alertdialog");
@@ -200,6 +204,7 @@ test.describe("desktop", () => {
   test("a check Meta does not answer stops saying it checks", async ({ page }) => {
     await page.clock.install({ time: new Date("2027-01-04T10:00:00+07:00") });
     await page.goto("/tests/browser/notifications.html?path=/admin/settings&tab=notifications&state=on&whatsapp=waiting&meta=silent");
+    await unfold(page);
     await card(page).getByRole("button", { name: "Check with Meta now" }).click();
     await expect(card(page)).toContainText("Checking…");
     await page.clock.fastForward(31_000);

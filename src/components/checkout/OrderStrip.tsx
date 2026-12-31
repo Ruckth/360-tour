@@ -542,7 +542,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-400/40 dark:bg-amber-400/10">
           {lookup.bookingsIncomplete
             ? "This contact has a long booking history, so the search is incomplete. Search the stay by its reference, or open checkout from its booking."
-            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask an admin to finish the appointment lookup migration."}
+            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask the person who looks after your website."}
         </p>
       ) : null}
       {(rows === undefined || (rows.length === 0 && lookup === undefined)) && (orderId || searching) ? (

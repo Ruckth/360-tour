@@ -434,7 +434,7 @@ test("Channels explains an unavailable setup check without hiding observed deliv
   await expect(page.getByText("Couldn't check channel setup. Recent message activity is still shown.", { exact: true })).toBeVisible();
   const technical = page.getByText("Request failed (404)", { exact: true });
   await expect(technical).not.toBeVisible();
-  await page.getByText("Technical details", { exact: true }).click();
+  await page.getByRole("region", { name: "Messaging channels", exact: true }).getByText("Technical details", { exact: true }).click();
   await expect(technical).toBeVisible();
   const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
   await expect(rows.nth(0)).toContainText("Receiving");

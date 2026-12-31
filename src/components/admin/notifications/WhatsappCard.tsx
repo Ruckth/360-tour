@@ -35,7 +35,7 @@ export function WhatsappCard({ state }: { state: NotificationState }) {
     <div role="region" aria-label="WhatsApp" className="min-w-0 bg-card px-4 py-1 has-[[data-need]]:order-first sm:px-5">
       {owner
         ? <InlineErrorBoundary resetKey={code ?? "ready"} message="Couldn't load how WhatsApp is set up."><Setup state={state} /></InlineErrorBoundary>
-        : <SetupRow title="WhatsApp" state={standing(code, null, state).title.replace(/\.$/, "")}><p className="text-sm text-muted-foreground">Only the owner can set it up.</p></SetupRow>}
+        : <SetupRow title="WhatsApp" state={standing(code, null, state).title.replace(/\.$/, "")}><p className="text-sm text-muted-foreground"><span className="sr-only">{standing(code, null, state).title} </span>Only the owner can set it up.</p></SetupRow>}
     </div>
   );
 }

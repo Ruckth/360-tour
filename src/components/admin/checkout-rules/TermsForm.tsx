@@ -91,7 +91,7 @@ function RuleWhy({ rule, label }: { rule: Rule; label: string }) {
           aria-controls={`rules-${rule.id}-hint`}
           aria-label={t("rules.whyAbout", { name: label })}
           onClick={() => setOpen((value) => !value)}
-          className="relative ml-1 rounded-sm font-semibold text-foreground underline underline-offset-4 after:absolute after:-inset-x-3 after:-inset-y-3 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="-my-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("rules.why")}
         </button>

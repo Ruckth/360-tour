@@ -197,8 +197,3 @@ export function formatCompareValue(name: string, value: string | undefined): str
   if (rule) return rule;
   return trimmed ? trimmed : "(blank)";
 }
-
-export function formatTimerMinutes(value: string | undefined): string {
-  const parsed = Number(value);
-  return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? `${parsed} min` : "not set";
-}

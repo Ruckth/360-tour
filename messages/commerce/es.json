@@ -2776,7 +2776,7 @@
       "page": {
         "ownersOnlyTitle": "Preguntar a la IA es solo para propietarios",
         "ownersOnlyBody": "Pide a un propietario que haga estas tareas.",
-        "subtitle": "Cada cambio muestra primero una tarjeta, y puedes deshacerlo.",
+        "subtitle": "Nada se ejecuta hasta que confirmes una tarjeta, y puedes deshacerlo.",
         "ownerOnly": "Solo propietarios",
         "tasks": "Tareas",
         "panes": "Secciones de Preguntar a la IA",
@@ -2790,7 +2790,7 @@
         "fromMenu": "Desde el menú Tareas (sin IA)",
         "empty": {
           "title": "¿Qué necesitas hacer?",
-          "body": "Para tareas poco frecuentes que no tienen pantalla propia. Elige una en Tareas: una tarjeta muestra exactamente qué cambiará y nada se ejecuta hasta que confirmes.",
+          "body": "Para tareas poco frecuentes que no tienen pantalla propia.",
           "cta": "Abrir Tareas"
         },
         "dismiss": "Cerrar"
@@ -3394,7 +3394,7 @@
         "typing": "Preguntar a la IA está respondiendo…",
         "empty": {
           "title": "¿Qué necesitas hacer?",
-          "body": "Pídelo con tus palabras o elige un trabajo en Tareas. La IA solo prepara una tarjeta: nada se ejecuta hasta que la confirmes."
+          "body": "Pídelo con tus palabras o elige un trabajo en Tareas."
         },
         "starters": {
           "howTo": "¿Cómo cuento el inventario?",

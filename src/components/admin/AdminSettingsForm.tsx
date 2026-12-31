@@ -41,7 +41,6 @@ import {
   SECTIONS,
   TODAYS_EMAIL_FIELDS,
   formatCompareValue,
-  formatTimerMinutes,
   toInput,
   type FieldDef,
   type Section,
@@ -410,7 +409,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const bookingRuleGroups = [
     {
       title: "Reservation and chat timers",
-      description: `Awaiting payment: ${formatTimerMinutes(values.unpaidHoldMinutes)} · Chat quote confirmation: ${formatTimerMinutes(values.chatQuoteValidityMinutes)}`,
       names: ["unpaidHoldMinutes", "chatQuoteValidityMinutes"],
     },
     {
