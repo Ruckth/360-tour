@@ -13,7 +13,7 @@ vi.mock('@/components/admin/RecordHistoryPanel', () => ({ RecordHistoryPanel: ()
 const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
 const staff = ['Mali', 'Nok', 'Pim'].map((name, i) => ({ _id: `staff${i}`, name, role: 'Therapist', color: '#abc' }));
 let week = {
-  dates, staff, lastBatch: null,
+  dates, staff, lastBatch: null, time: [],
   cells: staff.flatMap(person => dates.map(date => ({ staffId: person._id, date, shifts: [{ start: '09:00', end: '17:00' }], breaks: [], note: null, override: false, patternHistoryKnown: true, patternKnownFrom: '2026-01-01', appointments: 0, timeOff: [] }))),
 };
 const initialCells = week.cells;

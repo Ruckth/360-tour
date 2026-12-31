@@ -252,6 +252,67 @@ describe("who does what", () => {
   });
 });
 
+const { setServicePrices } = api.services.commands.setServicePrices;
+const { updateService } = api.services.commands.updateService;
+const price = (what: string) => document.querySelector<HTMLInputElement>(`input[aria-label="New price for ${what}, 60 min"]`)!;
+const overwrite = (input: HTMLInputElement, value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+async function prices() {
+  const seeded = await matrix();
+  await tap("Prices");
+  const charged = async (id: Id<"services">) => (await desk.t.run((ctx) => ctx.db.get(id)))!.price;
+  const theyCharge = (serviceId: Id<"services">, satang: number, options?: { unheard: true }) =>
+    desk.colleagueSaves(updateService, { serviceId, price: satang }, options);
+  return { ...seeded, charged, theyCharge };
+}
+
+describe("the prices", () => {
+  it("sends only what I typed over, against the price I saw, and follows a colleague elsewhere", async () => {
+    const { thai, oil, charged, theyCharge } = await prices();
+    await overwrite(price("Thai"), "1,200");
+    await theyCharge(oil, 90_000);
+    expect(price("Oil").value).toBe("900");
+    expect(document.body.textContent).toContain("1 price changes.");
+    await tap("Save prices");
+    expect([await charged(thai), await charged(oil)]).toEqual([120_000, 90_000]);
+    expect(desk.sentTo(setServicePrices)[0].prices).toEqual([{ serviceId: thai, durationMin: 60, price: 120_000, expected: 100_000 }]);
+    expect(document.body.textContent).toContain("Saved prices for 1 service.");
+  });
+
+  it("shows both prices when a colleague changes the one I am changing", async () => {
+    const { thai, charged, theyCharge } = await prices();
+    await overwrite(price("Thai"), "1200");
+    await theyCharge(thai, 110_000);
+    expect(price("Thai").value).toBe("1200");
+    expect(clashNotice()).toContain("Thai, 60 minTheirs: ฿1,100Yours: ฿1,200");
+    expect(button("Save prices")!.disabled).toBe(true);
+    await tap("Use theirs");
+    expect(price("Thai").value).toBe("1100");
+    expect(await charged(thai)).toBe(110_000);
+  });
+
+  it("saves none when their change has not arrived, names their price and keeps mine", async () => {
+    const { thai, oil, charged, theyCharge } = await prices();
+    await overwrite(price("Thai"), "1200");
+    await overwrite(price("Oil"), "1300");
+    await theyCharge(oil, 90_000, { unheard: true });
+    await tap("Save prices");
+    expect([await charged(thai), await charged(oil)]).toEqual([100_000, 90_000]);
+    expect(document.body.textContent).toContain("Oil 60 min is now ฿900. Nothing was saved.");
+    expect([price("Thai").value, price("Oil").value]).toEqual(["1200", "1300"]);
+  });
+
+  it("does not save something that is not a price", async () => {
+    await prices();
+    await overwrite(price("Thai"), "12x");
+    expect(button("Save prices")!.disabled).toBe(true);
+    expect(price("Thai").getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
 const { saveCampaign } = api.marketing.commands.saveCampaign;
 
 async function campaign() {

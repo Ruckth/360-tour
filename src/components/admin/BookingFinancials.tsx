@@ -370,7 +370,7 @@ function LinkStripeRefundDialog({ booking, refund, onClose }: { booking: Booking
     title="Link Stripe refund evidence"
     dirty={chargeId !== "" || refundId !== ""}
     description="Use the charge and refund IDs from Stripe for this recorded refund. Linking prevents the same returned money being counted twice; it does not send a refund."
-    rows={[{ label: "Recorded refund", before: formatMoney(refund.amount, refund.currency), after: formatMoney(refund.amount, refund.currency) }]}
+    rows={[{ label: "Recorded refund", before: formatMoney(refund.amount, refund.currency), after: formatMoney(refund.amount, refund.currency), keep: true }]}
     confirmLabel={submitted ? "Retry linking" : "Link refund"}
     keepLabel={null}
     confirmDisabled={!/^ch_[A-Za-z0-9]+$/.test(chargeId.trim()) || !/^re_[A-Za-z0-9]+$/.test(refundId.trim())}

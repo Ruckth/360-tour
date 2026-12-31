@@ -106,12 +106,13 @@ export async function appointmentsByCell(ctx: ReadCtx, first: string, last: stri
 }
 
 /** Time off labels touching each cell in [first, last]. */
-export async function timeOffByCell(ctx: ReadCtx, staffIds: Id<'staff'>[], first: string, last: string) {
+export async function timeOffByCell(ctx: ReadCtx, staffIds: Id<'staff'>[], first: string, last: string, each?: (row: Doc<'staffTimeOff'>) => void) {
 	const cells = new Map<string, string[]>();
 	const from = localDayRange(first)[0];
 	const to = localDayRange(last)[1];
 	for (const staffId of staffIds) {
 		for await (const row of overlappingTimeOff(ctx, staffId, from, to)) {
+			each?.(row);
 			const lastTouched = resortLocalParts(row.end - 1).date;
 			for (let date = resortLocalParts(Math.max(row.start, from)).date; date <= lastTouched && date <= last; date = addDays(date, 1)) {
 				const key = cellKey(staffId, date);

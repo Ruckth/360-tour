@@ -7,7 +7,8 @@ import { adminMutation, adminQuery, internalMutation } from '../auth/model';
 import { patternForDate, patternsForRange, writeWeeklyPattern } from './private/rosterHistory';
 import { blocksStaffTime } from './private/beds';
 import { APPOINTMENT_LOOKBACK, overlappingTimeOff } from './private/serviceSlots';
-import { blocksTime, effectivePlan, localDayRange, patternDay, planUncovers } from '../shared/schedule';
+import { blocksTime, effectivePlan, localDateTimeUtc, localDayRange, patternDay, planUncovers, planWorking, type Range } from '../shared/schedule';
+import { timeUse } from '../shared/timeUse';
 import { addDays, weekdayOf } from '../shared/dates';
 import { type DayPlan, type RosterBreak } from '../shared/serviceScheduleTypes';
 import { resortLocalParts } from '../shared/time';
@@ -59,12 +60,17 @@ export const getWeek = adminQuery({
 		const patterns = await patternsForRange(ctx, staff, first, last);
 		const overrides = await overridesByCell(ctx, first, last);
 		const appointments = await appointmentsByCell(ctx, first, last);
-		const timeOff = await timeOffByCell(ctx, staff.map((s) => s._id), first, last);
+		// The same rows also say how much of each shift is booked.
+		const away = new Map<Id<'staff'>, Range[]>(staff.map((s) => [s._id, []]));
+		const working = new Map<Id<'staff'>, Range[]>(staff.map((s) => [s._id, []]));
+		const timeOff = await timeOffByCell(ctx, staff.map((s) => s._id), first, last, (row) => away.get(row.staffId)!.push([row.start, row.end]));
 		const cells = staff.flatMap((person) => dates.map((date) => {
 			const key = cellKey(person._id, date);
 			const override = overrides.get(key);
 			const evidence = patterns.get(person._id)!(date);
 			const plan = effectivePlan(evidence.pattern, date, override);
+			working.get(person._id)!.push(...planWorking(date, plan));
+			away.get(person._id)!.push(...plan.breaks.map((b): Range => [localDateTimeUtc(date, b.start), localDateTimeUtc(date, b.end)]));
 			return {
 				staffId: person._id,
 				date,
@@ -79,7 +85,13 @@ export const getWeek = adminQuery({
 			};
 		}));
 		const latest = await ctx.db.query('rosterBatches').order('desc').first();
+		const week: Range = [localDayRange(first)[0], localDayRange(last)[1]];
+		const time = staff.map((person) => {
+			const visits = new Map(dates.flatMap((date) => appointments.get(cellKey(person._id, date)) ?? []).map((visit) => [visit._id, visit]));
+			return { staffId: person._id, ...timeUse(week, working.get(person._id)!, away.get(person._id)!, [...visits.values()]) };
+		});
 		return {
+			time,
 			dates,
 			staff: staff.map(({ _id, name, role, color, avatarUrl }) => ({ _id, name, role, color, avatarUrl })),
 			cells,

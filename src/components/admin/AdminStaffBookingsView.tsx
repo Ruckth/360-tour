@@ -83,6 +83,7 @@ import {
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
+import { localDateTimeUtc } from "convex/shared/schedule";
 import { DAY_MS, RESORT_TIME_ZONE, resortTodayIso, resortMidnight } from "convex/shared/time";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
@@ -791,7 +792,11 @@ function StaffCalendar() {
     if (!holding) take(newStart());
   };
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0 && mayBook);
-  useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, startNew);
+  useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, () => {
+    // A free time pressed on the roster: that therapist, from then.
+    if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined } });
+    else startNew();
+  });
   // Saved: a second tap in the same moment does nothing.
   useEffect(() => {
     if (!justSaved) return;
@@ -1223,6 +1228,7 @@ function StaffCalendar() {
         editsFirst={editsFirst}
         party={selected ? familyOf(selected._id) : null}
         appointment={selected}
+        appointments={data?.appointments}
         services={activeServices}
         staffById={staffById}
         serviceById={serviceById}
@@ -1252,6 +1258,7 @@ function StaffCalendar() {
           appointment={proposedAppointment}
           serviceDefaultMin={serviceById.get(proposedAppointment.serviceId)?.bufferMin}
           initialMin={proposal.turnaroundMin}
+          appointments={data?.appointments}
           onClose={dismissProposal}
         />
       ) : null}

@@ -108,6 +108,7 @@ type Dialog = "choose" | "reschedule" | "turnaround" | "cancel" | "correct" | "a
 
 export function AppointmentSheet({
   appointment,
+  appointments,
   services,
   staffById,
   serviceById,
@@ -122,6 +123,8 @@ export function AppointmentSheet({
   /** The other massages under this phone number that day. */
   party?: ReactNode;
   appointment: Appointment | null;
+  /** What the calendar has loaded: the turnaround window draws the next booking from it. */
+  appointments?: readonly Appointment[];
   /** Active services, for changing the service. */
   services: Service[];
   staffById: ReadonlyMap<string, Staff>;
@@ -328,7 +331,8 @@ export function AppointmentSheet({
                     )}
                   </Detail>
                   <Detail label="When">
-                    <span className="flex items-start justify-between gap-2">
+                    {/* On a phone the time keeps the whole line and Reschedule goes below it. */}
+                    <span className="flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2">
                       <span className="min-w-0">
                         {staffDate(appointment.start, { weekday: true })}, {timeRange(appointment.start, appointment.end)}
                         {addOns.length ? ` (${serviceMinutes(appointment) + appointmentAddOnsMinutes(appointment)} min)` : ""}
@@ -338,7 +342,7 @@ export function AppointmentSheet({
                       </span>
                       {/* Moving an upcoming booking is everyday work, so it sits on the time itself; corrections stay in ⋯. */}
                       {canReschedule(appointment, now) ? (
-                        <Button size="sm" variant="ghost" className="-my-2 shrink-0" disabled={feePending || pending !== null} onClick={() => setDialog("reschedule")}>
+                        <Button size="sm" variant="ghost" className="-mb-2 -ms-3 shrink-0 sm:-my-2 sm:ms-0" disabled={feePending || pending !== null} onClick={() => setDialog("reschedule")}>
                           <CalendarClock aria-hidden className="size-4" />
                           {t("reschedule")}
                         </Button>
@@ -430,7 +434,7 @@ export function AppointmentSheet({
           <RescheduleDialog appointment={appointment} serviceName={serviceName} staffById={staffById} onClose={() => setDialog(null)} />
         ) : null}
         {appointment && dialog === "turnaround" ? (
-          <TurnaroundDialog appointment={appointment} serviceDefaultMin={service?.bufferMin} onClose={() => setDialog(null)} />
+          <TurnaroundDialog appointment={appointment} appointments={appointments} serviceDefaultMin={service?.bufferMin} onClose={() => setDialog(null)} />
         ) : null}
         {appointment && dialog === "cancel" ? (
           <CancelAppointmentDialog

@@ -13,7 +13,8 @@ import { heardFromValidator } from '../../shared/heardFrom';
 import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
 import { createdBefore, rememberCreated } from '../private/createAttempts';
 import { messageLanguage } from '../../shared/guestProfileOptions';
-import { onlyToday } from '../../pos/model';
+import { onlyToday, requireReach } from '../../pos/model';
+import { linkState, staffLinkGuest } from '../private/guestLinks';
 
 /**
  * Manual / phone booking entered by the host. Pending ones are exempt from the 24h expiry.
@@ -47,20 +48,27 @@ export const createBooking = adminMutation({
 		/** The language to write to the guest in. */
 		guestLocale: v.optional(messageLanguage),
 		/** The chat staff booked from: the stay shows there as its linked stay. */
-		chatSessionId: v.optional(v.id('conversations'))
+		chatSessionId: v.optional(v.id('conversations')),
+		/** A saved guest picked in the form: the stay is linked to their profile. */
+		customerId: v.optional(v.id('customers'))
 	},
-	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, ...args }) => {
+	handler: async (ctx, { idempotencyKey, confirmed, notifyGuest, archivedVillaReason, priceOverride, customerId, ...args }) => {
 		const admin = ctx.admin;
 		requireListed(ctx.operationsAccess, 'book');
 		if (priceOverride) requireApproval(ctx.operationsAccess);
 		const key = idempotencyKey === undefined ? undefined : attemptKey(idempotencyKey);
 		const couponCode = normalizeCouponCode(args.couponCode ?? '');
-		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.bookedThrough ? [`through:${args.bookedThrough}:${agentNameOf(args.bookedThrough, args.agentName) ?? ''}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : []), ...(args.chatSessionId ? [`chat:${args.chatSessionId}`] : [])]);
+		const fingerprint = JSON.stringify([args.propertySlug, args.guestName, args.guestPhone, args.guestEmail, args.checkIn, args.checkOut, args.guests, confirmed, notifyGuest, archivedVillaReason, priceOverride?.total, priceOverride?.reason, ...(couponCode ? [couponCode] : []), ...(args.heardFrom ? [`heard:${args.heardFrom}`] : []), ...(args.bookedThrough ? [`through:${args.bookedThrough}:${agentNameOf(args.bookedThrough, args.agentName) ?? ''}`] : []), ...(args.guestLocale ? [`language:${args.guestLocale}`] : []), ...(args.chatSessionId ? [`chat:${args.chatSessionId}`] : []), ...(customerId ? [`guest:${customerId}`] : [])]);
 		if (key) {
 			const before = await createdBefore(ctx, { key, actor: admin.email, fingerprint });
 			if (before) return before;
 		}
 		if (args.chatSessionId && !(await ctx.db.get(args.chatSessionId))) refuse('refused', 'This chat no longer exists.');
+		// As for a massage: only someone who books those too, and only a profile they may open.
+		if (customerId) {
+			if (!ctx.operationsAccess.capabilities.operations) refuse('not_authorized', 'Not authorized');
+			await requireReach(ctx, ctx.operationsAccess, customerId);
+		}
 		const notify = resolveNotify(notifyGuest, args);
 		const archived = archivedVillaReason?.trim() ? archivedVillaReason : undefined;
 		if (archived && args.checkIn >= resortTodayIso()) refuse('refused', 'Archived villas can only be used to record stays that started in the past.');
@@ -72,6 +80,10 @@ export const createBooking = adminMutation({
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;
+		if (customerId) {
+			await staffLinkGuest(ctx, booking, await ctx.db.get(customerId), linkState(booking), admin.email);
+			booking = (await ctx.db.get(bookingId))!;
+		}
 		if (booking.rangeOffer && (custom || confirmed)) refuse('refused', 'Create the ranged stay pending and collect its disclosed deposit before confirming.');
 		if (custom) {
 			booking = await writeBooking(ctx, booking, {

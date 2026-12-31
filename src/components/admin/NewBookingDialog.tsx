@@ -15,7 +15,7 @@ import { nightsBetweenIso } from "@/lib/booking/dates";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStaffAccess } from "./staff-access";
 import { DeskPhoneCountrySelect } from "./DeskPhoneCountrySelect";
-import { Ban, UserRound } from "lucide-react";
+import { Ban } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { DeskBookingRangePicker as BookingRangePicker } from "./DeskBookingRangePicker";
@@ -35,7 +35,8 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { PhoneInput } from "@/components/reui/phone-input";
 import { isPossiblePhoneNumber } from "libphonenumber-js/min";
-import { normalizeGuestPhone } from "convex/shared/phone";
+import { maskContact, normalizeGuestPhone } from "convex/shared/phone";
+import { PickedGuest, ReturningGuestList, useReturningGuest } from "./ReturningGuests";
 import { HeldDates } from "./HeldForGuest";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
@@ -119,7 +120,6 @@ export function NewBookingDialog({
   });
   const [guest, setGuest] = useState(prefilled.guest);
   const [guests, setGuests] = useState("2");
-  const [language, setLanguage] = useNewGuestLanguage(guest, prefill?.guestLocale);
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [phoneToCheck, setPhoneToCheck] = useState(prefilled.phoneToCheck);
@@ -150,6 +150,28 @@ export function NewBookingDialog({
   /** On a phone the rest of the form is one tap away. An email there decides whether the guest is written to, so it opens itself. */
   const [more, setMore] = useState(Boolean(prefilled.guest.email));
   const moreButton = useRef<HTMLButtonElement>(null);
+  const looked = (fields: readonly PastedField[]) => setGuessed((now) => new Set([...now].filter((other) => !fields.includes(other))));
+  /** "More" opened for a picked guest's email: the guest stays in view, so a wrong pick is seen. */
+  const openedByPick = useRef(false);
+  /** What a picked guest puts into the form. A saved phone the field can't read is shown beside it, to be typed again. */
+  const fill = ({ name, phone, email }: Partial<typeof guest>, gone = false) => {
+    // Half a number typed here comes back as the field had it.
+    const read = phone ? normalizeGuestPhone(phone) ?? (/^\+\d+$/.test(phone) ? phone : undefined) : "";
+    if (phone !== undefined) {
+      setPhoneToCheck(read === undefined ? phone : "");
+      setPhoneError("");
+    }
+    setGuest((current) => ({ name: name ?? current.name, phone: phone === undefined ? current.phone : read ?? "", email: email ?? current.email }));
+    looked([...(name === undefined ? [] : ["name" as const]), ...(phone === undefined ? [] : ["phone" as const]), ...(email === undefined ? [] : ["email" as const])]);
+    if (email && !more) {
+      openedByPick.current = true;
+      setMore(true);
+    }
+    if (gone) document.getElementById("nb-name")?.focus();
+  };
+  // A guest who comes back, found by what is typed into these fields. A phone still to be typed again counts as typed.
+  const returning = useReturningGuest({ fields: { ...guest, phone: guest.phone || phoneToCheck }, write: fill, date: dates.checkIn || serverTodayIso() });
+  const [language, setLanguage] = useNewGuestLanguage(guest, returning.language ?? prefill?.guestLocale);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
   const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || customOn || Boolean(customTotal || typedReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || Boolean(agreed.text);
@@ -218,12 +240,14 @@ export function NewBookingDialog({
   const searchable = phone.replace(/\D/g, "").length >= 4 || email.length >= 3;
   const suggestions =
     useQuery(api.bookings.admin.findGuests, searchable ? { phone, email } : "skip")?.filter(
-      (s) => `${s.guestPhone}|${s.guestEmail ?? ""}` !== pickedGuest,
+      (s) => `${s.guestPhone}|${s.guestEmail ?? ""}` !== pickedGuest
+        // Listed once, when the saved profile of the same name and contact is already there.
+        && !returning.found?.before.some((one) => one.name === s.guestName && JSON.stringify(one.contact) === JSON.stringify(maskContact(s.guestPhone, s.guestEmail))),
     ) ?? [];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!availability.canSubmit || pending.current || problem || couponProblem || couponWaiting) return;
+    if (!availability.canSubmit || pending.current || problem || couponProblem || couponWaiting || returning.loading) return;
     if (guest.phone.trim() && !isPossiblePhoneNumber(guest.phone)) {
       setPhoneError("Enter a complete phone number for the selected country.");
       document.getElementById("nb-phone")?.focus();
@@ -254,6 +278,7 @@ export function NewBookingDialog({
         ...throughArgs(through),
         guestLocale: language,
         ...(chatSessionId ? { chatSessionId } : {}),
+        ...(returning.customerId ? { customerId: returning.customerId } : {}),
       });
       onCreated(id);
     } catch (err) {
@@ -286,6 +311,7 @@ export function NewBookingDialog({
       : availability.failed ? "Could not load availability. Unchecked dates cannot be booked."
       : !availability.canSubmit ? "Checking availability…"
       : !guest.name.trim() ? "Enter the guest’s name."
+      : returning.loading ? "Getting the guest’s phone and email…"
       : phoneMissing ? "Enter the guest’s saved phone number again." : ""
   );
 
@@ -293,10 +319,13 @@ export function NewBookingDialog({
 
   const field = (name: keyof typeof guest) => ({
     value: guest[name],
-    onChange: (event: { target: { value: string } }) => setGuest((current) => ({ ...current, [name]: event.target.value })),
+    onChange: (event: { target: { value: string } }) => {
+      setGuest((current) => ({ ...current, [name]: event.target.value }));
+      returning.type(name, event.target.value);
+    },
   });
 
-  const guess = (name: PastedField) => ({ on: guessed.has(name), onLook: () => setGuessed((now) => new Set([...now].filter((other) => other !== name))) });
+  const guess = (name: PastedField) => ({ on: guessed.has(name), onLook: () => looked([name]) });
 
   function chooseThrough(next: Through) {
     // A total typed before "agent" was chosen goes into the one box.
@@ -318,6 +347,9 @@ export function NewBookingDialog({
     const { set } = placed;
     setGuest((current) => ({ name: set.name ?? current.name, phone: set.phone ?? current.phone, email: set.email ?? current.email }));
     if (set.phone) setPhoneError("");
+    // Somebody pasted may have been here before: looked for by the surest part of what was read.
+    const by = (["phone", "email", "name"] as const).find((name) => set[name]);
+    if (by) returning.type(by, set[by]!);
     if (set.guests) setGuests(String(set.guests));
     if (set.dates) chooseDates(set.dates);
     if (set.through) setThrough((now) => ({ ...now, through: set.through! }));
@@ -331,7 +363,10 @@ export function NewBookingDialog({
       }
     }
     // The price, the email and where it was booked are under "More" on a phone: what was filled in there is in view.
-    if (set.email || set.total !== undefined || set.through) setMore(true);
+    if (set.email || set.total !== undefined || set.through) {
+      openedByPick.current = false;
+      setMore(true);
+    }
     setGuessed(new Set(placed.guesses));
     return placed;
   }
@@ -438,7 +473,7 @@ export function NewBookingDialog({
         countrySelectComponent={DeskPhoneCountrySelect}
         autoComplete="off"
         value={guest.phone}
-        onChange={(phone) => { setGuest((current) => ({ ...current, phone: phone ?? "" })); setPhoneError(""); }}
+        onChange={(phone) => { setGuest((current) => ({ ...current, phone: phone ?? "" })); setPhoneError(""); returning.type("phone", phone ?? ""); }}
         aria-invalid={Boolean(phoneError)}
         aria-describedby={phoneError ? "nb-phone-error" : undefined}
         className="[&_input]:placeholder:text-muted-foreground"
@@ -457,35 +492,23 @@ export function NewBookingDialog({
       <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
     </Guess>
   );
-  const returning = suggestions.length ? (
-    <div className="grid gap-1 rounded-lg border border-border bg-muted/40 p-1" aria-label="Previous guests">
-      <p className="admin-eyebrow px-2 pt-1">Returning guest?</p>
-      {suggestions.map((s) => (
-        <button
-          key={`${s.guestPhone}|${s.guestEmail ?? ""}`}
-          type="button"
-          className="flex min-h-11 items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-background focus-visible:bg-background focus-visible:outline-none"
-          onClick={() => {
-            const e164 = normalizeGuestPhone(s.guestPhone);
-            // Ambiguous saved numbers are shown verbatim for the host to re-enter.
-            setPhoneToCheck(e164 ? "" : s.guestPhone);
-            setGuest({ name: s.guestName, phone: e164 ?? "", email: s.guestEmail ?? "" });
-            setPickedGuest(`${s.guestPhone}|${s.guestEmail ?? ""}`);
-            if (s.guestEmail) setMore(true);
-          }}
-        >
-          <UserRound aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0">
-            <span className="block font-medium">{s.guestName}</span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {[s.guestPhone, s.guestEmail].filter(Boolean).join(" · ")} · {s.stays}{" "}
-              {s.stays === 1 ? "booking found" : "bookings found"}, last {displayDate(s.lastCheckIn)}
-            </span>
-          </span>
-        </button>
-      ))}
-    </div>
-  ) : null;
+  const returningGuests = <>
+    <PickedGuest guest={returning} />
+    <ReturningGuestList
+      guest={returning}
+      staying={dates.checkIn || serverTodayIso()}
+      also={suggestions.map((s) => ({
+        key: `${s.guestPhone}|${s.guestEmail ?? ""}`,
+        name: s.guestName,
+        detail: `${[s.guestPhone, s.guestEmail].filter(Boolean).join(" · ")} · ${s.stays} ${s.stays === 1 ? "booking found" : "bookings found"}, last ${displayDate(s.lastCheckIn)}`,
+        onPick: () => {
+          fill({ name: s.guestName, phone: s.guestPhone, email: s.guestEmail ?? "" });
+          setPickedGuest(`${s.guestPhone}|${s.guestEmail ?? ""}`);
+          returning.forget();
+        },
+      }))}
+    />
+  </>;
   const notifyFields = <>
     {/* The email choice only matters once there is an email to send to. */}
     {confirmed && guest.email.trim() ? (
@@ -622,16 +645,16 @@ export function NewBookingDialog({
               {/* On a phone what every booking needs comes first, in the order it is said on the phone; the rest is one tap away. */}
               {nameField}
               {phoneField}
-              {returning}
+              {returningGuests}
               {datesField}
               {villaFields}
               {guestsField}
               <div className="grid">
-                <Button ref={moreButton} type="button" variant="ghost" className="-mx-2 min-h-11 justify-between px-2 text-sm" aria-expanded={moreOpen} aria-controls="nb-more" onClick={() => setMore(!moreOpen)}>
+                <Button ref={moreButton} type="button" variant="ghost" className="-mx-2 min-h-11 justify-between px-2 text-sm" aria-expanded={moreOpen} aria-controls="nb-more" onClick={() => { openedByPick.current = false; setMore(!moreOpen); }}>
                   <span>More <span className="font-normal text-muted-foreground">· price, email, where from</span></span>
                   <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform motion-reduce:transition-none", moreOpen && "rotate-180")} />
                 </Button>
-                <ExpandableContent open={moreOpen} id="nb-more" onOpened={() => { if (!guessed.size) moreButton.current?.scrollIntoView({ block: "start", behavior: "instant" }); }}>
+                <ExpandableContent open={moreOpen} id="nb-more" onOpened={() => { if (!guessed.size && !openedByPick.current) moreButton.current?.scrollIntoView({ block: "start", behavior: "instant" }); }}>
                   <div className="grid gap-6 pt-3">
                     {throughField}
                     {priceSection}
@@ -662,7 +685,7 @@ export function NewBookingDialog({
                   {phoneField}
                   {emailField}
                 </div>
-                {returning}
+                {returningGuests}
                 {notifyFields}
               </section>
               {throughField}
@@ -677,12 +700,12 @@ export function NewBookingDialog({
                 <span className="block font-sans text-lg font-semibold tabular-nums">Total {total !== null ? formatMoney(total, property?.currency ?? "THB") : "—"}</span>{" "}
                 {nights > 0 ? <span className="text-muted-foreground">{nights} {nights === 1 ? "night" : "nights"}</span> : null}
               </p>
-              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(couponProblem) || couponWaiting || !guest.name.trim() || phoneMissing}>
+              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(couponProblem) || couponWaiting || !guest.name.trim() || returning.loading || phoneMissing}>
                 {saving ? <Spinner className="text-current" /> : null}
                 Create booking
               </Button>
             </div>
-            {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || couponWaiting ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
+            {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || couponWaiting || returning.loading ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
             {conflicts && property ? <HeldDates propertyId={property._id} checkIn={dates.checkIn} checkOut={dates.checkOut} /> : null}
             {availability.failed ? <Button type="button" variant="outline" size="sm" className="self-start" disabled={saving} onClick={availability.retry}>Retry availability</Button> : null}
           </DialogFooter>
