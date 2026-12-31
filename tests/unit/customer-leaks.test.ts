@@ -460,7 +460,8 @@ describe('the marks the sweep looks for', () => {
   });
 
   it('are never made of digits that happen to sit in an id or a token', () => {
-    for (const chance of [run, uuid, `/chat/76543${'b'.repeat(20)}`]) expect(marksIn(chance)).toEqual([]);
+    for (const chance of [run, uuid, `/chat/76543${'b'.repeat(20)}`, 'https://x.example/api/storage/upload?token=0.8176543210987']) expect(marksIn(chance)).toEqual([]);
+    expect(marksIn('https://x.example/pay?token=0.81&amount=76543')).toEqual(['$ ']);
   });
 
   it('are still found in a long run of letters and digits when they are a name, words, a phone or an email', () => {
