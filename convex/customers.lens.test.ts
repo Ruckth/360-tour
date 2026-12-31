@@ -72,6 +72,7 @@ const ENDPOINTS: Endpoint[] = [
 	// pos/customerValue
 	['pos/customerValue:customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],
 	['pos/customerValue:listCustomerValues', c => c.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })],
+	['pos/customerValue:notBackCounts', c => c.query(api.pos.customerValue.notBackCounts, { today: TODAY })],
 	// pos/customerHistory
 	['pos/customerHistory:customerTimeline', (c, { customerId }) => c.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })],
 	['pos/customerHistory:customerBalances', (c, { customerId }) => c.query(api.pos.customerHistory.customerBalances, { customerId, today: TODAY })],

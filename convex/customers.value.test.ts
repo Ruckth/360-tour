@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
+import { omit } from 'convex-helpers';
 import type { RegisteredMutation, RegisteredQuery } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -1003,5 +1004,46 @@ describe('advance payments and pre-merge round', () => {
 		const keptBefore = (await row(kept))!;
 		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-dated' });
 		expect(await row(kept)).toMatchObject({ tier: 'platinum', tierBefore: 'silver', floorAt: keptBefore.tierAt, floorBefore: 'none' });
+	});
+});
+
+describe('Not back in 3, 6 or 12 months', () => {
+	it('lists and counts whoever has been away that long with nothing booked, and leaves out a guest being erased', async () => {
+		const s = await setup();
+		const away = async (name: string, days: number) => {
+			const id = await s.create(name);
+			await s.refresh(id);
+			await s.owner.run(async ctx => {
+				const row = (await ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', id)).unique())!;
+				await ctx.db.patch(row._id, { active: true, quietFrom: resortDay(-days) });
+			});
+			return id;
+		};
+		const [recent, four, eight, long, gone] = [await away('Recent', 60), await away('Four', 120), await away('Eight', 240), await away('Long', 400), await away('Gone', 500)];
+		await s.owner.run(ctx => ctx.db.patch(gone, { erasingAt: 1 }));
+		const list = (months?: 3 | 6) => s.owner.query(api.pos.customerValue.listCustomerValues, { view: 'lapsed', today: TODAY, paginationOpts: page(), ...(months ? { quietMonths: months } : {}) })
+			.then(result => result.page.map(row => row._id));
+		// Without a choice it is the list it always was: over a year.
+		expect(await list()).toEqual([long]);
+		expect(await list(6)).toEqual([eight, long]);
+		expect(await list(3)).toEqual([four, eight, long]);
+		expect(await list(3)).not.toContain(recent);
+		expect(await s.owner.query(api.pos.customerValue.notBackCounts, { today: TODAY })).toEqual({ 3: { count: 3, more: false }, 6: { count: 2, more: false }, 12: { count: 1, more: false } });
+	});
+
+	it('says there are more than 500 instead of a wrong number', async () => {
+		const s = await setup();
+		const first = await s.create('First');
+		await s.refresh(first);
+		await s.owner.run(async ctx => {
+			const stored = (await ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', first)).unique())!;
+			const row = omit(stored, ['_id', '_creationTime']);
+			await ctx.db.patch(stored._id, { active: true, quietFrom: resortDay(-400) });
+			for (let i = 0; i < 501; i++) await ctx.db.insert('customerMetrics', { ...row, active: true, quietFrom: resortDay(i < 100 ? -200 : -400) });
+		});
+		const counts = await s.owner.query(api.pos.customerValue.notBackCounts, { today: TODAY });
+		expect(counts[12]).toEqual({ count: 402, more: false });
+		expect(counts[6]).toEqual({ count: 500, more: true });
+		expect(counts[3]).toEqual({ count: 500, more: true });
 	});
 });

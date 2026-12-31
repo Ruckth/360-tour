@@ -1,16 +1,17 @@
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
 import { deskCustomerQuery, internalMutation } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
 import { resortTodayIso } from '../shared/time';
 import { openCustomerSection, pageSize } from './private/customerAccess';
-import { openCustomer } from './private/customerScope';
+import { erasingProfiles, openCustomer } from './private/customerScope';
 import { readCustomerLens } from './private/customerLensRead';
 import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { directoryFiltersValidator, hasFilters } from '../shared/customerFilters';
-import { checkFilters, directoryRows, filteredDirectoryPage } from './private/customerDirectory';
+import { checkFilters, directoryRows, filteredDirectoryPage, quietBeforeDay } from './private/customerDirectory';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
@@ -54,8 +55,8 @@ const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.lit
 /**
  * The directory's value views and sorts over active customers, each one index range compared with
  * `today`: In house (held stay's last in-house day from today on, soonest first; checked-in guests
- * stay until their check-out is recorded), Arriving (held stay checking in today), Lapsed (last
- * visit over a year ago and nothing booked, most recent first), VIP (finance only, highest spend
+ * stay until their check-out is recorded), Arriving (held stay checking in today), `lapsed`, shown as
+ * Not back in 3, 6 or 12 months (`quietMonths`, 12 unless asked; nothing booked, most recent first), VIP (finance only, highest spend
  * first), and All by last stay or by spend (customers with no stay last). In house scans at most
  * 200 rows a page, so a page can come back short with more after it. The spend sort needs the lens's
  * money. `filters` (Customers redesign PR 3) keep the view's range and order, checking each row
@@ -64,7 +65,7 @@ const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.lit
 export const listCustomerValues = deskCustomerQuery({
 	capability: 'customers',
 	permission: 'openAll',
-	args: { view: viewValidator, today: dateArg, filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
+	args: { view: viewValidator, today: dateArg, quietMonths: v.optional(v.union(v.literal(3), v.literal(6), v.literal(12))), filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		openCustomerSection(ctx.staff, 'directory');
 		pageSize(args.paginationOpts.numItems);
@@ -74,7 +75,7 @@ export const listCustomerValues = deskCustomerQuery({
 		checkFilters(lens, args.filters, args.view);
 		if (hasFilters(args.filters)) {
 			const { numItems, cursor } = args.paginationOpts;
-			return await filteredDirectoryPage(ctx, { scope: args.view, filters: args.filters, today: args.today, lens, vip: finance, paginationOpts: { numItems: Math.min(numItems, VIEW_PAGE), cursor } });
+			return await filteredDirectoryPage(ctx, { scope: args.view, filters: args.filters, today: args.today, quietMonths: args.quietMonths, lens, vip: finance, paginationOpts: { numItems: Math.min(numItems, VIEW_PAGE), cursor } });
 		}
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;
@@ -83,12 +84,49 @@ export const listCustomerValues = deskCustomerQuery({
 			? await rows.withIndex('by_active_and_houseUntil', q => q.eq('active', true).gte('houseUntil', today))
 				.filter(q => q.or(q.eq(q.field('checkedIn'), true), q.lt(q.field('heldIn'), today))).paginate({ ...page, maximumRowsRead: VIEW_SCAN })
 			: args.view === 'arriving' ? await rows.withIndex('by_active_and_nextIn', q => q.eq('active', true).eq('nextIn', today)).paginate(page)
-			: args.view === 'lapsed' ? await rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', addDays(today, -365))).order('desc').paginate(page)
+			: args.view === 'lapsed' ? await rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', quietBeforeDay(today, args.quietMonths))).order('desc').paginate(page)
 			: args.view === 'vip' ? await rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc').paginate(page)
 			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
 			: await rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc').paginate(page);
 		const read = new Map(result.page.map(row => [row.customerId, row]));
 		return { ...result, page: await directoryRows(ctx, [...read.keys()], today, lens, { vip: finance, read: { customer: id => ctx.db.get(id), metrics: async id => read.get(id) ?? null } }) };
+	}
+});
+
+/** Past this many the chips say "500+": counting on would read every customer. */
+const QUIET_COUNTED = 500;
+
+/**
+ * How many are not back in 12, 6 and 3 months, as those lists hold them. The longer absences are part of the
+ * shorter, so one walk of at most 501 rows answers all three.
+ */
+export const notBackCounts = deskCustomerQuery({
+	capability: 'customers',
+	permission: 'openAll',
+	args: { today: dateArg },
+	handler: async (ctx, { today }) => {
+		openCustomerSection(ctx.staff, 'directory');
+		checkDate(today);
+		const found: Id<'customers'>[] = [];
+		let after = '';
+		const totals: number[] = [];
+		for (const months of [12, 6, 3] as const) {
+			const before = quietBeforeDay(today, months), room = QUIET_COUNTED + 1 - found.length;
+			if (room > 0) {
+				const rows = await ctx.db.query('customerMetrics').withIndex('by_active_and_quietFrom', q => {
+					const active = q.eq('active', true);
+					return (after ? active.gte('quietFrom', after) : active.gt('quietFrom', '')).lt('quietFrom', before);
+				}).take(room);
+				found.push(...rows.map(row => row.customerId));
+			}
+			after = before;
+			totals.push(found.length);
+		}
+		const erasing = await erasingProfiles(ctx, found);
+		const [twelve, six, three] = totals.map(total => ({
+			count: Math.min(QUIET_COUNTED, found.slice(0, total).filter(id => !erasing.has(id)).length), more: total > QUIET_COUNTED,
+		}));
+		return { 3: three, 6: six, 12: twelve };
 	}
 });
 

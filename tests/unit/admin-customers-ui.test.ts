@@ -52,6 +52,7 @@ vi.mock("convex/react", () => ({
   // The directory's review count reads through useQueries, which reports a failure as an Error.
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
+    if (name === "pos/customerValue:notBackCounts") return [key, { 3: { count: 500, more: true }, 6: { count: 42, more: false }, 12: { count: 7, more: false } }];
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
     if (name === "pos/customers:customerLens") return [key, state.lens];
     if (name === "pos/customerSearch:customerSuggest") return [key, state.suggest];
@@ -249,9 +250,21 @@ describe("Customers directory", () => {
     expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
     await openFilters();
-    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Not back in", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
     await act(async () => button("Done")!.click());
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
+  });
+
+  it("offers who is not back in 3, 6 or 12 months, each in the address with its count", async () => {
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "lapsed", months: 6 })));
+    const chips = [...document.querySelectorAll('nav[aria-label="Not back in"] a')];
+    expect(chips.map((chip) => [chip.textContent, chip.getAttribute("href"), chip.getAttribute("aria-current")])).toEqual([
+      ["3 months(500+)", "/admin/customers?view=lapsed&months=3", null],
+      ["6 months(42)", "/admin/customers?view=lapsed&months=6", "page"],
+      ["12 months(7)", "/admin/customers?view=lapsed", null],
+    ]);
+    expect(state.valueArgs.at(-1)).toMatchObject({ view: "lapsed", quietMonths: 6 });
+    expect(text()).toContain("Not back in 6 months");
   });
 
   it("switches views in the URL and marks merged rows with a link to the kept customer", async () => {
@@ -333,7 +346,7 @@ describe("Customers directory", () => {
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
     expect(text()).toContain("All customers · Sorted by lifetime spend in THB. Amounts marked Incomplete or THB only may be higher.");
     const views = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Customer views"] a')];
-    expect(views.map((a) => a.textContent)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    expect(views.map((a) => a.textContent)).toEqual(["All customers", "In house", "Arriving", "Not back in", "To chase", "Archived", "Needs review"]);
     expect(views.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["All customers"]);
   });
 
@@ -979,7 +992,7 @@ describe("Needs review", () => {
     state.reviewCount = { count: 100, more: true };
     await render();
     await openFilters();
-    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Not back in", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
     await act(async () => button("Done")!.click());
     expect(searchInput()).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
@@ -1101,7 +1114,7 @@ describe("Needs review", () => {
     sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
     await openFilters();
-    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Not back in", "To chase", "Archived", "Needs review"]);
     await act(async () => button("Done")!.click());
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());

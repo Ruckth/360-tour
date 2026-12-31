@@ -11,9 +11,16 @@ export const chatPath = (conversationId: string): AppHref => `/admin/chats?sessi
 
 export const directoryPath = (archived: boolean): AppHref => (archived ? "/admin/customers?view=archived" : "/admin/customers");
 
-/** Directory views read from each customer's value: who is in house or arriving today, lapsed guests, and VIP (finance only). */
+/**
+ * Directory views read from each customer's value: who is in house or arriving today, who has not been back
+ * (`lapsed` in the address, as before, with `&months=3|6` for less than the 12 it meant), and VIP (finance only).
+ */
 export const VALUE_VIEWS = ["inHouse", "arriving", "lapsed", "vip"] as const;
 export type ValueView = (typeof VALUE_VIEWS)[number];
+export const NOT_BACK = [3, 6, 12] as const;
+/** `?months=` of the Not back in view; 12 is what a link without it means. */
+export const parseMonths = (value: unknown): 3 | 6 | undefined => String(value) === "3" ? 3 : String(value) === "6" ? 6 : undefined;
+export const notBackPath = (months: (typeof NOT_BACK)[number]): AppHref => months === 12 ? "/admin/customers?view=lapsed" : `/admin/customers?view=lapsed&months=${months}`;
 /** All customers newest first (no sort), or by last stay or lifetime spend. */
 export const DIRECTORY_SORTS = ["lastStay", "spend"] as const;
 export type DirectorySort = (typeof DIRECTORY_SORTS)[number];
@@ -60,7 +67,7 @@ export function initials(name: string) {
  * saved together. Keep searches and their cursors in tab memory because either can contain private
  * contact information. Unsearched cursors can survive a reload in session storage.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string; filters?: string };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; months?: 3 | 6; sort?: DirectorySort; today?: string; filters?: string };
 
 const KEY = "admin:customers:directory";
 let searchState: DirectoryState | null = null;

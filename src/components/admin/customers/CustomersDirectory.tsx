@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phoneText";
 import { Failure } from "./customer-parts";
 import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
-import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
+import { contactLabel, customerPath, directoryPath, DIRECTORY_SORTS, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, saveOrigin, TOUCH, viewPath, NOT_BACK, notBackPath, type ChaseFilter, type DirectorySort, type ValueView } from "./customer-ui";
 import { CUSTOMERS_PAGE, allowedFilters, filtersKey, hasUrlFilters, serverFilters, withFilters, type UrlFilters } from "./customer-filters";
 import { CustomerSearch } from "./CustomerSearch";
 import { DirectoryFilterBar, SortMenu } from "./DirectoryFilterBar";
@@ -50,7 +50,7 @@ type ValueResult = FunctionReturnType<typeof api.pos.customerValue.listCustomerV
 type Result = SearchResult | ValueResult;
 type Row = Result["page"][number];
 /** Search (or newest first) over all or archived customers, or one value view or sort. */
-type Source = { kind: "search"; query: string; archived: boolean } | { kind: "value"; view: ValueResultView };
+type Source = { kind: "search"; query: string; archived: boolean } | { kind: "value"; view: ValueResultView; quietMonths?: 3 | 6 };
 type ValueResultView = ValueView | "byLastStay" | "bySpend";
 
 /**
@@ -62,11 +62,11 @@ const SORT_TEXT: Record<DirectorySort | "newest", string> = {
   lastStay: "Sorted by last stay",
   spend: "Sorted by lifetime spend in THB. Amounts marked Incomplete or THB only may be higher.",
 };
-const VALUE_OPTIONS: { value: ValueView; label: string }[] = [{ value: "inHouse", label: "In house" }, { value: "arriving", label: "Arriving" }, { value: "lapsed", label: "Lapsed" }];
+const VALUE_OPTIONS: { value: ValueView; label: string }[] = [{ value: "inHouse", label: "In house" }, { value: "arriving", label: "Arriving" }, { value: "lapsed", label: "Not back in" }];
 const EMPTY_VIEW: Record<ValueView, string> = {
   inHouse: "No customers are in house.",
   arriving: "No customers arrive today.",
-  lapsed: "No lapsed customers: everyone with a stay has visited in the last year or has one booked.",
+  lapsed: "Nobody has been away that long with nothing booked.",
   vip: "No VIP customers yet. VIP starts at Gold, ฿75,000 lifetime spend.",
 };
 
@@ -79,7 +79,7 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  * The Customers directory: saved views, search, sorts, and one page of customers at a time.
  * In house, Arriving, Lapsed and VIP list customers by their value row; Needs review lists stays to link.
  */
-type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort; filters?: UrlFilters; qv?: string };
+type DirectoryProps = { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; months?: 3 | 6; sort?: DirectorySort; filters?: UrlFilters; qv?: string };
 
 const sameFilters = (a: UrlFilters | undefined, b: UrlFilters | undefined) => filtersKey(a) === filtersKey(b);
 
@@ -109,7 +109,7 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   const checkingTags = tagsView && Boolean(requestedFilters?.tags?.length) && tagList.status === "pending";
   const checkingFilters = hasUrlFilters(requestedFilters) && (access.status === "pending" || checkingTags);
   const cleanHref = !checkingFilters && requestedFilters && !sameFilters(filters, requestedFilters)
-    ? withFilters(props.archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : props.sort), filters) : null;
+    ? withFilters(props.archived ? directoryPath(true) : view === "lapsed" ? notBackPath(props.months ?? 12) : viewPath(view ?? "all", view ? undefined : props.sort), filters) : null;
   useEffect(() => { if (cleanHref) router.replace(cleanHref, { onlyWhileOn: "/admin/customers" }); }, [cleanHref, router]);
   const owner = staff.email ?? "";
   const checkingVip = requested === "vip" && access.status === "pending";
@@ -118,6 +118,24 @@ export function CustomersDirectory({ view: requested, filters: requestedFilters,
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} filters={hasUrlFilters(filters) ? filters : undefined} owner={owner} reviewCount={reviewCount} finance={finance} tagsView={tagsView}
     money={Boolean(access.lens?.money)} consent={Boolean(access.lens?.consent)} quickView={Boolean(access.lens?.quickView)} checkingVip={checkingVip} paused={checkingFilters}
     reach={reach} manageTags={Boolean(access.lens?.tagsManage)} addCustomer={companyWide || Boolean(access.lens?.edit || access.lens?.money)} />;
+}
+
+/**
+ * How long without a visit, kept in the address, each with how many that is. With filters on, the counts are left
+ * out: they are of everyone. A failed count only drops the numbers.
+ */
+function NotBack({ months, today, filters }: { months: number; today: string; filters: UrlFilters | undefined }) {
+  const { data } = useKeptQueryStatus(api.pos.customerValue.notBackCounts, hasUrlFilters(filters) ? "skip" : { today });
+  return (
+    <nav aria-label="Not back in" className="-mt-2 flex flex-wrap gap-x-4">
+      {NOT_BACK.map((choice) => (
+        <Link key={choice} href={withFilters(notBackPath(choice), filters)} aria-current={choice === months ? "page" : undefined}
+          className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:underline aria-[current=page]:underline-offset-4">
+          {choice} months{data ? <span>({data[choice].count}{data[choice].more ? "+" : ""})</span> : null}
+        </Link>
+      ))}
+    </nav>
+  );
 }
 
 /** Company-wide staff, or how far someone's own list lets them look: everyone, or today's customers. */
@@ -129,7 +147,7 @@ function LeaveList() {
   return <SkeletonRows label="Loading customers" rows={6} />;
 }
 
-function Directory({ archived, review = false, chase, view, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused, reach, manageTags, addCustomer }: DirectoryProps & {
+function Directory({ archived, review = false, chase, view, months, sort, filters, qv, owner, reviewCount, finance, tagsView, money, consent, quickView, checkingVip, paused, reach, manageTags, addCustomer }: DirectoryProps & {
   owner: string;
   reviewCount: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined;
   finance: boolean;
@@ -153,7 +171,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const today = useResortBusinessDate();
   const [restored] = useState(() => {
     const state = readDirectoryState(owner, today);
-    return state?.archived === archived && state.view === view && state.sort === sort && (state.filters ?? "") === filtersKey(filters) ? state : null;
+    return state?.archived === archived && state.view === view && state.months === months && state.sort === sort && (state.filters ?? "") === filtersKey(filters) ? state : null;
   });
   const canSearch = !chase && !review && (!view || archived);
   const [query, setQuery] = useState(restored?.search ?? "");
@@ -163,7 +181,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const typed = canSearch && query.trim().length >= 2 ? query.trim() : "";
   const debouncedSearch = useDebounced(typed);
   const search = canSearch ? debouncedSearch : "";
-  const scope = `${archived}:${view ?? ""}:${sort ?? ""}:${today}:${filtersKey(filters)}`;
+  const scope = `${archived}:${view ?? ""}:${months ?? ""}:${sort ?? ""}:${today}:${filtersKey(filters)}`;
   const key = `${scope}:${search}`;
   const [paging, setPaging] = useState(() => ({ key: `${scope}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
   // A new search or view starts at page one, so clearing a search never lands back on an old page.
@@ -171,8 +189,8 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const cursors = paging.cursors;
   const savedFilters = filtersKey(filters);
   useEffect(() => {
-    if (!chase && !review && !checkingVip && !paused) saveDirectoryState({ owner, archived, search, cursors, view, sort, today, ...(savedFilters ? { filters: savedFilters } : {}) });
-  }, [owner, archived, search, cursors, view, sort, today, chase, review, checkingVip, paused, savedFilters]);
+    if (!chase && !review && !checkingVip && !paused) saveDirectoryState({ owner, archived, search, cursors, view, months, sort, today, ...(savedFilters ? { filters: savedFilters } : {}) });
+  }, [owner, archived, search, cursors, view, months, sort, today, chase, review, checkingVip, paused, savedFilters]);
   // Grouped suggestions for what is typed (they wait for the same pause as the list).
   const [suggesting, setSuggesting] = useState(false);
   const suggestions = useQueryStatus(api.pos.customerSearch.customerSuggest, useForToday(suggesting && search ? { query: search } : "skip"));
@@ -182,7 +200,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
   const tagList = useKeptQueryStatus(api.pos.customerTags.listTags, tagsView && filterable ? {} : "skip");
   const serverFilter = serverFilters(filters, today);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
-  const source: Source = view ? { kind: "value", view }
+  const source: Source = view ? { kind: "value", view, ...(months ? { quietMonths: months } : {}) }
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
     : { kind: "search", query: search, archived };
   // Switching between the customer lists keeps the filters; To chase and Needs review are their own queues.
@@ -197,9 +215,9 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
     ] : []),
   ];
   const currentView = review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all";
-  const viewLabel = views.find((item) => item.value === currentView)?.label;
+  const viewLabel = currentView === "lapsed" ? `Not back in ${months ?? 12} months` : views.find((item) => item.value === currentView)?.label;
   // Where staff are, in words, for the context line and the profile's way back.
-  const baseHref = archived ? directoryPath(true) : viewPath(view ?? "all", view ? undefined : sort);
+  const baseHref = archived ? directoryPath(true) : view === "lapsed" ? notBackPath(months ?? 12) : viewPath(view ?? "all", view ? undefined : sort);
   const listHref = chase ? chasePath(chase) : review ? REVIEW_PATH : withFilters(baseHref, filters);
   // A tag filter on a newest-first list reads the tags' links, so it lists the most recently tagged first.
   const listScope = archived ? "archived" : view ?? (sort === "spend" ? "bySpend" : sort === "lastStay" ? "byLastStay" : "all");
@@ -270,6 +288,7 @@ function Directory({ archived, review = false, chase, view, sort, filters, qv, o
           </Link>
         ))}
       </nav> : null}
+      {view === "lapsed" && !archived ? <NotBack months={months ?? 12} today={today} filters={filters} /> : null}
       {filterable ? <DirectoryFilterBar filters={filters ?? {}} onChange={setFilters} today={today} tags={tagList.data} tagsView={tagsView} money={money} consent={consent} /> : null}
       {/* The list's scope in words: the view's own heading already names the other views. */}
       {canSearch || chase || (filters && filterable) ? (
@@ -370,7 +389,7 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   // Filters only when set, so an unfiltered list asks exactly what it always did.
   const filterArgs = filters ? { filters } : {};
   const searched = useKeptQuery(api.pos.customers.listCustomers, !paused && source.kind === "search" ? { query: source.query, archived: source.archived, today, ...filterArgs, paginationOpts } : "skip");
-  const valued = useKeptQuery(api.pos.customerValue.listCustomerValues, !paused && source.kind === "value" ? { view: source.view, today, ...filterArgs, paginationOpts } : "skip");
+  const valued = useKeptQuery(api.pos.customerValue.listCustomerValues, !paused && source.kind === "value" ? { view: source.view, today, ...(source.quietMonths ? { quietMonths: source.quietMonths } : {}), ...filterArgs, paginationOpts } : "skip");
   const result: Result | undefined = source.kind === "search" ? searched : valued;
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
