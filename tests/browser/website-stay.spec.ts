@@ -37,7 +37,10 @@ test("what the guest chooses goes into the address, and nothing about them does"
 test("Share copies a link with the villa, dates and guests only", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: undefined }));
-  await booking(page, "?coupon=SPRING");
+  await booking(page, "?noDates&coupon=SPRING");
+  // Nothing to share before both dates are chosen.
+  await expect(page.getByRole("button", { name: en.Booking.share })).toHaveCount(0);
+  await pick(page, day(20), day(22));
   await page.getByRole("button", { name: en.Booking.share }).click();
   await expect(page.getByText(en.Booking.linkCopied)).toBeVisible();
   const url = new URL(await page.evaluate(() => navigator.clipboard.readText()));

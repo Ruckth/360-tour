@@ -26,21 +26,21 @@ export function TripHelp({ terms, reference, stage }: { terms?: TripStay["terms"
     <section aria-labelledby="trip-help" data-testid="trip-help" className="mt-6 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 id="trip-help" className="text-lg font-semibold text-foreground">{t("helpTitle")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t("helpCopy")}</p>
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Button asChild variant="ghost" className="min-h-11">
+      <div className="-mx-3 mt-2 grid grid-cols-2 sm:grid-cols-4">
+        <Button asChild variant="ghost" className="min-h-11 justify-start px-3">
           <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
         </Button>
-        <Button asChild variant="ghost" className="min-h-11">
+        <Button asChild variant="ghost" className="min-h-11 justify-start px-3">
           <a href={whatsApp()} {...external}>{t("whatsapp")}</a>
         </Button>
-        <Button asChild variant="ghost" className="min-h-11">
+        <Button asChild variant="ghost" className="min-h-11 justify-start px-3">
           <a href={contact.lineUrl} {...external}>{t("line")}</a>
         </Button>
-        <Button asChild variant="ghost" className="min-h-11">
+        <Button asChild variant="ghost" className="min-h-11 justify-start px-3">
           <a href={about ? buildEmailHref(contact.email, about, about.trim()) : `mailto:${contact.email}`}><Mail aria-hidden className="size-4" />{t("email")}</a>
         </Button>
       </div>
-      <a href={`tel:${phone}`} className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
+      <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
         <Phone aria-hidden className="size-4" />{t("call", { phone: contact.phone })}
       </a>
       {about && asks.length ? (

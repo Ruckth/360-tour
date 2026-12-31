@@ -3,6 +3,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { accountTag, type DraftContact } from "@/lib/booking/booking-draft";
 import { dropDraft } from "@/lib/booking/drop-draft";
+import { dropNextVilla } from "@/lib/booking/next-villa";
 import { emptyGuestPhone, formatGuestPhone } from "@/lib/booking/guest-phone";
 import type { ContactFields } from "@/components/booking/RememberMeChoice";
 
@@ -30,7 +31,10 @@ export function useAccountDetails({ name, email, phone, setName, setEmail, setPh
     let now = { name, email, phone };
     const back = settled === undefined && kept?.account ? kept : undefined;
     const same = back?.account === account;
-    if (settled || (back && !same)) dropDraft();
+    if (settled || (back && !same)) {
+      dropDraft();
+      dropNextVilla();
+    }
     if (settled) now = { name: "", email: "", phone: emptyGuestPhone };
     if (back && same) now = { name: name || back.guest.name, email: email || back.guest.email, phone: phone.text ? phone : back.guest.phone };
     if (own && (same || !(now.name || now.email || now.phone.text))) {

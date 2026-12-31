@@ -5,7 +5,6 @@ import {
   Mail,
   Pencil,
   Phone,
-  
   User,
   Users,
 } from "lucide-react";

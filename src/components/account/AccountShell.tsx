@@ -6,6 +6,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { localizeHref } from "@/i18n/routing";
 import { ACCOUNT_SECTIONS, accountHref, sectionForPath, shopReturnHref, safeReturnPath, type AccountSection } from "@/lib/account/account-links";
 import { dropDraft } from "@/lib/booking/drop-draft";
+import { dropNextVilla } from "@/lib/booking/next-villa";
 import { cn } from "@/lib/utils";
 import { SignIn, useAuth } from "@clerk/tanstack-react-start";
 import { useLocale, useTranslations } from "use-intl";
@@ -142,6 +143,7 @@ export function SignOutButton({ className }: { className?: string }) {
     try {
       // A shared browser: the next guest finds no booking form filled in.
       dropDraft();
+      dropNextVilla();
       await signOut();
       router.replace(shopReturnHref(from, locale));
     } catch {

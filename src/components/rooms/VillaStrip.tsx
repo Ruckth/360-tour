@@ -24,13 +24,17 @@ export type StripVilla = {
   rangedPrice?: RangedPrice;
 };
 
-/** The saved amenity that names a pool, in any guest language. */
-const POOL = /pool|สระว่ายน้ำ|สระส่วนตัว|泳池|游泳池|プール|수영장|piscin|бассейн|पूल/i;
+/** The saved amenity that names a pool to swim in, in any guest language: not a pool table or a whirlpool. */
+const POOL = /\b(?:swimming)?pools?\b(?!\s*table)|สระว่ายน้ำ|สระส่วนตัว|泳池|游泳池|プール|수영장|piscin|бассейн|पूल/i;
+
+/** A box that lays what is in it on the list's seven rows. */
+const ROWS = "row-span-7 grid grid-cols-[minmax(0,1fr)] grid-rows-subgrid content-start";
 
 /**
  * Villas side by side, compared row for row: photo, name, guests, beds, size drawn as a bar, pool and price.
  * Two or three share the width; more run sideways with the next one showing. With `href` the photo and name
- * link to the villa; with `onSelect` each column is a choice.
+ * link to the villa; with `onSelect` each column is a choice. The rows are the list's own (`ROWS`), so a name on
+ * two lines or a fact one villa lacks leaves the others in line; a browser without subgrid shows each by itself.
  */
 export function VillaStrip<T extends StripVilla & { key: string }>({ villas, nights, label, href, selected, onSelect, taken, takenLabel, overlay }: {
   villas: T[];
@@ -45,21 +49,20 @@ export function VillaStrip<T extends StripVilla & { key: string }>({ villas, nig
   /** A control laid over a photo, outside its link. */
   overlay?: (villa: T) => ReactNode;
 }) {
-  const largest = Math.max(1, ...villas.map((villa) => villa.area ?? 0));
-  const width = villas.length === 1
-    ? "w-full max-w-md"
-    : villas.length === 2
-      ? "min-w-[5.75rem] basis-0 grow"
-      : villas.length === 3
-        ? "min-w-[5.75rem] basis-0 grow"
-        : cn("min-w-[5.75rem] shrink-0 basis-[30%]", villas.length === 4 ? "md:shrink md:grow md:basis-0" : "md:basis-[23%]");
+  // The bar compares: with one size there is nothing to compare it to.
+  const areas = villas.flatMap((villa) => villa.area ? [villa.area] : []);
+  const largest = areas.length > 1 ? Math.max(...areas) : 0;
+  const columns = villas.length === 1
+    ? "auto-cols-[minmax(0,28rem)] justify-center"
+    : villas.length <= 3
+      ? "auto-cols-[minmax(5.75rem,1fr)]"
+      : cn("auto-cols-[max(5.75rem,27%)]", villas.length === 4 ? "md:auto-cols-[minmax(5.75rem,1fr)]" : "md:auto-cols-[23%]");
   return (
     <ul
       data-villa-strip
       aria-label={label}
       className={cn(
-        "flex items-stretch gap-3 md:gap-6",
-        villas.length === 1 && "justify-center",
+        "grid grid-flow-col grid-rows-[repeat(7,auto)] gap-x-3 md:gap-x-6", columns,
         // Padding keeps the focus ring and the chosen villa's ring inside the scroller. A column is never
         // narrower than a price needs: with very large text the strip scrolls in itself, not the page.
         villas.length > 1 && "-mx-1 snap-x overflow-x-auto p-1 [scrollbar-width:thin]",
@@ -69,10 +72,10 @@ export function VillaStrip<T extends StripVilla & { key: string }>({ villas, nig
         // A villa that is a link is its own article, with whatever lies over its photo inside it.
         const Item = onSelect ? "div" : "article";
         return (
-          <li key={villa.key} className={cn("snap-start", width)}>
-            <Item className="relative block h-full">
+          <li key={villa.key} className={cn("min-w-0 snap-start", ROWS)}>
+            <Item className={cn("relative", ROWS)}>
               <Column villa={villa} nights={nights} largest={largest} href={href?.(villa)} selected={selected === villa.key} onSelect={onSelect} taken={taken?.(villa) ?? false} takenLabel={takenLabel} />
-              {overlay ? <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/3] items-end justify-end p-1 [&>*]:pointer-events-auto">{overlay(villa)}</div> : null}
+              {overlay ? <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[3/4] items-end justify-end p-1 md:aspect-[4/3] [&>*]:pointer-events-auto">{overlay(villa)}</div> : null}
             </Item>
           </li>
         );
@@ -102,29 +105,28 @@ function Column<T extends StripVilla & { key: string }>({ villa, nights, largest
   const pool = villa.amenities?.find((amenity) => POOL.test(amenity));
 
   const photo = (
-    <span className={cn("relative block aspect-[4/3] overflow-hidden rounded-lg", onSelect && "md:aspect-[16/9]", selected && "ring-2 ring-gold ring-offset-2 ring-offset-background")}>
+    <span className={cn("relative row-start-1 block overflow-hidden rounded-lg", onSelect ? "aspect-[4/3] md:aspect-[16/9]" : "aspect-[3/4] md:aspect-[4/3]", selected && "ring-2 ring-gold ring-offset-2 ring-offset-background")}>
       <PropertyImage images={villa.images} alt="" name="" sizes="(min-width: 768px) 33vw, 34vw" />
       {selected ? <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-gold text-navy"><Check className="size-3.5" aria-hidden="true" /></span> : null}
     </span>
   );
-  const name = <span className={cn("mt-2 block break-words font-serif text-sm font-semibold leading-snug text-foreground md:text-lg", selected && "underline decoration-gold decoration-2 underline-offset-4")}>{villa.name}</span>;
-  const facts = (
-    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground md:text-sm">
-      <span className="block">{villaT("guests", { count: villa.maxGuests })}</span>
-      {villa.bedrooms ? <span className="block">{villaT("bedroomsShort", { count: villa.bedrooms })}</span> : null}
-      {villa.area ? (
-        <span className="block">
-          <span className="block tabular-nums">{villa.area} m²</span>
-          <span className="block h-1 rounded-full bg-muted-foreground/20" aria-hidden="true"><span className="block h-full rounded-full bg-gold" style={{ width: `${Math.round((villa.area / largest) * 100)}%` }} /></span>
-        </span>
-      ) : null}
-      {pool ? <span className="mt-1 flex items-start gap-1"><Waves className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span className="min-w-0">{pool}</span></span> : null}
-    </span>
-  );
+  const name = <span className={cn("row-start-2 mb-1 mt-2 block break-words font-serif text-sm font-semibold leading-snug text-foreground md:text-lg", selected && "underline decoration-gold decoration-2 underline-offset-4")}>{villa.name}</span>;
+  const fact = "text-xs leading-relaxed text-muted-foreground md:text-sm";
+  const facts = <>
+    <span className={cn("row-start-3 block", fact)}>{villaT("guests", { count: villa.maxGuests })}</span>
+    {villa.bedrooms ? <span className={cn("row-start-4 block", fact)}>{villaT("bedroomsShort", { count: villa.bedrooms })}</span> : null}
+    {villa.area ? (
+      <span className={cn("row-start-5 block", fact)}>
+        <span className="block tabular-nums">{villa.area} m²</span>
+        {largest ? <span className="block h-1 rounded-full bg-muted-foreground/20" aria-hidden="true"><span className="block h-full rounded-full bg-gold" style={{ width: `${Math.round((villa.area / largest) * 100)}%` }} /></span> : null}
+      </span>
+    ) : null}
+    {pool ? <span className={cn("row-start-6 mt-1 flex items-start gap-1", fact)}><Waves className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span className="min-w-0">{pool}</span></span> : null}
+  </>;
   const rate = (
-    <span data-testid="villa-card-rate" className="mt-2 block text-xs leading-snug text-muted-foreground tabular-nums md:text-sm">
+    <span data-testid="villa-card-rate" className="row-start-7 mt-2 block self-end text-xs leading-snug text-muted-foreground tabular-nums md:text-sm">
       {taken ? <span className="block font-semibold text-foreground">{takenLabel}</span> : <>
-        {discounted ? <span className="block"><span className="sr-only">{pricingT("standardRate")} </span><s>{formatMoney(fullPrice, villa.currency, { locale })}</s> <span className="text-[10px] font-medium text-gold-text md:text-xs">{villaT("directRate")}</span></span> : null}
+        {discounted ? <span className="block"><span className="sr-only">{pricingT("standardRate")} </span><s>{formatMoney(fullPrice, villa.currency, { locale })}</s>{onSelect ? null : <> <span className="text-xs font-medium text-gold-text max-md:sr-only">{villaT("directRate")}</span></>}</span> : null}
         <span className="block">
           <span className="font-semibold text-foreground">{night ? formatMoneyRange(night.minimumTotal, night.maximumTotal, villa.currency, { locale }) : formatMoney(price, villa.currency, { locale })}</span>
           <span>{villaT("perNight")}</span>
@@ -142,21 +144,21 @@ function Column<T extends StripVilla & { key: string }>({ villa, nights, largest
   if (onSelect) {
     return (
       <button type="button" aria-pressed={selected} disabled={taken} onClick={() => onSelect(villa)}
-        className="flex h-full w-full flex-col rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55">
-        {photo}{name}{facts}<span className="mt-auto block">{rate}</span>
+        className={cn(ROWS, "w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55")}>
+        {photo}{name}{facts}{rate}
       </button>
     );
   }
   return (
-    <div className="flex h-full flex-col">
-      <h3>
+    <div className={ROWS}>
+      <h3 className="row-span-2 grid grid-rows-subgrid">
         {/* No preload: the room page loads from the server per villa, and a pointer crossing the list would load each. */}
-        <Link href={href ?? "/"} preload={false} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <Link href={href ?? "/"} preload={false} className="row-span-2 grid grid-rows-subgrid rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           {photo}{name}
         </Link>
       </h3>
       {facts}
-      <div className="mt-auto">{rate}</div>
+      {rate}
     </div>
   );
 }

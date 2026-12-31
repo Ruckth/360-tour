@@ -13,6 +13,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dropDraft } from "@/lib/booking/drop-draft";
+import { dropNextVilla } from "@/lib/booking/next-villa";
 import { cn } from "@/lib/utils";
 import Image from "@/platform/image";
 import Link from "@/platform/link";
@@ -138,6 +139,7 @@ function useSignOut() {
     setFailed(false);
     try {
       dropDraft();
+      dropNextVilla();
       await signOut();
     } catch {
       setFailed(true);

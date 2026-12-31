@@ -57,14 +57,16 @@ export const publicProfile = publicQuery({
 	args: {},
 	handler: async (ctx) => {
 		const s = await getEffectiveSettings(ctx);
+		// A number or LINE nobody saved is blank here, not the stand-in: a guest would write to a stranger.
+		const saved = (field: 'contactPhone' | 'whatsapp' | 'lineId' | 'lineUrl') => s.demoDefaultFields?.includes(field) ? '' : s[field];
 		return {
 			businessName: s.businessName,
 			tagline: s.tagline,
 			contactEmail: s.contactEmail,
-			contactPhone: s.contactPhone,
-			whatsapp: s.whatsapp,
-			lineId: s.lineId,
-			lineUrl: s.lineUrl,
+			contactPhone: saved('contactPhone'),
+			whatsapp: saved('whatsapp'),
+			lineId: saved('lineId'),
+			lineUrl: saved('lineUrl'),
 			address: s.address,
 			mapsUrl: s.mapsUrl,
 			currency: s.currency,

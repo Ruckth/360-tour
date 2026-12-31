@@ -56,6 +56,8 @@ describe("dates picked on the home page (309)", () => {
     await act(async () => saveStayDates({ checkIn: from, checkOut: to }));
     expect(rate()).toContain("฿18,000");
     expect(rate()).toContain("2-night total");
+    // And the villa page's Book takes them to the booking page.
+    expect(villaBookingPath("sky-house", readStayDates())).toBe(`/booking?unit=sky-house&checkin=${from}&checkout=${to}`);
     // No photo: the calm card with the resort's mark, not a stock picture.
     expect([...host.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([expect.stringContaining("favicon.svg")]);
   });

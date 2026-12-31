@@ -8,6 +8,7 @@ import en from "../../messages/en.json";
 import { CONSENT_WORDING, WITHDRAWAL_WORDING } from "../../convex/shared/customerConsent";
 import type { Consent } from "@/components/account/account-types";
 import { resortTodayIso } from "convex/shared/time";
+import { keepNextVilla, readNextVilla } from "@/lib/booking/next-villa";
 import { askedAhead } from "../support/asked-ahead";
 import { chooseOption } from "../support/select-field";
 
@@ -120,10 +121,12 @@ describe("signed-out and sign-out", () => {
     backend.results.set("pos/guestAccount:overview", undefined);
     await show(createElement(AccountShell, null, createElement("p", null, "private")));
     sessionStorage.setItem("booking-draft:v1", "{}");
+    keepNextVilla({ bookingId: "b1", property: "pool", checkIn: "2030-01-10", checkOut: "2030-01-12", contact: { guest: { name: "Guest", email: "guest@example.com", phone: { country: "TH", text: "0812345678" } } } });
     await click(byText("button", A.signOut));
     expect(backend.signOut).toHaveBeenCalledTimes(1);
-    // The next guest at this browser finds no booking form filled in.
+    // The next guest at this browser finds no booking form filled in, nor the contact kept for a second villa.
     expect(sessionStorage.getItem("booking-draft:v1")).toBeNull();
+    expect(readNextVilla()).toBeNull();
     expect(backend.replace).toHaveBeenCalledWith("/services");
   });
 

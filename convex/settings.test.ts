@@ -75,6 +75,17 @@ describe('settings get/update', () => {
 		expect(profile).not.toHaveProperty('updatedByEmail');
 	});
 
+	it('publishes no phone, WhatsApp or LINE until one is saved, then exactly the saved one', async () => {
+		const { t, admin } = await setup();
+		const contacts = async () => {
+			const { contactPhone, whatsapp, lineId, lineUrl } = await t.query(api.settings.settings.publicProfile, {});
+			return { contactPhone, whatsapp, lineId, lineUrl };
+		};
+		expect(await contacts()).toEqual({ contactPhone: '', whatsapp: '', lineId: '', lineUrl: '' });
+		await admin.mutation(api.settings.settings.update, { business: { whatsapp: '+66 2 000 0000' } });
+		expect(await contacts()).toEqual({ contactPhone: '', whatsapp: '+66 2 000 0000', lineId: '', lineUrl: '' });
+	});
+
 	it('publishes the guest policy, and a Settings change reaches it at once', async () => {
 		const { t, admin } = await setup();
 		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy).toEqual({

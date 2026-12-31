@@ -2,6 +2,9 @@ import { useConvex } from "convex/react";
 import { shownPrice } from "convex/shared/pricing";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { formatMoney } from "@/shared/format";
+import { formatDateRange } from "@/shared/format/dates";
+import { useLastStay } from "@/lib/booking/last-stay";
+import { staySearch } from "@/lib/booking/stay-link";
 import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
 import { useStayDates } from "@/lib/booking/stay-dates";
 import { useTranslations } from "use-intl";
@@ -88,6 +91,7 @@ export function HomeView({
   services?: ExperienceServicesMap;
 }) {
   const t = useTranslations("Home");
+  const booking = useTranslations("Booking");
   const nav = useTranslations("Nav");
   const footer = useTranslations("Footer");
   const resort = getLocalizedResort(messages);
@@ -101,13 +105,18 @@ export function HomeView({
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
   const highlights = resortHighlights(villas, messages.Resort.highlights);
   const { checkIn, checkOut } = useStayDates();
+  const lastStay = useLastStay();
+  const lastVilla = lastStay && villas.find((villa) => villa.id === lastStay.unit);
   // One batched read, only once a guest has picked both dates.
   const blocked = useStayBlockedDates(useConvex(), villas.flatMap((villa) => (villa._id ? [villa._id] : [])), checkIn, checkOut);
   const locationBullets = getLocationBullets(messages);
 
   return (
     <>
-      <HomeHero fromPrice={lowestNight(villas, locale)} />
+      <HomeHero fromPrice={lowestNight(villas, locale)} continueStay={lastVilla ? {
+        href: localizeHref(`/booking?${staySearch(lastStay)}`, locale),
+        words: booking("continueStay", { villa: lastVilla.name, dates: formatDateRange(lastStay.checkIn, lastStay.checkOut, { locale }) }),
+      } : undefined} />
       <HomeQuickBooking />
 
       <section id="about" className="pb-20 pt-8 md:pb-28 md:pt-12">

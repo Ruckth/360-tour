@@ -39,7 +39,8 @@ test("a home villa opens its page in the guest's language, and booking from ther
   const villaName = await card.getByRole("heading").innerText();
   await card.locator('a[href="/th/rooms/pool-villa"]').click();
   await expect(page).toHaveURL(/\/th\/rooms\/pool-villa$/);
-  await page.goto("/th/booking?unit=pool-villa");
+  await page.locator('aside a[href^="/th/booking?unit=pool-villa"]').click();
+  await expect(page).toHaveURL((url) => url.pathname === "/th/booking");
   await expect(page.getByTestId("booking-villa-row")).toContainText(villaName);
 });
 

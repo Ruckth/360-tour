@@ -1,3 +1,4 @@
+import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -19,6 +20,8 @@ type NetworkInformation = { saveData?: boolean; effectiveType?: string };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const NARROW_QUERY = "(max-width: 767px)";
+/** One short line on the picture. */
+const PILL = "mx-5 rounded-full bg-navy/80 px-3 py-1 text-center text-xs font-medium text-white tabular-nums";
 /** No video on a phone, also when it is held sideways. */
 const PHONE_QUERY = `${NARROW_QUERY}, (max-height: 500px) and (pointer: coarse)`;
 
@@ -57,9 +60,11 @@ function unloadVideo(video: HTMLVideoElement | null) {
   video.load();
 }
 
-export function HomeHero({ fromPrice }: {
+export function HomeHero({ fromPrice, continueStay }: {
   /** The lowest nightly price of the villas, written out; nothing when none is known. */
   fromPrice?: string;
+  /** A guest who is back: the villa and dates from last time, in the price's place so nothing moves. */
+  continueStay?: { href: Href; words: string };
 }) {
   const t = useTranslations("Home");
   const a11y = useTranslations("A11y");
@@ -224,7 +229,9 @@ export function HomeHero({ fromPrice }: {
             <ArrowRight className="h-3 w-3 text-white/50 transition-transform group-hover:translate-x-0.5 dark:text-navy/50" />
           </div>
         </Link>
-        {fromPrice ? <p data-testid="hero-from-price" className="rounded-full bg-navy/80 px-3 py-1 text-xs font-medium text-white tabular-nums">{t("fromPrice", { price: fromPrice })}</p> : null}
+        {continueStay ? (
+          <Link href={continueStay.href} data-testid="hero-continue-stay" className={cn(PILL, "pointer-events-auto relative underline decoration-white/50 underline-offset-4 after:absolute after:-inset-x-1 after:-inset-y-2.5 hover:decoration-white")}>{continueStay.words}</Link>
+        ) : fromPrice ? <p data-testid="hero-from-price" className={PILL}>{t("fromPrice", { price: fromPrice })}</p> : null}
       </div>
 
       {/* A friend's invite, over the photo. */}

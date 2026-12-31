@@ -286,7 +286,7 @@
     "needMoreRoomTaken": "Нужно больше места? Другие виллы на эти ночи заняты.",
     "bookAnotherVilla": "Забронировать ещё виллу на эти даты",
     "anotherVillaTaken": "Другие виллы на эти ночи заняты.",
-    "stepHeld": "Даты держим {duration}",
+    "stepHeld": "Даты удерживаются {duration}",
     "stepPay": "Оплатите {amount}",
     "stepConfirmed": "Подтверждаем после проверки оплаты",
     "nextSteps": "Что дальше"

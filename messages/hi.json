@@ -1392,8 +1392,8 @@
     "aboutBooking": "बुकिंग {reference} के बारे में: ",
     "changeDates": "तारीखें बदलें",
     "askCancel": "रद्द करने का अनुरोध",
-    "changeDatesMessage": "मैं तारीखें बदलना चाहता/चाहती हूँ।",
-    "askCancelMessage": "मैं रद्द करना चाहता/चाहती हूँ।",
+    "changeDatesMessage": "मुझे तारीखें बदलनी हैं।",
+    "askCancelMessage": "मुझे रद्द करना है।",
     "staffDecide": "इससे हमें संदेश जाता है। टीम के जवाब तक कुछ नहीं बदलता।"
   },
   "FindTrip": {

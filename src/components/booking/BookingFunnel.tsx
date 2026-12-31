@@ -732,7 +732,7 @@ function LiveBookingFunnel({
                 onChangeChildren={(count) => { setChose(true); setChildren(count); }}
                 otherVillas={propertyList.length < 2 ? undefined : propertyList.some((item) => item.slug !== property.slug && availablePropertyIds.has(item.slug)) ? "free" : "taken"}
               />
-              {villaMissing ? null : <ShareStayButton title={property.name} className="-mt-2" path={`/booking?${staySearch({ unit: property.slug, checkIn, checkOut, adults, children })}`} />}
+              {villaMissing || !checkIn || !checkOut ? null : <ShareStayButton title={property.name} className="-mt-2" path={`/booking?${staySearch({ unit: property.slug, checkIn, checkOut, adults, children })}`} />}
 
               {/* Select step only: the details step already shows the policy in BookingTermsAgreement. Flat inside the Card. */}
               <GoodToKnow className="rounded-xl bg-muted/40 shadow-none" />

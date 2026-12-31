@@ -287,7 +287,7 @@
     "bookAnotherVilla": "Reservar otra villa para estas fechas",
     "anotherVillaTaken": "Las otras villas están ocupadas esas noches.",
     "stepHeld": "Fechas guardadas {duration}",
-    "stepPay": "Paga {amount}",
+    "stepPay": "Pague {amount}",
     "stepConfirmed": "Confirmada al verificar el pago",
     "nextSteps": "Qué pasa después"
   },
