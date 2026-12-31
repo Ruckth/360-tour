@@ -12,7 +12,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 
 ## Checks and parallel agents
 
-- Tier 1, every edit: `bun run check:fast` and `bun run vitest run <files>`.
+- Tier 1, every edit: `bun run check:fast`. It checks what changed since your last green run: all three type checks, both linters on the changed files, the nearest related tests, and the guard that every Convex function has a caller. It prints what it left to pre-push and CI; run more tests with `bun run vitest run <files>`. `--full` checks the whole branch again. `--base <ref>` or file names check only those.
 - Run `bun run audit:deps` after any dependency change.
 - Tier 2, before handoff: push to a draft PR and read its `verify` check. CI runs every lane (static, lint, unit, booking UI, build and E2E) on each PR push, draft or ready, and a newer push cancels the older run. GitHub blocks merging into `main` until `verify` passes; `gh pr merge --auto --squash` merges once it does. This repository is public, so those runners are free; this Mac is shared and usually full.
 - Run `bun run verify`, `bun run test:e2e`, `bun run test:booking-ui` or `bun run test:e2e:smoke` locally only to reproduce a CI failure, narrowed to the failing test, or when the user asks. They queue for a machine-wide heavy slot.
