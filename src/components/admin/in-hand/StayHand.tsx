@@ -67,21 +67,19 @@ export function StayHand({ start, store, given: { villas, shown, standing }, hol
   useUnsavedGuard(typed || saving, { search: false });
 
   const save = useMutation(api.bookings.commands.createBooking.createBooking);
-  const attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  // One key for this bar, also when it is sent again after a lost answer: its own stay may stand there by then, and the
+  // place has moved on. The server knows the key, so it is never booked twice.
+  const [key] = useState(() => crypto.randomUUID()), busy = useRef(false);
   async function submit() {
     const villa = villas.find((one) => one._id === place?.villaId);
     if (!place || !villa || waiting || busy.current) return;
-    const args = stayArgs(stay, place, villa, extras), what = JSON.stringify(args);
-    // One key for one stay, also when it is sent again after a lost answer: it is never booked twice.
-    const key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
     busy.current = true;
     setSaving(true);
     setError("");
     try {
-      const id = await save({ ...args, idempotencyKey: key, undo: true });
+      const id = await save({ ...stayArgs(stay, place, villa, extras), idempotencyKey: key, undo: true });
       const where = `${nameOf(place.villaId)}, ${datesWords(place)}`;
-      onSaved({ key, id, from: place.from, message: stay.held ? `${where} is held for ${name}${holdMinutes ? ` until ${resortTime24(Date.now() + holdMinutes * 60_000)}` : ""}` : `${name} is booked in ${where}`, back: { stay, at: { from: place.from, villaId: place.villaId } } });
+      onSaved({ key, id, from: place.from, message: stay.held ? `${where} is held for ${name}${holdMinutes ? ` until ${resortTime24(Date.now() + holdMinutes * 60_000)}` : ""}` : `${name} is booked in ${where}`, back: { stay: { ...stay, search: "" }, at: { from: place.from, villaId: place.villaId } } });
     } catch (failure) {
       busy.current = false;
       setSaving(false);

@@ -185,7 +185,7 @@ async function answered<T>(result: T): Promise<T> {
   }
   return result;
 }
-const createdBy = new Map<string, Id<"bookings">>();
+const createdBy = new Map<string, { id: Id<"bookings">; what: string }>();
 /** Every different question the villa check was asked. */
 const villaQuestions: string[] = [];
 const forSale = params.has("extrasToSell") ? [
@@ -524,7 +524,8 @@ registerFixtureFunctions({
     "bookings/commands/createBooking:createBooking": async (args: { idempotencyKey?: string; propertySlug: string; guestName: string; guestPhone: string; guestEmail?: string; checkIn: string; checkOut: string; guests: number; confirmed?: boolean; holdUntilPaid?: boolean; undo?: boolean; priceOverride?: { total: number; reason: string }; bookedThrough?: BookedThrough; agentName?: string; heardFrom?: HeardFrom }) => {
       write("createBooking", args);
       const before = args.idempotencyKey && createdBy.get(args.idempotencyKey);
-      if (before) return await answered(before);
+      if (before && before.what !== JSON.stringify(args)) throw new Error("This booking was already created with different details. Open it from the calendar to edit it.");
+      if (before) return await answered(before.id);
       const property = properties.find((p) => p.slug === args.propertySlug)!;
       if (args.undo) nights.check(property._id, args.checkIn, args.checkOut);
       const made = stay(80 + desk.stays.length + createdBy.size, {
@@ -534,7 +535,7 @@ registerFixtureFunctions({
       });
       made.source = "admin";
       desk.stays.push(made);
-      if (args.idempotencyKey) createdBy.set(args.idempotencyKey, made._id);
+      if (args.idempotencyKey) createdBy.set(args.idempotencyKey, { id: made._id, what: JSON.stringify(args) });
       if (args.undo) nights.keep(args.idempotencyKey, made._id, null);
       return await answered(made._id);
     },

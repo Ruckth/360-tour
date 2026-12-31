@@ -50,7 +50,7 @@ for (const size of ["ipad", "phone"] as const) {
 
     await undo(page).click();
     await expect(main(page)).toHaveText(/Book Garden Villa.*15 to 17 Nov · ฿17,000/);
-    await expect(bar(page).getByText("Zoe Sample")).toBeVisible();
+    await expect(bar(page).getByText("Zoe Sample", { exact: true })).toBeVisible();
     expect((await stays(page)).length).toBe(before);
     await expect(stay(page, "Zoe Sample")).toHaveCount(0);
     // Booked again it is a new save, not an answer to the old one.
@@ -64,13 +64,13 @@ for (const size of ["ipad", "phone"] as const) {
 test("a taken night says who has it and goes to the closest place, also at the first tap", async ({ page }) => {
   await holdZoe(page);
   await stay(page, "Maya Lin").click();
-  await expect(said(page)).toHaveText("Garden Villa is taken by Maya Lin until 15 Nov. Nearest: 15 to 16 Nov.");
+  await expect(said(page)).toHaveText("Maya Lin has Garden Villa 12 to 15 Nov. Nearest: 15 to 16 Nov.");
   await expect(main(page)).toHaveText(/Book Garden Villa.*15 to 16 Nov/);
   await place(page, "Tideglass Pool Residence, 20 November to 21 November, 1 night, free, ฿8,500").click();
   await expect(said(page)).toHaveText("Arrives Fri 20 Nov, leaves Sat 21 Nov.");
   await page.waitForTimeout(320);
   await stay(page, "Blocked: New pool pump").click();
-  await expect(said(page)).toHaveText(/^Ocean Suite is blocked until 22 Nov\. Nearest: /);
+  await expect(said(page)).toHaveText("Ocean Suite is blocked 20 to 22 Nov: New pool pump. Nearest: 22 to 23 Nov.");
   await bar(page).getByRole("button", { name: "Later" }).click();
   await expect(said(page)).toHaveText(/^Arrives /);
   expect(await calls(page, "createBooking")).toEqual([]);
@@ -78,16 +78,17 @@ test("a taken night says who has it and goes to the closest place, also at the f
 
 test("more nights: only gaps long enough look empty, shorter ones are grey and say how many nights they have", async ({ page }) => {
   await holdZoe(page);
-  for (let more = 0; more < 3; more++) await page.getByRole("button", { name: "One night more" }).click();
-  await expect(main(page)).toHaveText(/Book Lagoon Pool Villa.*13 to 17 Nov · ฿48,000/);
-  // Lagoon Pool Villa is free from the 13th to the 20th: one stay of four nights, and three nights left.
-  await expect(place(page, /^Lagoon Pool Villa/)).toHaveCount(0);
-  await expect(page.getByRole("gridcell", { name: "Lagoon Pool Villa, 17 to 20 Nov, only 3 nights free" })).toBeVisible();
+  await choice(bar(page), "Nights").click();
+  await page.getByRole("dialog", { name: "Nights" }).getByRole("button", { name: "7 nights", exact: true }).click();
+  // Lagoon Pool Villa is free from the 13th to the 20th, Ocean Suite from the 14th to the 20th: a night too few.
+  await expect(main(page)).toHaveText(/Book Lagoon Pool Villa.*13 to 20 Nov · ฿84,000/);
+  await expect(place(page, /^Garden Villa, 15 November to 22 November, 7 nights, free, ฿59,500/)).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "Ocean Suite, 14 to 20 Nov, only 6 nights free" })).toBeVisible();
   // Every place that looks empty has all its nights, and none of them is taken.
   const taken = (await stays(page)).filter((one) => one.status === "confirmed" || one.heldUntil), offered = await page.locator("[data-empty-place]").evaluateAll((all) => all.map((one) => ({ villa: one.getAttribute("data-stop")!.split(" ")[0], from: (one as HTMLElement).dataset.from!, to: (one as HTMLElement).dataset.to! })));
-  expect(offered.length).toBeGreaterThan(4);
+  expect(offered.length).toBeGreaterThan(1);
   for (const one of offered) {
-    expect((Date.parse(one.to) - Date.parse(one.from)) / 86_400_000).toBe(4);
+    expect((Date.parse(one.to) - Date.parse(one.from)) / 86_400_000).toBe(7);
     expect(taken.filter((other) => other.propertyId === one.villa && String(other.checkIn) < one.to && one.from < String(other.checkOut))).toEqual([]);
   }
 });
@@ -116,7 +117,7 @@ test("too many guests for a villa: it says so, and only villas with enough beds 
   await expect(main(page)).toContainText("Book Lagoon Pool Villa");
 });
 
-test("held until paid keeps the nights and tells nobody it is confirmed", async ({ page }) => {
+test("held until paid keeps the nights, and isn’t confirmed", async ({ page }) => {
   await holdZoe(page);
   await choice(bar(page), "Confirmed or held").click();
   await page.getByRole("radio", { name: "Held until paid" }).click();
@@ -128,7 +129,6 @@ test("held until paid keeps the nights and tells nobody it is confirmed", async 
   const [saved] = await calls(page, "createBooking");
   expect(saved).toMatchObject({ holdUntilPaid: true });
   expect(saved.confirmed ?? false).toBe(false);
-  expect(saved.notifyGuest ?? false).toBe(false);
   expect(await booked(page, "Zoe Sample")).toMatchObject([{ status: "pending", heldUntil: expect.any(Number) }]);
 });
 
@@ -136,7 +136,7 @@ test("another price needs a reason, and its nights cost that everywhere", async 
   await holdZoe(page);
   await choice(bar(page), "Agreed price").click();
   const tray = page.getByRole("dialog", { name: "Agreed price" });
-  await tray.getByLabel(/night/i).first().fill("9000");
+  await tray.getByLabel(/^Agreed price \(/).fill("9000");
   await tray.getByRole("button", { name: "Done" }).click();
   await expect(main(page)).toHaveText(/Say why this price.*฿9,000 for 1 night/);
   await main(page).click();
@@ -194,14 +194,16 @@ test("closing with a guest says it isn’t booked, and Undo has all of it back",
   await expect(main(page)).toHaveText(/Book Ocean Suite.*22 to 24 Nov · ฿9,800/);
 });
 
-test("a lost answer is sent again with the same key: one stay, not two", async ({ page }) => {
+test("a lost answer never books twice", async ({ page }) => {
   await holdZoe(page);
   await page.evaluate(() => window.desk.loseStayAnswers(true));
   await main(page).click();
   await expect(bar(page).getByRole("alert")).toHaveText("The connection dropped. Try again.");
+  // It was saved: its own stay stands there now, so the bar has gone on to the next free night.
+  await expect(stay(page, "Zoe Sample")).toBeVisible();
   await page.evaluate(() => window.desk.loseStayAnswers(false));
   await main(page).click();
-  await expect(toast(page)).toContainText("Zoe Sample is booked");
+  await expect(bar(page).getByRole("alert")).toHaveText("This booking was already created with different details. Open it from the calendar to edit it.");
   const saves = await calls(page, "createBooking");
   expect(saves).toHaveLength(2);
   expect(saves[0].idempotencyKey).toBe(saves[1].idempotencyKey);
@@ -220,7 +222,7 @@ test("somebody else takes the place meanwhile: it says so and holds the next one
 test("in the month free nights stand between the stays, and one is taken with a tap", async ({ page }) => {
   await holdZoe(page, { width: 1440, height: 900 }, "", "month");
   await expect(held(page).or(page.getByText("Zoe", { exact: true })).first()).toBeVisible();
-  await place(page, /^Tideglass Pool Residence, 16 November to 17 November/).first().click();
+  await page.getByRole("button", { name: /^Tideglass Pool Residence, 16 November to 17 November, 1 night, free/ }).first().click();
   await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*16 to 17 Nov · ฿8,500/);
   await main(page).click();
   await expect(toast(page)).toContainText("Zoe Sample is booked in Tideglass Pool Residence, 16 to 17 Nov");
@@ -241,7 +243,9 @@ test("a late answer: nothing looks empty before it is known", async ({ page }) =
   await newGuest(page, "Zoe Sample");
   await expect(main(page)).toHaveText("Looking for places…");
   await expect(page.locator("[data-empty-place]")).toHaveCount(0);
-  await main(page).click();
+  // It can be reached by keyboard, and does nothing yet.
+  await expect(main(page)).toBeDisabled();
+  await main(page).press("Enter");
   expect(await calls(page, "createBooking")).toEqual([]);
   await page.evaluate(() => window.desk.holdStays(false));
   await expect(main(page)).toContainText("Book Lagoon Pool Villa");

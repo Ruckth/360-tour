@@ -188,10 +188,10 @@ test("nights are blocked from the card, from the day they leave, and Undo opens 
   await (await openCard(page, "Maya Lin")).getByRole("button", { name: "More stay actions" }).click();
   await page.getByRole("menuitem", { name: /^Block nights…/ }).click();
   const dialog = page.getByRole("dialog", { name: /Block/ });
-  await expect(dialog).toContainText("Garden Villa");
-  await expect(dialog).toContainText("15 Nov");
-  await dialog.getByRole("textbox").first().fill("Deep clean");
-  await dialog.getByRole("button", { name: /^Block/ }).last().click();
+  await expect(dialog).toContainText("Nov 15, 2026");
+  await expect(dialog.getByRole("checkbox", { name: "Garden Villa" })).toBeChecked();
+  await dialog.getByLabel("Reason").fill("Deep clean");
+  await dialog.getByRole("button", { name: "Block dates", exact: true }).click();
   await expect(toast(page)).toContainText("Garden Villa");
   await expect(page.getByRole("button", { name: /^Blocked: Deep clean, Garden Villa/ })).toBeVisible();
   await undo(page).click();
