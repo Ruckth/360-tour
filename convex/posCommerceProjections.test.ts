@@ -493,3 +493,39 @@ it('says what is left on the vouchers and packages a receipt was paid with, not 
   expect(voided.voucherPayments![0]).not.toHaveProperty('left');
   expect(voided).not.toHaveProperty('packagesLeft');
 });
+
+it('says on an open bill what its guest already holds, with a visit of today a package could pay for', async () => {
+  const { t, owner } = await setup();
+  const { orderId, visitId, bare } = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const ownerId = await ctx.db.insert('customers', { name: 'Holder', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const soldLine = await line(ctx, sold, 'voucher', 50000);
+    const { voucherId } = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: soldLine }, branchId);
+    await ctx.db.patch(voucherId, { customerId: ownerId, paidBalance: 30000 });
+    const serviceId = await ctx.db.insert('services', {
+      slug: 'thai', name: 'Thai massage', description: '', category: 'Spa', durationMin: 60, bufferMin: 0, price: 100000,
+      currency: 'THB', staffIds: [], status: 'active', createdAt: now, updatedAt: now,
+    });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    await ctx.db.insert('sessionGrants', {
+      ownerId, orderId: sold, lineId: soldLine, contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 0, paidUnits: 5, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [serviceId], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    const staffId = await ctx.db.insert('staff', { name: 'Nok', role: 'Therapist', color: '#000000', status: 'active', workingHours: [], breaks: [], createdAt: now, updatedAt: now });
+    const visitId = await insertFixture(ctx, 'appointments', { source: 'admin', serviceId, staffId, attendeeId: ownerId, guestName: 'Holder', guestPhone: '', price: 100000, currency: 'THB', confirmationCode: 'V-1', start: now + 3600000, end: now + 7200000, blockedUntil: now + 7200000, accessToken: 'holder-visit', status: 'booked', paymentStatus: 'unpaid', createdAt: now } as never);
+    const orderId = await order(ctx, 20000, { status: 'draft', due: 20000, customerId: ownerId, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, orderId, 'service', 20000);
+    const bare = await order(ctx, 20000, { orderNumber: 3, status: 'draft', due: 20000, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, bare, 'service', 20000);
+    return { orderId, visitId, bare };
+  });
+  const onOrder = (id: Id<'orders'>) => owner.query(api.pos.vouchers.onOrder, { orderId: id });
+  expect((await onOrder(orderId))?.holds).toEqual({
+    packages: [{ name: 'Five massages', left: 5, visits: [{ appointmentId: visitId, time: '11:00' }] }],
+    vouchers: { count: 1, amount: 30000 },
+  });
+  expect(await onOrder(bare)).not.toHaveProperty('holds');
+});

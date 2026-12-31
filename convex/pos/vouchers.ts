@@ -12,11 +12,13 @@ import { COMMERCE_LIMITS, isCredit, isVoucherAmount, voucherBlock, VOUCHER_SALE 
 import { addDays } from '../shared/dates';
 import { refuse } from '../shared/refuse';
 import { resortMidnight, resortTodayIso } from '../shared/time';
+import { seenOnArg } from '../shared/customerToday';
 import { containsVoucherCode } from '../shared/voucherCode';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
 import { sellingBranch } from './private/deskBranch';
 import { assertCustomerCanLink } from './private/customerAccess';
+import { guestHolds } from './private/guestHolds';
 import { reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
@@ -140,7 +142,8 @@ async function billRewards(ctx: QueryCtx, actor: StaffActor, order: Doc<'orders'
  */
 export const onOrder = staffQuery({
   capability: 'checkout',
-  args: { orderId: v.id('orders') },
+  // `seenOn`: the visits offered are today's, so a new day is a new question.
+  args: { orderId: v.id('orders'), ...seenOnArg },
   returns: v.union(v.null(), v.object({
     offered: v.boolean(), max: v.number(), block: v.union(v.null(), v.literal('roomStay'), v.literal('sellsVoucherValue')),
     vouchers: v.array(v.object({
@@ -149,6 +152,11 @@ export const onOrder = staffQuery({
     })),
     /** The bill's own guest's invite rewards that can pay here now, the soonest end first. Offered, never applied by itself. Absent: none. */
     rewards: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(), expiresAt: v.union(v.number(), v.null()) }))),
+    /** What the bill's guest already holds, for one quiet line under them. Absent: nothing, no guest, or not this person's to see. */
+    holds: v.optional(v.object({
+      packages: v.array(v.object({ name: v.string(), left: v.number(), visits: v.array(v.object({ appointmentId: v.id('appointments'), time: v.string() })) })),
+      vouchers: v.object({ count: v.number(), amount: v.number() }),
+    })),
   })),
   handler: async (ctx, { orderId }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
@@ -169,10 +177,12 @@ export const onOrder = staffQuery({
       };
     }));
     const rewards = await billRewards(ctx, ctx.staff, order, now);
+    const holds = orderAllows('pay', order.status) ? await guestHolds(ctx, ctx.staff, order, now) : undefined;
     return {
       offered: settings.saleSwitches.vouchers !== 'off' || code !== null, max: MAX_ENTERED, block: voucherBlock(lines, order.bookingId),
       vouchers: vouchers.filter(row => row !== null),
       ...(rewards.length ? { rewards } : {}),
+      ...(holds ? { holds } : {}),
     };
   },
 });

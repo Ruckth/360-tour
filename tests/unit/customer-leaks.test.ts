@@ -178,6 +178,7 @@ const ROWS = table(`
   pos/taxDocuments:get                                      NC$   -     -     -
   pos/taxDocuments:list                                     NC$   -     -     -
   pos/vouchers:detail                                       N$    -     N$    N$
+  pos/vouchers:onOrder                                      $     -     -     -
   pos/vouchers:openSlip                                     N$    -     N$    N$
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -
@@ -270,6 +271,7 @@ const HERE_ROWS = `
   visits/answers:prepare                                    NWG   -     NWG   NW    N     -
   visits/care:current                                       W     -     W     W     -     -
   visits/care:history                                       W     -     W     W     -     -
+  pos/vouchers:onOrder                                      $     $     $     $     $     $
   visits/day:bookOptions                                    $     $     -     -     -     -
   visits/day:contact                                        C     C     -     -     -     -
   visits/day:list                                           N     N     N     N     N     N
