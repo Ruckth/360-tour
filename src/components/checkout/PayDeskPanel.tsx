@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type FocusEvent, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction , lazy, Suspense } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +58,8 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
     if (value !== null) return value === "" ? null : Number(value);
   } catch { /* The server keeps the last saved tender. */ }
 }
+
+const TillPromptPay = lazy(() => import("./TillPromptPay"));
 
 export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHERS, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, savingRef, waitingRef, armed, onOpenOrder }: {
   mode: Mode;
@@ -574,6 +576,7 @@ function Instruction(props: InstructionProps) {
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
       <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
+      {leg.method === "promptpay" && leg.direction !== "giveBack" ? <Suspense fallback={null}><TillPromptPay amount={leg.amount} /></Suspense> : null}
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
         <ConfirmButton ref={confirm} busy={busy} onConfirm={() => onRecord("taken")}>
           {leg.direction === "giveBack" ? t("pay.givenBack") : t("pay.confirmAmount", { amount: money(leg.amount) })}

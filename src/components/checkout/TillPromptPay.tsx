@@ -1,0 +1,11 @@
+import { useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import PromptPayQr from "./PromptPayQr";
+import { payCopy } from "./pay-desk-copy";
+
+/** The QR under "Request ฿X by PromptPay". Nothing without a PromptPay number in Settings. */
+export default function TillPromptPay({ amount }: { amount: number }) {
+  const account = useQuery(api.pos.payDesk.promptPayAccount, {});
+  if (!account || amount <= 0 || amount > 99_999_999) return null;
+  return <PromptPayQr promptPayId={account.promptPayId} amount={amount} label={payCopy.t("pay.qrLabel", { amount: payCopy.money(amount) })} name={account.accountName} />;
+}

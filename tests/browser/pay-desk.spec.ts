@@ -4,7 +4,7 @@ import { Taps } from "./helpers/desk-taps";
 /*
  * W2A·L3 · Pay desk in a real browser on the fixture database, wired as the live checkout is.
  * Journeys count taps from the order (v27 "Thirteen desk journeys": a tap that opens or focuses
- * counts; the card terminal doesn't). Below 1024 px the order is a sheet, one more tap.
+ * counts; the card terminal doesn't). On a phone the order is a sheet, one more tap.
  * CAPTURE_SCREENSHOTS=1 saves evidence in test-results/pay-desk/ at 390, 820 (keyboard open), 1180 and 1440.
  */
 
@@ -24,9 +24,12 @@ async function open(page: Page, width: Width, query: string) {
   await page.locator("[data-fixture-ready]").waitFor();
 }
 
-/** The order: beside the catalog from 1024 px, else the sheet (one tap). */
+/** The order stands beside the catalog from 1024 px, and from 768 px on a screen tall enough; else it is a sheet. */
+const beside = ({ width, height }: { width: number; height: number }) => width >= 1024 || (width >= 768 && height >= 512);
+
+/** The order: beside the catalog, else the sheet (one tap). */
 async function order(page: Page, taps: Taps) {
-  if ((page.viewportSize()?.width ?? 0) >= 1024) return page.getByRole("complementary", { name: "Order", exact: true });
+  if (beside(page.viewportSize()!)) return page.getByRole("complementary", { name: "Order", exact: true });
   await taps.tap(page.getByRole("button", { name: /open the order/ }), "open order");
   return page.getByRole("dialog");
 }
@@ -74,7 +77,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
     await expect(page.getByTestId("receipt-screen")).toBeVisible();
     const tapped = taps.summary();
     console.log(`card ${width}: ${JSON.stringify(tapped.log)}`);
-    expect(tapped.log).toEqual([...(WIDTHS[width].width < 1024 ? ["tap open order"] : []), "tap Card", "tap Confirm ฿1,200"]);
+    expect(tapped.log).toEqual([...(beside(WIDTHS[width]) ? [] : ["tap open order"]), "tap Card", "tap Confirm ฿1,200"]);
     expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
   });
 
@@ -189,6 +192,18 @@ test("a lost answer after Confirm, then a reload, settles the same payment once"
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
 });
 
+test("asking by PromptPay draws the QR for that amount and names who is paid", async ({ page }) => {
+  await open(page, "phone", "qr");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await expect(panel.getByRole("img", { name: /PromptPay QR/ })).toHaveCount(0);
+  await taps.tap(panel.getByRole("button", { name: "PromptPay", exact: true }), "PromptPay");
+  await expect(panel.getByRole("img", { name: "PromptPay QR for ฿1,200" })).toBeVisible();
+  await expect(panel.getByText("Cove Company Limited")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Confirm ฿1,200" })).toBeInViewport();
+  await shot(page, "promptpay-qr");
+});
+
 test("a sale saved without an answer opens its receipt by itself, once", async ({ page }) => {
   await open(page, "landscape", "");
   const taps = new Taps(page);
@@ -284,9 +299,9 @@ test("another till's payment locks the order and shows who is taking it", async 
   await expect(panel.getByRole("button", { name: "Card", exact: true })).toHaveCount(0);
   for (const w of Object.keys(WIDTHS) as Width[]) {
     await page.setViewportSize(WIDTHS[w]);
-    if (WIDTHS[w].width < 1024) { await page.getByRole("button", { name: /open the order/ }).click(); await expect(page.getByRole("dialog").getByTestId("payment-elsewhere")).toBeVisible(); }
+    if (!beside(WIDTHS[w])) { await page.getByRole("button", { name: /open the order/ }).click(); await expect(page.getByRole("dialog").getByTestId("payment-elsewhere")).toBeVisible(); }
     await shot(page, "elsewhere");
-    if (WIDTHS[w].width < 1024) await page.keyboard.press("Escape");
+    if (!beside(WIDTHS[w])) await page.keyboard.press("Escape");
   }
 });
 
@@ -374,7 +389,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
     await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     // Below 1024 px the order is a sheet: a tap beside it or Escape used to close it with the part out.
-    if (WIDTHS[width].width < 1024) await page.mouse.click(20, 12);
+    if (!beside(WIDTHS[width])) await page.mouse.click(20, 12);
     await page.keyboard.press("Escape");
     await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);

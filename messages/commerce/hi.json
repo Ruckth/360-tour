@@ -244,6 +244,7 @@
       "splitPayment": "स्प्लिट पेमेंट",
       "chargeTerminal": "टर्मिनल पर {amount} चार्ज करें",
       "requestPromptPay": "PromptPay से {amount} माँगें",
+      "qrLabel": "{amount} का PromptPay QR",
       "collectCash": "{amount} कैश लें",
       "confirmAmount": "{amount} कन्फ़र्म करें",
       "closeNothingDue": "{amount} का बिल बंद करें",

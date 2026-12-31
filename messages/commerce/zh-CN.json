@@ -244,6 +244,7 @@
       "splitPayment": "组合支付",
       "chargeTerminal": "在刷卡机上收款 {amount}",
       "requestPromptPay": "通过 PromptPay 收款 {amount}",
+      "qrLabel": "PromptPay 二维码 {amount}",
       "collectCash": "收取现金 {amount}",
       "confirmAmount": "确认 {amount}",
       "closeNothingDue": "结单 {amount}",

@@ -244,6 +244,7 @@
       "splitPayment": "Split payment",
       "chargeTerminal": "Charge {amount} on the terminal",
       "requestPromptPay": "Request {amount} by PromptPay",
+      "qrLabel": "PromptPay QR for {amount}",
       "collectCash": "Collect {amount} cash",
       "confirmAmount": "Confirm {amount}",
       "closeNothingDue": "Close {amount}",

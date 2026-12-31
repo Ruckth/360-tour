@@ -244,6 +244,7 @@
       "splitPayment": "Dividir pago",
       "chargeTerminal": "Cobrar {amount} en el datáfono",
       "requestPromptPay": "Solicitar {amount} por PromptPay",
+      "qrLabel": "QR de PromptPay por {amount}",
       "collectCash": "Cobrar {amount} en efectivo",
       "confirmAmount": "Confirmar {amount}",
       "closeNothingDue": "Cerrar {amount}",

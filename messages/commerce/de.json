@@ -244,6 +244,7 @@
       "splitPayment": "Zahlung aufteilen",
       "chargeTerminal": "{amount} am Terminal belasten",
       "requestPromptPay": "{amount} per PromptPay anfordern",
+      "qrLabel": "PromptPay-QR über {amount}",
       "collectCash": "{amount} bar kassieren",
       "confirmAmount": "{amount} bestätigen",
       "closeNothingDue": "{amount} abschließen",

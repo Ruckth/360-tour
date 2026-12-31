@@ -5,6 +5,7 @@ import { staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
 import { allocateStockLots, readDefaultBranch, readSellMode, readStockAvailability } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
+import { readPromptPayAccount } from './private/promptPayAccount';
 import { COMMERCE_LIMITS } from '../shared/commerce';
 import { CHECKOUT_STOCK_HOLD_MS } from '../shared/commerce/caps';
 import { lotExpired, lotExpiredFrom, stockSellMode } from '../shared/commerce/stock';
@@ -231,4 +232,12 @@ export const stockFlags = staffQuery({
       variantId, quantity, sellableSeen, label: variantLabel(await counted(ctx, () => ctx.db.get(variantId))),
     })));
   },
+});
+
+/** Who a PromptPay QR at the till pays, from Settings → Guest payments; null without a number there. */
+export const promptPayAccount = staffQuery({
+  capability: 'checkout',
+  args: {},
+  returns: v.union(v.null(), v.object({ promptPayId: v.string(), accountName: v.string() })),
+  handler: async (ctx) => await readPromptPayAccount(ctx),
 });

@@ -244,6 +244,7 @@
       "splitPayment": "Pagamento diviso",
       "chargeTerminal": "Addebita {amount} sul terminale",
       "requestPromptPay": "Richiedi {amount} con PromptPay",
+      "qrLabel": "QR PromptPay per {amount}",
       "collectCash": "Incassa {amount} in contanti",
       "confirmAmount": "Conferma {amount}",
       "closeNothingDue": "Chiudi conto {amount}",

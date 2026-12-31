@@ -244,6 +244,7 @@
       "splitPayment": "분할 결제",
       "chargeTerminal": "단말기에서 {amount} 결제",
       "requestPromptPay": "PromptPay로 {amount} 요청",
+      "qrLabel": "PromptPay QR {amount}",
       "collectCash": "현금 {amount} 받기",
       "confirmAmount": "{amount} 확인",
       "closeNothingDue": "{amount}로 완료",

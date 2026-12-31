@@ -244,6 +244,7 @@
       "splitPayment": "Paiement fractionné",
       "chargeTerminal": "Débiter {amount} sur le terminal",
       "requestPromptPay": "Demander {amount} par PromptPay",
+      "qrLabel": "QR PromptPay de {amount}",
       "collectCash": "Encaisser {amount} en espèces",
       "confirmAmount": "Confirmer {amount}",
       "closeNothingDue": "Clôturer {amount}",

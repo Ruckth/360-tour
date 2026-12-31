@@ -244,6 +244,7 @@
       "splitPayment": "併用払い",
       "chargeTerminal": "端末で {amount} を決済",
       "requestPromptPay": "PromptPayで {amount} を請求",
+      "qrLabel": "PromptPay QRコード {amount}",
       "collectCash": "現金 {amount} を受領",
       "confirmAmount": "{amount} を確定",
       "closeNothingDue": "{amount} で完了",

@@ -244,6 +244,7 @@
       "splitPayment": "แบ่งชำระ",
       "chargeTerminal": "รูดบัตร {amount} ที่เครื่อง",
       "requestPromptPay": "เรียกเก็บ {amount} ทางพร้อมเพย์",
+      "qrLabel": "QR พร้อมเพย์ {amount}",
       "collectCash": "เก็บเงินสด {amount}",
       "confirmAmount": "ยืนยัน {amount}",
       "closeNothingDue": "ปิดบิล {amount}",

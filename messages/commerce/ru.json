@@ -244,6 +244,7 @@
       "splitPayment": "Раздельная оплата",
       "chargeTerminal": "Провести {amount} на терминале",
       "requestPromptPay": "Запросить {amount} через PromptPay",
+      "qrLabel": "QR-код PromptPay на {amount}",
       "collectCash": "Получить {amount} наличными",
       "confirmAmount": "Подтвердить {amount}",
       "closeNothingDue": "Закрыть счёт {amount}",
