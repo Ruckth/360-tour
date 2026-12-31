@@ -3080,7 +3080,7 @@
         "firstDay": "休假首日",
         "lastDay": "休假末日",
         "hours": "时间",
-        "appointmentsInWay": "冲突的预约",
+        "appointmentsInWay": "需要换人的预约",
         "timeOffState": "休假",
         "teamEmail": "登录邮箱",
         "teamName": "姓名",

@@ -13,7 +13,7 @@ import { loadAppointment } from './administration';
 import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
 import { assertBedsFreeFor } from './beds';
 import { setAnswersAside } from './intake';
-import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, historicalWarnings, pastShiftEnd, type AppointmentInput } from './serviceSlots';
+import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, heldTime, historicalWarnings, pastShiftEnd, type AppointmentInput } from './serviceSlots';
 
 const ORDER_LINE_LIMIT = 50;
 
@@ -123,7 +123,9 @@ export async function checkMove(ctx: MutationCtx, appointment: Doc<'appointments
 		if (blocksTime(appointment)) {
 			const past = await pastShiftEnd(ctx, staff, window.start, window.end, window.blockedUntil);
 			if (past) refuse('refused', past.problem);
-			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, to.moving ?? appointment._id);
+			// Somebody who keeps their time and therapist while the others of their group change is there already.
+			const stays = to.staffId === appointment.staffId && to.start === appointment.start;
+			await assertStaffFree(ctx, staff, window.start, window.blockedUntil, to.moving ?? appointment._id, stays ? heldTime(appointment) : undefined);
 		}
 	}
 	return { appointment, staff, service, window, reason, warnings };

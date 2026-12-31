@@ -3080,7 +3080,7 @@
         "firstDay": "휴무 첫날",
         "lastDay": "휴무 마지막 날",
         "hours": "시간",
-        "appointmentsInWay": "겹치는 예약",
+        "appointmentsInWay": "대신할 담당자가 필요한 예약",
         "timeOffState": "휴무",
         "teamEmail": "로그인 이메일",
         "teamName": "이름",

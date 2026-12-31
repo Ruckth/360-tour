@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe("staff occupancy and finance consistency", () => {
-  it("protects completed turnaround across hours, time off, archive and roster, then releases at its exact end", async () => {
+  it("protects completed turnaround across hours, archive and roster, then releases at its exact end; time off is saved over it", async () => {
     const { admin, maliId, book } = await setup();
     const { appointmentId } = await book("10:45");
     await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, {
@@ -93,22 +93,20 @@ describe("staff occupancy and finance consistency", () => {
       }),
     ).rejects.toThrow("outside the new hours");
     expect(await admin.query(api.services.admin.listStaff, {})).toEqual(before);
-    const conflict = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, {
+    // Done already: nobody has to take it over.
+    const over = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, {
       staffId: maliId,
       start: at("11:50"),
       end: at("13:00"),
       label: "Leave",
     });
-    expect(conflict[0].timeOffId).toBeUndefined();
-    expect(conflict[0].conflicts).toMatchObject([{ appointmentId }]);
-    await expect(
-      admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, {
-        timeOffId: off[0].timeOffId!,
-        start: at("11:50"),
-        end: at("14:00"),
-        label: "Leave",
-      }),
-    ).rejects.toThrow("appointments during this time off");
+    expect(over[0].conflicts).toEqual([]);
+    await admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, {
+      timeOffId: off[0].timeOffId,
+      start: at("11:50"),
+      end: at("14:00"),
+      label: "Leave",
+    });
     expect(
       await admin.query(api.services.admin.countUpcomingAppointments, {
         staffId: maliId,
@@ -152,7 +150,7 @@ describe("staff occupancy and finance consistency", () => {
     ).toBeDefined();
     await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId: maliId });
   });
-  it("retains future completed occupancy and permits adjacent time off before turnaround ends", async () => {
+  it("retains future completed occupancy, and time off over it or next to it is saved", async () => {
     const { admin, maliId, serviceId, book } = await setup();
     const { appointmentId } = await book("10:45");
     await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, {
@@ -174,7 +172,7 @@ describe("staff occupancy and finance consistency", () => {
           label: "Leave",
         })
       )[0].conflicts,
-    ).toMatchObject([{ appointmentId }]);
+    ).toEqual([]);
     await expect(
       admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId: maliId }),
     ).rejects.toThrow("Reassign or cancel");

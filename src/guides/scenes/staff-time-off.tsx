@@ -31,10 +31,8 @@ export const staffTimeOff: SceneMaker = () => {
   ], [
     write(api.services.commands.addTimeOff.addTimeOff)(({ staffIds = [] }) => staffIds.map((staffId) => {
       const { name } = staff.find(({ _id }) => _id === staffId)!;
-      // Narin's massage at 15:00 is in the way, as the server would report it.
-      return name === "Narin"
-        ? { staffId, name, conflicts: [{ appointmentId: "gappointment-1" as Id<"appointments">, start: resortDateTime("2026-12-25", "15:00") }] }
-        : { staffId, name, timeOffId: "gtimeoff-1" as Id<"staffTimeOff">, conflicts: [] };
+      // Narin's massage at 15:00 now needs somebody else, as the server would report it.
+      return { staffId, name, timeOffId: `gtimeoff-${name}` as Id<"staffTimeOff">, conflicts: name === "Narin" ? [{ appointmentId: "gappointment-1" as Id<"appointments">, start: resortDateTime("2026-12-25", "15:00") }] : [] };
     })),
   ]);
   return { client, role: "manager", start: "/admin/staff/staff", pages: { "/admin/staff/staff": <Therapists /> } };

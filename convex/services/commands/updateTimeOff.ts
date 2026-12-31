@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
+import { assertTimeOffRange } from '../../shared/timeOff';
 import { adminMutation } from '../../auth/model';
-import { assertTimeOffFits, required, timeOffSnapshot } from '../private/administration';
+import { required, timeOffSnapshot } from '../private/administration';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
 
@@ -11,7 +12,7 @@ export const updateTimeOff = adminMutation({
 		const row = await ctx.db.get(args.timeOffId);
 		if (!row) refuse('not_found', 'Time off not found');
 		if (args.expected && (row.start !== args.expected.start || row.end !== args.expected.end || row.label !== args.expected.label)) refuse('refused', 'This time off changed since you opened it. Review the latest details and try again.');
-		await assertTimeOffFits(ctx, row.staffId, args.start, args.end);
+		assertTimeOffRange(args.start, args.end);
 		const after = { start: args.start, end: args.end, label: required(args.label, 'Label') };
 		await ctx.db.patch(row._id, after);
 		await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: row._id, actor: admin.email, kind: 'updated', effectiveAt: args.start, before: timeOffSnapshot(row), after: { staffId: row.staffId, ...after } });

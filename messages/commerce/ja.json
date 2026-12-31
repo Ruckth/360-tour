@@ -3080,7 +3080,7 @@
         "firstDay": "休みの初日",
         "lastDay": "休みの最終日",
         "hours": "時間",
-        "appointmentsInWay": "重なる予約",
+        "appointmentsInWay": "代わりの担当が必要な予約",
         "timeOffState": "休み",
         "teamEmail": "サインイン用メール",
         "teamName": "名前",

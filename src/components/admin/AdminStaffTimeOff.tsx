@@ -3,7 +3,7 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
@@ -131,15 +131,7 @@ export function TimeOffFields({
   );
 }
 
-/** One line per blocked person, e.g. "2 booked appointments in the way: Mon, Sep 28 10:00 AM, …". */
-export function conflictText(conflicts: TimeOffResults[number]["conflicts"]) {
-  const times = conflicts.slice(0, 3).map((c) => `${staffDate(c.start, { weekday: true })} ${staffTime(c.start)}`);
-  const more = conflicts.length > 3 ? `, +${conflicts.length - 3} more` : "";
-  const count = conflicts.length === 1 ? "1 booked appointment" : `${conflicts.length} booked appointments`;
-  return `${count} in the way: ${times.join(", ")}${more}. Reassign or cancel them first.`;
-}
-
-/** Every returned conflict opens its appointment in the calendar; past the first three the rest stay under a disclosure. */
+/** Every booking that now needs somebody else opens its appointment in the calendar; past the first three the rest stay under a disclosure. */
 export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: Id<"staff">; conflicts: TimeOffResults[number]["conflicts"]; onOpen?: () => void }) {
   const link = (c: TimeOffResults[number]["conflicts"][number]) => (
     <li key={c.appointmentId}>
@@ -152,7 +144,7 @@ export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: 
   );
   return (
     <div className="grid gap-1 text-xs">
-      <p className="text-destructive">{conflicts.length === 1 ? "1 booked appointment" : `${conflicts.length} booked appointments`} in the way. Reassign or cancel them first:</p>
+      <p>{conflicts.length === 1 ? "1 booking needs" : `${conflicts.length} bookings need`} cover:</p>
       <ul className="flex flex-wrap gap-x-3 gap-y-1">{conflicts.slice(0, 3).map(link)}</ul>
       {conflicts.length > 3 ? (
         <Disclosure label={`Show ${conflicts.length - 3} more`}>
@@ -163,7 +155,7 @@ export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: 
   );
 }
 
-/** Same time off for several people at once; anyone with bookings in the way is skipped and listed. */
+/** Same time off for several people at once, saved over their bookings too; those that now need somebody else are listed. */
 export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; onClose: () => void }) {
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
   const [selected, setSelected] = useState<Set<Id<"staff">>>(() => new Set());
@@ -206,7 +198,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
     }
   }
 
-  const saved = results?.filter((r) => r.timeOffId).length ?? 0;
+  const cover = results?.some((r) => r.conflicts.length);
 
   return (
     <Dialog open onOpenChange={(open) => !open && void close()}>
@@ -215,8 +207,8 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
           <DialogTitle>Add time off</DialogTitle>
           <DialogDescription>
             {results
-              ? `Saved for ${saved} of ${results.length}. People with booked appointments in the way were skipped.`
-              : "Pick everyone who's off. Anyone with booked appointments in the way is skipped and listed."}
+              ? cover ? "Saved. Nobody new can book them then. Those already booked keep their time until somebody takes over." : "Saved. Nobody can book them then."
+              : "Pick everyone who's off. Bookings they have already are listed, to give to somebody else."}
           </DialogDescription>
         </DialogHeader>
         {results ? (
@@ -229,17 +221,10 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
                     {person ? <StaffAvatar staff={person} className="size-7" /> : null}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{result.name}</p>
-                      {result.timeOffId ? (
-                        <p className="text-xs text-muted-foreground">Time off saved.</p>
-                      ) : (
-                        <TimeOffConflictLinks staffId={result.staffId} conflicts={result.conflicts} onOpen={onClose} />
-                      )}
+                      <p className="text-xs text-muted-foreground">Time off saved.</p>
+                      {result.conflicts.length ? <TimeOffConflictLinks staffId={result.staffId} conflicts={result.conflicts} onOpen={onClose} /> : null}
                     </div>
-                    {result.timeOffId ? (
-                      <CircleCheck aria-label="Saved" className={cn("size-4 shrink-0", TONES.success.text)} />
-                    ) : (
-                      <CircleAlert aria-label="Not saved" className="size-4 shrink-0 text-destructive" />
-                    )}
+                    <CircleCheck aria-label="Saved" className={cn("size-4 shrink-0", TONES.success.text)} />
                   </li>
                 );
               })}

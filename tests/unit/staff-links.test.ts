@@ -28,7 +28,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('F12: every returned time-off conflict opens its appointment, with rows past three disclosed', async () => {
+it('F12: every booking that needs cover opens its appointment, with rows past three disclosed', async () => {
   const start = Date.parse('2026-12-01T10:00:00+07:00');
   const conflicts = Array.from({ length: 5 }, (_, i) => ({ appointmentId: `appointment${i}` as Id<'appointments'>, start: start + i * 3_600_000 }));
   await act(async () => root.render(createElement(TimeOffConflictLinks, { staffId: 'staff123abc' as Id<'staff'>, conflicts })));
@@ -36,7 +36,7 @@ it('F12: every returned time-off conflict opens its appointment, with rows past 
   expect(links).toHaveLength(5);
   expect(links[0].getAttribute('href')).toBe('/admin/staff/calendar?date=2026-12-01&staff=staff123abc&appointment=appointment0');
   expect(document.querySelector('details summary')!.textContent).toBe('Show 2 more');
-  expect(document.body.textContent).toContain('5 booked appointments in the way');
+  expect(document.body.textContent).toContain('5 bookings need cover:');
 });
 
 it('D22: the staff filter trigger reports appointments of hidden staff', () => {

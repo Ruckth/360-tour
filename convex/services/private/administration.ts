@@ -1,5 +1,4 @@
 import { isStoredCalendarColor } from '../../shared/calendarColors';
-import { assertTimeOffRange } from '../../shared/timeOff';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -11,7 +10,7 @@ import { requireAppointmentAddOns } from './addOns';
 import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleTypes';
 import { initializeWeeklyPattern } from './rosterHistory';
 import { assertBedsFreeFor } from './beds';
-import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges, type SlotAsk } from './serviceSlots';
+import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, heldTime, openStarts, staffBusyRanges, type SlotAsk } from './serviceSlots';
 import { usesBed } from '../../shared/beds';
 import { assertValidTime, blocksTime, localDayRange } from '../../shared/schedule';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
@@ -176,22 +175,7 @@ export async function archiveStaffRecord(ctx: MutationCtx, staff: Doc<'staff'>, 
 	return { servicesUpdated };
 }
 
-/** Booked appointments that would fall inside the time off. */
-export async function timeOffConflicts(ctx: Pick<QueryCtx, 'db'>, staffId: Id<'staff'>, start: number, end: number) {
-	const conflicts: Array<{ appointmentId: Id<'appointments'>; start: number }> = [];
-	const from = Math.max(start, Date.now());
-	// An appointment still in progress can overlap leave that already ended.
-	const earliestStart = from - APPOINTMENT_LOOKBACK;
-	if (end <= earliestStart) return conflicts;
-	for await (const appointment of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
-		q.eq('staffId', staffId).gte('start', earliestStart).lt('start', end)
-	))) {
-		if (appointment.blockedUntil > from && blocksTime(appointment)) conflicts.push({ appointmentId: appointment._id, start: appointment.start });
-	}
-	return conflicts;
-}
-
-/** Saves one person's time off with its history. The caller has checked the range, label and appointment conflicts. */
+/** Saves one person's time off with its history. The caller has checked the range and label. */
 export async function createTimeOff(ctx: MutationCtx, adminEmail: string, person: Doc<'staff'>, { start, end, label }: { start: number; end: number; label: string }) {
 	const timeOffId = await ctx.db.insert('staffTimeOff', { staffId: person._id, start, end, label, createdByAdminEmail: adminEmail });
 	await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: timeOffId, actor: adminEmail, kind: 'created', effectiveAt: start, after: { staffId: person._id, staffName: person.name, start, end, label } });
@@ -201,11 +185,6 @@ export async function createTimeOff(ctx: MutationCtx, adminEmail: string, person
 export async function deleteTimeOff(ctx: MutationCtx, adminEmail: string, row: Doc<'staffTimeOff'>) {
 	await ctx.db.delete(row._id);
 	await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: row._id, actor: adminEmail, kind: 'removed', effectiveAt: row.start, before: timeOffSnapshot(row) });
-}
-
-export async function assertTimeOffFits(ctx: MutationCtx, staffId: Id<'staff'>, start: number, end: number) {
-	assertTimeOffRange(start, end);
-	if ((await timeOffConflicts(ctx, staffId, start, end)).length) refuse('refused', 'Reassign or cancel the appointments during this time off first');
 }
 
 // The browser sends optimized bytes to an action that creates a new file and registers it as pending.
@@ -316,7 +295,7 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	if (option.rangedPrice && addOns.length) refuse('refused', `${service.name} can’t take add-ons: it has a price range.`);
 	const bookedMin = option.durationMin + appointmentAddOnsMinutes({ addOns });
 	const { end, blockedUntil } = bookingWindow(appointment.start, bookedMin, service.bufferMin);
-	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
+	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id, heldTime(appointment))).length) {
 		refuse('refused', `${staff.name} isn't free for the full ${blockMinutes(bookedMin, service.bufferMin)} minutes this service needs`);
 	}
 	await assertBedsFreeFor(ctx, appointment, { start: appointment.start, blockedUntil, serviceId: service._id });

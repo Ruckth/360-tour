@@ -29,7 +29,7 @@ export function createdRecord<T extends Table, Fields extends Record<string, str
   rows(subject: Subject | null, fields: Fields): [CardRow, ...CardRow[]];
   /** The row saying whether the record is there: its label, and its choice when it is. */
   state: { label: CardRow['label']; made: string };
-  expect(fields: Fields): TaskExpect;
+  expect(fields: Fields, subject: Subject | null): TaskExpect;
 }) {
   type Step = { action: 'remove' | 'add'; id: string; fields: Fields };
   // The record has no revision: an undo compares its fields instead.
@@ -61,7 +61,7 @@ export function createdRecord<T extends Table, Fields extends Record<string, str
     async preview(ctx, _actor, undo) {
       const step = await reviewStep(ctx, undo);
       const state = step.action === 'remove' ? { ...stateRow(false), before: choice(task.state.made) } : stateRow(true);
-      return { rows: [...task.rows(step.subject, step.fields), state], expect: { action: step.action, ...task.expect(step.fields) } };
+      return { rows: [...task.rows(step.subject, step.fields), state], expect: { action: step.action, ...task.expect(step.fields, step.subject) } };
     },
     async run(ctx, actor, undo) {
       const step = await reviewStep(readOnlyCtx(ctx), undo);

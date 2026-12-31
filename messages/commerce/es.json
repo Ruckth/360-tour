@@ -3080,7 +3080,7 @@
         "firstDay": "Primer día libre",
         "lastDay": "Último día libre",
         "hours": "Horario",
-        "appointmentsInWay": "Citas en conflicto",
+        "appointmentsInWay": "Citas que necesitan sustituto",
         "timeOffState": "Ausencia",
         "teamEmail": "Correo de acceso",
         "teamName": "Nombre",

@@ -3080,7 +3080,7 @@
         "firstDay": "Premier jour d’absence",
         "lastDay": "Dernier jour d’absence",
         "hours": "Horaires",
-        "appointmentsInWay": "Rendez-vous en conflit",
+        "appointmentsInWay": "Rendez-vous à confier à un autre",
         "timeOffState": "Congé",
         "teamEmail": "E-mail de connexion",
         "teamName": "Nom",

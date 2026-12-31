@@ -2,7 +2,7 @@ import { syncServiceUse } from './serviceSupplies';
 import { deliveryCostVersion } from './costSchedule';
 import { MAX_TIME_OFF_DAYS } from '../../shared/timeOff';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
-import { type Range, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking } from '../../shared/schedule';
+import { type Range, blocksTime, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking } from '../../shared/schedule';
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -124,7 +124,9 @@ async function staffAvailability(
 		to: number,
 		ignore: readonly Id<'appointments'>[] = [],
 		/** Everybody's appointments around this time, when they are read already. */
-		read?: readonly Doc<'appointments'>[]
+		read?: readonly Doc<'appointments'>[],
+		/** The time an appointment holds already: time off that came over it later is not in its way. */
+		held?: Range
 ) {
 	const days = await scheduleDays(ctx, staff, from, to);
 	const busy: Range[] = [];
@@ -140,7 +142,7 @@ async function staffAvailability(
 	}
 
 	for await (const row of overlappingTimeOff(ctx, staff._id, from, to)) {
-		busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
+		busy.push(...freeStretches(held ? [held] : [], [Math.max(row.start, from), Math.min(row.end, to)]));
 	}
 	const now = Date.now();
 	const add = (row: Doc<'appointments'>) => {
@@ -182,19 +184,27 @@ export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from:
 	return first;
 }
 
-/** All unavailable time within [from, to), including the gaps around working hours. */
-export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignore?: Id<'appointments'> | readonly Id<'appointments'>[]) {
-	return (await staffAvailability(ctx, staff, from, to, idList(ignore))).busy;
+/** All unavailable time within [from, to), including the gaps around working hours. `held`: as for `heldTime`. */
+export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignore?: Id<'appointments'> | readonly Id<'appointments'>[], held?: Range) {
+	return (await staffAvailability(ctx, staff, from, to, idList(ignore), undefined, held)).busy;
 }
+
+/**
+ * The time a booking holds already, for a change that leaves it there. Time off is saved also over bookings: they
+ * stay until somebody gives them to others (private/cover), and their price, length or status can still be put
+ * right. A cancelled one holds nothing: to bring it back is to book somebody new.
+ */
+export const heldTime = (appointment: Doc<'appointments'>): Range | undefined => blocksTime(appointment) ? [appointment.start, appointment.blockedUntil] : undefined;
 
 export async function assertStaffFree(
 		ctx: ReadCtx,
 		staff: Doc<'staff'>,
 		start: number,
 		blockedUntil: number,
-		ignore?: Id<'appointments'> | readonly Id<'appointments'>[]
+		ignore?: Id<'appointments'> | readonly Id<'appointments'>[],
+		held?: Range
 ): Promise<void> {
-	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignore)).length) {
+	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignore, held)).length) {
 		refuse('refused', SLOT_CONFLICT);
 	}
 }

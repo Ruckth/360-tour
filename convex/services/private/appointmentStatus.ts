@@ -5,7 +5,7 @@ import { refuse } from '../../shared/refuse';
 import { assertAppointmentStatusPayment, assertFresh, cleanReason, recordAppointmentChange } from './appointmentChanges';
 import { loadAppointment, transitions } from './administration';
 import { assertBedsFreeFor } from './beds';
-import { assertStaffFree, historicalWarnings } from './serviceSlots';
+import { assertStaffFree, heldTime, historicalWarnings } from './serviceSlots';
 
 export type AppointmentStatusChange = {
 	to: Doc<'appointments'>['status'];
@@ -54,7 +54,7 @@ export async function changeAppointmentStatus(ctx: MutationCtx, appointmentId: I
 		if (!person) refuse('not_found', 'Staff member not found');
 		if (appointment.blockedUntil > Date.now()) {
 			// Real current/future occupancy is never overridable.
-			await assertStaffFree(ctx, person, appointment.start, appointment.blockedUntil, appointment._id);
+			await assertStaffFree(ctx, person, appointment.start, appointment.blockedUntil, appointment._id, heldTime(appointment));
 			await assertBedsFreeFor(ctx, appointment, appointment);
 		} else {
 			const service = await ctx.db.get(appointment.serviceId);

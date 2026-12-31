@@ -8,7 +8,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
-import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
+import { BulkTimeOffDialog, TimeOffFields, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -591,15 +591,14 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       return;
     }
     const timeOff = async (staffId: Id<"staff">) => {
-      const [result] = await addTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
-      if (result && !result.timeOffId) throw new Error(conflictText(result.conflicts));
+      await addTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
     };
     setSaving(true);
     setError("");
     try {
       const existingId = staff?._id ?? createdId;
       // Profile and hours first: saving them again is harmless, so a retry after a
-      // failed time-off insert (e.g. a clash with a booking) can't duplicate the time off.
+      // failed time-off insert can't duplicate the time off.
       // No photo argument keeps the current photo, including one set by URL.
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
         if (staff) {

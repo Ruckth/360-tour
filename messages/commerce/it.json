@@ -3080,7 +3080,7 @@
         "firstDay": "Primo giorno di assenza",
         "lastDay": "Ultimo giorno di assenza",
         "hours": "Orario",
-        "appointmentsInWay": "Appuntamenti in conflitto",
+        "appointmentsInWay": "Appuntamenti da riassegnare",
         "timeOffState": "Assenza",
         "teamEmail": "Email di accesso",
         "teamName": "Nome",

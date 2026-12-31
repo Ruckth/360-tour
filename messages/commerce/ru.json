@@ -3080,7 +3080,7 @@
         "firstDay": "Первый день",
         "lastDay": "Последний день",
         "hours": "Часы",
-        "appointmentsInWay": "Мешающие записи",
+        "appointmentsInWay": "Записи, которым нужна замена",
         "timeOffState": "Отгул",
         "teamEmail": "Почта для входа",
         "teamName": "Имя",

@@ -9,7 +9,7 @@ import { appointmentAddOnsMinutes, notFreeForExtra } from '../shared/serviceAddO
 import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
-import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, heldTime, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
 import { bedProblem, bedProblemFor, bedsFor, bedTimes } from './private/beds';
 import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, wasUndone, withTurnaround } from '../shared/appointmentWindow';
 import { bedSteps } from '../shared/beds';
@@ -520,8 +520,9 @@ export const previewAppointmentTime = adminQuery({
 			let problem: string | null = null;
 			let fix: StartFix | null = null;
 			let shiftDay: string | undefined;
+			const stays = args.start === appointment?.start && args.staffId === appointment.staffId;
 			if ((!appointment || args.staffId !== appointment.staffId) && (service.status !== 'active' || !service.staffIds.includes(args.staffId))) problem = 'Choose an active service and a currently assigned staff member for current or future work.';
-			if ((!appointment || blocksTime(appointment)) && (person.status !== 'active' || (await staffBusyRanges(ctx, person, args.start, args.start + occupied, appointment?._id)).length)) {
+			if ((!appointment || blocksTime(appointment)) && (person.status !== 'active' || (await staffBusyRanges(ctx, person, args.start, args.start + occupied, appointment?._id, stays && appointment ? heldTime(appointment) : undefined)).length)) {
 				// An archived service or a staff member who no longer performs it says so first.
 				const unassigned = problem !== null;
 				problem ??= 'The staff member is not available for the full service and turnaround. Choose another time or correct the conflicting schedule first.';

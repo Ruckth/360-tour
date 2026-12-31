@@ -3080,7 +3080,7 @@
         "firstDay": "First day off",
         "lastDay": "Last day off",
         "hours": "Hours",
-        "appointmentsInWay": "Booked appointments in the way",
+        "appointmentsInWay": "Bookings that need cover",
         "timeOffState": "Time off",
         "teamEmail": "Sign-in email",
         "teamName": "Name",

@@ -9,13 +9,14 @@ import { assertTimeOffRange, MAX_TIME_OFF_DAYS, timeOffInput, timeOffRange } fro
 import {
   choice, count, createdRecord, date, defineStaffTask, READ_FLAGS, scrubValue, type StaffReadTool, storedId, type TaskExpect, type TaskReadCtx, text,
 } from '../../../concierge/aiTaskContract';
-import { createTimeOff, deleteTimeOff, required, timeOffConflicts, timeOffSnapshot } from '../administration';
+import { createTimeOff, deleteTimeOff, required, timeOffSnapshot } from '../administration';
+import { bookingsWhileAway } from '../cover';
 import { TIME_OFF_LOOKBACK } from '../serviceSlots';
 
 /**
  * Ask AI task: record a staff member's time off, as the Staff screen does: whole days, or with a start and end time. Like
- * the screen it does not save time off over booked appointments; it says how many are in the way. Undo removes exactly
- * that time off while it is unchanged; redo records it again.
+ * the screen it saves it also over booked appointments, and says how many then need somebody else (private/cover). Undo
+ * removes exactly that time off while it is unchanged; redo records it again.
  */
 
 const KIND = 'record_time_off';
@@ -51,15 +52,12 @@ async function requirePerson(ctx: Pick<TaskReadCtx, 'db'>, id: Id<'staff'>) {
   return person;
 }
 
-/** The person, refusing as the Staff screen does when booked appointments are in the way. */
+/** The person, and how many bookings need cover while the time off is there. */
 async function review(ctx: TaskReadCtx, { staffId, start, end }: TimeOff) {
   const person = await requirePerson(ctx, staffId);
-  const inTheWay = (await timeOffConflicts(ctx, staffId, start, end)).length;
-  if (inTheWay) {
-    refuse('staff_has_appointments', `${person.name} has ${inTheWay} booked appointment(s) in that time. Reassign or cancel them first.`, { count: inTheWay });
-  }
-  return person;
+  return { person, needCover: (await bookingsWhileAway(ctx, staffId, [{ start, end }], Date.now())).length };
 }
+type Reviewed = { person: Doc<'staff'> | null; needCover?: number };
 
 /** The days, and the times when they are not whole days. */
 function whenRows({ start, end }: TimeOff): CardRow[] {
@@ -71,23 +69,25 @@ function whenRows({ start, end }: TimeOff): CardRow[] {
   ];
 }
 
-const timeOffRows = (person: Doc<'staff'> | null, timeOff: TimeOff): [CardRow, ...CardRow[]] => [
-  { label: 'staffMember', value: person ? text(person.name) : choice('none') },
+const timeOffRows = (of: Reviewed | null, timeOff: TimeOff): [CardRow, ...CardRow[]] => [
+  { label: 'staffMember', value: of?.person ? text(of.person.name) : choice('none') },
   ...whenRows(timeOff),
   { label: 'reason', value: text(timeOff.label) },
+  ...(of?.needCover === undefined ? [] : [{ label: 'appointmentsInWay' as const, value: count(of.needCover) }]),
 ];
 
-const expectOf = ({ staffId, start, end }: TimeOff): TaskExpect => ({ staff: staffId, start, end });
+/** With how many need cover: another number since the card was made is another card. */
+const expectOf = ({ staffId, start, end }: TimeOff, of: Reviewed | null): TaskExpect => ({ staff: staffId, start, end, ...(of?.needCover === undefined ? {} : { needCover: of.needCover }) });
 
-const timeOffRecord = createdRecord({
+const timeOffRecord = createdRecord<'staffTimeOff', TimeOff, Reviewed>({
   table: 'staffTimeOff',
   parse: (ctx, { staffId, start, end, label }): TimeOff | null =>
     typeof staffId === 'string' && typeof start === 'number' && typeof end === 'number' && typeof label === 'string'
       ? { staffId: storedId(ctx, 'staff', staffId), start, end, label } : null,
   snapshot: timeOffSnapshot,
   review,
-  subject: (ctx, timeOff) => ctx.db.get(timeOff.staffId),
-  create: (ctx, email, person, timeOff) => createTimeOff(ctx, email, person, timeOff),
+  subject: async (ctx, timeOff) => ({ person: await ctx.db.get(timeOff.staffId) }),
+  create: async (ctx, email, _of, timeOff) => createTimeOff(ctx, email, await requirePerson(ctx, timeOff.staffId), timeOff),
   remove: deleteTimeOff,
   rows: timeOffRows,
   state: { label: 'timeOffState', made: 'recorded' },
@@ -129,7 +129,7 @@ export const recordTimeOff = defineStaffTask({
   impact: 'normal',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   offeredToAi: true,
-  description: "Record a staff member's time off (leave, sick day, a few hours away) so they can't be booked then. Find them and their upcoming time off with find_staff_time_off; if it already covers those days, say so instead. Leave the times out for whole days. It refuses while booked appointments are in the way.",
+  description: "Record a staff member's time off (leave, sick day, a few hours away) so they can't be booked then. Find them and their upcoming time off with find_staff_time_off; if it already covers those days, say so instead. Leave the times out for whole days. It saves also over booked appointments; the card says how many then need another therapist, on the calendar.",
   notFor: 'Never cancels or moves appointments, and never changes weekly working hours or pay.',
   args,
   toolParameters: {
@@ -148,9 +148,8 @@ export const recordTimeOff = defineStaffTask({
   readTools: [findStaffTimeOff],
   async preview(ctx, _actor, request) {
     const timeOff = toTimeOff(request);
-    const person = await review(ctx, timeOff);
-    // Always none here: like the Staff screen, a clash refuses before there is a card.
-    return { rows: [...timeOffRows(person, timeOff), { label: 'appointmentsInWay', value: count(0) }], expect: expectOf(timeOff) };
+    const reviewed = await review(ctx, timeOff);
+    return { rows: timeOffRows(reviewed, timeOff), expect: expectOf(timeOff, reviewed) };
   },
   run: (ctx, actor, request) => timeOffRecord.make(ctx, actor.email, toTimeOff(request)),
   reverse: timeOffRecord.reverse,

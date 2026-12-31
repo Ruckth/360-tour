@@ -3080,7 +3080,7 @@
         "firstDay": "Erster freier Tag",
         "lastDay": "Letzter freier Tag",
         "hours": "Uhrzeit",
-        "appointmentsInWay": "Termine im Weg",
+        "appointmentsInWay": "Buchungen ohne Vertretung",
         "timeOffState": "Abwesenheit",
         "teamEmail": "Anmelde-E-Mail",
         "teamName": "Name der Person",
