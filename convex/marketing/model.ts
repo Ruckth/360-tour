@@ -5,5 +5,6 @@ export { applyAffiliatePayout, captureAffiliateSnapshot, snapshotRefers, syncAff
 export { assertInviteUse, promotionCode, resolveCouponCode } from './inviteCoupons';
 export { capturedInvite, inviteProblem } from './inviteRules';
 export { reportHealth } from './private/reportHealth';
+export { runToPay } from './private/statementModel';
 export { visitRecognizedRevenue } from './private/profitRows';
 export { profitReceiptReader } from './private/profitReceipt';

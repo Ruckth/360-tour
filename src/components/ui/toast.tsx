@@ -7,6 +7,8 @@ import { errorText } from "@/shared/format/errors";
 
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
 export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown>;
+  /** How long it works, when that is longer than a message usually shows: the toast stays that long. */
+  lasts?: number;
   /** A second, quieter one after it. */
   also?: Pick<ToastAction, "label" | "run"> };
 
@@ -56,7 +58,7 @@ export function useToast(ms = 8000) {
       setError("");
       setBusy(false);
       setCurrent({ id, message, action, ...(tone ? { tone } : {}) });
-      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), ms);
+      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), action?.lasts ?? ms);
     };
     reveal();
   }, [ms]);

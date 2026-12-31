@@ -255,6 +255,36 @@ describe('changePaidSeller', () => {
     expect(await s.sellerRows(orderId)).toEqual([expect.objectContaining({ sellerBefore: null, sellerAfter: s.kanya })]);
     expect((await s.history(orderId)).page[0]).toMatchObject({ kind: 'seller_changed', before: { seller: 'No seller' }, after: { seller: 'Kanya' } });
   });
+
+  it('gives several rows without a seller the same one, all or none, with the check and the history of a single change', async () => {
+    const s = await setup();
+    // The manager is linked to nobody, so these rows are sold by nobody.
+    const [one, two, open] = [await s.draft(), await s.draft(), await s.draft()];
+    for (const { orderId } of [one, two]) await s.pay(s.manager, orderId);
+    const lines = [one, two].map(({ orderId, addOnLine }) => ({ orderId, lineId: addOnLine }));
+    const change = (over: Partial<{ lines: typeof lines; sellerId: Id<'staff'>; reason: string; idempotencyKey: string }> = {}, as: typeof s.manager = s.manager) =>
+      as.mutation(api.pos.commands.changePaidSeller.changePaidSellers, { lines, sellerId: s.kanya, reason: 'Fix missing seller', idempotencyKey: 'sellers-0001', ...over });
+    const untouched = async () => expect([...await s.sellerRows(one.orderId), ...await s.sellerRows(two.orderId)]).toEqual([]);
+    await expect(change({}, s.cashier)).rejects.toThrow('Not authorized');
+    await expect(change({ lines: [] })).rejects.toMatchObject(refusal('INVALID_LINES'));
+    await expect(change({ lines: [lines[0]!, lines[0]!] })).rejects.toMatchObject(refusal('INVALID_LINES'));
+    await expect(change({ sellerId: s.oldHand })).rejects.toMatchObject(refusal('STAFF_NOT_ACTIVE'));
+    await expect(change({ reason: ' ' })).rejects.toMatchObject(refusal('INVALID_REASON'));
+    // One bill still open, one row a service: nobody is named on any of them.
+    await expect(change({ lines: [...lines, { orderId: open.orderId, lineId: open.addOnLine }] })).rejects.toMatchObject(refusal('ORDER_NOT_PAID'));
+    await expect(change({ lines: [...lines, { orderId: one.orderId, lineId: one.serviceLine }] })).rejects.toMatchObject(refusal('NOT_SELLER_LINE'));
+    await untouched();
+
+    await change();
+    await change(); // The same press again.
+    for (const { orderId, addOnLine } of [one, two]) {
+      expect((await s.line(addOnLine)).sellerId).toBe(s.kanya);
+      expect(await s.sellerRows(orderId)).toEqual([expect.objectContaining({ sellerBefore: null, sellerAfter: s.kanya, reason: 'Fix missing seller', actor: 'manager@example.com' })]);
+      expect((await s.history(orderId)).page[0]).toMatchObject({ kind: 'seller_changed', before: { seller: 'No seller' }, after: { seller: 'Kanya' } });
+    }
+    // A row somebody named since the list was opened is refused with the rest.
+    await expect(change({ sellerId: s.bee, idempotencyKey: 'sellers-0002' })).rejects.toMatchObject(refusal('SELLER_CHANGED'));
+  });
 });
 
 describe('default seller when the bill is paid online or at the till', () => {

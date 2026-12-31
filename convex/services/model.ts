@@ -18,6 +18,8 @@ export { staffForLogin } from './private/staffLogin';
 export { scheduleOrderCommission } from './private/pay/ledger';
 /** The one month the app closes; the shop dates nothing back into it. */
 export { payMonthClosed } from './private/pay/months';
+/** For the messages about pay. */
+export { monthToClose, myPayOn, paidByTick, unpaidPeople } from './private/pay/telling';
 
 export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
 export { activeServiceStaff } from './private/serviceSlots';

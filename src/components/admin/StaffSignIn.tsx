@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useId, useState } from "react";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { MARKETING_ROLE_LABELS, ROLE_LABELS } from "@/components/admin/staff-access";
+import { monthOnlyLabel } from "@/components/admin/staff-pay/staff-pay-copy";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -20,6 +21,8 @@ export type LinkedAccess = {
   email: string;
   opens: string;
   removable: boolean;
+  /** "2026-12": pay of theirs not marked paid yet, which they stop seeing with their sign-in. */
+  unpaid: string | null;
   staffGrant: { id: Id<"staffGrants">; revision: number } | null;
   /** Under its own email, which can differ from the one they work under. */
   marketingGrant: { id: Id<"marketingGrants">; revision: number; email: string } | null;
@@ -29,9 +32,11 @@ const version = <T,>(grant: { id: T; revision: number } | null) => grant ? { id:
 
 /** The access a therapist's linked sign-in still has, or null when nothing is linked or nothing is left. Asked by people who manage the team. */
 export async function linkedAccess(convex: Pick<ConvexReactClient, "query">, staffId: Id<"staff">): Promise<LinkedAccess | null> {
-  const [links, people] = await Promise.all([
+  const [links, people, unpaid] = await Promise.all([
     convex.query(api.services.intake.linkedAccounts, {}),
     convex.query(api.auth.staffAccess.listPeople, {}),
+    // Only a line of advice: archiving never waits for it.
+    convex.query(api.services.pay.months.unpaid, { staffId }).catch(() => null),
   ]);
   const link = links.find((row) => row.staffId === staffId);
   const person = link?.email ? people.find((row) => row.email === link.email) : undefined, desk = person?.staffGrant;
@@ -47,6 +52,7 @@ export async function linkedAccess(convex: Pick<ConvexReactClient, "query">, sta
       ...(marketing ? [`Marketing ${MARKETING_ROLE_LABELS[marketing.role]}${marketing.email === email ? "" : ` (${marketing.email})`}`] : []),
     ].join(" and "),
     removable: person?.role !== "owner",
+    unpaid: person?.staffGrant ? unpaid : null,
     staffGrant: version(desk ?? null),
     marketingGrant: marketing ? { id: marketing.id, revision: marketing.revision, email: marketing.email } : null,
   };
@@ -58,10 +64,13 @@ export function ArchiveAccess({ access, onChange }: { access: LinkedAccess; onCh
     <span className="mt-3 grid gap-1 rounded-md border border-border p-3 text-foreground [overflow-wrap:anywhere]">
       <span>{access.email} still signs in: {access.opens}.</span>
       {access.removable ? (
-        <label className="flex min-h-11 items-center gap-2 font-medium">
-          <input type="checkbox" defaultChecked className="size-4 accent-foreground" onChange={(event) => onChange(event.target.checked)} />
-          Remove access too
-        </label>
+        <>
+          <label className="flex min-h-11 items-center gap-2 font-medium">
+            <input type="checkbox" defaultChecked className="size-4 accent-foreground" onChange={(event) => onChange(event.target.checked)} />
+            Remove access too
+          </label>
+          {access.unpaid ? <span>Then they can’t see My pay either, and {monthOnlyLabel(access.unpaid)} isn’t marked paid yet.</span> : null}
+        </>
       ) : <span>An owner’s access stays. Change it in Settings → Team.</span>}
     </span>
   );

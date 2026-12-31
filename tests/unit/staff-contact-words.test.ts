@@ -7,7 +7,7 @@ const ready = { whatsapp: false, email: true, line: true };
 const lineOff = staffApps({ ...plan, order: [...plan.order] }, { whatsapp: false, email: true, line: false }, ready);
 const lineOn = staffApps({ ...plan, order: [...plan.order] }, { whatsapp: false, email: true, line: true }, ready);
 const both = { line: true, email: true }, lineOnly = { line: true, email: false };
-const person = (ref: string, contact: typeof both): Person => ({ ref, refs: [ref], name: "Sample", therapist: true, team: false, checkout: false, approve: false, ...contact });
+const person = (ref: string, contact: typeof both): Person => ({ ref, refs: [ref], name: "Sample", owner: false, therapist: true, team: false, checkout: false, approve: false, ...contact });
 
 describe("staff contacts while LINE is off", () => {
   it("says why a staff message did not arrive in words that fit staff", () => {

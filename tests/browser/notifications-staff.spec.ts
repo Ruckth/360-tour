@@ -51,12 +51,16 @@ test("LINE linked but turned off goes by email, until it is switched on", async 
   await expect(messageRow(page, "New booking")).toContainText("LINE");
 });
 
-test("four messages, who gets each, and one Save bar", async ({ page }) => {
+test("the staff messages, who gets each, and one Save bar", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await open(page);
   await staffTab(page);
-  for (const name of ["New booking", "Guest needs help in chat", "Your appointment changed", "Your work tomorrow"]) await expect(messageRow(page, name)).toBeVisible();
+  for (const name of ["New booking", "Guest needs help in chat", "Your appointment changed", "Your work tomorrow", "A month is ready to close"]) await expect(messageRow(page, name)).toBeVisible();
   await expect(messageRow(page, "Your work tomorrow")).toContainText("The day before, at 18:00");
+  // Asked for beside Mark paid, so it has no switch here.
+  await expect(messageRow(page, "Your pay was sent")).toHaveCount(0);
+  await messageRow(page, "A month is ready to close").click();
+  await expect(page.getByRole("list", { name: "Who gets A month is ready to close" }).getByRole("listitem")).toHaveText([/Owner Sample/]);
   await expect(page.getByRole("region", { name: "These staff messages didn't arrive" })).toHaveCount(0);
 
   await messageRow(page, "New booking").click();

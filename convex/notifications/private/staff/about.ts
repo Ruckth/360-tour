@@ -15,6 +15,8 @@ import { resortDateTime } from '../../../shared/time';
 import { serviceMinutes } from '../../../shared/appointmentWindow';
 import { appointmentAddOnsMinutes } from '../../../shared/serviceAddOns';
 import { opensStaffPage, STAFF_PAGES } from '../../../shared/staffPages';
+import { runToPay } from '../../../marketing/model';
+import { monthToClose, myPayOn } from '../../../services/model';
 import { appointmentStay } from '../../model';
 import { normalizeEmail } from '../../../shared/validation';
 import type { About } from '../about';
@@ -26,6 +28,8 @@ import { staffChange, workOn } from './work';
 
 type Job = Doc<'notificationJobs'>;
 type Copy = (typeof STAFF_COPY)['en'];
+/** Every linked person's own page, outside admin. */
+const MY_PAY = '/my-pay';
 
 /** A first name only, and none at all when it could be a phone number or an address. */
 function firstName(name: string, copy: Copy) {
@@ -64,6 +68,8 @@ async function pageFor(ctx: QueryCtx, one: Recipient, path: string, job: Job): P
 	const ref = one.refs.find((item) => item.startsWith('staffGrant:')), grantId = ref ? ctx.db.normalizeId('staffGrants', ref.slice('staffGrant:'.length)) : null;
 	const actor = grantId ? (await actorOfGrant(ctx, grantId))?.actor : undefined;
 	if (!actor) return null;
+	// Their own page; and the owner opens every page a month or run waits on.
+	if (path === MY_PAY || (job.message === 'monthend' && one.owner)) return path;
 	const page = STAFF_PAGES.find((item) => item.href === path.split('?')[0]);
 	if (page && opensStaffPage(page, { can: actor.capabilities, companyScope: actor.companyScope, resortDesk: await worksAtResort(ctx, actor) })) return path;
 	if (!one.staffId) return null;
@@ -71,8 +77,24 @@ async function pageFor(ctx: QueryCtx, one: Recipient, path: string, job: Job): P
 	return appointment && appointment.staffId === one.staffId && appointment.status !== 'cancelled' ? `/service-fulfillment/${appointment._id}` : '/service-fulfillment';
 }
 
+const dateWord = (date: string, locale: 'en' | 'th', parts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === 'th' ? 'th-TH' : 'en-GB', { ...parts, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+/** "December". */
+const monthWord = (month: string, locale: 'en' | 'th') => dateWord(`${month}-01`, locale, { month: 'long' });
+
+/** Whether what it says is still so: My pay open to staff, the month still to close, the run still to pay. Every other message was asked before (`staffRefusal`). */
+async function stillSo(ctx: QueryCtx, job: Job) {
+	const about = job.staff!, now = Date.now();
+	if (job.message === 'paysent') return await myPayOn(ctx, now);
+	if (job.message !== 'monthend') return true;
+	return about.run ? await runToPay(ctx, about.run) : about.month !== undefined && await monthToClose(ctx, now) === about.month;
+}
+
 async function words(ctx: QueryCtx, job: Job, locale: 'en' | 'th'): Promise<{ text: string; path: string }> {
 	const about = job.staff!, copy = STAFF_COPY[locale];
+	if (job.message === 'paysent') return { text: copy.paysent(monthWord(about.month!, locale)), path: MY_PAY };
+	if (job.message === 'monthend') return about.run
+		? { text: copy.runClosed(dateWord(about.run, locale, { day: 'numeric', month: 'long' })), path: '/admin/marketing/affiliates?tab=payouts' }
+		: { text: copy.monthReady(monthWord(about.month!, locale)), path: `/admin/staff/pay?month=${about.month}` };
 	if (job.message === 'help') return { text: await helpWords(ctx, about.conversationId!, copy), path: `/admin/chats?session=${about.conversationId}` };
 	if (job.message === 'transfer') {
 		const check = about.checkId ? await ctx.db.get(about.checkId) : null, stay = check?.bookingId ? await ctx.db.get(check.bookingId) : null;
@@ -113,13 +135,13 @@ async function content(ctx: MutationCtx, job: Job, one: Recipient): Promise<Cont
 	// A LINE link opens in the phone's browser, where staff are signed in.
 	const open = await pageFor(ctx, one, path, job), link = open ? staffLink(open) : null, line = link ? `${link}${link.includes('?') ? '&' : '?'}${LINE_EXTERNAL_BROWSER_PARAM}=1` : undefined;
 	const subject = copy.subject[job.message as keyof Copy['subject']];
-	const blocks: EmailBlock[] = [...text.split('\n').map((part) => ({ type: 'text' as const, text: part })), ...(link ? [{ type: 'button' as const, label: copy.open, href: link }] : [])];
+	const blocks: EmailBlock[] = [...text.split('\n').map((part) => ({ type: 'text' as const, text: part })), ...(link ? [{ type: 'button' as const, label: job.message === 'paysent' ? copy.openPay : copy.open, href: link }] : [])];
 	return { locale, subject, title: subject, blocks, values: { text: [text, ...(line ? [line] : [])].join('\n') }, link: null };
 }
 
 export async function aboutStaff(ctx: MutationCtx, job: Job): Promise<About | null> {
 	const one = await jobRecipient(ctx, job);
-	if (!one) return null;
+	if (!one || !await stillSo(ctx, job)) return null;
 	// Today's alert already reaches the owner's inbox.
 	const owner = job.message === 'help' ? normalizeEmail(ownerNotificationEmail(await getEffectiveSettings(ctx)) ?? '') : '';
 	// Nor a second email about a stay to the person who has that inbox: theirs is the owner's usual one.
