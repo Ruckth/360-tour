@@ -26,6 +26,12 @@ async function hold(page: Page, size: keyof typeof DESK_VIEWPORTS = "ipad", quer
   await page.getByRole("button", { name: "New appointment" }).first().click();
   await expect(main(page)).toContainText("10:00 with Ploy");
 }
+const search = (page: Page) => page.getByRole("searchbox", { name: "Name, phone or villa" });
+const guests = (page: Page) => page.getByRole("dialog", { name: "Guest" });
+async function choose(page: Page, words: string, name: RegExp) {
+  await search(page).fill(words);
+  await guests(page).getByRole("button", { name }).click();
+}
 /** Presses a therapist's column at this time, after bringing it into sight. */
 async function tap(page: Page, staffId: string, hour: number) {
   const column = page.locator(`[data-slot=event-calendar-day-column][data-ec-resource=${staffId}]`);
@@ -71,7 +77,7 @@ for (const size of ["ipad", "phone"] as const) {
 
 test("a taken time says who has it and goes to the closest place; an empty place is chosen as it is", async ({ page }) => {
   await hold(page);
-  await page.getByRole("button", { name: /Ken Tanaka/ }).click();
+  await page.getByRole("button", { name: /^Ken Tanaka · Thai massage/ }).click();
   await expect(said(page)).toHaveText("Nok has Ken 09:50 to 10:50. Nearest: 11:15.");
   await expect(main(page)).toContainText("11:15 with Nok");
   // More than an hour ahead: that is no walk-in any more, so it asks for the guest.
@@ -179,8 +185,7 @@ test("while it is being saved nothing can be pressed twice, and a lost answer ne
 
 test("closing with a guest in it says so and gives it back", async ({ page }) => {
   await hold(page);
-  await page.getByRole("textbox", { name: "Name" }).fill("Maya Lin");
-  await page.keyboard.press("Enter");
+  await choose(page, "maya", /^Maya Lin/);
   await place(page, "Mali, 12:30 to 13:30, free").click();
   await bar(page).getByRole("button", { name: "1 person" }).click();
   await page.getByRole("radio", { name: "2 people" }).click();
@@ -275,17 +280,16 @@ test.describe("with a finger", () => {
 
 test("the form with every field opens over the bar with what is held, and closing it keeps the bar", async ({ page }) => {
   await hold(page);
-  await page.getByRole("textbox", { name: "Name" }).fill("Maya Lin");
-  await page.keyboard.press("Enter");
+  await choose(page, "maya", /^Maya Lin/);
   await bar(page).getByRole("button", { name: "Massage: Thai massage 60" }).click();
   await page.getByRole("button", { name: /^Hot stone 60/ }).click();
   const openForm = async () => {
-    await bar(page).getByRole("button", { name: "How it’s paid, and the note" }).click();
+    await bar(page).getByRole("button", { name: "How it’s paid, pressure and note" }).click();
     await page.getByRole("button", { name: "Another start time, or work already done…" }).click();
   };
   await openForm();
   const form = page.getByRole("dialog", { name: "New appointment" });
-  await expect(form.getByLabel("Guest name (optional)")).toHaveValue("Maya Lin");
+  await expect(form.getByText(/^Maya Lin · Garden Villa/)).toBeVisible();
   await expect(form.getByRole("button", { name: /^Hot stone 60/ })).toHaveAttribute("aria-pressed", "true");
   // Nothing was typed in it, so it asks nothing.
   await page.keyboard.press("Escape");
@@ -294,17 +298,147 @@ test("the form with every field opens over the bar with what is held, and closin
   await openForm();
   await form.getByRole("button", { name: /^Book Hot stone 60/ }).click();
   await expect(bar(page)).toHaveCount(0);
-  expect((await page.evaluate(() => window.desk.calls())).find((call) => call.name === "createAppointment")?.args).toMatchObject({ guestName: "Maya Lin", serviceId: "fxsvc000005" });
+  expect((await page.evaluate(() => window.desk.calls())).find((call) => call.name === "createAppointment")?.args).toMatchObject({ guestName: "Maya Lin", serviceId: "fxsvc000005", bookingId: expect.stringContaining("fx") });
 });
 
-test("with the keyboard: N, a name, Enter, Enter", async ({ page }) => {
+test("with the keyboard: N, a name, and Enter to the end", async ({ page }) => {
   await open(page, "ipad");
   await page.keyboard.press("n");
   await expect(main(page)).toContainText("10:00 with Ploy");
-  await page.getByRole("textbox", { name: "Name" }).pressSequentially("Leo Nan");
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.type("Leo Nan");
+  // Enter goes to what was found, and only the next one takes it: a name typed fast never books somebody else.
+  const add = page.getByRole("button", { name: "Add “Leo Nan” as a new guest" });
+  await expect(add).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(add).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Phone (optional)" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(main(page)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Leo Nan is booked, 10:00 with Ploy")).toBeVisible();
   expect(await saves(page)).toMatchObject([{ people: [{ guestName: "Leo Nan" }] }]);
+});
+
+for (const size of ["ipad", "phone"] as const) {
+  test(`a guest staying here, at a later time: four taps, linked to the stay (${size})`, async ({ page }) => {
+    await open(page, size, "&tabbar");
+    const t = new Taps(page);
+    await t.tap(page.getByRole("button", { name: "New appointment" }).first(), "New");
+    await t.tap(guests(page).getByRole("button", { name: /^Maya Lin/ }), "Maya Lin");
+    await t.tap(place(page, "Mali, 12:30 to 13:30, free"), "12:30 with Mali");
+    await t.tap(main(page), "Book");
+    await expect(page.getByText("Maya Lin is booked, 12:30 with Mali")).toBeVisible();
+    expect(t.summary()).toMatchObject({ taps: 4, typed: 0, scrolls: 0 });
+    expect(await saves(page)).toMatchObject([{ start: at(12.5), people: [{ staffId: MALI, guestName: "Maya Lin", bookingId: expect.stringContaining("fx") }] }]);
+  });
+
+  test(`two people together: five taps (${size})`, async ({ page }) => {
+    await open(page, size, "&tabbar");
+    const t = new Taps(page);
+    await t.tap(page.getByRole("button", { name: "New appointment" }).first(), "New");
+    await t.tap(guests(page).getByRole("button", { name: /^Maya Lin/ }), "Maya Lin");
+    await t.tap(bar(page).getByRole("button", { name: "People: 1 person" }), "People");
+    await t.tap(page.getByRole("radio", { name: "2 people" }), "2");
+    await page.keyboard.press("Escape");
+    await t.tap(main(page), "Book");
+    await expect(page.getByText("Maya Lin and 1 more are booked, 10:00 with Mali and Ploy")).toBeVisible();
+    expect(t.summary().taps).toBeLessThanOrEqual(5);
+  });
+}
+
+test("guests staying here come first, then those who came before, found by name, villa or phone", async ({ page }) => {
+  await hold(page);
+  await expect(guests(page).getByText("Staying here")).toBeVisible();
+  await expect(guests(page).getByText("Been before")).toHaveCount(0);
+  await search(page).fill("ma");
+  const found = guests(page).getByRole("button");
+  await expect(found).toHaveText([/^Walk-in/, /^Maya LinGarden Villa/, /^Mayumi SatoPhone ending 4821 · Aroma oil massage 90, Nok, 13 Oct/, /^Add “ma” as a new guest/]);
+  await search(page).fill("garden");
+  await expect(found).toHaveText([/^Walk-in/, /^Maya Lin/, /^Add/]);
+  await search(page).fill("4821");
+  await expect(found).toHaveText([/^Walk-in/, /^Mayumi Sato/, /^Add/]);
+  // On a day after the stay nobody from it is offered.
+  await page.getByTestId("hand-days").getByRole("button", { name: /^Fri 13 Nov/ }).click();
+  await expect(bar(page)).toBeVisible();
+});
+
+test("what is typed to find somebody is kept, and is the start of a new guest", async ({ page }) => {
+  await hold(page);
+  await search(page).fill("Noa B");
+  await page.keyboard.press("Escape");
+  await bar(page).getByRole("button", { name: /^Guest/ }).click();
+  await expect(search(page)).toHaveValue("Noa B");
+  await page.keyboard.press("Escape");
+  // Closed by mistake: the half-typed name comes back with the rest.
+  await bar(page).getByRole("button", { name: "Close without booking" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await bar(page).getByRole("button", { name: /^Guest/ }).click();
+  await expect(search(page)).toHaveValue("Noa B");
+  await page.getByRole("button", { name: "Add “Noa B” as a new guest" }).click();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Noa B");
+  await page.getByRole("textbox", { name: "Phone (optional)" }).fill("+66 80 000 0000");
+  await page.getByRole("textbox", { name: "Email (optional)" }).fill("noa@example.com");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(bar(page).getByRole("button", { name: /^Guest/ })).toContainText("+66 80 000 0000");
+  await main(page).click();
+  await expect(page.getByText("Noa B is booked, 10:00 with Ploy")).toBeVisible();
+  expect(await saves(page)).toMatchObject([{ people: [{ guestName: "Noa B", guestPhone: "+66 80 000 0000", guestEmail: "noa@example.com" }] }]);
+});
+
+test("as last time takes the massage and the therapist, and a session can be used", async ({ page }) => {
+  await hold(page, "ipad", "&pressure");
+  await choose(page, "ruth", /^Ruth Sample/);
+  await expect(bar(page).getByRole("button", { name: /^Guest/ })).toContainText("3 sessions left");
+  await bar(page).getByRole("button", { name: "As last time: Thai massage 60 with Mali" }).click();
+  await expect(main(page)).toContainText("Book 10:00 with Mali");
+  await expect(bar(page).getByRole("button", { name: /^As last time/ })).toHaveCount(0);
+  await bar(page).getByRole("button", { name: /^How it’s paid/ }).click();
+  await expect(page.getByRole("button", { name: /^On the villa bill/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Uses 1 session/ }).click();
+  await page.getByRole("radio", { name: "Firm" }).click();
+  await page.getByRole("textbox", { name: "Note for the therapist" }).fill("Left knee");
+  await page.keyboard.press("Escape");
+  await expect(main(page)).toContainText("Uses 1 session");
+  await expect(bar(page).getByRole("button", { name: /^How it’s paid/ })).toContainText("Firm, Note");
+  await main(page).click();
+  await expect(page.getByText("Ruth Sample is booked, 10:00 with Mali")).toBeVisible();
+  expect(await saves(page)).toMatchObject([{ people: [{ staffId: MALI, customerId: "fxcust000002", payPlan: "package", pressure: "Firm", notes: "Left knee" }] }]);
+});
+
+test("pressure is only offered where the massage asks for it", async ({ page }) => {
+  await hold(page);
+  await page.keyboard.press("Escape");
+  await bar(page).getByRole("button", { name: /^How it’s paid/ }).click();
+  await expect(page.getByRole("textbox", { name: "Note for the therapist" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Firm" })).toHaveCount(0);
+});
+
+test("a stay is only linked on its own days, and the bar says so", async ({ page }) => {
+  await hold(page);
+  await choose(page, "maya", /^Maya Lin/);
+  await bar(page).getByRole("button", { name: /^How it’s paid/ }).click();
+  await page.getByRole("button", { name: /^On the villa bill/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(main(page)).toContainText("On the villa bill");
+  await page.getByTestId("hand-days").getByRole("button", { name: "Seven days later" }).click();
+  await expect(said(page)).toContainText("Maya isn’t staying here that day, so this isn’t linked to Garden Villa.");
+  await expect(main(page)).not.toContainText("On the villa bill");
+  await main(page).click();
+  await expect(page.getByText(/^Maya Lin is booked, Thu 19 Nov/)).toBeVisible();
+  const [{ people: [person] }] = await saves(page);
+  expect(person).not.toHaveProperty("bookingId");
+  expect(person).not.toHaveProperty("payPlan");
+});
+
+test("a doctor's rule for this guest waits on screen until it is read", async ({ page }) => {
+  await hold(page);
+  await page.evaluate(() => window.desk.spa((spa) => { spa.rules.fxcust000001 = "hold"; }));
+  await choose(page, "mayumi", /^Mayumi Sato/);
+  await main(page).click();
+  const message = page.getByText(/^Mayumi Sato is booked, 10:00 with Ploy\. Ask the doctor before treatment\./);
+  await expect(message).toBeVisible();
+  await page.waitForTimeout(7_000);
+  await expect(message).toBeVisible();
 });

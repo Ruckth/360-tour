@@ -3,10 +3,12 @@ import { bedsShortText, type BedRule } from "convex/shared/beds";
 import { PAY_PLAN_TITLE, PAY_PLANS, type PayPlan } from "convex/shared/payPlan";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { resortTime24 } from "convex/shared/time";
-import { ChevronDown, ChevronUp, MoreHorizontal, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronUp, MoreHorizontal, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
+import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
+import { contactLabel } from "@/components/admin/customers/customer-ui";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -16,7 +18,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { allSame, and, guestName, handPrice, withPeople, withService, type HandBooking, type HandMassage } from "@/lib/admin/in-hand/hold";
+import { allSame, and, asksWhenBooked, asLastTime, firstName, guestName, handPrice, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withService, type HandBooking, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
 import { placesLeft, TIMES, type HandDayPlan, type Place, type TimeWish } from "@/lib/admin/in-hand/places";
 import { groupServices } from "@/lib/service-picker";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOptions } from "@/lib/service-options";
@@ -26,14 +28,14 @@ import { useConnected } from "@/shared/convex/use-connected";
 import { formatMoney } from "@/shared/format";
 import { dateToIso, formatDate, isoToDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { Choice, HAND_MAIN, Lines } from "./Choice";
+import { Choice, focusMain, HAND_MAIN, Lines } from "./Choice";
 import { GuestTray } from "./GuestTray";
 import { readLastLengths } from "./last-massage";
 
 type StaffId = Id<"staff">;
 type Service = Doc<"services">;
 type AddOn = Doc<"serviceAddOns">;
-type Tray = "guest" | "service" | "length" | "addons" | "therapist" | "when" | "people" | "more";
+type Tray = "guest" | "service" | "length" | "addons" | "therapist" | "when" | "people" | "questions" | "more";
 const SEARCH_FROM = 9;
 
 export type HandBarProps = {
@@ -42,6 +44,8 @@ export type HandBarProps = {
   serviceById: ReadonlyMap<string, Service>;
   addOns: readonly AddOn[];
   addOnById: ReadonlyMap<string, AddOn>;
+  /** What each massage asks. */
+  intakes: Intakes;
   staff: readonly Doc<"staff">[];
   place: Place<StaffId> | null;
   plan: HandDayPlan<StaffId> | undefined;
@@ -81,7 +85,7 @@ export type HandBarProps = {
  * filled button that asks for whatever is still missing.
  */
 export function HandBar(props: HandBarProps) {
-  const { booking, services, serviceById, addOns, addOnById, staff, place, plan, day, today, time, problem, note, error, saving, chosen, walkIn, asksGuest, nextDay, nameOf, onBooking, onPerson, onEverybody, onTime, onDay, onStep, canStep, onForm, onSave, onClose } = props;
+  const { booking, services, serviceById, addOns, addOnById, intakes, staff, place, plan, day, today, time, problem, note, error, saving, chosen, walkIn, asksGuest, nextDay, nameOf, onBooking, onPerson, onEverybody, onTime, onDay, onStep, canStep, onForm, onSave, onClose } = props;
   const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null), connected = useConnected();
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
   // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
@@ -110,16 +114,19 @@ export function HandBar(props: HandBarProps) {
   }, []);
 
   const offered = service ? addOnsForService([...addOns], service) : [], names = place?.staffIds.map(nameOf) ?? [];
-  const price = handPrice(booking, serviceById, addOnById);
-  const cost = price && [price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`, booking.payPlan && PAY_PLANS[booking.payPlan]].filter(Boolean).join(" · ");
+  const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
+  const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
+  const asks = booking.people.some((person) => asksWhenBooked(intakes.get(person.serviceId))), missing = unanswered(booking, intakes);
+  const cost = price && [price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`, payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ");
   const where = place && `${resortTime24(place.start)} with ${and(names)}`;
   const next = saving ? { label: "Saving…", run: onSave, off: true }
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
     : !plan ? { label: "Looking for places…", run: onSave, off: true }
     : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => onDay(nextDay) } : { label: "No place this day", run: onSave, off: true }
     // Nobody asks who a walk-in is. For a later time the guest is the first thing missing.
-    : !booking.guest && walkIn ? { label: "Book walk-in", detail: [where, cost].filter(Boolean).join(" · "), run: onSave }
+    : !booking.guest && walkIn && missing < 0 ? { label: "Book walk-in", detail: [where, cost].filter(Boolean).join(" · "), run: onSave }
     : !booking.guest ? { label: "Choose guest", detail: [where, cost].filter(Boolean).join(" · "), run: () => setTray("guest") }
+    : missing >= 0 ? { label: "Answer the questions", detail: `Before ${serviceById.get(booking.people[missing].serviceId)?.name ?? "this"} can be booked`, run: () => setTray("questions") }
     : { label: `Book ${where}`, detail: cost, run: onSave };
 
   const who = <GuestLine booking={booking} />;
@@ -138,7 +145,7 @@ export function HandBar(props: HandBarProps) {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 pt-2 pb-3 [grid-template-areas:'guest_close''choices_choices''line_line''main_main'] @min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:gap-x-4 @min-[38rem]:px-5 @min-[38rem]:[grid-template-areas:'guest_guest_close''choices_choices_choices''line_main_main'] @min-[62rem]:grid-cols-[minmax(9rem,15rem)_minmax(0,1fr)_auto_auto] @min-[62rem]:py-3 @min-[62rem]:[grid-template-areas:'guest_choices_main_close''guest_line_main_close']">
       <div className="-ml-2 min-w-0 [grid-area:guest]">
         <Choice label="Guest" value={who} {...opens("guest")} wide>
-          <GuestTray guest={booking.guest} onGuest={(guest) => { onBooking({ ...booking, guest }); done(); }} />
+          <GuestTray guest={booking.guest} search={booking.search} day={day} today={today} onSearch={(search) => onBooking({ ...booking, search })} onGuest={(guest) => onBooking({ ...booking, guest, search: "" })} onDone={done} />
         </Choice>
       </div>
       <div className="-mx-2 flex min-w-0 flex-wrap items-center [grid-area:choices]">
@@ -184,12 +191,33 @@ export function HandBar(props: HandBarProps) {
         <Choice label="People" value={several ? `${booking.people.length} people` : "1 person"} quiet={!several} {...opens("people")} wide>
           <PeopleTray {...props} />
         </Choice>
-        <Choice label="How it’s paid, and the note" value="" icon={<MoreHorizontal aria-hidden className="size-4" />} quiet={!booking.payPlan && !booking.notes} {...opens("more")} wide>
-          <MoreTray booking={booking} onBooking={onBooking} onForm={several ? undefined : () => { setTray(null); onForm(); }} />
+        {asks ? (
+          <Choice label="Questions" value="Questions" quiet={missing < 0} {...opens("questions")} wide>
+            <div className="grid gap-4 p-1.5">
+              {booking.people.map((person, i) => {
+                const intake = intakes.get(person.serviceId);
+                return intake && asksWhenBooked(intake) ? (
+                  <div key={person.id} className="grid gap-2">
+                    {several ? <p className="text-sm font-semibold">{personName(booking, i)}</p> : null}
+                    <AppointmentIntakeFields prefix={`hand-${person.id}`} fields={intake.fields} stage="booking" answers={person.answers ?? {}} onChange={(answers) => onPerson(person.id, { answers })} />
+                  </div>
+                ) : null;
+              })}
+            </div>
+          </Choice>
+        ) : null}
+        <Choice label="How it’s paid, pressure and note" value={[several ? undefined : first.pressure, booking.notes.trim() && "Note"].filter(Boolean).join(", ")} icon={<MoreHorizontal aria-hidden className="size-4" />} quiet={!booking.payPlan && !booking.notes && !first.pressure} {...opens("more")} wide>
+          <MoreTray booking={booking} day={day} pressures={several ? [] : pressures(intakes.get(first.serviceId))} onBooking={onBooking} onPerson={onPerson} onForm={several ? undefined : () => { setTray(null); onForm(); }} />
         </Choice>
+        {again ? (
+          <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-9 border-0 px-2 text-start font-normal whitespace-normal pointer-coarse:min-h-11" onClick={() => { onPerson(first.id, again); setTray(null); focusMain(); }}>
+            <RotateCcw aria-hidden className="size-3.5" />
+            {`As last time: ${massageName(serviceById.get(again.serviceId ?? ""), again.durationMin)}${again.staffId ? ` with ${nameOf(again.staffId)}` : ""}`}
+          </Button>
+        ) : null}
       </div>
       <div className="flex min-h-9 min-w-0 items-center gap-1 [grid-area:line] @max-[38rem]:py-1">
-        <Said place={place} plan={plan} names={names} chosen={chosen} time={time} note={note} error={error} problem={problem} offline={saving && !connected} mayChangeBeds={props.mayChangeBeds} day={day} today={today} />
+        <Said booking={booking} place={place} plan={plan} names={names} chosen={chosen} time={time} note={note} error={error} problem={problem} offline={saving && !connected} mayChangeBeds={props.mayChangeBeds} day={day} today={today} />
         {place ? (
           <span className="flex shrink-0 items-center @max-[38rem]:-me-1">
             <Button variant="ghost" size="icon" className="size-9 border-0" aria-label="Earlier" disabled={saving || !canStep(-1)} onClick={() => onStep(-1)}><ChevronUp aria-hidden className="size-4" /></Button>
@@ -217,15 +245,21 @@ export function HandBar(props: HandBarProps) {
   );
 }
 
-function GuestLine({ booking: { guest } }: { booking: HandBooking }) {
+function GuestLine({ booking: { guest, people: [first] } }: { booking: HandBooking }) {
   if (!guest) return "Choose guest";
-  const detail = guest.kind === "stay" ? `${guest.villaName}, ${formatDate(guest.checkIn, { style: "short" })} to ${formatDate(guest.checkOut, { style: "short" })}` : guest.kind === "new" ? guest.phone.trim() || "New guest" : "";
+  const left = sessionsLeft(guest, first);
+  const detail = [
+    guest.kind === "stay" ? `${guest.villaName}, ${formatDate(guest.checkIn, { style: "short" })} to ${formatDate(guest.checkOut, { style: "short" })}`
+    : guest.kind === "before" ? contactLabel(guest.contact)
+    : guest.kind === "new" ? guest.phone.trim() || "New guest" : "",
+    left ? `${left} ${left === 1 ? "session" : "sessions"} left` : "",
+  ].filter(Boolean).join(" · ");
   return <><span className="block text-base leading-tight font-semibold text-foreground">{guestName(guest)}</span>{detail ? <span className="block text-xs font-normal text-muted-foreground">{detail}</span> : null}</>;
 }
 
 /** One line about the place in the hand: what others say about it comes first. */
-function Said({ place, plan, names, chosen, time, note, error, problem, offline, mayChangeBeds, day, today }: {
-  place: Place<StaffId> | null; plan: HandDayPlan<StaffId> | undefined; names: string[]; chosen: boolean; time: TimeWish; note: string; error: string; problem: string | null; offline: boolean; mayChangeBeds: boolean; day: string; today: string;
+function Said({ booking, place, plan, names, chosen, time, note, error, problem, offline, mayChangeBeds, day, today }: {
+  booking: HandBooking; place: Place<StaffId> | null; plan: HandDayPlan<StaffId> | undefined; names: string[]; chosen: boolean; time: TimeWish; note: string; error: string; problem: string | null; offline: boolean; mayChangeBeds: boolean; day: string; today: string;
 }) {
   const line = "min-w-0 flex-1 text-sm";
   if (error || problem) return <p role="alert" className={cn(line, "text-destructive")}>{error || problem}</p>;
@@ -237,9 +271,11 @@ function Said({ place, plan, names, chosen, time, note, error, problem, offline,
     const why = chosen ? "" : soonest ? "Soonest place. " : plan.choosing.rule === "fair_turns" ? "The fewest massages so far. " : "Leaves no gap. ";
     said = names.length > 1 ? `${why}${and(names)} are free together.` : `${why}${names[0]} has ${massages === 1 ? "1 massage" : `${massages || "no"} massages`} ${day === today ? "today" : "that day"}.`;
   }
+  const { guest } = booking;
   return (
     <p role="status" className={cn(line, note ? "font-medium" : "text-muted-foreground")}>
       {said}
+      {guest?.kind === "stay" && !stayOn(guest, day) ? `${said ? " " : ""}${firstName(guest.name)} isn’t staying here that day, so this isn’t linked to ${guest.villaName}.` : null}
       {place?.short ? (
         <span className="text-amber-800 dark:text-amber-300">
           {said ? " " : ""}{bedsShortText(place.short)} Got a spare? Just book.
@@ -278,12 +314,18 @@ function AddOnTicks({ addOns, chosen, currency, onChange }: { addOns: readonly A
   );
 }
 
+/** "Thai massage 90 min"; a massage with one length has it in its name. */
+const massageName = (service: Service | undefined, minutes: number | undefined) => service ? hasDurations(service) ? `${service.name} ${minutes} min` : service.name : "";
+
+/** "Maya Lin", or "Person 2" until somebody says a name. */
+const personName = (booking: HandBooking, i: number) => (i ? booking.people[i].name.trim() : guestName(booking.guest)) || `Person ${i + 1}`;
+
 /** One to four people, each with their own massage and therapist. */
-function PeopleTray({ booking, services, serviceById, addOns, staff, onBooking, onPerson }: HandBarProps) {
+function PeopleTray({ booking, services, serviceById, addOns, intakes, staff, onBooking, onPerson }: HandBarProps) {
   const [first, ...others] = booking.people, options = groupServices(services).flatMap(([, items]) => items.map((one) => ({ value: one._id as string, label: one.name })));
   const therapists = (person: HandMassage) => [{ value: "", label: "Anyone" }, ...staff.filter((one) => one.status === "active" && serviceById.get(person.serviceId)?.staffIds.includes(one._id)).map((one) => ({ value: one._id as string, label: one.name }))];
   const row = (person: HandMassage, name: ReactNode) => {
-    const service = serviceById.get(person.serviceId), offered = service ? addOnsForService([...addOns], service) : [];
+    const service = serviceById.get(person.serviceId), offered = service ? addOnsForService([...addOns], service) : [], strengths = pressures(intakes.get(person.serviceId));
     return (
       <div key={person.id} className="grid gap-1.5 border-t border-border pt-2.5">
         {name}
@@ -292,6 +334,7 @@ function PeopleTray({ booking, services, serviceById, addOns, staff, onBooking, 
           {service && hasDurations(service) ? <SelectField aria-label="Length" value={String(person.durationMin)} options={serviceOptions(service).map((option) => ({ value: String(option.durationMin), label: `${option.durationMin} min` }))} onValueChange={(minutes) => onPerson(person.id, { durationMin: Number(minutes) })} /> : null}
           <SelectField aria-label="Therapist" value={person.staffId ?? ""} options={therapists(person)} onValueChange={(id) => onPerson(person.id, { staffId: id ? id as StaffId : undefined })} />
         </div>
+        {strengths.length ? <SelectField aria-label="Pressure" value={person.pressure ?? ""} options={[{ value: "", label: "Pressure: not said" }, ...strengths.map((one) => ({ value: one, label: `Pressure: ${one}` }))]} onValueChange={(pressure) => onPerson(person.id, { pressure: pressure || undefined })} /> : null}
         {offered.length ? (
           <details open={person.addOnIds.length > 0 || undefined} className="text-sm">
             <summary className="min-h-9 cursor-pointer content-center px-1 text-muted-foreground pointer-coarse:min-h-11">Add-ons</summary>
@@ -306,7 +349,7 @@ function PeopleTray({ booking, services, serviceById, addOns, staff, onBooking, 
       <ToggleGroup variant="segmented" tone="subtle" aria-label="How many people" value={String(booking.people.length)} onValueChange={(count) => onBooking(withPeople(booking, Number(count)))}>
         {Array.from({ length: MAX_TOGETHER }, (_, i) => <ToggleGroupItem key={i} value={String(i + 1)} aria-label={i ? `${i + 1} people` : "1 person"}>{i + 1}</ToggleGroupItem>)}
       </ToggleGroup>
-      {others.length ? row(first, <p className="text-sm font-semibold">{booking.guest ? guestName(booking.guest) : "Person 1"}</p>) : null}
+      {others.length ? row(first, <p className="text-sm font-semibold">{personName(booking, 0)}</p>) : null}
       {others.map((person, i) => row(person, <Input aria-label={`Name of person ${i + 2}`} placeholder={`Person ${i + 2} (name if you know it)`} value={person.name} maxLength={200} onChange={(event) => onPerson(person.id, { name: event.target.value })} className="h-10 max-md:text-base" />))}
     </div>
   );
@@ -319,14 +362,28 @@ const COLOURS: { swatch: string; words: string }[] = [
   { swatch: "bg-muted", words: "Taken, or too short for this massage" },
 ];
 
-function MoreTray({ booking, onBooking, onForm }: { booking: HandBooking; onBooking: (next: HandBooking) => void; onForm?: () => void }) {
-  const plans = (Object.keys(PAY_PLANS) as PayPlan[]).filter((plan) => plan === "at_spa" || plan === "villa_bill" && booking.guest?.kind === "stay");
+function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void }) {
+  const [first] = booking.people, left = sessionsLeft(booking.guest, first);
+  const plans = (Object.keys(PAY_PLANS) as PayPlan[]).filter((plan) => planFor({ ...booking, payPlan: plan }, day));
   return (
     <div className="grid gap-3 p-1.5">
       <div>
         <p className="px-2.5 pb-1 text-xs text-muted-foreground">{PAY_PLAN_TITLE}</p>
-        <Lines label={PAY_PLAN_TITLE} value={booking.payPlan ?? ""} lines={[{ value: "", label: "Not said yet" }, ...plans.map((plan) => ({ value: plan, label: PAY_PLANS[plan] }))]} onChoose={(plan) => onBooking({ ...booking, payPlan: plan ? plan as PayPlan : undefined })} />
+        <Lines
+          label={PAY_PLAN_TITLE} value={planFor(booking, day) ?? ""}
+          lines={[{ value: "", label: "Not said yet" }, ...plans.map((plan) => ({ value: plan, label: PAY_PLANS[plan], note: plan === "package" ? `${left} left` : undefined }))]}
+          onChoose={(plan) => onBooking({ ...booking, payPlan: plan ? plan as PayPlan : undefined })}
+        />
       </div>
+      {pressures.length ? (
+        <div className="grid gap-1.5 px-2.5">
+          <p id="hand-pressure" className="text-xs text-muted-foreground">Pressure</p>
+          {/* Pressed again, it is not said any more. */}
+          <ToggleGroup variant="segmented" tone="subtle" aria-labelledby="hand-pressure" value={first.pressure ?? ""} onValueChange={(pressure) => onPerson(first.id, { pressure: pressure || undefined })}>
+            {pressures.map((one) => <ToggleGroupItem key={one} value={one}>{one}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </div>
+      ) : null}
       <div className="grid gap-1.5 px-2.5">
         <Label htmlFor="hand-note">Note for the therapist</Label>
         <Textarea id="hand-note" rows={2} maxLength={2000} value={booking.notes} onChange={(event) => onBooking({ ...booking, notes: event.target.value })} className="max-md:text-base" />

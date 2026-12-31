@@ -1,11 +1,12 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { addDaysIso } from "convex/shared/dates";
 import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { and, bookArgs, firstName, guestName, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot } from "@/lib/admin/in-hand/hold";
+import { and, bookArgs, firstName, guestName, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type Intake } from "@/lib/admin/in-hand/hold";
 import { firstOf, nearestPlace, placeAt, placesLeft, planDay, stepPlace, tilesOf, whyNot, withWishes, type Place, type Taken, type TimeWish, type Wanted } from "@/lib/admin/in-hand/places";
 import type { ScheduleData } from "@/lib/schedule-changes";
 import { serviceOption } from "@/lib/service-options";
@@ -23,8 +24,8 @@ type HandPlace = Place<StaffId>;
 /** Where somebody pointed, and what matters more if it is taken. */
 type Chosen = Wanted<StaffId> & { keep: "therapist" | "time" };
 
-/** Said on the calendar once it is saved, with what Undo gives back. */
-export type HandSaved = { key: string; start: number; message: string; back: HandSnapshot };
+/** Said on the calendar once it is saved, with what Undo gives back. `stays`: it says more than "saved", so it waits to be read. */
+export type HandSaved = { key: string; start: number; message: string; stays: boolean; back: HandSnapshot };
 
 /** Somebody at the desk without a booking comes now, not later today. */
 const WALK_IN_MS = 60 * 60_000;
@@ -63,6 +64,11 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   const [time, setTime] = useState<TimeWish>("any");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false), [error, setError] = useState("");
+
+  const massages = [...new Set(booking.people.map((person) => person.serviceId))].sort().join();
+  const asked = useQueries(useMemo(() => Object.fromEntries(massages.split(",").map((serviceId) => [serviceId, { query: api.services.intake.bookingFields, args: { serviceId } }])), [massages])) as Record<string, Intake | Error | null | undefined>;
+  // A question that can't be read holds nothing up: the save says what is missing.
+  const intakes = useMemo(() => new Map(Object.entries(asked).flatMap(([id, intake]) => intake && !(intake instanceof Error) ? [[id, intake] as const] : [])), [asked]);
 
   // The open day first and the rest of the week after it, so the first places wait for one day only. Another day of
   // the same week asks nothing.
@@ -179,14 +185,14 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   useEffect(() => { if (date !== day) onDate(day); }, [date, day, onDate]);
 
   // Typed or chosen by hand: leaving the page would lose it.
-  const typed = booking.guest !== null || booking.notes.trim() !== "" || booking.people.some((person) => person.name.trim() !== "");
+  const typed = booking.guest !== null || booking.search.trim() !== "" || booking.notes.trim() !== "" || booking.people.some((person) => person.name.trim() !== "");
   useUnsavedGuard(typed || saving, { search: false });
 
   const save = useMutation(api.services.commands.bookTogether.bookTogether);
   const attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
   async function submit() {
     if (!place || waiting || busy.current) return;
-    const args = bookArgs(booking, place, serviceById, addOnById), what = JSON.stringify(args);
+    const args = bookArgs(booking, place, serviceById, addOnById, intakes), what = JSON.stringify(args);
     // One key for one booking, also when it is sent again after a lost answer: it is never booked twice.
     const key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
     attempt.current = { what, key };
@@ -198,7 +204,8 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       for (const person of booking.people) rememberMassage(person.serviceId, person.durationMin);
       const who = booking.people.length > 1 ? `${guest || "Walk-in"} and ${booking.people.length - 1} more are booked` : !guest || booking.guest?.kind === "walkin" ? "Walk-in is booked" : `${guest} is booked`;
       const day = resortTodayIso(place.start), when = day === today ? resortTime24(place.start) : `${formatDate(day, { style: "short", weekday: true })}, ${resortTime24(place.start)}`;
-      onSaved({ key, start: saved[0]?.start ?? place.start, message: `${who}, ${when} with ${and(place.staffIds.map(nameOf))}`, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
+      const rules = [...new Set(saved.flatMap(({ rule }) => rule ? [RULE_TEXT[rule]] : []))], message = `${who}, ${when} with ${and(place.staffIds.map(nameOf))}`;
+      onSaved({ key, start: saved[0]?.start ?? place.start, message: rules.length ? `${message}. ${rules.join(" ")}` : message, stays: rules.length > 0, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
     } catch (failure) {
       busy.current = false;
       setSaving(false);
@@ -209,7 +216,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   const nextDay = useMemo(() => dayCounts.find((one) => one.date > day && one.left)?.date, [day, dayCounts]);
   return (
     <HandBar
-      booking={booking} services={services} serviceById={serviceById} addOns={addOns} addOnById={addOnById} staff={staff}
+      booking={booking} services={services} serviceById={serviceById} addOns={addOns} addOnById={addOnById} intakes={intakes} staff={staff}
       place={place} plan={plan} day={day} today={today} time={time} beds={answer?.beds ?? null} problem={answer?.problem ?? null}
       note={note} error={error} saving={saving} chosen={chosen !== null} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back} mayChangeBeds={mayChangeBeds} nextDay={nextDay}
       nameOf={nameOf}

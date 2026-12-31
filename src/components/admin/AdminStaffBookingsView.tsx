@@ -948,14 +948,14 @@ function StaffCalendar() {
               key={hand.id} start={hand.start} store={scene} schedule={data} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
               date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={letGo}
               onForm={(held) => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())), staffId: held.people[0].staffId, held })}
-              onSaved={({ key, start, message, back }) => {
+              onSaved={({ key, start, message, stays, back }) => {
                 setHand(null);
                 setJustSaved(true);
                 setDate(new Date(resortMidnight(resortTodayIso(start))));
                 toast.show(message, { label: "Undo", run: async () => {
                   await undoSave({ key });
                   take({ date: back.date, back });
-                } });
+                } }, stays ? "stays" : undefined);
               }}
             />
           </Suspense>

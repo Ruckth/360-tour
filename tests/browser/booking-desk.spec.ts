@@ -810,8 +810,8 @@ test("N opens New booking and New appointment from a keyboard, but not while typ
   await page.keyboard.press("n");
   // On the day it is a booking in the hand (in-hand.spec.ts), and typing goes to the guest.
   await expect(page.getByTestId("in-hand")).toBeVisible();
-  await page.getByRole("textbox", { name: "Name" }).pressSequentially("n");
-  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("n");
+  await page.getByRole("searchbox", { name: "Name, phone or villa" }).pressSequentially("n");
+  await expect(page.getByRole("searchbox", { name: "Name, phone or villa" })).toHaveValue("n");
   await expect(page.getByTestId("in-hand")).toHaveCount(1);
   await expect(page.getByRole("dialog", { name: "New appointment" })).toHaveCount(0);
 });

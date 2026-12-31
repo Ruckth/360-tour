@@ -73,8 +73,12 @@ describe('booking people who come together', () => {
 		]);
 		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
 		expect(rows.map(one => [one.guestPhone, one.guestEmail, one.guestLocale])).toEqual([
-			['+4915100000001', 'stay@example.com', 'de'], ['', undefined, undefined], ['+66810000005', 'maya@example.com', undefined], ['+66810000006', undefined, undefined],
+			['+4915100000001', 'stay@example.com', 'de'], ['+4915100000001', 'stay@example.com', 'de'], ['+66810000005', 'maya@example.com', undefined], ['+66810000006', undefined, undefined],
 		]);
+		// Somebody added later is told together with those who are there.
+		const [later] = await spa.book('16:00', [{ guestName: 'Maya Sample', customerId, ...none }]);
+		const [friend] = await spa.book('16:00', [{ guestName: 'Friend', ...none }], { joins: [later.appointmentId] });
+		expect((await spa.row(friend.appointmentId)).guestPhone).toBe('+66810000005');
 	});
 	it('answers the massage’s own question about pressure in the same save, or saves nothing', async () => {
 		const spa = await spaOfFour();

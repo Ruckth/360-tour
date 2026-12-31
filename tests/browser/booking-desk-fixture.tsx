@@ -238,6 +238,9 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
 const addOn = (n: number, name: string, durationMin: number, price: number, of: number[]) => ({
   _id: fid<"serviceAddOns">("addon", n) as Id<"serviceAddOns">, _creationTime: 0, name, durationMin, price: bahtToSatang(price), serviceIds: of.map((i) => services[i]._id), categories: [], status: "active" as const, sort: n, createdAt: 0, updatedAt: 0,
 }) as unknown as Doc<"serviceAddOns">;
+const lastMassage = (service: number, therapist: number, minutes: number, daysAgo: number) => ({
+  serviceId: services[service]._id, service: services[service].name, minutes, addOnIds: [], staffId: staff[therapist]._id, therapist: staff[therapist].name, start: at(day(-daysAgo), "14:00"),
+});
 /** `?beds=2` sets the number of beds, `?whenFull=never` what happens then, `?firstPlace=fair_turns` which place is first. */
 let placesHeld = params.has("holdPlaces"), saveHeld: (() => void)[] | null = null, answersLost = false;
 const spa: SpaDesk = {
@@ -246,6 +249,12 @@ const spa: SpaDesk = {
   beds: { have: Number(params.get("beds") ?? 0), whenFull: (params.get("whenFull") ?? "warn") as SpaDesk["beds"]["whenFull"] },
   rule: (params.get("firstPlace") ?? "soonest") as SpaDesk["rule"],
   held: () => placesHeld,
+  guests: [
+    ...desk.stays.filter((s) => s.status !== "cancelled").map((s) => ({ name: s.guestName, phone: s.guestPhone, bookingId: s._id, villaName: properties.find((p) => p._id === s.propertyId)!.name, checkIn: s.checkIn, checkOut: s.checkOut })),
+    { name: "Mayumi Sato", phone: "+81 90 5555 4821", customerId: "fxcust000001" as Id<"customers">, last: lastMassage(1, 0, 90, 30) },
+    { name: "Ruth Sample", phone: "+44 20 5555 7777", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
+  ],
+  rules: {}, asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
 };
 const timesFor = (start: number, minutes: number) => ({ end: start + minutes * 60_000, blockedUntil: start + (minutes + 15) * 60_000, serviceDurationMin: minutes });

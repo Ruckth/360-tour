@@ -89,8 +89,8 @@ export function NewAppointmentDialog({
   const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
   const { rebook, stay, another } = draft;
-  const [massage] = draft.held?.people ?? [], guest = draft.held?.guest?.kind === "new" ? draft.held.guest : undefined;
-  const openingName = rebook?.guestName ?? guest?.name ?? "";
+  const [massage] = draft.held?.people ?? [], held = draft.held?.guest, guest = held?.kind === "new" ? held : undefined, heldStay = held?.kind === "stay" ? held : undefined;
+  const openingName = rebook?.guestName ?? (held && "name" in held ? held.name : "");
   const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
   const allServices = useQuery(api.services.admin.listServices, { includeArchived: true });
   const allStaff = useQuery(api.services.admin.listStaff, { includeArchived: true });
@@ -153,7 +153,7 @@ export function NewAppointmentDialog({
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
   const [historicalReason, setHistoricalReason] = useState("");
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
-  const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
+  const [attachedStay, setAttachedStay] = useState<LinkedStay | null>(() => heldStay ? { _id: heldStay.bookingId, guestName: heldStay.name, villaName: heldStay.villaName, checkIn: heldStay.checkIn, checkOut: heldStay.checkOut } : null);
   const nameInput = useRef<HTMLInputElement>(null);
   const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? guest?.phone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? guest?.email ?? "" }));
   const [contact, setContact] = useState(opening);
@@ -163,7 +163,7 @@ export function NewAppointmentDialog({
   const party = [...new Set([stay?.guestName, ...(linked?.appointments ?? []).map((appointment) => appointment.guestName)].filter(Boolean))] as string[];
   const [guestName, setGuestName] = useState(openingName);
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
-  const [linkedByName, setLinkedByName] = useState(false);
+  const [linkedByName, setLinkedByName] = useState(heldStay !== undefined);
   const [unlinked, setUnlinked] = useState(false);
   const setName = (value: string) => {
     if (nameInput.current) nameInput.current.value = value;
@@ -619,6 +619,8 @@ export function NextOpenTime({ args, onChoose }: {
 }
 
 type AttachableStay = FunctionReturnType<typeof api.bookings.admin.searchAttachableStays>["stays"][number];
+/** A stay from the calendar's bar comes without its status and code. */
+type LinkedStay = Omit<AttachableStay, "status" | "confirmationCode"> & Partial<AttachableStay>;
 
 /**
  * Up to three staying guests whose name starts like the one being typed (after a short pause), so
@@ -666,11 +668,11 @@ function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: s
 }
 
 /** Guest, villa, status, dates and code: enough to tell two stays with the same guest name apart. */
-function stayLabel(stay: AttachableStay) {
-  return `${stay.guestName} · ${stay.villaName} · ${stay.status.replaceAll("_", " ")} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
+function stayLabel(stay: LinkedStay) {
+  return `${stay.guestName} · ${stay.villaName}${stay.status ? ` · ${stay.status.replaceAll("_", " ")}` : ""} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
 }
 
-export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
+export function StayAttachPicker({ date, value, onChange }: { date: string; value: LinkedStay | null; onChange: (stay: AttachableStay | null) => void }) {
   const [query, setQuery] = useState("");
   const found = useQuery(api.bookings.admin.searchAttachableStays, useForReach(query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip"));
   const eligible = found?.stays ?? [];

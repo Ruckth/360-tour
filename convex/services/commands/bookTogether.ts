@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { adminMutation, canAccessResortDesk, requireListed, worksAtResort } from '../../auth/model';
 import { refuse } from '../../shared/refuse';
@@ -9,18 +9,26 @@ import { answerPressure, readsIntake } from '../private/intake';
 import { assertPeople, bookPeople, keepSave, loadGroup, markTogether, savedAppointments, savedBefore } from '../private/together';
 import { deskAppointmentFields } from '../validators';
 
-type Person = { guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<'bookings'>; customerId?: Id<'customers'> };
+type Contact = { guestPhone: string; guestEmail?: string; guestLocale?: Doc<'appointments'>['guestLocale'] };
+type Person = Contact & { guestName: string; bookingId?: Id<'bookings'>; customerId?: Id<'customers'> };
+const contactOf = ({ guestPhone, guestEmail, guestLocale }: Contact): Contact => ({ guestPhone, guestEmail, ...(guestLocale ? { guestLocale } : {}) });
 
 /**
  * A guest who was found instead of typed brings their own phone, email and language: from the stay in their name,
- * else from their profile. Messages go there. setAttendee refuses a customer this person may not open.
+ * else from their profile. setAttendee refuses a customer this person may not open.
  */
-async function ownContact(ctx: MutationCtx, person: Person, canAttachStay: boolean) {
-	if (person.guestPhone.trim() || person.guestEmail?.trim()) return {};
+async function ownContact(ctx: MutationCtx, person: Person, canAttachStay: boolean): Promise<Contact | null> {
+	if (person.guestPhone.trim() || person.guestEmail?.trim()) return contactOf(person);
 	const stay = person.bookingId && canAttachStay ? await ctx.db.get(person.bookingId) : null;
-	if (stay && stay.guestName.trim() === person.guestName.trim()) return { guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, ...(stay.guestLocale ? { guestLocale: stay.guestLocale } : {}) };
+	if (stay && stay.guestName.trim() === person.guestName.trim()) return contactOf(stay);
 	const customer = person.customerId ? await ctx.db.get(person.customerId) : null;
-	return customer ? { guestPhone: customer.phone ?? '', guestEmail: customer.email } : {};
+	return customer && { guestPhone: customer.phone ?? '', guestEmail: customer.email };
+}
+
+/** Whoever comes along without a phone or email has that of the first person: one message tells all of them. */
+async function withContacts<T extends Person>(ctx: MutationCtx, people: readonly T[], canAttachStay: boolean, joined: Contact | undefined): Promise<T[]> {
+	const own = await Promise.all(people.map(person => ownContact(ctx, person, canAttachStay))), shared = joined ? contactOf(joined) : own[0];
+	return people.map((person, i) => ({ ...person, ...own[i] ?? shared }));
 }
 
 /**
@@ -47,7 +55,7 @@ export const bookTogether = adminMutation({
 		const joins = args.joins ?? [];
 		assertPeople(args.people.length + joins.length);
 		const group = await loadGroup(ctx, joins, args.start);
-		const people = await Promise.all(args.people.map(async person => ({ ...person, ...await ownContact(ctx, person, canAttachStay) })));
+		const people = await withContacts(ctx, args.people, canAttachStay, group[0]);
 		const booked = await bookPeople(ctx, args.start, people, { actor, canAttachStay, past: 'refuse' });
 		const rules: Awaited<ReturnType<typeof setAttendee>>[] = [];
 		for (const [i, appointmentId] of booked.entries()) {

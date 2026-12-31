@@ -4,6 +4,8 @@ import { bedsClosed, bedSteps, bedsShort, usesBed, type BedRule } from "convex/s
 import { freeStretches, openRanges, START_STEP_MS, startsIn, type Choosing, type FirstPlace } from "convex/shared/places";
 import { DAY_MS, resortDateTime, resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { Range } from "convex/shared/schedule";
+import { appointmentBaseline, appointmentQuestionCatalog, effectiveIntakeFields } from "convex/shared/intakeCatalog";
+import type { FoundGuests } from "@/lib/admin/in-hand/hold";
 
 /*
  * What openPlaces, bookTogether, moveTogether and undoTogether answer, for the desk fixtures: the real rules
@@ -12,7 +14,7 @@ import type { Range } from "convex/shared/schedule";
 
 type Appointment = Doc<"appointments"> & { revision?: number };
 type Person = { serviceId: Id<"services">; durationMin?: number; addOnIds?: Id<"serviceAddOns">[]; staffId?: Id<"staff"> } | { appointmentId: Id<"appointments">; staffId?: Id<"staff"> };
-type BookPerson = { serviceId: Id<"services">; durationMin?: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; notes?: string; payPlan?: Appointment["payPlan"] };
+type BookPerson = { serviceId: Id<"services">; durationMin?: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; notes?: string; payPlan?: Appointment["payPlan"]; customerId?: Id<"customers">; pressure?: string };
 
 export type SpaDesk = {
   appointments: Appointment[];
@@ -23,6 +25,12 @@ export type SpaDesk = {
   breaks: { staffId: Id<"staff">; start: number; end: number }[];
   beds: BedRule;
   rule: FirstPlace;
+  /** Everybody who can be found: those with `checkIn` stay here. */
+  guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string })[];
+  /** What a doctor said about somebody, told when a massage is booked for them. */
+  rules: Record<string, "hold" | "gentle" | "doctor">;
+  /** Massages that ask for the pressure. */
+  asksPressure: string[];
   /** The answer hasn't come yet. */
   held?: () => boolean;
   add: (fields: BookPerson & { staffId: Id<"staff">; start: number }) => Appointment;
@@ -86,13 +94,32 @@ export function spaDeskBackend(desk: SpaDesk) {
       if (!therapist || !asked[i].can.includes(therapist.id) || !therapist.free.some(([from, to]) => from <= start && start + asked[i].occupyMs <= to)) throw new Error("That time is no longer available. Pick another time.");
     });
   }
+  const intakes = new Map<string, unknown>();
+  function intakeOf(serviceId: string) {
+    const fields = effectiveIntakeFields(appointmentQuestionCatalog("thai-massage"), appointmentBaseline("thai-massage", {}), desk.asksPressure.includes(serviceId) ? { pressure: "optional" } : {});
+    if (!intakes.has(serviceId)) intakes.set(serviceId, { revision: "sample", fields, answers: true });
+    return intakes.get(serviceId);
+  }
+  /** One answer per question, as openPlaces. */
+  const found = new Map<string, FoundGuests>();
+  function guestsToBook(query: string, date: string): FoundGuests {
+    const key = `${date} ${query} ${desk.guests.length}`, text = query.toLowerCase(), known = { customerId: null, last: null, sessions: [] };
+    const matches = desk.guests.filter((one) => [one.name, one.villaName ?? "", one.phone ?? ""].some((value) => value.toLowerCase().includes(text)));
+    if (!found.has(key)) found.set(key, {
+      stays: matches.flatMap((one) => one.checkIn && one.checkOut && one.checkIn <= date && date <= one.checkOut ? [{ ...known, name: one.name, last: one.last ?? null, sessions: one.sessions ?? [], customerId: one.customerId ?? null, bookingId: one.bookingId!, villaName: one.villaName!, checkIn: one.checkIn, checkOut: one.checkOut }] : []),
+      before: text.length < 2 ? [] : matches.flatMap((one) => one.checkIn ? [] : [{ ...known, name: one.name, last: one.last ?? null, sessions: one.sessions ?? [], customerId: one.customerId ?? null, contact: one.phone ? { kind: "phone" as const, last4: one.phone.slice(-4) } : { kind: "none" as const } }]),
+      more: false,
+    });
+    return found.get(key)!;
+  }
   const answer = (one: Appointment) => ({ appointmentId: one._id, confirmationCode: one.confirmationCode, status: one.status, staffId: one.staffId, start: one.start, revision: one.revision ?? 0, rule: null });
 
   return {
     queries: {
       "services/places:openPlaces": openPlaces,
       "services/addOns:listAddOns": () => desk.addOns,
-      "services/intake:bookingFields": () => null,
+      "services/intake:bookingFields": ({ serviceId }: { serviceId: string }) => intakeOf(serviceId),
+      "services/guests:guestsToBook": ({ query, date }: { query: string; date: string }) => guestsToBook(query, date),
     },
     mutations: {
       "services/commands/bookTogether:bookTogether": ({ key, start, people }: { key: string; start: number; people: BookPerson[] }) => {
@@ -101,7 +128,7 @@ export function spaDeskBackend(desk: SpaDesk) {
         check(people, start, people.map((one) => one.staffId));
         const made = people.map((one) => desk.add({ ...one, staffId: one.staffId!, start })), mark = people.length > 1 ? { togetherId: `mark-${key}` } : {};
         for (const one of made) Object.assign(one, mark);
-        const result = made.map(answer);
+        const result = made.map((one, i) => ({ ...answer(one), rule: desk.rules[people[i].customerId ?? ""] ?? null }));
         saves.set(key, { made: made.map((one) => one._id), result });
         return result;
       },

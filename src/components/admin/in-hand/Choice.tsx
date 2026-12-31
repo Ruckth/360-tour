@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Search } from "lucide-react";
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -68,16 +68,40 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
 export type Line = { value: string; label: string; detail?: string; note?: string; good?: boolean; group?: string; icon?: ReactNode; disabled?: boolean };
 
 /** The lines of a choice. A tick marks the chosen one; a long list can be searched. */
-export function Lines({ label, lines, value, onChoose, searchable = false, empty = "Nothing matches." }: { label: string; lines: readonly Line[]; value: string | undefined; onChoose: (value: string) => void; searchable?: boolean; empty?: string }) {
-  const id = useId(), [query, setQuery] = useState(""), text = query.trim().toLowerCase();
+export function Lines({ label, lines, value, onChoose, searchable = false, search, empty = "Nothing matches." }: {
+  label: string;
+  lines: readonly Line[];
+  value: string | undefined;
+  onChoose: (value: string) => void;
+  searchable?: boolean;
+  /** A search somebody else answers: `lines` are what it found. `first`: the line Enter goes to. */
+  search?: { words: string; value: string; onChange: (value: string) => void; first?: string };
+  empty?: string;
+}) {
+  const id = useId(), [own, setOwn] = useState(""), query = search?.value ?? own, setQuery = search?.onChange ?? setOwn, text = search ? "" : query.trim().toLowerCase();
   const shown = text ? lines.filter((line) => `${line.label} ${line.group ?? ""}`.toLowerCase().includes(text)) : lines;
+  const words = search?.words ?? "Search", found = useRef<HTMLDivElement>(null);
+  const to = search ? search.first : shown[0]?.value, goTo = (line: string) => found.current?.querySelector<HTMLElement>(`button[data-line="${CSS.escape(line)}"]`)?.focus();
+  // Enter pressed before the answer came: it goes there once it has.
+  const goes = useRef(false);
+  useEffect(() => {
+    if (!goes.current || to === undefined) return;
+    goes.current = false;
+    goTo(to);
+  }, [to]);
   return (
-    <div role="group" aria-label={label} onKeyDown={moveFocus} className="grid gap-0.5">
-      {searchable ? (
+    <div ref={found} role="group" aria-label={label} onKeyDown={moveFocus} className="grid gap-0.5">
+      {searchable || search ? (
         <label className="mb-1 flex items-center gap-2 rounded-lg border border-input px-2.5 focus-within:border-ring">
           <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="sr-only">Search</span>
-          <input type="search" id={id} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="h-10 w-full min-w-0 bg-transparent text-base outline-none sm:text-sm" />
+          <span className="sr-only">{words}</span>
+          <input
+            type="search" id={id} value={query} maxLength={100} autoComplete="off" onChange={(event) => { goes.current = false; setQuery(event.target.value); }} placeholder={words}
+            // Enter goes to what was found; a second one takes it, so a name that is still being looked for takes nobody.
+            // Without preventDefault the browser presses the line that just got the focus.
+            onKeyDown={(event) => { if (event.key !== "Enter") return; event.preventDefault(); if (to === undefined) goes.current = true; else goTo(to); }}
+            className="h-10 w-full min-w-0 bg-transparent text-base outline-none sm:text-sm"
+          />
         </label>
       ) : null}
       {shown.map((line, i) => (
@@ -85,6 +109,7 @@ export function Lines({ label, lines, value, onChoose, searchable = false, empty
           {line.group && line.group !== shown[i - 1]?.group ? <p className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">{line.group}</p> : null}
           <button
             type="button"
+            data-line={line.value}
             aria-pressed={line.value === value}
             disabled={line.disabled}
             onClick={() => onChoose(line.value)}

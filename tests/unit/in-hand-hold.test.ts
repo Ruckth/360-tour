@@ -1,6 +1,8 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { describe, expect, test } from "vitest";
-import { allSame, and, bookArgs, firstName, guestName, handPrice, newBooking, placesAsk, withPeople, withPerson, withService } from "@/lib/admin/in-hand/hold";
+import { resortDateTime } from "convex/shared/time";
+import type { IntakeField } from "convex/shared/intakeRules";
+import { allSame, and, asLastTime, bookArgs, firstName, guestName, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
 
 const id = <T extends "services" | "staff" | "serviceAddOns" | "bookings">(text: string) => text as Id<T>;
 const service = (name: string, fields: Partial<Doc<"services">> = {}) => ({ _id: id<"services">(name), name, durationMin: 60, bufferMin: 15, price: 1200_00, currency: "THB", staffIds: [], status: "active", category: "Massage", ...fields }) as unknown as Doc<"services">;
@@ -11,6 +13,13 @@ const foot = service("foot", { durationMin: 45, price: 600_00 });
 const facial = service("facial", { price: 900_00, rangedPrice: { minimum: 900_00, maximum: 1500_00 } } as Partial<Doc<"services">>);
 const compress = addOn("compress", 30, 400_00, ["thai", "foot"]), scrub = addOn("scrub", 0, 300_00, ["thai"]);
 const services = new Map([thai, foot, facial].map((one) => [one._id as string, one])), addOns = new Map([compress, scrub].map((one) => [one._id as string, one]));
+
+const noon = (day: string) => resortDateTime(day, "12:00");
+const last = { serviceId: foot._id, service: "foot", minutes: 45, addOnIds: [compress._id, id<"serviceAddOns">("gone")], staffId: id<"staff">("nok"), therapist: "Nok", start: 0 };
+const stay: StayGuest = { kind: "stay", bookingId: id<"bookings">("b1"), name: "Maya Lin", villaName: "Garden Villa", checkIn: "2026-11-12", checkOut: "2026-11-15", customerId: "c1" as StayGuest["customerId"], last, sessions: [{ serviceIds: [thai._id], minutes: [60], left: 2 }, { serviceIds: [thai._id, foot._id], minutes: null, left: 1 }] };
+const question = (fields: Partial<IntakeField> & { key: string }): IntakeField => ({ label: fields.key, type: "text", purpose: "Sample", subject: "activity", stage: "booking", audience: ["desk"], visibility: "standard", required: false, ...fields });
+const pressure = question({ key: "pressure", type: "choice", stage: "beforeService", choices: ["Gentle", "Firm", "Discuss on arrival"] });
+const intake = (fields: IntakeField[], answers = true): Intake => ({ revision: "r1", fields, answers });
 
 describe("what is in the hand", () => {
   test("another massage keeps the length where it has it, and only the add-ons that go with it", () => {
@@ -76,9 +85,55 @@ describe("what is in the hand", () => {
     for (const guest of [null, { kind: "walkin" as const }]) {
       expect(bookArgs({ ...withPeople(newBooking(thai), 2), guest }, place, services, addOns).people.map((person) => person.guestName)).toEqual(["", ""]);
     }
-    const stay = { kind: "stay" as const, bookingId: id<"bookings">("b1"), name: "Maya Lin", villaName: "Garden Villa", checkIn: "2026-11-12", checkOut: "2026-11-15" };
-    expect(bookArgs({ ...withPeople(newBooking(thai), 2), guest: stay }, place, services, addOns).people.map(({ bookingId, guestName }) => ({ bookingId, guestName })))
+    expect(bookArgs({ ...withPeople(newBooking(thai), 2), guest: stay }, { ...place, start: noon("2026-11-12") }, services, addOns).people.map(({ bookingId, guestName }) => ({ bookingId, guestName })))
       .toEqual([{ bookingId: "b1", guestName: "Maya Lin" }, { bookingId: "b1", guestName: "Maya Lin +1" }]);
+  });
+
+  test("a stay is linked, and its bill offered, only on its own days", () => {
+    const booking = { ...newBooking(thai), guest: stay, payPlan: "villa_bill" as const }, place = { staffIds: [id<"staff">("nok")] };
+    expect(["2026-11-11", "2026-11-12", "2026-11-15", "2026-11-16"].map((day) => [stayOn(stay, day) !== undefined, planFor(booking, day)])).toEqual([[false, undefined], [true, "villa_bill"], [true, "villa_bill"], [false, undefined]]);
+    expect(bookArgs(booking, { ...place, start: noon("2026-11-15") }, services, addOns).people[0]).toMatchObject({ bookingId: "b1", customerId: "c1", payPlan: "villa_bill" });
+    const later = bookArgs(booking, { ...place, start: noon("2026-11-16") }, services, addOns).people[0];
+    expect(later).toMatchObject({ guestName: "Maya Lin", customerId: "c1" });
+    expect([later.bookingId, later.payPlan]).toEqual([undefined, undefined]);
+  });
+
+  test("a session is offered for the massage and length it is for, and used by the guest alone", () => {
+    const [hour] = newBooking(thai).people;
+    expect([hour, { ...hour, durationMin: 90 }, { ...hour, serviceId: foot._id }, { ...hour, serviceId: facial._id }].map((person) => sessionsLeft(stay, person))).toEqual([3, 1, 1, 0]);
+    expect([null, { kind: "walkin" as const }].map((guest) => sessionsLeft(guest, hour))).toEqual([0, 0]);
+    const two = { ...withPeople(newBooking(thai), 2), guest: stay, payPlan: "package" as const };
+    expect(bookArgs(two, { start: noon("2026-11-12"), staffIds: [id<"staff">("nok"), id<"staff">("ploy")] }, services, addOns).people.map(({ payPlan, customerId }) => [payPlan, customerId])).toEqual([["package", "c1"], [undefined, undefined]]);
+    expect(planFor(withPerson(two, 1, { serviceId: facial._id }), "2026-11-12")).toBeUndefined();
+  });
+
+  test("as last time: with what is still offered, and not when it is in the hand already", () => {
+    const booking = { ...newBooking(thai), guest: stay }, team = service("foot", { ...foot, staffIds: [id<"staff">("nok")] }), offered = new Map([...services, ["foot", team]]);
+    const next = asLastTime(booking, offered, [compress, scrub], () => true)!;
+    expect(next).toEqual({ serviceId: "foot", durationMin: 45, addOnIds: ["compress"], staffId: "nok" });
+    expect(asLastTime(booking, offered, [compress], () => false)).toMatchObject({ staffId: undefined });
+    expect(asLastTime(booking, services, [compress], () => true)).toMatchObject({ staffId: undefined });
+    expect(asLastTime(withPerson(booking, 1, next), offered, [compress], () => true)).toBeNull();
+    expect(asLastTime(booking, new Map([["thai", thai]]), [], () => true)).toBeNull();
+    expect(asLastTime(newBooking(thai), offered, [], () => true)).toBeNull();
+  });
+
+  test("the pressure is sent only where the massage asks for it and this person may say it", () => {
+    expect([pressures(intake([pressure])), pressures(intake([pressure], false)), pressures(intake([])), pressures(undefined)]).toEqual([["Gentle", "Firm"], [], [], []]);
+    const firm = withPerson(newBooking(thai), 1, { pressure: "Firm" }), place = { start: 0, staffIds: [id<"staff">("nok")] };
+    const sent = (fields: Intake) => bookArgs(firm, place, services, addOns, new Map([["thai", fields]])).people[0].pressure;
+    expect([sent(intake([pressure])), sent(intake([pressure], false)), sent(intake([]))]).toEqual(["Firm", undefined, undefined]);
+  });
+
+  test("a question that must be answered first is asked, and only answers that still apply are sent", () => {
+    const party = question({ key: "party", type: "count", required: true }), chair = question({ key: "chair", condition: { key: "party", equals: 2 } }), asks = new Map([["foot", intake([party, chair, pressure])]]);
+    const two = withPerson(withPeople(newBooking(thai), 2), 2, { serviceId: foot._id });
+    expect(unanswered(two, asks)).toBe(1);
+    expect(unanswered(two, new Map())).toBe(-1);
+    const answered = withPerson(two, 2, { answers: { party: 3, chair: "low", old: "x" } });
+    expect(unanswered(answered, asks)).toBe(-1);
+    const [first, second] = bookArgs(answered, { start: 0, staffIds: [id<"staff">("nok"), id<"staff">("ploy")] }, services, addOns, asks).people;
+    expect([first.intakeAnswers, second.intakeAnswers, second.intakeRevision]).toEqual([undefined, { party: 3 }, "r1"]);
   });
 
   test("names in sentences", () => {

@@ -1,11 +1,13 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { FunctionArgs } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
+import { applicableIntakeFields, pressureQuestion, type IntakeAnswers, type IntakeField } from "convex/shared/intakeRules";
 import type { PayPlan } from "convex/shared/payPlan";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
+import { resortTodayIso } from "convex/shared/time";
 import type { Place, Wanted } from "./places";
 
 /*
@@ -14,11 +16,17 @@ import type { Place, Wanted } from "./places";
 
 type Service = Doc<"services">;
 type AddOn = Doc<"serviceAddOns">;
+export type FoundGuests = FunctionReturnType<typeof api.services.guests.guestsToBook>;
+/** What is known about a guest who was found: their profile, their last massage and the sessions they have left. */
+type Known = Pick<FoundGuests["before"][number], "customerId" | "last" | "sessions">;
+export type StayGuest = Known & { kind: "stay"; bookingId: Id<"bookings">; name: string; villaName: string; checkIn: string; checkOut: string };
 export type HandGuest =
   /** Nobody asks a walk-in for a name. */
   | { kind: "walkin" }
   | { kind: "new"; name: string; phone: string; email: string; language?: MessageLanguage }
-  | { kind: "stay"; bookingId: Id<"bookings">; name: string; villaName: string; checkIn: string; checkOut: string };
+  | StayGuest
+  /** Has been here before and isn't staying here. */
+  | Known & { kind: "before"; name: string; contact: FoundGuests["before"][number]["contact"] };
 
 /** One person's massage. `id` keeps their row while others come and go. */
 export type HandMassage = {
@@ -30,9 +38,14 @@ export type HandMassage = {
   addOnIds: Id<"serviceAddOns">[];
   /** The therapist they asked for. */
   staffId?: Id<"staff">;
+  /** Chosen where the massage asks for it (`intakeOf`). */
+  pressure?: string;
+  /** To the questions a massage asks when it is booked. Kept for another massage that asks the same. */
+  answers?: IntakeAnswers;
 };
 
-export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string };
+/** `search`: typed to find the guest, and not chosen yet. */
+export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string };
 
 export const guestName = (guest: HandGuest | null) => !guest ? "" : guest.kind === "walkin" ? "Walk-in" : guest.name.trim() || "New guest";
 /** "Maya", for a sentence about the guest. */
@@ -40,7 +53,7 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 export function newBooking(service: Service, { durationMin, staffId }: { durationMin?: number; staffId?: Id<"staff"> } = {}): HandBooking {
-  return { guest: null, people: [{ id: 1, name: "", serviceId: service._id, durationMin: serviceOption(service, durationMin).durationMin, addOnIds: [], staffId }], notes: "" };
+  return { guest: null, people: [{ id: 1, name: "", serviceId: service._id, durationMin: serviceOption(service, durationMin).durationMin, addOnIds: [], staffId }], notes: "", search: "" };
 }
 
 /** Another service keeps the length where it has it, and drops add-ons that don't go with it. */
@@ -53,7 +66,7 @@ export function withService(person: HandMassage, service: Service, addOns: reado
 /** More people start with the same massage as the first, with anybody; fewer leaves the last ones out. */
 export function withPeople(booking: HandBooking, count: number): HandBooking {
   const wanted = Math.min(MAX_TOGETHER, Math.max(1, count)), [first] = booking.people, people = booking.people.slice(0, wanted);
-  for (let id = Math.max(...people.map((person) => person.id)) + 1; people.length < wanted; id++) people.push({ ...first, id, name: "", staffId: undefined });
+  for (let id = Math.max(...people.map((person) => person.id)) + 1; people.length < wanted; id++) people.push({ ...first, id, name: "", staffId: undefined, pressure: undefined, answers: undefined });
   return { ...booking, people };
 }
 
@@ -85,16 +98,47 @@ export function handPrice(booking: HandBooking, services: ReadonlyMap<string, Se
   return { from, to, currency };
 }
 
+/** The guest's stay, while the massage is on one of its days: then it can be linked to it, and go on the villa's bill. */
+export const stayOn = (guest: HandGuest | null, day: string) => guest?.kind === "stay" && guest.checkIn <= day && day <= guest.checkOut ? guest : undefined;
+
+/** Sessions this guest has left for this massage at this length. */
+export const sessionsLeft = (guest: HandGuest | null, { serviceId, durationMin }: Pick<HandMassage, "serviceId" | "durationMin">) =>
+  guest && "sessions" in guest ? guest.sessions.reduce((sum, one) => one.serviceIds.includes(serviceId) && (one.minutes?.includes(durationMin) ?? true) ? sum + one.left : sum, 0) : 0;
+
+/** The guest's last massage as a choice for them now: with what is still offered. Nothing when it is no more, or is in the hand already. */
+export function asLastTime(booking: HandBooking, services: ReadonlyMap<string, Service>, addOns: readonly AddOn[], works: (staffId: Id<"staff">) => boolean): Partial<HandMassage> | null {
+  const last = booking.guest && "last" in booking.guest ? booking.guest.last : null, service = last && services.get(last.serviceId), [person] = booking.people;
+  if (!last || !service) return null;
+  const next = withService({ ...person, durationMin: last.minutes, addOnIds: last.addOnIds }, service, addOns), staffId = works(last.staffId) && service.staffIds.includes(last.staffId) ? last.staffId : undefined;
+  const same = next.serviceId === person.serviceId && next.durationMin === person.durationMin && String([...next.addOnIds].sort()) === String([...person.addOnIds].sort()) && staffId === person.staffId;
+  return same ? null : { serviceId: next.serviceId, durationMin: next.durationMin, addOnIds: next.addOnIds, staffId };
+}
+
+/** What a massage asks (`services/intake:bookingFields`). `answers`: this person may also say what the guest wants before it. */
+export type Intake = { revision: string; fields: IntakeField[]; answers: boolean };
+export type Intakes = ReadonlyMap<string, Intake>;
+/** The pressures to choose from; empty where it isn't asked, or can't be saved in the same save. "Discuss on arrival" is not choosing. */
+export const pressures = (intake: Intake | undefined) => intake?.answers ? (pressureQuestion(intake.fields)?.choices ?? []).filter((choice) => !/^discuss/i.test(choice)) : [];
+const asked = (intake: Intake | undefined, answers: IntakeAnswers = {}) => intake ? applicableIntakeFields(intake.fields, "booking", "desk", answers) : [];
+export const asksWhenBooked = (intake: Intake | undefined) => asked(intake).length > 0;
+/** The first person with a question that must be answered before booking. */
+export const unanswered = (booking: HandBooking, intakes: Intakes) =>
+  booking.people.findIndex(({ serviceId, answers = {} }) => asked(intakes.get(serviceId), answers).some((field) => field.required && answers[field.key] === undefined));
+
 export type BookArgs = FunctionArgs<typeof api.services.commands.bookTogether.bookTogether>;
 
 /** What Save sends: exactly the place and the prices that are on screen. The server refuses it if either changed. */
-export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "start" | "staffIds">, services: ReadonlyMap<string, Service>, addOns: ReadonlyMap<string, AddOn>): Omit<BookArgs, "key"> {
-  const { guest, notes, payPlan } = booking, stay = guest?.kind === "stay" ? guest : undefined, contact = guest?.kind === "new" ? guest : undefined;
-  const lead = guest?.kind === "walkin" || !guest ? "" : guest.name.trim();
+export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "start" | "staffIds">, services: ReadonlyMap<string, Service>, addOns: ReadonlyMap<string, AddOn>, intakes: Intakes = new Map()): Omit<BookArgs, "key"> {
+  const { guest, notes } = booking, stay = stayOn(guest, resortTodayIso(place.start)), contact = guest?.kind === "new" ? guest : undefined;
+  const lead = guest?.kind === "walkin" || !guest ? "" : guest.name.trim(), customerId = guest && "customerId" in guest ? guest.customerId : null;
+  const plan = planFor(booking, resortTodayIso(place.start));
   return {
     start: place.start,
     people: booking.people.map((person, i) => {
       const service = services.get(person.serviceId)!, option = serviceOption(service, person.durationMin), chosen = person.addOnIds.flatMap((id) => addOns.get(id) ?? []);
+      const intake = intakes.get(person.serviceId), said = Object.fromEntries(asked(intake, person.answers).flatMap(({ key }) => person.answers?.[key] === undefined ? [] : [[key, person.answers[key]]]));
+      // A session is the guest's own.
+      const payPlan = plan === "package" && i ? undefined : plan;
       return {
         serviceId: person.serviceId, staffId: place.staffIds[i],
         ...(hasDurations(service) ? { durationMin: option.durationMin } : {}),
@@ -104,11 +148,20 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
         guestPhone: contact?.phone.trim() ?? "", guestEmail: contact?.email.trim() || undefined,
         ...(contact?.language ? { guestLocale: contact.language } : {}),
         ...(stay ? { bookingId: stay.bookingId } : {}),
+        ...(customerId && !i ? { customerId } : {}),
         ...(payPlan ? { payPlan } : {}),
+        ...(person.pressure && pressures(intake).includes(person.pressure) ? { pressure: person.pressure } : {}),
+        ...(intake && Object.keys(said).length ? { intakeRevision: intake.revision, intakeAnswers: said } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       };
     }),
   };
+}
+
+/** How it will be paid, as far as it still goes with the guest, the day and the massage. */
+export function planFor({ guest, people: [first], payPlan }: HandBooking, day: string): PayPlan | undefined {
+  if (payPlan === "villa_bill" && !stayOn(guest, day) || payPlan === "package" && !sessionsLeft(guest, first)) return undefined;
+  return payPlan;
 }
 
 /** Everything needed to give a booking back into the hand after Undo, or after the bar was closed by mistake. */
