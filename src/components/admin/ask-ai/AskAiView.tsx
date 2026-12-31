@@ -115,8 +115,8 @@ function AskAiPage() {
   const threadList = useAskAiThreads(chatOn);
   const { threads } = threadList;
   // null: a new chat. Until the person picks one, the latest recent chat (undefined while the list loads).
-  // A past chat picked from the list stays in the address (`?chat=`).
-  const record = useRecordInAddress("chat");
+  // A past chat picked from the list stays in the address (`?thread=`).
+  const record = useRecordInAddress("thread");
   const [threadChoice, setThreadChoice] = useState<{ id: string | null } | null>(null);
   // Back took the chat out of the address.
   const [recorded, setRecorded] = useState(record.id);
