@@ -114,8 +114,10 @@ export function BookingPriceSummary({
   const rangedPrice = property.rangedPrice;
   const range = rangedPrice && { ...calculateStayRange(rangedPrice, property, nights || 1), currency: property.currency, conditions: rangedPrice.conditions };
   const money = (amount: number) => formatMoney(amount, property.currency, { locale });
+  // Before the dates there is no price to add up, and on a phone the villa already stands above.
+  const nothingToAdd = !nights && !range;
   return (
-    <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
+    <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", (hasInlinePrice || nothingToAdd) && !comparison && "hidden lg:block")}>
       <div className="flex flex-wrap gap-3 lg:block">
         <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg lg:aspect-[4/3] lg:h-auto lg:w-full lg:rounded-xl">
           <PropertyImage
@@ -133,10 +135,10 @@ export function BookingPriceSummary({
           </p>
         </div>
       </div>
-      <div aria-live="polite" className={cn("mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm", hasInlinePrice && "hidden lg:block")}>
-        {range ? <StayRangeSummary offer={range} /> : <PriceLines
+      <div aria-live="polite" className={cn("text-xs text-muted-foreground lg:text-sm", !nothingToAdd && "mt-3 lg:mt-4", hasInlinePrice && "hidden lg:block")}>
+        {nothingToAdd ? null : range ? <StayRangeSummary offer={range} /> : <PriceLines
           currency={property.currency}
-          priceLabel={`${money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
+          priceLabel={`${money(property.pricePerNight)} ${villaT("perNight")} x ${nights}`}
           subtotal={subtotal}
           lines={lines}
           total={total}

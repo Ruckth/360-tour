@@ -38,7 +38,8 @@ test("Share copies a link with the villa, dates and guests only", async ({ page,
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: undefined }));
   await booking(page, "?noDates&coupon=SPRING");
-  // Nothing to share before both dates are chosen.
+  // Nothing to share, and no total to add up, before both dates are chosen.
+  await expect(page.getByTestId("price-total")).toHaveCount(0);
   await expect(page.getByRole("button", { name: en.Booking.share })).toHaveCount(0);
   await pick(page, day(20), day(22));
   await page.getByRole("button", { name: en.Booking.share }).click();

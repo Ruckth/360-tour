@@ -450,12 +450,14 @@ test.describe('Stock touch layouts', () => {
         const titleButton = product.getByRole('button', { name, exact: true });
         await expect(titleButton).toBeVisible();
         await expect(menu).toBeVisible();
+        // A tap anywhere on the row opens the product, so the row is the name's target.
         await expect.poll(async () => {
-          const [title, action] = await Promise.all([titleButton.boundingBox(), menu.boundingBox()]);
-          if (!title || !action) return null;
+          const [title, action, row] = await Promise.all([titleButton.boundingBox(), menu.boundingBox(), product.boundingBox()]);
+          if (!title || !action || !row) return null;
+          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent, [row.x + 4, row.y + row.height - 4]);
           return {
             actionOk: action.height >= 44,
-            titleOk: title.height >= 44,
+            titleOk: row.height >= 44 && under === name,
             sameRow: Math.min(title.y + title.height, action.y + action.height) > Math.max(title.y, action.y),
           };
         }).toEqual({ actionOk: true, titleOk: true, sameRow: true });

@@ -122,7 +122,10 @@ test("G35 step bar shows one current step and a completed mark", async ({ page }
   await expect(done.locator("svg")).toBeVisible();
   expect(await done.evaluate((node) => getComputedStyle(node).backgroundColor))
     .not.toBe(await current.evaluate((node) => getComputedStyle(node).backgroundColor));
-  await expect(page.getByRole("button", { name: en.Booking.continueToPay })).toBeDisabled();
+  // Continue to Pay with nothing filled in goes to the first missing field instead of paying.
+  await page.getByRole("button", { name: en.Booking.continueToPay }).click();
+  await expect(page.getByLabel(en.Booking.fullName)).toBeFocused();
+  await expect(current).toHaveAttribute("aria-current", "step");
   await done.press("Enter");
   await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
 });
@@ -133,7 +136,7 @@ test.describe("G36 follow-up chips on a coarse pointer", () => {
     await page.goto("/th/chat?returnTo=%2Fth");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const messages = page.getByTestId("chat-messages");
-    await messages.getByTestId("chat-suggestions").getByRole("button", { name: th.Chat.suggestionGuests }).tap();
+    await messages.getByTestId("chat-suggestions").getByRole("button", { name: th.Chat.suggestionTimes }).tap();
     const chips = messages.getByTestId("chat-suggestions").getByRole("button");
     await expect(chips).toHaveCount(2);
     const boxes = [];
@@ -154,8 +157,8 @@ test("G22 restart asks first; Keep chatting preserves the conversation", async (
   await page.goto("/chat");
   const messages = page.getByTestId("chat-messages");
   // Message bubbles render text in spans; suggestion chips hold bare text.
-  const sentBubble = messages.locator("span", { hasText: en.Chat.suggestionGuests });
-  await messages.getByTestId("chat-suggestions").getByRole("button", { name: en.Chat.suggestionGuests }).click();
+  const sentBubble = messages.locator("span", { hasText: en.Chat.suggestionTimes });
+  await messages.getByTestId("chat-suggestions").getByRole("button", { name: en.Chat.suggestionTimes }).click();
   await expect(sentBubble.first()).toBeVisible();
   await page.getByPlaceholder(en.Chat.askPlaceholder).fill("Unsent follow-up");
   const restart = page.getByRole("button", { name: /Restart chat/i });
@@ -244,7 +247,9 @@ test("G26 + G27 international phones keep their prefix; the pay step confirms co
   await phone.blur();
   await expect(phone).toHaveValue("19876543210");
   await expect(page.getByText(en.Booking.phoneError)).toBeVisible();
-  await expect(next).toBeDisabled();
+  await next.click();
+  await expect(phone).toBeFocused();
+  await expect(page).toHaveURL((url) => url.pathname === "/booking");
 
   await phone.fill("+39 06 1234 5678");
   // The number is confirmed exactly as it will be booked, beside Continue to Pay.

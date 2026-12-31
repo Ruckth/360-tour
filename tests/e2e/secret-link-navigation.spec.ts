@@ -209,7 +209,7 @@ test.describe("fresh browser secret-link transitions", () => {
   await openSecretLinks();
   await setupClerkTestingToken({ page });
   await page.goto("/admin/checkout");
-  await expect(page.getByRole("heading", { name: "Admin", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to work", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 
   // Signed in: the staff pages open for this session.

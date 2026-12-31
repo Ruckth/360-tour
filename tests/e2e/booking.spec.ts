@@ -55,7 +55,9 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByRole("button", { name: "Details & pay", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Guest details" })).toBeInViewport();
   const pay = page.getByRole("button", { name: "Continue to Pay" });
-  await expect(pay).toBeDisabled();
+  // Nothing filled in yet: Pay goes to the first missing field.
+  await pay.click();
+  await expect(page.getByLabel("Full name")).toBeFocused();
   await page.getByLabel("Full name").fill("Test Guest");
   await page.getByLabel("Email").fill("guest@example.com");
   await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");

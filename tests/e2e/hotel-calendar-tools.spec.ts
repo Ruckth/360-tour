@@ -17,11 +17,11 @@ test("hotel staff can read the phone calendar key and open maintenance with a ke
   const key = page.locator("details").filter({ has: page.locator("summary", { hasText: /^Key$/ }) });
   const summary = key.locator("summary");
   await summary.click();
-  for (const label of ["Paid", "Pending · dashed border", "Confirmed · balance due", "Cancelled", "Host block", "OTA block"]) {
+  for (const label of ["Paid", "Pending · dashed border", "Confirmed · balance due", "Cancelled", "Host block", "Other sites"]) {
     await expect(key.getByText(label, { exact: true })).toBeVisible();
   }
   await summary.click();
-  await expect(key.getByText("OTA block")).toBeHidden();
+  await expect(key.getByText("Other sites")).toBeHidden();
 
   await tools.focus();
   await page.keyboard.press("ArrowDown");

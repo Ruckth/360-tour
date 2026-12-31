@@ -27,7 +27,7 @@ test("a real ranged stay pay link shows the current deposit and terms before Str
     const guest = localBackend();
     const offer = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: "ราคาขึ้นอยู่กับการเข้าใช้สระว่ายน้ำ" };
     try {
-      await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: offer, currency: "THB" });
+      await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: offer, currency: "THB", images: ["/pool-villa-veranda-view.webp"] });
       await owner.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: "active" });
       const { bookingId, accessToken } = await guest.mutation(api.bookings.bookings.create, {
         propertySlug: slug, checkIn: isoDaysFromNow(62), checkOut: isoDaysFromNow(65), guests: 2,
