@@ -541,7 +541,7 @@ layoutCase("hotel-agenda", (_vp, open) => test("hotel agenda: a long stay guest 
 
 layoutCase("admin-today", (_vp, open) => test("admin today: an arrival with its customer link", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/admin-rows.html?layout&part=today");
-  const row = page.getByRole("region", { name: "Today's stays and appointments" }).locator("li").filter({ has: page.getByRole("link", { name: /^View customer/ }) });
+  const row = page.getByRole("region", { name: "Arrivals" }).locator("li").filter({ has: page.getByRole("link", { name: /^View customer/ }) });
   await expect(row).toHaveCount(1);
   await run.check("arrivals");
   // F-15: one highlight holds the arrival and its View customer link.
