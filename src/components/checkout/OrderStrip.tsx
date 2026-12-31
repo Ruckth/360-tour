@@ -27,7 +27,7 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { Attachable, CustomerId, NewCustomer, OrderFilter, OrderId, OrderView, PayerPreview } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
-import { orderTime } from "./checkout-ui";
+import { billWords, orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
@@ -39,6 +39,8 @@ import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-la
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
 import { opensInPlace } from "@/platform/href";
 import { orderPath } from "./checkout-source";
+
+const NotKeptBills = lazy(() => import("./NotKeptBills"));
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -589,6 +591,9 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
       <InlineErrorBoundary message="Couldn't load orders. Check your connection and try again.">
         <OpenOrdersList currentId={currentId} onOpen={onOpen} />
       </InlineErrorBoundary>
+      <InlineErrorBoundary message="" renderFallback={() => null}>
+        <Suspense fallback={null}><NotKeptBills onOpen={onOpen} /></Suspense>
+      </InlineErrorBoundary>
       <p className="text-xs text-muted-foreground">Paid today</p>
       <InlineErrorBoundary message="Couldn't load today’s paid bills. Check your connection and try again.">
         <PaidOrders cashier currentId={currentId} onOpen={onOpen} />
@@ -772,9 +777,6 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
 
 const PAGE = 20;
 
-/** What tells one bill from another: the label somebody gave it, then its first two items. */
-const billWords = (row: { label?: string; items?: string[] }) => [row.label ? `“${row.label}”` : "", ...row.items ?? []].filter(Boolean).join(", ");
-
 type PaidSearch = { date?: string; amount?: number; name?: string };
 
 /** What the box holds: an exact amount ("1,200" or "450.50"), else part of a name. */
@@ -821,6 +823,7 @@ function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: {
   return (
     <div className="grid gap-2">
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
+      {!results.length && paid && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">Nothing among the latest bills. Load more to look further back.</p> : null}
       {waiting.list}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
         {rest.map((row) => (

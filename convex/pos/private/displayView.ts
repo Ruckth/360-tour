@@ -3,6 +3,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { draftVat } from '../../commerce/model';
 import { lineAppliedDeposit, lineCouponDiscount, lineDepositSurplus, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
 import { getEffectiveSettings } from '../../settings/model';
+import { MAX_THAI_QR } from '../../shared/money';
 import type { DisplayCoupon, DisplayLine, DisplayOrderState, Shared } from '../../shared/displayTypes';
 import { isOpenOrder } from './orderLinks';
 import { readPromptPayAccount } from './promptPayAccount';
@@ -77,7 +78,7 @@ export function displayPaidAt(order: Doc<'orders'>) {
 async function promptPayAsked(ctx: QueryCtx, order: Doc<'orders'>) {
 	const attempt = order.activeAttemptId ? await ctx.db.get(order.activeAttemptId) : null;
 	if (attempt?.status !== 'collecting') return null;
-	const leg = attempt.legs.find((each) => each.method === 'promptpay' && each.state === 'instructed' && each.amount > 0);
+	const leg = attempt.legs.find((each) => each.method === 'promptpay' && each.state === 'instructed' && each.amount > 0 && each.amount <= MAX_THAI_QR);
 	const account = leg ? await readPromptPayAccount(ctx) : null;
 	return leg && account ? { ...account, amount: leg.amount } : null;
 }

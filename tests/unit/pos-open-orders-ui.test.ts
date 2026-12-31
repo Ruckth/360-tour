@@ -181,6 +181,23 @@ describe("bills waiting for money", () => {
   });
 });
 
+describe("bills left with only tapped items", () => {
+  it("are listed to the cashier who left them, and Keep it opens one again", async () => {
+    const backend = await createFixtureBackend();
+    const onOpen = vi.fn(), kept: unknown[] = [];
+    backend.override(api.pos.orders.notKeptBills, () => [{ ...row(3), items: ["Foot spa"] }] as never);
+    backend.override(api.pos.commands.discardOrder.keepBill, (args) => { kept.push(args); return Promise.resolve(null) as never; });
+    await act(async () => root.render(provide(backend, createElement(OpenOrders, { currentId: undefined, onOpen }))));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const left = document.querySelector<HTMLElement>('ul[aria-label="Not kept today"]')!;
+    expect(left.textContent).toContain("Order #3");
+    expect(left.textContent).toContain("Foot spa");
+    await act(async () => button("Keep it", left)!.click());
+    expect(kept).toEqual([{ orderId: row(3)._id }]);
+    expect(onOpen).toHaveBeenCalledWith(row(3)._id);
+  });
+});
+
 describe("paid bills", () => {
   it("asks for yesterday, an exact amount or a name; a cashier's list is today's", async () => {
     const backend = await createFixtureBackend();

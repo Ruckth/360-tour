@@ -465,7 +465,7 @@ it('blocks receipt correction, link candidates and direct amendments on a mixed 
 
 it('says what is left on the vouchers and packages a receipt was paid with, not on an open or void bill', async () => {
   const { t, view } = await setup();
-  const { orderId, voucherId, voucherExpiry } = await t.run(async ctx => {
+  const { orderId, voucherId, voucherExpiry, grantId } = await t.run(async ctx => {
     const branchId = await seedTestBranch(ctx);
     const sold = await order(ctx, 50000, { orderNumber: 2 });
     const soldLine = await line(ctx, sold, 'voucher', 50000);
@@ -483,11 +483,21 @@ it('says what is left on the vouchers and packages a receipt was paid with, not 
     await line(ctx, orderId, 'appointment', 0, { coverage: { grantId, attendeeId: ownerId, priceBefore: 100000 } });
     await line(ctx, orderId, 'service', 20000);
     await ctx.db.insert('orderPayments', { orderId, createdAt: now, createdBy: 'owner', idempotencyKey: 'part', method: 'voucher', voucherId, amount: 20000 });
-    return { orderId, voucherId, voucherExpiry };
+    return { orderId, voucherId, voucherExpiry, grantId };
   });
   const paid = await view(orderId);
   expect(paid.voucherPayments).toMatchObject([{ voucherId, amount: 20000, left: { amount: 30000, of: 50000, expiresAt: voucherExpiry } }]);
   expect(paid.packagesLeft).toEqual([{ name: 'Five massages', left: 3, total: 5, expiresAt: now + 86400000 }]);
+  // Printed again later: what is paused, or whose last day has passed, is no longer offered.
+  await t.run(ctx => ctx.db.patch(grantId, { pause: { startedAt: now } }));
+  expect(await view(orderId)).not.toHaveProperty('packagesLeft');
+  await t.run(async ctx => {
+    await ctx.db.patch(grantId, { pause: undefined, expiresAt: now - 1 });
+    await ctx.db.patch(voucherId, { effectiveExpiresAt: now - 1 });
+  });
+  const later = await view(orderId);
+  expect(later).not.toHaveProperty('packagesLeft');
+  expect(later.voucherPayments![0]).not.toHaveProperty('left');
   await t.run(ctx => ctx.db.patch(orderId, { status: 'void' }));
   const voided = await view(orderId);
   expect(voided.voucherPayments![0]).not.toHaveProperty('left');
@@ -544,11 +554,12 @@ it('lists what was sold, newest first, and finds one by name, price or day witho
     const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
     await ctx.db.insert('sessionGrants', {
       ownerId: guest, orderId: sold, lineId: await line(ctx, sold, 'package', 500000), contentKey: 'massage', branchId, packageVersionId,
-      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 381000, expiresAt: now + 86400000,
       issuedTerms: { expiresAt: now + 86400000, serviceIds: [], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
     });
     return (await ctx.db.query('voucherCodes').first())!.code;
   });
+  // The package's price, though these sessions are only a part of what it holds (`paidShare`).
   const list = async (search: { date?: string; amount?: number; name?: string }) => (await owner.query(api.pos.vouchers.sold, { ...search, paginationOpts: { cursor: null, numItems: 20 } })).page;
   const all = await list({});
   expect(all.map(row => [row.kind, row.who, row.amount, row.left])).toEqual([['package', 'Malee', 500000, 3], ['voucher', 'Aunt Dao', 50000, 50000], ['voucher', 'Malee', 50000, 30000]]);
@@ -560,4 +571,17 @@ it('lists what was sold, newest first, and finds one by name, price or day witho
   const day = new Date(all[0].soldAt + 7 * 3600000).toISOString().slice(0, 10);
   expect(await list({ date: day })).toHaveLength(3);
   expect(await list({ date: '2001-01-01' })).toEqual([]);
+});
+
+it('shows an open bill with a package on the customer display, though its VAT is not known yet', async () => {
+  const { t, display } = await setup();
+  const id = await t.run(async ctx => {
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true,
+      contents: [{ kind: 'session', contentKey: 'massage', units: 5, serviceIds: [] }], estimatedSplit: [{ contentKey: 'massage', amount: 500000 }] });
+    const draft = await order(ctx, 500000, { status: 'draft', due: 500000, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, draft, 'package', 500000, { name: 'Five massages', packageVersionId });
+    return draft;
+  });
+  expect(await (await display(id))()).toMatchObject({ state: 'order', vatUnknown: true, total: 500000 });
 });

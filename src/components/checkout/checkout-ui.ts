@@ -410,3 +410,6 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
 
 /** A bill or receipt a cashier can't open: the server answers an older one as missing, so this says which they can. */
 export const CASHIER_MISSING = "You can open bills still to pay and receipts from today. Ask a manager for an older one.";
+
+/** What tells one bill from another: the label somebody gave it, then its first two items. */
+export const billWords = (row: { label?: string; items?: string[] }) => [row.label ? `“${row.label}”` : "", ...row.items ?? []].filter(Boolean).join(", ");

@@ -11,7 +11,7 @@ import { coversBranch } from './creditSpend';
 import { staffCustomerLens } from './customerAccess';
 import { keptProfile } from './customerIds';
 import { erasingProfiles, reachReader } from './customerScope';
-import { packageName, sessionsLeft } from './sessionDesk';
+import { sessionsLeft } from './sessionDesk';
 import { voucherEnded } from './voucherEdits';
 import { voucherReceiver } from './voucherDesk';
 
@@ -47,11 +47,17 @@ export async function soldPage(ctx: QueryCtx, actor: StaffActor, { date, amount,
     if (!coversBranch(actor, grant.branchId)) return null;
     const erasing = (await erasingProfiles(ctx, [grant.ownerId])).size > 0;
     const owner = !erasing && await reach.customer(grant.ownerId) ? (await keptProfile(ctx, grant.ownerId))?.name ?? null : null;
-    const title = await packageName(ctx, grant);
-    if (!matches(grant.paidShare, owner, title)) return null;
+    const version = await ctx.db.get(grant.packageVersionId);
+    // The package's price, as on its receipt: `paidShare` is only these sessions' part of it.
+    const price = version?.price ?? grant.paidShare;
+    // Two kinds of sessions in one package are two rows, each with its own sessions left.
+    const own = version && version.contents.filter(content => content.kind === 'session').length > 1
+      ? version.contents.find(content => content.kind === 'session' && content.contentKey === grant.contentKey) : undefined;
+    const title = [version?.name ?? 'Package', own?.kind === 'session' ? own.label : undefined].filter(Boolean).join(': ');
+    if (!matches(price, owner, title)) return null;
     const left = sessionsLeft(grant);
     const state = now >= grant.expiresAt ? 'ended' as const : grant.pause ? 'paused' as const : left > 0 ? 'active' as const : 'used' as const;
-    return { kind: 'package' as const, grantId: grant._id, soldAt: grant._creationTime, name: title, who: owner, amount: grant.paidShare, left, state };
+    return { kind: 'package' as const, grantId: grant._id, soldAt: grant._creationTime, name: title, who: owner, amount: price, left, state };
   };
 
   const db = streams(ctx.db);

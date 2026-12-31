@@ -75,6 +75,10 @@ it("adds what a scanned code names, twice for twice, and says a code nothing has
   await scan("4006381333931");
   expect(added).toHaveLength(2);
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("4006381333931");
+  // A gift slip's QR is the voucher's whole code: whoever reads it can spend it.
+  await scan("GV-7K2M-Q9XD");
+  expect(document.body.textContent).not.toMatch(/7K2M|Q9XD/);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("gift voucher");
   // With a button in focus the scan still only adds: its Enter presses nothing.
   const tile = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Thai massage"))!;
   const pressed = vi.fn();

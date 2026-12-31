@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ScanButton } from "@/components/stock/scan/ScanButton";
 import { useScanTarget } from "@/components/stock/scan/use-scan-target";
+import { containsVoucherCode, maskVoucherCodes } from "convex/shared/voucherCode";
 import type { CommerceAccess } from "./types";
 import type { Run } from "./useOrderWrites";
 
@@ -33,8 +34,9 @@ export default function TillScan({ branches, branchId, blocked, run, onSay, came
     void run(async (orderId, payerArgs) => {
       if (!shop) return onSay("Products aren’t sold at this order’s branch.");
       const [item, ...others] = await convex.query(api.pos.retail.scanned, { branchId: shop, code });
-      if (!item) return onSay(`No product has the code ${code}.`);
-      if (others.length) return onSay(`More than one product has the code ${code}. Add it from Products.`);
+      // A gift slip's QR is the voucher's whole code: whoever reads it can spend it, so it is never shown.
+      if (!item) return onSay(containsVoucherCode(code) ? "That is a gift voucher. Tap Use a voucher on the bill to enter it." : `No product has the code ${code}.`);
+      if (others.length) return onSay(`More than one product has the code ${maskVoucherCodes(code)}. Add it from Products.`);
       if (item.rangedPrice) return onSay(`${item.productName} has a price range. Add it from Products.`);
       // Asked again: the payment may have begun while the product was looked up.
       const now = blocked();

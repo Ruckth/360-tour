@@ -3,6 +3,8 @@ import { assertNoActivePayment } from '../private/paymentAttempt';
 import { markBillChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
+import type { Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
 import { staffMutation } from '../../auth/model';
 import { attemptKey, cleanReason } from '../../shared/bookingMoney';
 import { orderTitle } from '../../shared/orderMath';
@@ -68,6 +70,16 @@ export const discardOrder = staffMutation({
 	}
 });
 
+/** Changes of a bill read to see who worked on it; one with more is no price question. */
+const CHANGES = 50;
+
+/** Whether only this person ever touched the bill: a colleague may be adding to it at another till. */
+async function onlyTheirs(ctx: MutationCtx, orderId: Id<'orders'>, email: string) {
+	const changes = await ctx.db.query('recordChanges')
+		.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'order').eq('entityId', orderId)).take(CHANGES);
+	return changes.length < CHANGES && changes.every((change) => change.actor === email);
+}
+
 /**
  * The bill the till turns away from. One with only tapped items (a price question) leaves Unpaid for Discarded;
  * every other stays as it is. Never refused: leaving a bill must not fail.
@@ -85,6 +97,7 @@ export const leaveBill = staffMutation({
 		if (!isBareBill(order, lines)
 			|| await ctx.db.query('orderPayments').withIndex('by_orderId', (q) => q.eq('orderId', orderId)).first()
 			|| await pendingApproval(ctx, orderId)
+			|| !await onlyTheirs(ctx, orderId, staff.email)
 			|| (await openHandoversForOrder(ctx, order)).some((row) => row.withGuest > 0)) return null;
 		const now = Date.now();
 		await markBillChaseStale(ctx, order);

@@ -182,7 +182,7 @@ export const startPaymentRecovery = staffMutation({
         status: 'resolved', resolution: { giveBackLegs: attempt.resolution?.giveBackLegs ?? [], settledAttemptId: id, resolvedAt: now },
         updatedAt: now,
       });
-      await ctx.db.patch(order._id, { activeAttemptId: id });
+      await ctx.db.patch(order._id, { activeAttemptId: id, kept: true });
       await markOrderChaseStale(ctx, order);
       return { status: 'ready' as const, attempt: attemptView({ ...fields, _id: id, _creationTime: now }), replayed: false,
         stockShortages: sale.stockShortages };

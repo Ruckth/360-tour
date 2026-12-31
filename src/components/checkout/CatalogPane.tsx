@@ -467,7 +467,8 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
           ) : null}
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="line-clamp-2 text-[15px] leading-snug font-medium [overflow-wrap:anywhere] max-sm:@min-[19rem]:text-[13px] max-sm:@min-[19rem]:leading-[1.15]">{tile.name}</span>
+          {/* In full on a phone: touch has no way to read a name that is cut. */}
+          <span className="text-[15px] leading-snug font-medium [overflow-wrap:anywhere] sm:line-clamp-2 max-sm:@min-[19rem]:text-[13px] max-sm:@min-[19rem]:leading-[1.15]">{tile.name}</span>
           <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground max-sm:@min-[19rem]:line-clamp-1 max-sm:@min-[19rem]:text-[11px]">{tile.meta}</span>
           <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums max-sm:@min-[19rem]:mt-0 max-sm:@min-[19rem]:text-sm max-sm:@min-[19rem]:leading-tight max-sm:@min-[19rem]:[overflow-wrap:anywhere]">{price}{tile.fullPrice ? <s className="ms-1.5 text-xs font-normal text-muted-foreground"><span className="sr-only">instead of </span>{format(tile.fullPrice)}</s> : null}</span>
         </span>

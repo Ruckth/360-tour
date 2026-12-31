@@ -19,7 +19,7 @@ import { appointmentMoney, APPOINTMENT_LOOKBACK } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, NOT_KEPT, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
 import { orderLines, sourceRows } from './private/orderLines';
 import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
@@ -38,6 +38,7 @@ import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
 import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
+import { grantUsable, voucherSpendable } from './private/benefitUse';
 import { coversBranch, fundedAmounts } from './private/creditSpend';
 import type { StaffActor } from '../auth/model';
 import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
@@ -134,18 +135,18 @@ async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPa
 	}));
 }
 
-/** What is still on a voucher, for who may look at it here; nothing for one that can't be spent any more. */
-function voucherLeft(actor: StaffActor, voucher: Doc<'vouchers'> | null | undefined) {
-	if (!voucher || voucher.status !== 'active' || voucher.pendingReturnId || !coversBranch(actor, voucher.branchId)) return {};
+/** What is still on a voucher, for who may look at it here; nothing for one that can't be spent now. */
+function voucherLeft(actor: StaffActor, voucher: Doc<'vouchers'> | null | undefined, now: number) {
+	if (!voucher || !voucherSpendable(voucher, now) || !coversBranch(actor, voucher.branchId)) return {};
 	return { left: { amount: voucher.paidBalance + voucher.goodwillBalance, of: voucher.faceValue, expiresAt: voucher.effectiveExpiresAt } };
 }
 
-/** The sessions left in each package this bill used, for who may open its guest. */
-async function readPackagesLeft(ctx: QueryCtx, actor: StaffActor, lines: readonly Doc<'orderLines'>[]) {
+/** The sessions left in each package this bill used that can still be used, for who may open its guest. */
+async function readPackagesLeft(ctx: QueryCtx, actor: StaffActor, lines: readonly Doc<'orderLines'>[], now: number) {
 	const reach = reachReader(ctx, actor);
 	const rows = await Promise.all([...new Set(lines.flatMap(line => line.coverage ? [line.coverage.grantId] : []))].map(async grantId => {
 		const grant = await readOrderProjection(ctx, () => ctx.db.get(grantId));
-		if (!grant || grant.pendingReturnId || !await reach.customer(grant.ownerId)) return null;
+		if (!grant || !grantUsable(grant, now) || !await reach.customer(grant.ownerId)) return null;
 		return { name: await packageName(ctx, grant), left: sessionsLeft(grant), total: grant.total, expiresAt: grant.expiresAt };
 	}));
 	return rows.filter(row => row !== null);
@@ -367,7 +368,9 @@ export const getOrder = staffQuery({
 			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
 		// A paid receipt says what is left on what paid for it, as it stands now. A guest's link never gets this.
 		const holding = order.status === 'paid';
-		const packagesLeft = holding ? await readPackagesLeft(ctx, ctx.staff, lines) : [];
+		// eslint-disable-next-line convex-queries/no-clock -- expiry: only what can be used now is offered; the page asks again each day (`seenOn`)
+		const now = holding ? Date.now() : 0;
+		const packagesLeft = holding ? await readPackagesLeft(ctx, ctx.staff, lines, now) : [];
 		const paidWith = orderPaymentRecord(order, payments);
 		// Paid in more than one way: a refund of a row starts on one that still has the money.
 		const refundWays = !commerce && new Set(paidWith.tenders.map(tender => tender.method)).size > 1 && rows.some(row => (row.remainingRefundableSatang ?? 0) > 0)
@@ -425,7 +428,7 @@ export const getOrder = staffQuery({
 			promotion,
 			/** As recorded when the receipt was issued; never changed (see `paymentRecord` for corrections). */
 			payments: externalOrderPayments(payments),
-			...(giftTenders.length ? { voucherPayments: holding ? giftTenders.map(tender => ({ ...tender, ...voucherLeft(ctx.staff, fundingRead.get(tender.voucherId)) })) : giftTenders } : {}),
+			...(giftTenders.length ? { voucherPayments: holding ? giftTenders.map(tender => ({ ...tender, ...voucherLeft(ctx.staff, fundingRead.get(tender.voucherId), now) })) : giftTenders } : {}),
 			...(packagesLeft.length ? { packagesLeft } : {}),
 			...(creditPayments.length ? { creditPayments } : {}),
 			audit,
@@ -753,6 +756,27 @@ export const listOpenOrders = staffQuery({
 		const orders = page.page.filter(order => canReadCheckoutOrder(actor, order));
 		return { ...page, page: await inGroups(orders.map(order => () => orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE)) };
 	}
+});
+
+/** Not-kept bills of a day looked through, and shown. */
+const NOT_KEPT_READ = 50, NOT_KEPT_SHOWN = 10;
+
+/**
+ * The bills this person left today with only tapped items on them (pos.leaveBill), the latest first: their way back
+ * once the line about it is gone. Discarded itself is for who may open all orders.
+ */
+export const notKeptBills = staffQuery({
+  capability: 'checkout',
+  args: { date: v.string() },
+  handler: async (ctx, { date }) => {
+    const start = resortMidnight(date);
+    if (Number.isNaN(start)) return [];
+    const discarded = await ctx.db.query('orders')
+      .withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', 'discarded').gte('updatedAt', start))
+      .order('desc').take(NOT_KEPT_READ);
+    const mine = discarded.filter(order => order.discardedBy === ctx.staff.email && order.discardReason === NOT_KEPT && canAccessCheckoutOrderBranch(ctx.staff, order));
+    return await inGroups(mine.slice(0, NOT_KEPT_SHOWN).map(order => () => orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE));
+  },
 });
 
 async function packingParts(ctx: QueryCtx, line: Doc<'orderLines'>) {
