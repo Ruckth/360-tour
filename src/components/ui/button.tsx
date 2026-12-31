@@ -65,6 +65,7 @@ export function ButtonLink({
 }: AnchorHTMLAttributes<HTMLAnchorElement> &
   VariantProps<typeof buttonVariants> & {
     href: Href;
+    preload?: boolean;
     children: ReactNode;
   }) {
   return (

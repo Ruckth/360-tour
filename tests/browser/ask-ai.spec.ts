@@ -416,7 +416,7 @@ test.describe("chat on a phone", () => {
     await older.click();
     await expect(dialog.locator("li")).toHaveCount(37);
     await expect(older).toHaveCount(0);
-    await dialog.getByRole("button", { name: /Older chat 35/ }).click();
+    await dialog.getByRole("link", { name: /Older chat 35/ }).click();
     await expect(page.locator("main ol > li").filter({ hasText: "Older question 35" })).toHaveCount(1);
 
     // New chat disables itself (this is now a new chat), so the keyboard goes to the message box, not the page.
@@ -1042,7 +1042,7 @@ test.describe("how-to guides in the chat", () => {
     await expect(share).toHaveCount(0);
     await page.getByRole("button", { name: "New chat" }).click();
     await page.getByRole("button", { name: "Chats" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: /Share how to do it/ }).click();
+    await page.getByRole("dialog").getByRole("link", { name: /Share how to do it/ }).click();
     await expect(page.getByRole("button", { name: "Count stock Play" })).toHaveCount(2);
     await expect(guides(page)).toHaveCount(0);
     await expect(share).toHaveCount(0);

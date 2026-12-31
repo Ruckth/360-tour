@@ -21,6 +21,8 @@ import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
 import { tileKeys } from "./waiting-items";
+import { useAddress } from "@/platform/address-state";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
@@ -136,6 +138,8 @@ function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T
  * follow the pane's own width (1, 2, then 3), not the window's, since the order panel beside it
  * takes a share.
  */
+const tabNamed = (value: string | null): Tab => (["services", "rooms", "extras", "products", "gifts"] as const).find((tab) => tab === value) ?? "frequent";
+
 export function CatalogPane({
   catalog,
   lines,
@@ -175,13 +179,21 @@ export function CatalogPane({
   className?: string;
 }) {
   const canBook = useStaffAccess().capabilities.bookings;
-  const [selectedTab, setTab] = useState<Tab>("frequent");
+  // The tab and the search are kept in the address (467): catalogue names only, never a customer.
+  const address = useAddress();
+  const [selectedTab, setTab] = useState<Tab>(() => tabNamed(address.params.get("items")));
   const own = { products, gifts };
   const tab = (selectedTab === "products" || selectedTab === "gifts") && !own[selectedTab] ? "frequent" : selectedTab;
   const inOwnTab = tab === "products" || tab === "gifts";
   const tabs = [...TABS, ...(["products", "gifts"] as const).flatMap((value) => own[value] ? [{ value, label: own[value].label }] : [])];
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => address.params.get("q") ?? "");
+  const { write } = address;
+  // Opening or starting an order rewrites the address without them: they are written again.
+  useEffect(() => {
+    write({ items: selectedTab === "frequent" ? null : selectedTab, q: search.slice(0, 80) || null });
+  }, [write, address.params, selectedTab, search]);
   const searchField = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchField, true, { scanner: true });
   // Groups folded by hand, per tab ("services:Massage").
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // The tile whose duration picker is open; one at a time.

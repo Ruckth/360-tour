@@ -7,7 +7,8 @@ import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { StaffRosterView } from '@/components/admin/StaffRosterView';
 
 const state = vi.hoisted(() => ({ apply: vi.fn(), search: '' }));
-vi.mock('@/platform/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock('@/components/admin/RecordHistoryPanel', () => ({ RecordHistoryPanel: () => null }));
 const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
 const staff = ['Mali', 'Nok', 'Pim'].map((name, i) => ({ _id: `staff${i}`, name, role: 'Therapist', color: '#abc' }));

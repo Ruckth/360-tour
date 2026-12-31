@@ -23,6 +23,9 @@ import { PAY_DEFAULTS, type Group } from "convex/shared/staffPay/programme";
 import { resortTodayIso } from "convex/shared/time";
 import { staffAccessFor } from "./admin-shell-convex";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const render = (element: ReturnType<typeof createElement>) => act(async () => root.render(element));
 const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());

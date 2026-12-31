@@ -7,6 +7,9 @@ import { act } from "../support/checkout-act";
 import { createFixtureBackend } from "../support/checkout-backend";
 import { FixtureProvider } from "../support/convex-client";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

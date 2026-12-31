@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useRouter, useSelectedLayoutSegment } from "@/platform/navigation";
 
 // Its own module, so the /admin/staff layout loads the tab strip and no tab's screen.
-const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab] }));
+const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab], href: adminStaffTabPath(tab) }));
 // Pay shows only to the owner while staff pay is switched on.
 const TABS_WITHOUT_PAY = TABS.filter((tab) => tab.value !== "pay");
 

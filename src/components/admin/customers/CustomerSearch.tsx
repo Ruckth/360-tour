@@ -33,7 +33,7 @@ function optionsOf(suggestions: Suggestions | undefined): Option[] {
  * Enter picks one (or, with none picked, keeps the full results), Esc closes them. The suggestions sit
  * in the page flow above the list, so the rows never hide under them.
  */
-export function CustomerSearch({ value, onChange, open, onOpenChange, search, suggestions, inputRef, hint, onCustomer, onTag }: {
+export function CustomerSearch({ value, onChange, open, onOpenChange, search, suggestions, inputRef, hint, onCustomer, onTag, onList }: {
   value: string;
   onChange: (value: string) => void;
   open: boolean;
@@ -45,6 +45,8 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
   hint: ReactNode;
   onCustomer: (customerId: string) => void;
   onTag: (tagId: string) => void;
+  /** ↓ with nothing suggested: on to the first row of the list below. */
+  onList?: () => void;
 }) {
   const id = useId();
   const listId = `${id}-suggestions`;
@@ -90,7 +92,13 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (!open) onOpenChange(true);
-      if (!options.length) return;
+      if (!options.length) {
+        if (event.key === "ArrowDown" && !search && onList) {
+          event.preventDefault();
+          onList();
+        }
+        return;
+      }
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       setActive(selected === -1 ? (step === 1 ? 0 : options.length - 1) : (selected + step + options.length) % options.length);
@@ -163,7 +171,7 @@ export function CustomerSearch({ value, onChange, open, onOpenChange, search, su
         />
         <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-border px-1.5 text-[0.7rem] font-semibold text-muted-foreground sm:block">/</kbd>
       </div>
-      <p id={`${id}-keys`} className="sr-only">Name, last 4 or more phone digits, email, booking or bill number, or a tag. Press slash to come back here.</p>
+      <p id={`${id}-keys`} className="sr-only">Name, last 4 or more phone digits, email, booking or bill number, or a tag. Down arrow walks the list. Press slash to come back here.</p>
       {hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p> : null}
       <div id={listId} role="listbox" aria-label="Suggestions" hidden={!expanded} className="grid gap-1 rounded-xl border border-border bg-popover p-1.5 shadow-sm">
         {group("customer", "Customers")}

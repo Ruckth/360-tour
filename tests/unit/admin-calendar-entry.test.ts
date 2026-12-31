@@ -40,11 +40,13 @@ vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ branches: [{ id: "samui", key: "koh-samui" }, { id: "phuket", key: "phuket" }], current: observed.branch ? { id: observed.branch } : null }),
 }));
 vi.mock("@/components/admin/AppointmentSheet", () => ({ AppointmentSheet: (props: { appointment: { _id: string } | null }) => props.appointment ? createElement("span", null, `Sheet ${props.appointment._id}`) : null }));
-const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
+const nav = vi.hoisted(() => ({ search: "", path: "/admin/staff/calendar", replace: vi.fn() }));
 vi.mock("@/platform/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: nav.replace }),
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace, latestLocation: () => ({ pathname: nav.path, search: nav.search }) }),
   useSearchParams: () => new URLSearchParams(nav.search),
-  usePathname: () => "/admin/staff/calendar",
+  usePageSearchParams: () => new URLSearchParams(nav.search),
+  usePathname: () => nav.path,
+  usePagePathname: () => nav.path,
 }));
 vi.mock("convex/react", () => ({
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
@@ -86,7 +88,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-10T14:32:00+07:00"));
-  observed.calendar = null; observed.branch = undefined; observed.draft = null; nav.search = "";
+  observed.calendar = null; observed.branch = undefined; observed.draft = null; nav.search = ""; nav.path = "/admin/staff/calendar";
   observed.prefs = null; observed.writes = []; observed.lookups = [];
   window.localStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -189,7 +191,7 @@ it("D18: activating an off-shift block explains it and links to that person's ro
 });
 
 it("opens Calendar links from the setup checklist link and clears the panel on close (N04)", async () => {
-  nav.search = "panel=ota-calendars";
+  nav.path = "/admin/hotel"; nav.search = "panel=ota-calendars";
   await act(async () => root.render(createElement(AdminBookingsView)));
   const dialog = document.querySelector<HTMLButtonElement>('[data-testid="ota-calendars"]');
   expect(dialog).not.toBeNull();
@@ -202,13 +204,13 @@ it("opens Calendar links from the setup checklist link and clears the panel on c
 });
 
 it("opens a stay from an admin Search link and clears the link on close (D03)", async () => {
-  nav.search = "booking=k57booking0000000000000000000001";
+  nav.path = "/admin/hotel"; nav.search = "booking=k57booking0000000000000000000001";
   nav.replace.mockClear();
   await act(async () => root.render(createElement(AdminBookingsView)));
   const sheet = document.querySelector<HTMLButtonElement>('[data-testid="booking-sheet"]');
   expect(sheet?.dataset.booking).toBe("k57booking0000000000000000000001");
   await act(async () => sheet!.click());
-  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false, ignoreBlocker: true });
+  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false, ignoreBlocker: true, onlyWhileOn: "/admin/hotel" });
   nav.search = "booking=not%20an%20id";
   await act(async () => root.render(createElement(AdminBookingsView)));
   expect(document.querySelector('[data-testid="booking-sheet"]')).toBeNull();

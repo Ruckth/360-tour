@@ -37,7 +37,8 @@ vi.mock("@/components/admin/RecordHistoryPanel", () => ({
 }));
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),
-  useRouter: () => ({ push: state.push, replace: state.replace, prefetch: vi.fn() }),
+  ...(await import("../browser/navigation-mock")),
+  useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: state.push, replace: state.replace, prefetch: vi.fn() }),
   usePageSearchParams: () => new URLSearchParams(state.section === null ? "" : `section=${state.section}`),
   useSelectedLayoutSegment: () => state.segment,
 }));

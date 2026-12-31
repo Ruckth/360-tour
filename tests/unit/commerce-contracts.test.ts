@@ -11,6 +11,9 @@ import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { cannedCheckout, checkoutDesignStates } from "../support/canned-checkout";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 describe("commerce view types follow storage", () => {
   it("derives every stored enum from the schema", () => {
     expectTypeOf<SaleKind>().toEqualTypeOf<"products" | "vouchers" | "sessionPackages" | "mixedPackages" | "credit" | "memberships">();

@@ -246,7 +246,7 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
     // F-22: on touch No reply needed is always shown. It stays a 44px target, and a short guest name
     // (Somchai P.) still fits beside the waiting time instead of being cut to "Somc…".
     const row = await list.locator('[data-session-id="chat-somchai"]').evaluate((el) => {
-      const name = el.querySelector(":scope > button > span:first-child > span[title]")!;
+      const name = el.querySelector(":scope > a > span:first-child > span[title]")!;
       const timer = name.nextElementSibling!.getBoundingClientRect();
       const action = el.querySelector(':scope > button[aria-label^="No reply needed"]')!.getBoundingClientRect();
       return { nameCut: name.scrollWidth - name.clientWidth, gap: Math.round(timer.left - name.getBoundingClientRect().right), actionWidth: Math.round(action.width), actionHeight: Math.round(action.height) };
@@ -262,7 +262,7 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
-  await list.locator("[data-session-id] > button").first().click();
+  await list.locator("[data-session-id] > a").first().click();
   if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
   else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
   await run.check("chat selected", { panes });

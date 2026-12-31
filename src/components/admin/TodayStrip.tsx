@@ -21,6 +21,7 @@ import { BookedOnBill } from "./BookedOnBill";
 import { ArrivalExtras } from "./StayExtras";
 import { lazySheet } from "./lazy-sheet";
 import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/href";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useStaffAccess } from "./staff-access";
 import { PageLink } from "./customers/PageLink";
@@ -30,6 +31,7 @@ import { LATE_ARRIVAL_MS } from "convex/shared/time";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
 import { ChaseDueLink } from "./customers/ChaseDueLink";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
 
 export type TodayGroup = "notArrived" | "arriving" | "leaving" | "inHouse" | "balanceDue";
 const GROUPS: { key: TodayGroup; label: string }[] = [
@@ -133,7 +135,8 @@ export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
           {list.map((booking) => (
             <Row
               key={booking._id}
-              onClick={(event) => onOpen(booking, event.currentTarget)}
+              href={bookingPath(booking._id)}
+              onClick={opensInPlace((link) => onOpen(booking, link))}
               // With the visit link beside it a long name wraps rather than being cut off.
               title={<span className={cn("block", visitOn ? "wrap-anywhere" : "truncate")}>{booking.guestName}</span>}
               subtitle={<span className={cn("block", !visitOn && "truncate")}>

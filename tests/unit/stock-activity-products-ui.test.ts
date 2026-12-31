@@ -20,6 +20,7 @@ import { preloadStockSheets } from "../support/preload-stock-sheets";
 preloadStockSheets();
 
 const mock = vi.hoisted(() => ({
+  path: "/admin/stock/activity",
   queries: new Map<string, unknown>(),
   read: vi.fn<(name: string) => unknown>(),
   paginated: new Map<string, { results: unknown[]; status: string }>(),
@@ -63,7 +64,8 @@ vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: { id: "branch_1", key: "beach", name: "Beach shop", slug: "beach", state: "active" }, branches: [] }),
 }));
 vi.mock("@/platform/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mock.replace }), useSearchParams: () => mock.params, usePageSearchParams: () => mock.params, usePathname: () => "/admin/stock/activity",
+  useRouter: () => ({ push: vi.fn(), replace: mock.replace, latestLocation: () => ({ pathname: mock.path, search: mock.params.toString() }) }),
+  useSearchParams: () => mock.params, usePageSearchParams: () => mock.params, usePathname: () => mock.path, usePagePathname: () => mock.path,
 }));
 
 function mutation(ref: FunctionReference<"mutation">) {
@@ -95,6 +97,7 @@ beforeEach(() => {
   mock.mutations.clear();
   mock.pageArgs = [];
   mock.params = new URLSearchParams();
+  mock.path = "/admin/stock/activity";
   mock.replace.mockReset();
   mock.loadMore.mockReset();
   mock.read.mockReset();
@@ -319,15 +322,16 @@ describe("Products", () => {
 
   it("keeps the search and the tab in the URL, and reads them back after leaving", async () => {
     mock.params = new URLSearchParams("q=post&tab=draft");
+    mock.path = "/admin/stock/products";
     await show();
     const box = document.querySelector<HTMLInputElement>('input[type="search"]')!;
     expect(box.value).toBe("post");
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Draft");
     await type(box, "card");
-    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card&tab=draft", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card&tab=draft", { scroll: false, ignoreBlocker: true, onlyWhileOn: "/admin/stock/products" });
     const active = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Active")!;
     await act(async () => { active.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); active.click(); });
-    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card", { scroll: false, onlyWhileOn: "/admin/stock/products" });
+    expect(mock.replace).toHaveBeenLastCalledWith("/admin/stock/products?q=card", { scroll: false, ignoreBlocker: true, onlyWhileOn: "/admin/stock/products" });
   });
 
   it("archives an unused product without a question, and Undo restores it", async () => {

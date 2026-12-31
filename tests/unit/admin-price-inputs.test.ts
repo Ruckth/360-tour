@@ -16,8 +16,9 @@ import { chooseOption } from '../support/select-field';
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const state = vi.hoisted(() => ({ save: vi.fn<() => Promise<unknown>>(async () => undefined) }));
-vi.mock('@/platform/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")),
+  useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/platform/link', () => ({

@@ -182,7 +182,7 @@ async function type(text: string) {
   });
 }
 async function openRow(id: string) {
-  await act(async () => row(id).querySelector("button")!.click());
+  await act(async () => row(id).querySelector("a")!.click());
   await settle();
   expect(selected()).toBe(id);
 }

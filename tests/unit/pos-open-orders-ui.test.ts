@@ -13,6 +13,9 @@ import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-
 import { OpenOrders, OrdersBrowser } from "@/components/checkout/OrderStrip";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /*
  * P2b: a cashier's Orders is the open orders list (pos.listOpenOrders), one tap per order, plus a
  * small "Order number" for today's receipts. Save & close is gone.

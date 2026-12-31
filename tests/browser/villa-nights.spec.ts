@@ -6,6 +6,8 @@ import { openDesk } from "./helpers/desk-taps";
  * its words, an empty night starts a booking there, a stay opens, and the keyboard and a finger can do all of it.
  */
 
+// The clock is fixed: its dates are the browser's own, not the resort's (convex/shared/time).
+test.use({ timezoneId: "Asia/Bangkok" });
 const SHOTS = process.env.SHOTS_DIR;
 const prefs = (extra: Record<string, unknown> = {}) => `prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "resource", updatedAt: 1, ...extra } }))}`;
 type Desk = { desk: { calls: () => { name: string; args: Record<string, unknown> }[]; stayReads: () => number } };

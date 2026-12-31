@@ -412,7 +412,7 @@ describe('booking search and guest lookup', () => {
 		await insertMany(t, 1000, () => [propertyId, '2029-01-01', '2029-01-02', 'cancelled']);
 
 		for (const query of ['66812345678', 'old.guest@example.com', 'conf-2026-old123', 'Old']) {
-			const { stays: results } = await admin.query(api.bookings.admin.searchBookings, { query });
+			const { stays: results } = await admin.query(api.bookings.admin.findStays, { query });
 			expect(results.map((b) => b._id), query).toContain(old.bookingId);
 		}
 		// Typed differently from how it was stored: only the digits index can match it.
@@ -426,7 +426,7 @@ describe('booking search by part of a number', () => {
 		return await t.run((ctx) => insertFixture(ctx, 'bookings', { ...booking(propertyId, '2030-01-01', '2030-01-02'), ...fields }));
 	}
 	const found = async (admin: Awaited<ReturnType<typeof setup>>['admin'], query: string) =>
-		(await admin.query(api.bookings.admin.searchBookings, { query })).stays.map((row) => row._id);
+		(await admin.query(api.bookings.admin.findStays, { query })).stays.map((row) => row._id);
 
 	it('finds a stay by the last digits or local number behind 1,000 newer ones', { timeout: 30_000 }, async () => {
 		const { t, admin, propertyId } = await setup();
@@ -439,7 +439,7 @@ describe('booking search by part of a number', () => {
 			expect(await found(admin, query), query).toContain(old.bookingId);
 		}
 		// Its middle of a name is beyond the newest 1,000, and the search says so.
-		expect(await admin.query(api.bookings.admin.searchBookings, { query: 'onald' })).toEqual({ stays: [], more: false, older: true });
+		expect(await admin.query(api.bookings.admin.findStays, { query: 'onald' })).toEqual({ stays: [], more: false, older: true });
 	});
 
 	it('still finds stays saved before the change the old way, until they are filled', async () => {
@@ -469,7 +469,7 @@ describe('booking search by part of a number', () => {
 	it('shows twenty and says when there are more', async () => {
 		const { t, admin, propertyId } = await setup();
 		for (let index = 0; index < 25; index++) await book(t, propertyId, { guestPhone: '+66812344821', guestPhoneLast4: '4821' });
-		const result = await admin.query(api.bookings.admin.searchBookings, { query: '4821' });
+		const result = await admin.query(api.bookings.admin.findStays, { query: '4821' });
 		expect([result.stays.length, result.more, result.older]).toEqual([20, true, false]);
 	});
 

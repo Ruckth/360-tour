@@ -9,6 +9,9 @@ import type { CustomerId, OrderId } from '@/components/checkout/types';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === text)!;
 const click = (text: string) => act(async () => button(text).click());
@@ -112,7 +115,7 @@ it('does not close a new order customer draft when an earlier order customer wri
   await click('Close');
   await click('Orders');
   await act(async () => {
-    const other = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unpaid orders"] button')].find(el => el.textContent?.includes('Order #1044'))!;
+    const other = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unpaid orders"] a')].find(el => el.textContent?.includes('Order #1044'))!;
     expect(other).toBeTruthy();
     other.click();
   });

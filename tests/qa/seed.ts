@@ -52,7 +52,7 @@ const writeOrders = (orders: Id<"orders">[]) => writeFile(registry(), JSON.strin
 async function resetSeeded(browser: Browser) {
   const owner = await seedAs(browser, "owner");
   const [{ stays: bookings }, orders] = await Promise.all([
-    owner.query(api.bookings.admin.searchBookings, { query: "QA" }),
+    owner.query(api.bookings.admin.findStays, { query: "QA" }),
     readOrders(),
   ]);
   const cancelStays = Promise.all(

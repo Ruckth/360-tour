@@ -38,6 +38,8 @@ import { PublishChecklist } from "./PublishChecklist";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { StatusBadge } from "./StatusBadge";
 import { Field, PROPERTY_STATUS, SaveBar, Section, useSaver, type PropertyStatus } from "./property-form";
+import { TabTitle } from "@/lib/react/use-tab-title";
+import { VillaSwitcher } from "./VillaSwitcher";
 
 type Property = Doc<"properties">;
 
@@ -114,7 +116,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
         <div className="space-y-4"><p className="text-sm text-muted-foreground">This villa doesn&apos;t exist (it may have been deleted).</p><RecordHistoryPanel entityType="property" entityId={propertyId} /><ConfigurationHistoryRecords /></div>
       ) : (
         <>
-          <PropertyHeader property={data.property} deleteBlocker={data.deleteBlocker} dirty={dirty} onDeleted={onDeleted ?? (() => router.push("/admin/properties"))} />
+          <PropertyHeader tab={tab} property={data.property} deleteBlocker={data.deleteBlocker} dirty={dirty} onDeleted={onDeleted ?? (() => router.push("/admin/properties"))} />
           {data.property.status !== "active" ? (
             <PublishChecklist property={data.property} roomCount={data.rooms.length} onOpen={selectTab} />
           ) : null}
@@ -204,7 +206,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
   );
 }
 
-function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { property: Property; deleteBlocker: string | null; dirty: boolean; onDeleted: () => void }) {
+function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { property: Property; tab: Tab; deleteBlocker: string | null; dirty: boolean; onDeleted: () => void }) {
   const setStatus = useMutation(api.catalog.adminProperties.setStatus);
   const deleteDraft = useMutation(api.catalog.adminProperties.deleteDraft);
   const duplicate = useMutation(api.catalog.adminProperties.duplicate);
@@ -312,7 +314,7 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
     <section className="grid gap-2 border border-border bg-card px-4 py-3">
       <PaneHeader
         level="page"
-        title={property.name}
+        title={<><VillaSwitcher propertyId={property._id} name={property.name} tab={tab} /><TabTitle record={property.name} /></>}
         badge={<StatusBadge {...PROPERTY_STATUS[property.status]} />}
         description={
           <>

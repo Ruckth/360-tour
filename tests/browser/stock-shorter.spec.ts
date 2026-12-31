@@ -135,8 +135,8 @@ test("archiving several says what still has stock before it does anything, and U
 
 test("Save and next goes down the list of products without closing", async ({ page }) => {
   await open(page, "/admin/stock/products", "owner");
-  const names = await page.getByRole("row").locator("td:first-child button").allInnerTexts();
-  await page.getByRole("button", { name: names[0], exact: true }).tap();
+  const names = await page.getByRole("row").locator("td:first-child a").allInnerTexts();
+  await page.getByRole("link", { name: names[0], exact: true }).tap();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toHaveAccessibleName(`Edit ${names[0]}`);
   await sheet.getByLabel("Price (THB)").fill("705");

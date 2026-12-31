@@ -6,6 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { staffDate, staffTime } from "@/shared/format/dates";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/href";
+import { staffCalendarHref } from "@/lib/staff-links";
 
 export type SearchResult = FunctionReturnType<typeof api.services.admin.searchAppointments>["results"][number];
 
@@ -57,7 +60,7 @@ function LookupResults({ query, staffById, serviceById, onOpen, onClose }: Looku
         <ul className="mt-1 grid gap-1">
           {found.results.map((result) => (
             <li key={result._id}>
-              <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-2 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpen(result)}>
+              <Link href={staffCalendarHref({ appointmentId: result._id })} preload={false} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-2 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={opensInPlace(() => onOpen(result))}>
                 <span className="min-w-0">
                   <span className={cn("block truncate font-medium", result.status === "cancelled" && "line-through")}>{result.guestName || `Ref ${result.confirmationCode.slice(-6)}`}</span>
                   <span className="block truncate text-xs text-muted-foreground">
@@ -65,7 +68,7 @@ function LookupResults({ query, staffById, serviceById, onOpen, onClose }: Looku
                   </span>
                 </span>
                 <span className="shrink-0 text-xs tabular-nums">{staffDate(result.start, { weekday: true })} · {staffTime(result.start)}</span>
-              </button>
+              </Link>
             </li>
           ))}
         </ul>

@@ -76,6 +76,9 @@ import { keepFocusOnClose } from "@/lib/focus-return";
 import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/href";
+import { firstName, useTabTitle } from "@/lib/react/use-tab-title";
 
 const PRESENCE_CLOCK_MS = 10_000;
 
@@ -140,7 +143,7 @@ export function ChatsView() {
   const presenceMinute = Math.floor(now / 60_000) * 60_000;
   const largeViewport = useMediaQuery("(min-width: 1024px)");
   const isLargeViewport = largeViewport === true;
-  const { searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
+  const { sessionHref, searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
   const adminStatus = readOption(searchParams.get("state"), adminStatusOptions, FILTER_DEFAULTS.state);
   // Older Done links omitted activity because All used to be the default.
   const status = readOption(
@@ -368,6 +371,8 @@ export function ChatsView() {
     reply.pending,
   ]);
 
+  // Only a name the guest gave: a label made of their email, handle or channel says nothing (465).
+  useTabTitle(selectedSession && visitorLabel(selectedSession) === selectedSession.visitorName?.trim() ? firstName(selectedSession.visitorName) : null);
   const isLine = selectedSession?.channel === "line";
   const lineQuota = useLinePushQuota(isLine, selectedSession?._id);
   const aiAssist = useAiTurnAssist({ session: selectedSession, messages: transcriptMessages, composer: reply,
@@ -937,9 +942,10 @@ export function ChatsView() {
                         "border-gold/15 bg-gold/10 before:absolute before:inset-y-4 before:left-0 before:w-0.5 before:rounded-full before:bg-gold-text",
                     )}
                   >
-                    <button
-                      type="button"
-                      onClick={(event) => openQueueSession(session._id, event.currentTarget)}
+                    <Link
+                      href={sessionHref(session._id)}
+                      preload={false}
+                      onClick={opensInPlace((link) => openQueueSession(session._id, link))}
                       aria-current={selected ? "true" : undefined}
                       className="min-w-0 flex-1 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
@@ -976,7 +982,7 @@ export function ChatsView() {
                           </span>
                         ) : null}
                       </span>
-                    </button>
+                    </Link>
                     {unansweredMessageId ? (
                       <Button
                         type="button"

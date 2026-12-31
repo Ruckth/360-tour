@@ -97,6 +97,7 @@ import {
   type AdminProperty,
 } from "./admin-bookings-shared";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { firstName, TabTitle } from "@/lib/react/use-tab-title";
 
 const CHECKOUT_LIVE = "Wait for the guest's Stripe checkout to finish or expire.";
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
@@ -122,7 +123,10 @@ export function BookingSheet({
   onBookSpa,
   onAnotherVilla,
   party,
+  steps,
 }: {
+  /** The arrows to the stays before and after this one (378). */
+  steps?: ReactNode;
   /** The other bookings under this phone number on these days. */
   party?: ReactNode;
   bookingId: string | null;
@@ -163,6 +167,8 @@ export function BookingSheet({
       <SheetContent
         showCloseButton={false}
         onCloseAutoFocus={onCloseAutoFocus}
+        // On the panel, not its first button: that is the arrow to another guest's stay, one Enter away.
+        onOpenAutoFocus={(event) => { event.preventDefault(); if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }); }}
         className="w-full max-w-full overflow-y-auto bg-background p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-w-[30rem] sm:p-5"
       >
         {booking === undefined || booking === null ? <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close" className="absolute right-3 top-3"><X aria-hidden className="size-4" /></Button></SheetClose> : null}
@@ -196,6 +202,7 @@ export function BookingSheet({
             onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
             onAnotherVilla={onAnotherVilla ? anotherVilla : undefined}
             party={party}
+            steps={steps}
           />
         )}
       </SheetContent>
@@ -215,8 +222,10 @@ function BookingDetails({
   onBookSpa,
   onAnotherVilla,
   party,
+  steps,
 }: {
   party?: ReactNode;
+  steps?: ReactNode;
   booking: BookingDetail;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
@@ -354,9 +363,11 @@ function BookingDetails({
         <div className="min-w-0">
           <p className="mb-1 text-xs text-muted-foreground">Villa stay</p>
           <SheetTitle className="text-balance font-serif text-2xl font-semibold">{booking.guestName}</SheetTitle>
+          <TabTitle record={firstName(booking.guestName)} />
           <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} /></SheetDescription>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {steps}
           {editable ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <Button variant="ghost" size="icon" aria-label="Edit stay" onClick={() => setDialog("edit")} disabled={pending !== null || booking.checkoutLive}>

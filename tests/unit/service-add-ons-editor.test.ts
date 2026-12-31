@@ -37,7 +37,8 @@ const mutation = (name: string) => {
   if (!state.mutations.has(name)) state.mutations.set(name, vi.fn().mockResolvedValue(null));
   return state.mutations.get(name)!;
 };
-vi.mock('@/platform/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn() }) }));
 vi.mock('@/components/admin/RecordHistoryPanel', () => ({
   RecordHistoryPanel: ({ entityType, entityId }: { entityType: string; entityId: string }) => `history ${entityType} ${entityId}`,
   ConfigurationHistoryRecords: () => null,

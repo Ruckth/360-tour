@@ -12,6 +12,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { scanProblem } from "@/components/checkout/CouponScanDialog";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 type Decode = (result: { data: string }) => void;
 const scanners = vi.hoisted(() => {
   const list: { video: HTMLVideoElement; decode: Decode; options: Record<string, unknown>; start: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = [];

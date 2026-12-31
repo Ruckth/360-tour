@@ -792,6 +792,8 @@ describe('Ask AI chat endpoints', () => {
     await turnsDone(t);
 
     expect(await partner.query(api.concierge.staffAssistant.thread, { threadId })).toBeNull();
+    // What an address may hold that is no chat at all (476): the same answer, never an error.
+    expect(await owner.query(api.concierge.staffAssistant.thread, { threadId: 'not-a-chat' })).toBeNull();
     expect((await partner.query(api.concierge.staffAssistant.threads, { paginationOpts: firstPage })).page).toEqual([]);
     await expect(partner.mutation(api.concierge.staffAssistant.send, { threadId, text: 'Hi' })).rejects.toEqual(refusal('not_found'));
   });

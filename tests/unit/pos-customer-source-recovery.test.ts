@@ -9,6 +9,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { parseCheckoutSource } from "@/components/checkout/checkout-source";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const button = (name: string) => [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === name)!;
 const click = (name: string) => act(async () => button(name).click());
@@ -94,7 +97,7 @@ it.each(["order=aaaaaaaa", "order=bbbbbbbb", "order=fxmissing000001", "booking=b
 it("opens an existing order through Orders after a missing link", async () => {
   await show(await createFixtureBackend(), "order=aaaaaaaa");
   await click("Orders");
-  const row = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unpaid orders"] button')].find(el => el.textContent?.includes("Order #1042"))!;
+  const row = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unpaid orders"] a')].find(el => el.textContent?.includes("Order #1042"))!;
   await act(async () => row.click());
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(document.querySelector('[data-testid="order-title"]')?.textContent).toBe("Order #1042");

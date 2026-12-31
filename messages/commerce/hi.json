@@ -3373,6 +3373,7 @@
         "yesterday": "कल {time}"
       },
       "chat": {
+        "gone": "वह चैट उपलब्ध नहीं है।",
         "label": "AI से पूछें",
         "you": "आप",
         "conversation": "बातचीत",

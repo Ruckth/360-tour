@@ -26,13 +26,16 @@ vi.mock("convex/react", () => ({
   }),
   useMutation: (ref: FunctionReference<"mutation">) =>
     getFunctionName(ref) === getFunctionName(api.commerce.stock.archiveProduct) ? mockConvex.archive : vi.fn(),
+  useQueries: () => ({}),
   useQuery: (ref: FunctionReference<"query">, args: unknown) =>
     args === "skip" ? undefined : mockConvex.query(getFunctionName(ref)),
   usePaginatedQuery: (ref: FunctionReference<"query">) => mockConvex.paginated(getFunctionName(ref)),
 }));
 
 vi.mock("@/platform/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePageSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), latestLocation: () => ({ pathname: "/admin/stock/products", search: "" }) }),
+  usePageSearchParams: () => new URLSearchParams(), useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/admin/stock/products", usePagePathname: () => "/admin/stock/products",
 }));
 
 vi.mock("@/components/admin/branch/branch-context", () => ({
@@ -68,7 +71,7 @@ describe("Stock product focus", () => {
       loadMore: vi.fn(),
     }));
     const render = () => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(StockProductsView)))));
-    const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
+    const button = (name: string) => [...document.querySelectorAll<HTMLElement>("button, a")].find(item => item.textContent === name)!;
     const escape = async () => {
       await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
       await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());

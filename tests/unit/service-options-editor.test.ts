@@ -19,7 +19,8 @@ const thai = {
 const facial = { ...thai, _id: 'facial', slug: 'facial', name: 'Facial', category: 'Beauty', durationMin: 45, price: 150000, options: [{ durationMin: 45, price: 150000 }], revision: 0 };
 const nok = { _id: 'staff', name: 'Nok', role: 'Therapist', color: '#0f766e', status: 'active', workingHours: [], breaks: [] };
 const state = vi.hoisted(() => ({ save: vi.fn<(args: Record<string, unknown>) => Promise<undefined>>(), services: [] as unknown[], usage: [] as unknown[], staff: [] as unknown[] }));
-vi.mock('@/platform/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn() }) }));
 vi.mock('@/components/admin/RecordHistoryPanel', () => ({
   RecordHistoryPanel: () => null, ConfigurationHistoryRecords: () => null,
   HistoryDisclosure: ({ children }: { children: ReactNode }) => children,

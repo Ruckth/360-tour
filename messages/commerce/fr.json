@@ -3373,6 +3373,7 @@
         "yesterday": "Hier {time}"
       },
       "chat": {
+        "gone": "Cette discussion n’est pas disponible.",
         "label": "Demander à l’IA",
         "you": "Vous",
         "conversation": "Fil de discussion",

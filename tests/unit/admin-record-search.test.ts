@@ -10,9 +10,9 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(reference);
     mocks.calls.push([name, args]);
     if (args === "skip") return undefined;
-    if (name === "bookings/admin:searchBookings" && mocks.failStays) throw new Error("Stay source failed");
-    if (name === "bookings/admin:searchBookings" && mocks.manyStays) return { stays: Array.from({ length: 6 }, (_, i) => ({ _id: `stay${i}`, guestName: `Guest ${i}`, checkIn: "2026-12-01" })), more: false, older: false };
-    if (name === "bookings/admin:searchBookings") return { stays: [{ _id: "k57booking0000000000000000000001", guestName: "Maya Chen", checkIn: "2026-12-01" }], more: false, older: false };
+    if (name === "bookings/admin:findStays" && mocks.failStays) throw new Error("Stay source failed");
+    if (name === "bookings/admin:findStays" && mocks.manyStays) return { stays: Array.from({ length: 6 }, (_, i) => ({ _id: `stay${i}`, guestName: `Guest ${i}`, checkIn: "2026-12-01" })), more: false, older: false };
+    if (name === "bookings/admin:findStays") return { stays: [{ _id: "k57booking0000000000000000000001", guestName: "Maya Chen", checkIn: "2026-12-01" }], more: false, older: false };
     if (name === "messaging/adminChat:listSessions") return { sessions: [{ _id: "k57chat000000000000000000000001", channel: "line", visitorName: "Maya" }], continueCursor: null };
     if (name === "services/admin:searchAppointments") return { results: [{ _id: "spa1", start: Date.parse("2026-12-01T18:15:00Z"), guestName: "Maya Chen" }] };
     if (name === "pos/customerSearch:customerSuggest") return { customers: (args as { query: string }).query === "maya c" ? [{ _id: "k57customer000000000000000000001", name: "Maya Chen", contact: { kind: "phone", last4: "4821" }, tier: "gold", why: "name" }] : [], tags: [], records: [] };
@@ -59,7 +59,7 @@ describe("admin Search record results (D03)", () => {
     const appointment = host.querySelector('section[aria-label="Appointments"] a');
     expect(appointment?.getAttribute("href")).toBe("/admin/staff/calendar?date=2026-12-02&appointment=spa1");
     expect(appointment?.textContent).toContain("01:15");
-    expect(mocks.calls).toContainEqual(["bookings/admin:searchBookings", { query: "maya" }]);
+    expect(mocks.calls).toContainEqual(["bookings/admin:findStays", { query: "maya" }]);
   });
 
   it("keeps authorized Spa results when Hotel and Chats access is removed", async () => {
@@ -90,7 +90,7 @@ describe("admin Search record results (D03)", () => {
       expect(host.querySelector('section[aria-label="Stays"] a')?.textContent).toContain("Maya Chen");
       expect(host.querySelector('section[aria-label="Chats"] a')).toBe(chat);
       expect(host.querySelector('section[aria-label="Appointments"] a')).toBe(appointment);
-      expect(mocks.calls.at(-1)).toEqual(["bookings/admin:searchBookings", { query: "maya" }]);
+      expect(mocks.calls.at(-1)).toEqual(["bookings/admin:findStays", { query: "maya" }]);
     } finally {
       errors.mockRestore();
     }

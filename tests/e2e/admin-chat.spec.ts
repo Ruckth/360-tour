@@ -43,7 +43,7 @@ test.describe("phone inbox", () => {
     await setupClerkTestingToken({ page });
     await page.goto("/admin/chats?assignment=unassigned&q=Scenario%20guest");
     await ensureOwnerSignedIn(page);
-    const row = page.locator("#admin-chat-list").getByRole("button", { name: /^Website · Scenario guest/ });
+    const row = page.locator("#admin-chat-list").getByRole("link", { name: /^Website · Scenario guest/ });
     await expect(row).toBeVisible();
     await row.tap();
     await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();

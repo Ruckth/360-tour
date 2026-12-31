@@ -84,6 +84,8 @@ it("pays an unscheduled service, links it from its receipt line to the guest's a
   await tick();
 
   expect(document.querySelector('[data-testid="line-link"]')?.textContent?.trim()).toBe("Linked · SVC-0002");
+  // The chip opens that appointment, not the plain calendar (478).
+  expect(document.querySelector('[data-testid="line-link"]')?.getAttribute("href")).toMatch(/^\/admin\/staff\/calendar\?appointment=./);
   expect(button("Link appointment")).toBeUndefined();
   expect(await backend.appointmentSnapshot(SOMCHAI_APPOINTMENT)).toMatchObject({ paid: true, price: 160000 });
   expect(printed()).toBe(issued);

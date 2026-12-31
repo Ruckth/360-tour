@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, Tags, UserRoundPlus } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { EmptyState, pluralize, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { DirectoryFilters } from "./DirectoryFilters";
 import { formatMoney } from "@/shared/format";
@@ -41,6 +41,8 @@ import { useCustomerLens } from "./use-customer-lens";
 import { useForToday } from "./use-for-today";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
 import { withSearch } from "@/platform/href";
+import { around } from "@/components/admin/RecordSteps";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 const CustomerQuickView = lazySheet(() => import("./CustomerQuickView").then((m) => m.CustomerQuickView));
@@ -239,23 +241,25 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
     saveOrigin({ owner, today, href: listHref, label: listLabel, row: customerId, index: 0, target: customerPath(customerId) });
     router.push(customerPath(customerId));
   }
-  // "/" focuses the search box from anywhere on the page, except while typing in another field.
-  useEffect(() => {
-    if (!canSearch) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']")) return;
-      event.preventDefault();
-      searchInput.current?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [canSearch]);
+  useSearchShortcut(searchInput, canSearch);
+  // With nothing to suggest, ↓ in the box walks the list's rows and Enter opens the one in focus, which is read out (367).
+  const rowLinks = () => [...(listSection.current?.querySelectorAll<HTMLElement>("[data-return-focus]") ?? [])];
+  function walkRows(event: ReactKeyboardEvent<HTMLElement>) {
+    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.altKey || event.metaKey || event.ctrlKey) return;
+    const links = rowLinks(), at = links.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = links[at + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) next.focus();
+    else if (event.key === "ArrowUp") searchInput.current?.focus();
+  }
   // The quick view: ?qv=<id> keeps it open on refresh; a plain row click opens it, a ⌘/Ctrl or middle click
   // opens the profile (the row stays a real link). Closing returns to the same list URL.
   const openQuick = (customerId: string) => router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
   const closeQuick = () => closeAddressPanel(router, listHref);
+  // The arrows of the panel: the same entry, the next customer of the page shown. Typed work was asked about.
+  const stepQuick = (customerId: string) => router.replace(withSearch(listHref, `qv=${customerId}`), { scroll: false, ignoreBlocker: true });
+  const [pageIds, setPageIds] = useState<readonly string[]>([]);
   const remember = useRef<(id: string) => void>(() => undefined);
   const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 
@@ -264,7 +268,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
       <div className="flex items-start gap-2">
         {canSearch ? (
           <div className="min-w-0 flex-1">
-            <CustomerSearch value={query} onChange={setQuery} open={suggesting} onOpenChange={onSuggestOpen} search={search} suggestions={suggestions.data} inputRef={searchInput}
+            <CustomerSearch onList={() => rowLinks()[0]?.focus()} value={query} onChange={setQuery} open={suggesting} onOpenChange={onSuggestOpen} search={search} suggestions={suggestions.data} inputRef={searchInput}
               hint={query.trim().length === 1 ? "Type at least 2 characters to search." : suggestions.data && "moreToday" in suggestions.data ? "More people match today. Type more of the name." : null} onCustomer={openCustomer}
               onTag={(tagId) => { setQuery(""); setFilters({ ...filters, tags: [...new Set([...(filters?.tags ?? []), tagId])] }); }} />
           </div>
@@ -314,7 +318,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
           </InlineErrorBoundary>
         </section>
       ) : (
-        <section ref={listSection} tabIndex={-1} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
+        <section ref={listSection} onKeyDown={walkRows} tabIndex={-1} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
           <InlineErrorBoundary
             resetKey={key}
             message="Couldn't load customers."
@@ -336,6 +340,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
               money={reach === "company" || money}
               selected={qv}
               onQuickView={openQuick}
+              onRows={setPageIds}
               rememberRef={remember}
               cursors={cursors}
               onCursors={(next) => setPaging({ key, cursors: next })}
@@ -360,7 +365,8 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
         </section>
       )}
       {quickView && qv && !chase && !review ? (
-        <CustomerQuickView key={qv} customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+        <CustomerQuickView customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+          previousId={around(pageIds, qv).previous} nextId={around(pageIds, qv).next} onStep={stepQuick}
           // The row; when it is gone (archived or merged from the panel), the list itself.
           returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]") ?? listSection.current} />
       ) : null}
@@ -381,9 +387,9 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, money, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, money, selected, onQuickView, onRows, rememberRef, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; /** The rows now shown, in order: what the panel's arrows step through. */ onRows: (ids: readonly string[]) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: CUSTOMERS_PAGE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
@@ -406,6 +412,8 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   const loading = result === undefined;
   const back = useListReturn({ ...origin, ids: !restore || loading || stale ? undefined : shown?.page.map((row) => row._id), container: region, fallback });
   useEffect(() => { rememberRef.current = back.remember; });
+  const rowIds = shown?.page.map((row) => row._id).join() ?? "";
+  useEffect(() => { onRows(rowIds ? rowIds.split(",") : []); }, [rowIds, onRows]);
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
   // One live region, kept in every state (skeleton, empty, list), announcing the result once it is in.
   const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;

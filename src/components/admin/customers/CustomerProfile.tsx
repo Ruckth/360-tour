@@ -19,6 +19,7 @@ import { useForToday } from "./use-for-today";
 import { ProfileTabsOnly } from "./use-profile-data";
 import { useAskProfile } from "./ask-profile";
 import { useKeptQuery } from "@/shared/convex/kept-queries";
+import { firstName, TabTitle } from "@/lib/react/use-tab-title";
 
 const NOTICE = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 outline-none sm:p-6";
 
@@ -72,6 +73,7 @@ function ProfileLoader({ customerId, tab, onTab }: { customerId: CustomerId; tab
   return (
     <>
       <Breadcrumb customerId={profile._id} name={profile.name} />
+      <TabTitle record={firstName(profile.name)} />
       <ProfileView profile={profile} mode="page" tab={tab ?? own} onTab={onTab ?? setOwn} scrollTo={scrollTo} />
     </>
   );

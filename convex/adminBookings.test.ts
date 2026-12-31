@@ -76,10 +76,13 @@ it("keeps resort calendar, booking search and destination records out of other b
   const args = { from: checkIn, to: checkOut, bookingsOnly: true };
   const query = { query: stay.guestName };
   expect((await resort.query(api.bookings.admin.listForAdmin, args)).bookings.map(row => row._id)).toEqual([bookingId]);
-  expect((await resort.query(api.bookings.admin.searchBookings, query)).stays.map(row => row._id)).toEqual([bookingId]);
+  expect((await resort.query(api.bookings.admin.findStays, query)).stays.map(row => row._id)).toEqual([bookingId]);
+  // A page opened before the release draws the plain list.
+  expect((await resort.query(api.bookings.admin.searchBookings, query)).map(row => row._id)).toEqual([bookingId]);
+  expect(await other.query(api.bookings.admin.searchBookings, query)).toEqual([]);
   expect(await resort.query(api.bookings.admin.getForAdmin, { bookingId })).toMatchObject({ _id: bookingId });
   expect((await other.query(api.bookings.admin.listForAdmin, args)).bookings).toEqual([]);
-  expect((await other.query(api.bookings.admin.searchBookings, query)).stays).toEqual([]);
+  expect((await other.query(api.bookings.admin.findStays, query)).stays).toEqual([]);
   expect(await other.query(api.bookings.admin.getForAdmin, { bookingId })).toBeNull();
   const lookup = api.bookings.admin.searchAttachableStays;
   const onCheckout = { ...query, date: checkOut };
@@ -530,11 +533,11 @@ describe("search, notes and pay link", () => {
     // Test ids share a suffix, so give this booking a distinct code.
     await t.run((ctx) => ctx.db.patch(bookingId, { confirmationCode: "CONF-2026-ABC123" }));
     for (const query of ["somchai", "81 234", "2345678", "conf-2026-abc1"]) {
-      const { stays: results } = await admin.query(api.bookings.admin.searchBookings, { query });
+      const { stays: results } = await admin.query(api.bookings.admin.findStays, { query });
       expect(results.map((r) => r._id)).toEqual([bookingId]);
     }
-    expect((await admin.query(api.bookings.admin.searchBookings, { query: "s" })).stays).toEqual([]);
-    await expect(t.query(api.bookings.admin.searchBookings, { query: "somchai" })).rejects.toThrow();
+    expect((await admin.query(api.bookings.admin.findStays, { query: "s" })).stays).toEqual([]);
+    await expect(t.query(api.bookings.admin.findStays, { query: "somchai" })).rejects.toThrow();
   });
 
   it("saves notes and exposes the pay token only while unpaid", async () => {

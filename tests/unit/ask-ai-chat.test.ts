@@ -39,6 +39,11 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(async (args: unknown) => { void args; return null; }),
   cancel: vi.fn(async (args: unknown) => { void args; return null; }),
 }));
+vi.mock("@/platform/navigation", () => {
+  const router = { push: vi.fn(), replace: vi.fn(), latestLocation: () => ({ pathname: "/admin/ask-ai", search: "" }) };
+  const params = new URLSearchParams();
+  return { useRouter: () => router, useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/ask-ai", usePagePathname: () => "/admin/ask-ai" };
+});
 vi.mock("convex/react", () => ({
   usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (!getFunctionName(reference).endsWith("staffAssistant:threads")) return { results: mocks.recent, status: "Exhausted", loadMore: () => {} };
@@ -96,7 +101,7 @@ const show = () => {
   return act(async () => root.render(createElement(IntlProvider, config as ComponentProps<typeof IntlProvider>, createElement(StaffAccessProvider, { access: access() }, createElement(AskAiView)))));
 };
 const text = () => document.body.textContent ?? "";
-const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button, a[href*='thread=']")];
 const button = (name: string | RegExp) => buttons().find((b) => {
   const label = b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
   return typeof name === "string" ? label === name || b.textContent?.trim() === name : name.test(label);

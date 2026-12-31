@@ -26,8 +26,9 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/pictures/shrink", async (original) => ({ ...await original<object>(), lighterCopies: state.lighterCopies }));
 
-vi.mock("@/platform/navigation", () => ({
-  useRouter: () => ({ push: state.push }),
+vi.mock("@/platform/navigation", async () => ({
+  ...(await import("../browser/navigation-mock")),
+  useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: state.push }),
 }));
 vi.mock("@/platform/link", () => ({
   default: ({ href, children, ...props }: { href: string; children?: ReactNode; [key: string]: unknown }) =>

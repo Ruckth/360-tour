@@ -33,14 +33,14 @@ export function hotelAsks(view: HotelView, start: Date, end: Date) {
   const days = { from: isoDate(addDays(start, -1)), to: isoDate(addDays(end, 1)) };
   return view === "resource" ? { ...days, before: yearBefore({ from: isoDate(start), to: isoDate(end) }) } : days;
 }
-export function hotelDays(view: HotelView, phone: boolean) {
-  const today = new Date();
-  if (view === "month") return hotelAsks(view, startOfWeek(startOfMonth(today)), addDays(startOfWeek(endOfMonth(today)), 7));
-  return hotelAsks(view, today, addDays(today, view === "agenda" ? HOTEL_LIST_DAYS : villaNights(phone)));
+export function hotelDays(view: HotelView, phone: boolean, day?: string) {
+  const first = day ? new Date(`${day}T00:00:00`) : new Date();
+  if (view === "month") return hotelAsks(view, startOfWeek(startOfMonth(first)), addDays(startOfWeek(endOfMonth(first)), 7));
+  return hotelAsks(view, first, addDays(first, view === "agenda" ? HOTEL_LIST_DAYS : villaNights(phone)));
 }
 
-export function staffDays(view: StaffView, phone: boolean) {
-  const today = resortTodayIso(), midnight = resortMidnight(today);
+export function staffDays(view: StaffView, phone: boolean, day?: string) {
+  const today = day ?? resortTodayIso(), midnight = resortMidnight(today);
   return { from: midnight, to: midnight + (view === "week" ? 7 : view === "agenda" ? staffListDays(phone) : 1) * DAY_MS };
 }
 

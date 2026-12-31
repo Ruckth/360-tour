@@ -76,7 +76,8 @@ test("a failed lightweight viewer opens the older one", async ({ page }) => {
   await page.goto(room + "?tour=1");
   const viewer = page.getByTestId("tour-viewer");
   await expect(viewer).toHaveAttribute("data-tour-renderer", "three");
-  await expect(viewer).toHaveAttribute("data-shown-room", "pv-living");
+  // The older viewer draws its first room with the processor here: 5 s on an idle machine, more on a busy one.
+  await expect(viewer).toHaveAttribute("data-shown-room", "pv-living", { timeout: 25_000 });
   await expect(viewer).toHaveAttribute("aria-busy", "false");
 });
 

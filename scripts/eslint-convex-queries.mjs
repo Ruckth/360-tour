@@ -8,7 +8,7 @@ import { ACCESS_BUILDERS } from "./lib/convex-access.mjs";
 export const QUERY_BUILDERS = new Set(["query", "internalQuery", "queryGeneric", "internalQueryGeneric", ...[...ACCESS_BUILDERS].filter((name) => name.endsWith("Query"))]);
 const READS = new Set(["Date.now", "Math.random", "crypto.randomUUID", "crypto.getRandomValues", "performance.now"]);
 /** Helpers of convex/shared/time.ts that take the time now when they are given none. */
-const CLOCK_DEFAULTS = new Set(["resortTodayIso", "resortDayRange"]);
+const CLOCK_DEFAULTS = new Set(["resortTodayIso", "resortDayRange", "lateArrivalDay"]);
 
 /** @type {import("eslint").Rule.RuleModule} */
 const noClock = {

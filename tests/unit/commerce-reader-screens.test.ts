@@ -39,7 +39,7 @@ import displayEn from "../../messages/display/en.json";
 
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 const searchParams = vi.hoisted(() => ({ get: (): string | null => null }));
-vi.mock("@/platform/navigation", () => ({ useSearchParams: () => searchParams }));
+vi.mock("@/platform/navigation", async () => ({ ...(await import("../browser/navigation-mock")), useSearchParams: () => searchParams }));
 
 let root: Root;
 const messages = { ...en, ...commerceEn, ...displayEn };

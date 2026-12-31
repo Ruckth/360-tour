@@ -100,8 +100,11 @@ it("names the day once it is no longer today, in the words of the reader", async
   vi.setSystemTime(Date.UTC(2026, 11, 23, 16, 59));
   await wait(120_000);
   expect(words()).toBe("No connection. Showing what loaded at 23 Dec, 14:05.");
+  // A guest reads their own phone's clock: one that is in Bangkok, wherever this runs.
+  vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-420);
   await draw(true);
   expect(words()).toContain(" ธ.ค., ");
+  vi.mocked(Date.prototype.getTimezoneOffset).mockRestore();
 });
 
 it("says that a save waits on a page that never got its first connection", async () => {

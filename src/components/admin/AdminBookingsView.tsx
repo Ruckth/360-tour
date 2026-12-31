@@ -40,6 +40,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
 import { closeAddressPanel } from "@/platform/address-panel";
+import { useRecordInAddress } from "@/platform/address-state";
+import { useShownDate } from "./use-shown-date";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
@@ -108,6 +110,10 @@ import {
   isoDate,
   type HotelEventData,
 } from "@/lib/admin/booking-calendar-events";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/href";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
+import { around, RecordSteps } from "./RecordSteps";
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 // Villas by nights is this calendar's own picture of the calendar's "days"; everywhere else it goes by its saved name, "resource".
@@ -158,11 +164,16 @@ function HotelBookings() {
   // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
   const phone = useIsMobile(640);
   const view = hotelView(prefs.view, phone);
-  const [range, setRange] = useState<ReturnType<typeof hotelDays>>(() => hotelDays(view, phone));
+  // The shown day: in the address, so Back, a refresh and a shared link keep it.
+  const shownDay = useShownDate("hotel");
+  const date = useMemo(() => new Date(`${shownDay.day}T12:00:00`), [shownDay.day]);
+  const [range, setRange] = useState<ReturnType<typeof hotelDays>>(() => hotelDays(view, phone, shownDay.day));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
-  const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
+  // The open stay is in the address (`?booking=`); its query re-checks access.
+  const stay = useRecordInAddress("booking");
+  const [asked, setAsked] = useState<{ id: Id<"bookings">; action: BookingSheetAction } | null>(null);
   const agendaBookingTrigger = useRef<HTMLElement | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
   const quickOpener = useRef<Element | null>(null);
@@ -175,24 +186,18 @@ function HotelBookings() {
   const router = useRouter();
   const linkedPanel = hotelPanel(searchParams.get("panel"));
   const calendarsOpen = managingCalendars || linkedPanel === "ota-calendars";
-  // `?booking=<id>` (an admin Search result) opens that stay; its query re-checks access.
-  const linkedBooking = searchParams.get("booking");
-  const linkedBookingId = linkedBooking && /^[a-z0-9]{20,40}$/.test(linkedBooking) ? linkedBooking : null;
   function closeBooking() {
-    setSelected(null);
-    clearLinkParam("booking");
-  }
-  function clearLinkParam(name: "panel" | "booking") {
-    if (!searchParams.has(name)) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete(name);
-    if (name === "panel") params.delete("villa");
-    // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
-    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
+    setAsked(null);
+    stay.close();
   }
   function closeCalendars() {
     setManagingCalendars(false);
-    clearLinkParam("panel");
+    if (!searchParams.has("panel")) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("panel");
+    params.delete("villa");
+    // The calendars panel holds no draft, so this never asks.
+    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
   }
   const [managingRates, setManagingRates] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
@@ -274,8 +279,16 @@ function HotelBookings() {
     ? orderedVillas.filter((p) => villa === "all" || p._id === villa).map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))
     : null;
 
+  // The order the sheet's arrows walk: the stays on the calendar behind it, by arrival.
+  const stayOrder = useMemo(
+    () => events.flatMap((event) => (event.data?.kind === "booking" ? [{ id: event.data.booking._id as string, at: event.data.booking.checkIn }] : []))
+      .sort((a, b) => a.at.localeCompare(b.at)).map((one) => one.id),
+    [events],
+  );
+
   function openDetails(id: Id<"bookings">, initialAction?: BookingSheetAction) {
-    setSelected({ id, initialAction });
+    setAsked(initialAction ? { id, action: initialAction } : null);
+    stay.open(id);
   }
 
   function openFromSearch(booking: FoundBooking) {
@@ -349,7 +362,17 @@ function HotelBookings() {
   useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
   useDeskDialogs(Boolean(data));
-  const openStay = selected?.id ?? linkedBookingId;
+  const openStay = stay.id as Id<"bookings"> | null;
+  // A link that brings a stay without a day goes to the stay's own, once it is read (the sheet asks the same).
+  const reachArgs = useForReach(stay.byLink && openStay && !shownDay.linked ? { bookingId: openStay } : "skip");
+  const linkedStay = useQuery(api.bookings.admin.getForAdmin, reachArgs);
+  const wentTo = useRef<string>(undefined);
+  const { show: showDay } = shownDay;
+  useEffect(() => {
+    if (!linkedStay || wentTo.current === linkedStay._id) return;
+    wentTo.current = linkedStay._id;
+    showDay(linkedStay.checkIn);
+  }, [linkedStay, showDay]);
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -366,6 +389,8 @@ function HotelBookings() {
           events={events}
           view={calendarView(view)}
           onViewChange={setView}
+          date={date}
+          onDateChange={(next) => shownDay.show(isoDate(next))}
           views={HOTEL_VIEWS.map(calendarView)}
           dayCount={villaNights(phone)}
           resources={resources}
@@ -496,7 +521,7 @@ function HotelBookings() {
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onPointerEnter={NewBookingDialog.preload} onFocus={NewBookingDialog.preload} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking · N" disabled={!data} onPointerEnter={NewBookingDialog.preload} onFocus={NewBookingDialog.preload} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? null : (
               <VillaPicker
@@ -585,8 +610,11 @@ function HotelBookings() {
       {openStay ? <BookingSheet
         party={familyOf(openStay, (id) => openDetails(id))}
         bookingId={openStay}
-        initialAction={selected?.initialAction}
+        initialAction={asked?.id === openStay ? asked.action : undefined}
         properties={properties ?? []}
+        steps={<RecordSteps what="stay"
+          onPrevious={around(stayOrder, openStay).previous ? () => stay.open(around(stayOrder, openStay).previous!) : undefined}
+          onNext={around(stayOrder, openStay).next ? () => stay.open(around(stayOrder, openStay).next!) : undefined} />}
         onClose={closeBooking}
         onCloseAutoFocus={(event) => {
           const trigger = agendaBookingTrigger.current;
@@ -905,7 +933,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
     return () => clearTimeout(id);
   }, [text]);
   const active = query.length >= 2 && text.trim() === query;
-  const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
+  const results = useQuery(api.bookings.admin.findStays, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
   const shown = results?.stays;
   const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {
@@ -929,15 +957,16 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
                 <ul>
                   {rows.map((booking) => (
                     <li key={booking._id}>
-                      <button
-                        type="button"
+                      <Link
+                        href={bookingPath(booking._id)}
+                        preload={false}
                         className="grid w-full gap-0.5 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                        onClick={() => {
+                        onClick={opensInPlace(() => {
                           goTo(new Date(`${booking.checkIn}T12:00:00`));
                           onPick(booking);
                           setText("");
                           setSearchOpen(false);
-                        }}
+                        })}
                       >
                         <span className="flex items-center justify-between gap-2 font-medium">
                           <span className="min-w-0 truncate">{booking.guestName}</span>
@@ -949,7 +978,7 @@ export function GuestSearch({ properties, onPick }: { properties: AdminProperty[
                         <span className="text-xs text-muted-foreground">
                           {[booking.confirmationCode, booking.guestPhone].filter(Boolean).join(" · ")}
                         </span>
-                      </button>
+                      </Link>
                     </li>
                   ))}
                 </ul>

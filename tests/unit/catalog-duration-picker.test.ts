@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Catalog, OrderLine } from '@/components/checkout/types';
 import { CatalogPane } from '@/components/checkout/CatalogPane';
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 const thai = {
   _id: 'svc0thai', name: 'Thai massage', category: 'Massage', description: '', durationMin: 60, price: 80000, currency: 'THB', staffIds: [],
   options: [{ durationMin: 60, price: 80000 }, { durationMin: 90, price: 110000 }, { durationMin: 120, price: 140000 }],

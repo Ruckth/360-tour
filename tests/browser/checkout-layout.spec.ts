@@ -470,7 +470,7 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
     await dialog.getByRole("radio", { name: "Discarded", exact: true }).click();
     const item = dialog.locator("li").filter({ has: page.getByRole("button", { name: /^Restore Order/ }) }).first();
     const restore = item.getByRole("button", { name: /^Restore Order/ });
-    const open_ = item.locator("button").first();
+    const open_ = item.locator("[data-slot=row-action]");
     for (const size of ["16px", ENLARGED]) {
       await setRootFont(page, size);
       const [rowBox, restoreBox, dialogBox] = await boxesOf([open_, restore, dialog]);

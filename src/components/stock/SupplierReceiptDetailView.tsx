@@ -54,6 +54,7 @@ import { formatPackQuantity, formatUnitCost } from "./purchase-pack";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { transferHref } from "./job-links";
 import { CorrectReceiptLineSheet, CreateTransferSheet, nearby, OrderEditorSheet, ReceiveDeliverySheet, ReturnToSupplierSheet, ReverseReturnSheet } from "./lazy-sheets";
+import { TabTitle } from "@/lib/react/use-tab-title";
 
 type ReceiptDetailResult = FunctionReturnType<typeof api.commerce.purchasing.receipt>;
 type ReceiptRow = ReceiptDetailResult["receipt"];
@@ -214,6 +215,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 ref={receiptHeading} tabIndex={-1} className="font-mono text-xl font-semibold text-foreground">{receipt.reference}</h2>
+            <TabTitle record={receipt.reference} />
             <StatusBadge {...RECEIPT_KIND_META[receipt.kind]} />
           </div>
           <p className="text-xs text-muted-foreground">

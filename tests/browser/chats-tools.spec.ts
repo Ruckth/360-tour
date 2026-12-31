@@ -80,7 +80,7 @@ test("each ⋯ item opens its dialog; Escape closes it, focus returns to ⋯ and
 
 test("? still opens Shortcuts and gives focus back to where it was", async ({ page }) => {
   await open(page);
-  const row = chatList(page).locator("[data-session-id] > button").first();
+  const row = chatList(page).locator("[data-session-id] > a").first();
   await row.focus();
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
@@ -121,7 +121,7 @@ test("1280 → 390 → 1280: the list stays in its column and phones open the ch
   await expect(moreButton(page)).toBeFocused();
   // A chat opened from the queue opens in the dialog. (Closing it goes back in history, which the
   // fixture's router doesn't record, so this spec closes the dialog by widening the window instead.)
-  await chatList(page).getByRole("button", { name: /^Website · Anna Müller/ }).click();
+  await chatList(page).getByRole("link", { name: /^Website · Anna Müller/ }).click();
   await expect(chat).toBeVisible();
 
   // Back on desktop the open chat returns to the pane beside the list.
@@ -193,7 +193,7 @@ for (const opener of ["SMS from ⋯", "Shortcuts from ?"] as const) {
       focused = page.getByRole("dialog", { name: "SMS pilot follow-ups" }).getByRole("textbox", { name: "Search consented SMS contacts" });
       await focused.fill("Hana");
     } else {
-      await chatList(page).locator('[data-session-id="chat-anna"] > button:first-child').focus();
+      await chatList(page).locator('[data-session-id="chat-anna"] > a:first-child').focus();
       await page.keyboard.press("?");
       focused = page.getByRole("dialog", { name: "Keyboard shortcuts" }).getByRole("button", { name: "Close" });
       await focused.focus();
@@ -255,7 +255,7 @@ test("on a phone, a chat opened from the queue gives focus back to its row after
   });
   const chat = page.getByTestId("admin-chat-detail-dialog");
   for (const [id, close] of [["chat-somchai", "Back"], ["chat-anna", "Escape"]] as const) {
-    const row = chatList(page).locator(`[data-session-id="${id}"] > button:first-child`);
+    const row = chatList(page).locator(`[data-session-id="${id}"] > a:first-child`);
     await row.click();
     await expect(chat).toBeVisible();
     if (close === "Back") await chat.getByRole("button", { name: "Back to chats" }).click();

@@ -46,7 +46,7 @@ test('hotel calendar refuses a browser-local day that is already past at the res
     await page.clock.setFixedTime(new Date('2030-01-10T17:00:00Z'));
     await page.goto('/tests/browser/index.html?mode=hotel-calendar&calendarView=resource');
     const night = (iso: string) => page.locator(`[data-ec-night][data-ec-resource="pool-id"][data-ec-day="${Date.parse(iso)}"]`);
-    // Los Angeles is still Jan 10; the resort has crossed midnight into Jan 11.
+    // Los Angeles is still Jan 10; the resort has crossed midnight into Jan 11, the day the calendar opens on. Half the night before stands at its edge.
     await expect(night('2030-01-10T08:00:00Z')).toHaveCount(1);
     await expect(night('2030-01-10T08:00:00Z').getByRole('button')).toHaveCount(0);
     await night('2030-01-10T08:00:00Z').click({ position: { x: 4, y: 4 } });
