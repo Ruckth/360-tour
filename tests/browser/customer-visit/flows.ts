@@ -142,7 +142,6 @@ export const FLOWS: Flow[] = [
     limits: "Typed by hand here: the camera reader is a per-villa setting and is off in this fixture. Nationality is optional and left empty.",
     run: async (counter, page) => {
       await counter.tap(todayRow(page, "James Porter"), "James on Today");
-      await counter.tap(sheet(page).getByRole("button", { name: "Add staying guest" }), "Add staying guest");
       await counter.tap(sheet(page).getByRole("button", { name: /^Register/ }).first(), "Register");
       await counter.type(sheet(page).getByRole("textbox", { name: /Legal name/ }), "James Porter", "Legal name");
       await counter.tap(sheet(page).getByRole("button", { name: /Document type/ }).or(sheet(page).getByRole("combobox", { name: /Document type/ })).first(), "Document type");

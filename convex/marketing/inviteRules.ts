@@ -2,7 +2,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { PromotionInvite } from '../shared/inviteOffers';
 import type { CouponProblem } from '../shared/offers';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { holdLapsed } from '../shared/stayHold';
 
 /**
  * Who may use a friend offer. Reads only, and imports nothing from the coupon
@@ -32,10 +32,7 @@ const localPhone = (digits: string) => digits.replace(/\D/g, '').replace(/^66/, 
  * An unpaid online hold past its deadline that expiry hasn't swept yet (as `expireHold` and
  * `holdExpired` decide). It never became a stay, so it is neither an earlier visit nor a used offer.
  */
-function lapsedHold(booking: Doc<'bookings'>, now: number) {
-	return booking.status === 'pending' && booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || !!booking.rangeOffer)
-		&& !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= now;
-}
+const neverAStay = holdLapsed;
 
 async function liveInviteUse(ctx: ReadCtx, promotion: { invite?: unknown; redemptionId?: Id<'couponRedemptions'> } | undefined) {
 	if (!promotion?.invite || !promotion.redemptionId) return false;
@@ -62,7 +59,7 @@ export async function inviteProblem(ctx: ReadCtx, { invite, guest, version, excl
 	const now = Date.now();
 	const bookings = new Map<Id<'bookings'>, Doc<'bookings'>>();
 	const add = (rows: Doc<'bookings'>[]) => {
-		for (const row of rows) if (row._id !== exclude.bookingId && !lapsedHold(row, now)) bookings.set(row._id, row);
+		for (const row of rows) if (row._id !== exclude.bookingId && !neverAStay(row, now)) bookings.set(row._id, row);
 	};
 	if (email) add(await ctx.db.query('bookings').withIndex('by_guestEmailNormalized', q => q.eq('guestEmailNormalized', email)).order('desc').take(FOOTPRINT));
 	if (phone) add(await ctx.db.query('bookings').withIndex('by_guestPhoneDigits', q => q.eq('guestPhoneDigits', phone)).order('desc').take(FOOTPRINT));

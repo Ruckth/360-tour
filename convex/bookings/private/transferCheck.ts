@@ -8,7 +8,8 @@ import { readGuestPayments, transferAccountReady, type TransferAccount } from '.
 import { appendRecordHistory } from '../../audit/model';
 import { sha256 } from '../../shared/displayTokens';
 import { formatReceiptNumber, roundMoney } from '../../shared/orderMath';
-import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
+import { checkoutExpiresAt } from '../../shared/siteSettings';
+import { holdLapsed } from '../../shared/stayHold';
 import { expireHold } from './maintenance';
 import { checkoutBalance, isPayable, recordStayPayment } from './stays';
 import { type StaffActor } from '../../auth/model';
@@ -50,7 +51,7 @@ export function stayTransferBlocker(booking: Doc<'bookings'>, now: number): Excl
   if (!isPayable(booking)) return 'not_payable';
   // Unconfirmed staff stays hold no dates; they keep the existing card link.
   if (booking.status === 'pending' && booking.source === 'admin') return 'no_hold';
-  if (booking.status === 'pending' && !booking.activeTransferCheckId && now >= bookingHoldExpiresAt(booking)) return 'hold_ended';
+  if (holdLapsed(booking, now)) return 'hold_ended';
   if (checkoutExpiresAt(booking) > now) return 'card_open';
   const due = checkoutBalance(booking);
   if (!Number.isSafeInteger(due) || due < 1 || due > MAX_TRANSFER_MINOR) return 'amount';

@@ -237,7 +237,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(dialog).toContainText("Received now");
       await expect(dialog.getByLabel("Time (Bangkok)")).toHaveCount(0);
       await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
-      expect(await controls(page, dialog)).toBeLessThanOrEqual(9);
+      // The amount box with 30% and 50% beside it are three of them.
+      expect(await controls(page, dialog)).toBeLessThanOrEqual(11);
       await t.tap(page.getByRole("button", { name: "Record ฿8,500" }), "Record ฿8,500");
       await expect(page.getByTestId("toast")).toContainText("Maya Lin: Payment recorded.");
       expect(t.summary()).toMatchObject({ taps: 4, typed: 0, scrolls: 0 });
@@ -596,15 +597,18 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(checkIn!.y).toBe(checkOut!.y);
       await expect(dialog).toContainText("3 nights");
       if (size === "ipad") {
-        // The two Price fields fit together on iPad without clipping the coupon input.
-        expect(await inView(dialog.getByLabel("Coupon code"))).toBe(true);
+        // "Booked through" stands above the price, so the price is a short scroll away; its two fields still fit together.
         await dialog.getByLabel("Coupon code").scrollIntoViewIfNeeded();
+        expect(await inView(dialog.getByLabel("Coupon code"))).toBe(true);
+        expect(await inView(dialog.getByRole("switch", { name: "Custom price" }))).toBe(true);
         expect(await inView(dialog.getByRole("button", { name: "Create booking" }))).toBe(true);
       }
       await expectAtMostSentences(dialog, 1);
       const create = dialog.getByRole("button", { name: "Create booking" });
       const box = await create.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+      // On a phone the rest of the form is one tap away.
+      if (size === "phone") await dialog.locator("[aria-controls=nb-more]").click();
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
       const customPrice = dialog.getByRole("switch", { name: "Custom price" });
       await customPrice.press("Control+Enter");
@@ -867,9 +871,9 @@ test("resource and agenda appointment shortcuts work independently of the opener
   }
 });
 
-// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+// Finding 154: what the villa view pins (its dates) stays over its own rows, and no further.
 for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
-  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+  test(`the villa view stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
     try {

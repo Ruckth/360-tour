@@ -294,6 +294,36 @@ describe("moving a booking on the calendar", () => {
     expect(onMoved).toHaveBeenCalledWith(expect.stringContaining("Mia: moved to"));
   });
 
+  it("takes the registered guests to another villa unless staff say no, and then keeps the villa", async () => {
+    const other = { ...oldVilla, slug: "garden", name: "Garden Villa", status: "active" as const };
+    queries.getForAdmin.mockReturnValue(detail());
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3000000, discountAmount: 0, total: 3000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true, movingGuests: { count: 2, registered: 2, allowed: true, registerThere: false } });
+    const onMoved = vi.fn();
+    await render(createElement(MoveBookingDialog, props({ move: { ...move, propertyId: "p2", checkIn: booking.checkIn, checkOut: booking.checkOut } as unknown as Move, properties: [villa, other], onMoved })));
+    expect(text()).toContain("Pool Villa → Garden Villa");
+    expect(text()).toContain("2 guests go to Garden Villa. Their details and document numbers stay as they are. Garden Villa keeps no guest register");
+    expect(text()).toContain("Email guest about the new villa");
+    const along = document.getElementById("move-guests");
+    await click(along);
+    expect(text()).toContain("Then remove them from the guest register first.");
+    expect(button("Move booking")?.disabled).toBe(true);
+    await click(along);
+    await click(button("Move booking"));
+    expect(mutations.editBooking).toHaveBeenCalledTimes(1);
+    expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ propertyId: "p2", moveGuests: true });
+    expect(onMoved).toHaveBeenCalledWith(expect.stringContaining("Mia: moved to Garden Villa, "));
+  });
+
+  it("keeps the villa when its guest register is closed to this person", async () => {
+    const other = { ...oldVilla, slug: "garden", name: "Garden Villa", status: "active" as const };
+    queries.getForAdmin.mockReturnValue(detail());
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3000000, discountAmount: 0, total: 3000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true, movingGuests: { count: 2, registered: 2, allowed: false, registerThere: true } });
+    await render(createElement(MoveBookingDialog, props({ move: { ...move, propertyId: "p2", checkIn: booking.checkIn, checkOut: booking.checkOut } as unknown as Move, properties: [villa, other] })));
+    expect(text()).toContain("on the guest register of a villa you can’t open. Ask somebody who can to move it.");
+    expect(document.getElementById("move-guests")).toBeNull();
+    expect(button("Move booking")?.disabled).toBe(true);
+  });
+
   it("does not email a guest who was entered silently unless staff tick it", async () => {
     queries.getForAdmin.mockReturnValue(detail({ guestEmailsOff: true }));
     await render(createElement(MoveBookingDialog, props()));

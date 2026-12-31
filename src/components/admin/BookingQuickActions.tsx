@@ -1,3 +1,4 @@
+import { paidOnText } from "./site-guests/paid-on";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
@@ -121,7 +122,7 @@ export function BookingQuickActions({
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {villaName} · {displayDate(booking.checkIn)} → {displayDate(booking.checkOut)} · {booking.nights}{" "}
-            {booking.nights === 1 ? "night" : "nights"}
+            {booking.nights === 1 ? "night" : "nights"}{paidOnText(booking) ? ` · ${paidOnText(booking)}` : ""}
           </p>
         </div>
         <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />

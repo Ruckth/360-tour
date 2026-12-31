@@ -89,3 +89,22 @@ it("103: an earlier stay with the same name and contact is listed once; a typed 
   expect(sent()).toMatchObject({ guestName: "Somebody New" });
   expect(sent().customerId).toBeUndefined();
 });
+
+it("a pasted guest who has been here before is offered, and a pick keeps what the paste filled in", async () => {
+  queries.findGuests.mockReturnValue([]);
+  await booking();
+  await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Paste booking"))!.click());
+  const box = document.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, "Guest name: Maya Smp\nPhone: +66 81 000 4821\nGuests: 1");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Fill in")!.click());
+  await vi.waitFor(() => expect(input("nb-name").value).toBe("Maya Smp"));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(saved().map((button) => button.textContent)).toEqual([expect.stringContaining("Phone ending 4821")]);
+  await act(async () => saved()[0].click());
+  expect([input("nb-name").value, input("nb-phone").value, input("nb-email").value]).toEqual(["Maya Sample", "+66810004821", "maya@example.com"]);
+  await submit();
+  expect(sent()).toMatchObject({ customerId: "maya", guestName: "Maya Sample", guests: 1 });
+});

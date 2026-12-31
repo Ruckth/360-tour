@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import type { Id } from "convex/_generated/dataModel";
 import type { ReportBasis, ReportData, SpendDraft } from "convex/shared/marketingReport";
 import { BarChart3, CalendarRange, Check, ChevronDown, Download, Link2, Megaphone, RotateCw, SlidersHorizontal } from "lucide-react";
-import { Fragment, useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -79,6 +79,8 @@ export type DashboardViewProps = {
   now?: number;
   /** The same number of days just before, for each figure's change; undefined while it loads or if it failed. */
   previous?: ReportData;
+  /** Nights and money by "Booked through", under the figures and for the same dates and property. */
+  bookedThrough?: (scope: { from: string; to: string; property: string | null }) => ReactNode;
 };
 
 export const DEFAULT_REQUEST = (today: string): ReportRequest => ({ range: { preset: "last30", ...presetRange("last30", today) }, basis: "cohort" });
@@ -282,6 +284,7 @@ export function DashboardView({
   onSaveSpend,
   now,
   previous,
+  bookedThrough,
 }: DashboardViewProps) {
   const [localProperty, setLocalProperty] = useState("all");
   const [localTouch, setLocalTouch] = useState<Touch>("last");
@@ -652,6 +655,7 @@ export function DashboardView({
       <DashboardNotes key={`${shown.from}|${shown.to}|${shown.basis}`} notes={notes} />
       <div role="region" aria-label="Report results" aria-busy={busy} className={cn("grid min-w-0 gap-4 transition-opacity", state.status === "ready" && state.refreshing && "opacity-60")}>
         {body}
+        {p && !emptyWithoutSetup ? bookedThrough?.({ from: shown.from, to: shown.to, property: propertyFilter === "all" ? null : propertyFilter }) : null}
       </div>
       {shown.basis === "cash" ? trackingSetup : null}
 

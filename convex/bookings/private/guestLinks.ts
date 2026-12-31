@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink, exactCustomer, markCustomerValueStale, schedulePointsSource, withoutErasing } from '../../pos/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
-import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { holdLapsed } from '../../shared/stayHold';
 import { appendRecordHistory } from '../../audit/model';
 
 /**
@@ -127,9 +127,7 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
  * swept. For any other stay the rule's outcome is "no auto link, no review".
  */
 export function linkableStay(booking: Doc<'bookings'>) {
-	if (booking.status === 'cancelled') return false;
-	const lapsedHold = booking.source !== 'admin' && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= Date.now();
-	return !lapsedHold;
+	return booking.status !== 'cancelled' && (booking.source === 'admin' || !holdLapsed(booking, Date.now()));
 }
 
 /** Clears an auto link or pending review from a stay that can't carry one; staff decisions stay. No customer reads. */

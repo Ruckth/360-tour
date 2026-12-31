@@ -47,15 +47,28 @@ import { couponProblemMessage } from "./marketing/marketing-format";
 import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
+import { amountText } from "./StayNightPrices";
 import { formatMoney } from "@/shared/format";
 import type { HeardFrom } from "convex/shared/heardFrom";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
+import { CopyStayLink } from "./villa-nights/CopyStayLink";
+import type { BookedThrough } from "convex/shared/bookedThrough";
+import { ChevronDown } from "lucide-react";
+import { ExpandableContent } from "@/components/ui/expandable";
+import { useIsMobile } from "@/hooks/use-mobile";
+import type { PastedBooking } from "@/lib/admin/pasted-booking";
+import { AgreedPrice, agreedTotal, type Agreed } from "./booked-through/AgreedPrice";
+import { agreedWith, throughArgs, throughText, type Through } from "./booked-through/booked-through";
+import { BookedThroughField } from "./booked-through/BookedThroughField";
+import { Guess } from "./paste-booking/Guess";
+import { PasteBooking } from "./paste-booking/PasteBooking";
+import { placePasted, type PastedField } from "./paste-booking/place-pasted";
 
 export type NewBookingPrefill = {
   propertyId?: string; checkIn?: string; checkOut?: string;
   /** What a chat already knows about the guest. */
-  guestName?: string; guestPhone?: string; guestEmail?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom;
+  guestName?: string; guestPhone?: string; guestEmail?: string; guestLocale?: MessageLanguage; heardFrom?: HeardFrom; bookedThrough?: BookedThrough; agentName?: string;
   /** "+ Another villa, same dates": only villas free on those dates are offered, and none is chosen yet. */
   another?: boolean;
 };
@@ -110,25 +123,13 @@ export function NewBookingDialog({
   const [pickedGuest, setPickedGuest] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [phoneToCheck, setPhoneToCheck] = useState(prefilled.phoneToCheck);
-  /** A saved phone the field can't read is shown beside it, to be typed again. */
-  const fill = ({ name, phone, email }: Partial<typeof guest>) => {
-    const e164 = phone ? normalizeGuestPhone(phone) : "";
-    if (phone !== undefined) {
-      setPhoneToCheck(e164 === null ? phone : "");
-      setPhoneError("");
-    }
-    setGuest((current) => ({ name: name ?? current.name, phone: phone === undefined ? current.phone : e164 ?? "", email: email ?? current.email }));
-  };
-  // A guest who comes back, found by what is typed into these fields.
-  const returning = useReturningGuest({ fields: guest, write: fill, date: dates.checkIn || serverTodayIso() });
-  const [language, setLanguage] = useNewGuestLanguage(guest, returning.language ?? prefill?.guestLocale);
   const [confirmed, setConfirmed] = useState(true);
   // null = follow the default for the dates (no email for a past stay); set once staff choose.
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
   const { approve } = useStaffAccess().capabilities;
-  const [custom, setCustom] = useState(false);
+  const [customOn, setCustom] = useState(false);
   const [customTotal, setCustomTotal] = useState("");
-  const [customReason, setCustomReason] = useState("");
+  const [typedReason, setCustomReason] = useState("");
   const [villaReason, setVillaReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -137,9 +138,36 @@ export function NewBookingDialog({
   const [couponError, setCouponError] = useState("");
   /** How the guest heard of us: optional, one tap. */
   const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(prefilled.heardFrom);
+  /** Where the booking was made (optional), and which agent made it. */
+  const [firstThrough] = useState<Through>({ through: prefill?.bookedThrough ?? null, agent: prefill?.agentName ?? "" });
+  const [through, setThrough] = useState(firstThrough);
+  /** The one price box while an agent booked, instead of the switch, the total and the reason. */
+  const [agreed, setAgreed] = useState<Agreed>({ text: "", per: "night" });
+  const agentPrice = through.through === "agent" && approve;
+  /** What a pasted text filled in by a guess, until somebody looks at it. */
+  const [guessed, setGuessed] = useState<ReadonlySet<PastedField>>(new Set());
+  const phoneLayout = useIsMobile(640);
+  /** On a phone the rest of the form is one tap away. An email there decides whether the guest is written to, so it opens itself. */
+  const [more, setMore] = useState(Boolean(prefilled.guest.email));
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const looked = (fields: readonly PastedField[]) => setGuessed((now) => new Set([...now].filter((other) => !fields.includes(other))));
+  /** What a picked guest puts into the form. A saved phone the field can't read is shown beside it, to be typed again. */
+  const fill = ({ name, phone, email }: Partial<typeof guest>) => {
+    const e164 = phone ? normalizeGuestPhone(phone) : "";
+    if (phone !== undefined) {
+      setPhoneToCheck(e164 === null ? phone : "");
+      setPhoneError("");
+    }
+    setGuest((current) => ({ name: name ?? current.name, phone: phone === undefined ? current.phone : e164 ?? "", email: email ?? current.email }));
+    looked([...(name === undefined ? [] : ["name" as const]), ...(phone === undefined ? [] : ["phone" as const]), ...(email === undefined ? [] : ["email" as const])]);
+    if (email) setMore(true);
+  };
+  // A guest who comes back, found by what is typed into these fields.
+  const returning = useReturningGuest({ fields: guest, write: fill, date: dates.checkIn || serverTodayIso() });
+  const [language, setLanguage] = useNewGuestLanguage(guest, returning.language ?? prefill?.guestLocale);
 
   const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || custom || Boolean(customTotal || customReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom;
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone || guest.email !== prefilled.guest.email || guests !== "2" || past !== prefillPast || !confirmed || notifyChoice !== null || customOn || Boolean(customTotal || typedReason || villaReason || couponInput) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || Boolean(agreed.text);
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -157,14 +185,17 @@ export function NewBookingDialog({
   const availability = useAdminBookingDates(property?._id, dates);
   const { conflicts } = availability;
   const notify = notifyChoice ?? notifyDefault({ checkIn: dates.checkIn || serverTodayIso() });
-  const customAmount = parseAmount(customTotal);
+  const nights = dates.checkIn && dates.checkOut > dates.checkIn ? nightsBetweenIso(dates.checkIn, dates.checkOut) : 0;
+  const custom = agentPrice ? Boolean(agreed.text.trim()) : customOn;
+  const customAmount = agentPrice ? agreedTotal(agreed, nights) : parseAmount(customTotal);
+  const customReason = agentPrice ? agreedWith(through) : typedReason;
   const problem =
     archivedVilla && !historical
       ? "This villa is archived. It can only be used to record a stay that started in the past."
       : archivedVilla && !villaReason.trim()
         ? "Give the reason for recording this stay in an archived villa."
-        : custom && customAmount === null
-          ? "Enter the stay total, at most 2 decimals."
+        : custom && customAmount === null && !(agentPrice && !nights && parseAmount(agreed.text) !== null)
+          ? agentPrice ? "Enter the agreed price, at most 2 decimals." : "Enter the stay total, at most 2 decimals."
           : custom && !customReason.trim()
             ? "Add the reason for the custom price."
             : "";
@@ -185,7 +216,6 @@ export function NewBookingDialog({
   const couponProblem = couponInvalid ? "Clear the coupon code or use one that applies to this stay." : "";
 
   // What the guest pays, as shown before Create: the custom price, the code's quote, or the villa rate.
-  const nights = dates.checkIn && dates.checkOut > dates.checkIn ? nightsBetweenIso(dates.checkIn, dates.checkOut) : 0;
   const range = rangePrice && property && { ...calculateStayRange(rangePrice, property, nights), currency: property.currency, conditions: rangePrice.conditions };
   const total =
     range ? range.dueNow
@@ -238,6 +268,7 @@ export function NewBookingDialog({
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
         ...(couponToSend ? { couponCode: couponToSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
+        ...throughArgs(through),
         guestLocale: language,
         ...(chatSessionId ? { chatSessionId } : {}),
         ...(returning.customerId ? { customerId: returning.customerId } : {}),
@@ -286,6 +317,309 @@ export function NewBookingDialog({
     },
   });
 
+  const guess = (name: PastedField) => ({ on: guessed.has(name), onLook: () => looked([name]) });
+
+  function chooseThrough(next: Through) {
+    // A total typed before "agent" was chosen goes into the one box.
+    if (next.through === "agent" && through.through !== "agent" && approve && customOn && customTotal && !agreed.text) setAgreed({ text: customTotal, per: "stay" });
+    setThrough(next);
+  }
+
+  function chooseDates(next: { checkIn: string; checkOut: string }) {
+    if (next.checkIn < serverTodayIso()) setPast(true);
+    setDates(next);
+  }
+
+  function fillFrom(found: PastedBooking) {
+    const placed = placePasted(found, {
+      ...guest, guests, guestsTouched: guests !== "2", dates, through: through.through,
+      priced: customOn || Boolean(customTotal || agreed.text || couponInput), mayPrice: approve && !rangePrice, currency: property?.currency ?? "THB",
+      maxGuests: property ? capacityFor(property, { staff: true }) : undefined,
+    });
+    const { set } = placed;
+    setGuest((current) => ({ name: set.name ?? current.name, phone: set.phone ?? current.phone, email: set.email ?? current.email }));
+    if (set.phone) setPhoneError("");
+    // Somebody pasted may have been here before: looked for by the surest part of what was read.
+    const by = (["phone", "email", "name"] as const).find((name) => set[name]);
+    if (by) returning.type(by, set[by]!);
+    if (set.guests) setGuests(String(set.guests));
+    if (set.dates) chooseDates(set.dates);
+    if (set.through) setThrough((now) => ({ ...now, through: set.through! }));
+    if (set.total !== undefined) {
+      const text = amountText(set.total);
+      if (through.through === "agent") setAgreed({ text, per: "stay" });
+      else {
+        setCustom(true);
+        setCustomTotal(text);
+        setCustomReason(set.through ? `Price on ${throughText(set.through)}` : "Price in the guest’s message");
+      }
+    }
+    // The price, the email and where it was booked are under "More" on a phone: what was filled in there is in view.
+    if (set.email || set.total !== undefined || set.through) setMore(true);
+    setGuessed(new Set(placed.guesses));
+    return placed;
+  }
+
+  const statusSwitch = (
+    <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={confirmed && !rangePrice ? "confirmed" : "pending"} onValueChange={value => setConfirmed(value === "confirmed")} aria-label="Booking status" disabled={saving || Boolean(rangePrice)}>
+      <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem><ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
+    </ToggleGroup>
+  );
+  const pendingNote = !confirmed ? <p className="text-xs text-muted-foreground">Pending holds the dates without emailing the guest.</p> : null;
+  const villaFields = <>
+    <div className="grid content-start gap-1.5">
+      <Label id="nb-villa-label" htmlFor="nb-villa">Villa</Label>
+      <VillaPicker
+        id="nb-villa"
+        className="[&>button]:font-normal"
+        labelId="nb-villa-label"
+        properties={villas}
+        value={property?._id}
+        onChange={(id) => {
+          const next = properties.find((p) => p._id === id);
+          if (next) setPropertySlug(next.slug);
+        }}
+        disabled={saving}
+      />
+      {prefill?.another && !property ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {taken === null ? "Finding villas free on these dates…" : villas.length ? "Only villas free on these dates are listed." : "No villa is free on these dates. Change the dates."}
+        </p>
+      ) : null}
+      {historical && properties.some((p) => p.status === "archived") ? (
+        <p className="text-xs text-muted-foreground">Past stay: archived villas are listed too, to record where the guest stayed.</p>
+      ) : null}
+    </div>
+    {archivedVilla ? (
+      <div className="grid content-start gap-1.5">
+        <Label htmlFor="nb-villa-reason">This villa is archived. Why record this past stay in it? (required)</Label>
+        <Input
+          id="nb-villa-reason"
+          maxLength={500}
+          value={villaReason}
+          onChange={(event) => setVillaReason(event.target.value)}
+          disabled={saving}
+        />
+      </div>
+    ) : null}
+  </>;
+  const datesField = (
+    <Guess {...guess("dates")}>
+      <BookingRangePicker
+        checkIn={dates.checkIn}
+        checkOut={dates.checkOut}
+        onChange={setDates}
+        isDateDisabled={availability.isDateDisabled}
+        unavailableDates={availability.blockedDates}
+        onMonthChange={availability.onMonthChange}
+        past={past}
+      />
+    </Guess>
+  );
+  const pastSwitch = (
+    <Label htmlFor="nb-past" className="flex min-h-11 w-fit cursor-pointer items-center gap-3 font-normal">
+      <Switch
+        id="nb-past"
+        checked={past}
+        disabled={saving}
+        onCheckedChange={(on) => {
+          setPast(on);
+          if (!on && historical) setDates({ checkIn: "", checkOut: "" });
+        }}
+      />
+      Record past stay
+    </Label>
+  );
+  const otherWays = property && dates.checkIn && dates.checkOut ? <div className="flex flex-wrap items-center gap-x-6">
+    <Button type="button" variant="ghost" className="-ms-2 w-fit justify-start px-2 text-sm text-muted-foreground" disabled={saving}
+      onClick={async () => { if (await confirmDiscard()) onBlockInstead({ propertyId: property._id, start: dates.checkIn, end: dates.checkOut }); }}>
+      <Ban aria-hidden className="size-4" />
+      Block these dates instead
+    </Button>
+    {property.status === "active" && !historical && nights && !conflicts && availability.canSubmit ? <CopyStayLink slug={property.slug} checkIn={dates.checkIn} checkOut={dates.checkOut} disabled={saving} /> : null}
+  </div> : null;
+  const nameField = (
+    <Guess {...guess("name")}>
+      <Label htmlFor="nb-name">Guest name</Label>
+      <Input id="nb-name" required {...field("name")} />
+    </Guess>
+  );
+  const guestsField = (
+    <Guess {...guess("guests")}>
+      <Label htmlFor="nb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
+      <GuestCountField id="nb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy="nb-guests-hint" />
+      {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
+    </Guess>
+  );
+  const languageField = <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />;
+  const phoneField = (
+    <Guess {...guess("phone")}>
+      <Label htmlFor="nb-phone">Phone (optional)</Label>
+      <PhoneInput
+        id="nb-phone"
+        defaultCountry="TH"
+        disabled={saving}
+        countrySelectComponent={DeskPhoneCountrySelect}
+        autoComplete="off"
+        value={guest.phone}
+        onChange={(phone) => { setGuest((current) => ({ ...current, phone: phone ?? "" })); setPhoneError(""); returning.type("phone", phone ?? ""); }}
+        aria-invalid={Boolean(phoneError)}
+        aria-describedby={phoneError ? "nb-phone-error" : undefined}
+        className="[&_input]:placeholder:text-muted-foreground"
+      />
+      {phoneError ? <p id="nb-phone-error" role="alert" className="text-sm text-destructive">{phoneError}</p> : null}
+      {phoneToCheck ? (
+        <p className="text-sm text-muted-foreground">
+          Saved phone: {phoneToCheck}. Select the country and re-enter this number before booking.
+        </p>
+      ) : null}
+    </Guess>
+  );
+  const emailField = (
+    <Guess {...guess("email")}>
+      <Label htmlFor="nb-email">Email (optional)</Label>
+      <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
+    </Guess>
+  );
+  const returningGuests = <>
+    <PickedGuest guest={returning} />
+    <ReturningGuestList
+      guest={returning}
+      staying={dates.checkIn || serverTodayIso()}
+      also={suggestions.map((s) => ({
+        key: `${s.guestPhone}|${s.guestEmail ?? ""}`,
+        name: s.guestName,
+        detail: `${[s.guestPhone, s.guestEmail].filter(Boolean).join(" · ")} · ${s.stays} ${s.stays === 1 ? "booking found" : "bookings found"}, last ${displayDate(s.lastCheckIn)}`,
+        onPick: () => {
+          fill({ name: s.guestName, phone: s.guestPhone, email: s.guestEmail ?? "" });
+          setPickedGuest(`${s.guestPhone}|${s.guestEmail ?? ""}`);
+          returning.forget();
+        },
+      }))}
+    />
+  </>;
+  const notifyFields = <>
+    {/* The email choice only matters once there is an email to send to. */}
+    {confirmed && guest.email.trim() ? (
+      <NotifyGuestField
+        id="nb-notify"
+        guestEmail={guest.email.trim()}
+        checked={notify}
+        onChange={setNotifyChoice}
+        action="this booking"
+      />
+    ) : null}
+    {historical && guest.email.trim() && notifyChoice === null ? (
+      <p className="-mt-2 text-xs text-muted-foreground">Past stay · Email off by default</p>
+    ) : null}
+  </>;
+  const villaRate = property ? `${formatMoney(property.pricePerNight, property.currency)}/night${property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}` : undefined;
+  const priceSection = (
+    <section aria-labelledby="nb-price-title" className="grid gap-4 sm:grid-cols-2 sm:items-start">
+      <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
+      {range ? <StayRangeSummary offer={range} className="text-sm" /> : agentPrice ? (
+        <Guess {...guess("total")}>
+          <AgreedPrice id="nb-agreed" value={agreed} onChange={setAgreed} reason={customReason} nights={nights} currency={property?.currency ?? "THB"} villaRate={villaRate} disabled={saving} />
+        </Guess>
+      ) : <Guess {...guess("total")}>
+        <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
+          <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
+          <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
+            <span className="grid min-w-0 gap-0.5 text-left font-normal">
+              {!custom && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{villaRate}</span> : null}
+            </span>
+            {approve ? <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" /> : null}
+          </span>
+        </Label>
+        {custom ? (
+          <>
+            <div className="grid gap-1.5 pb-3">
+              <Label htmlFor="nb-custom-total">Stay total ({property?.currency ?? "THB"})</Label>
+              <Input
+                id="nb-custom-total"
+                inputMode="decimal"
+                value={customTotal}
+                onChange={(event) => setCustomTotal(event.target.value)}
+                aria-invalid={customAmount === null}
+                disabled={saving}
+              />
+            </div>
+            <div className="grid gap-1.5 pb-3">
+              <Label htmlFor="nb-custom-reason">Reason (required)</Label>
+              <Input
+                id="nb-custom-reason"
+                maxLength={500}
+                value={typedReason}
+                onChange={(event) => setCustomReason(event.target.value)}
+                placeholder="Negotiated rate, long-stay discount…"
+                disabled={saving}
+              />
+            </div>
+          </>
+        ) : null}
+      </Guess>}
+      <div className="grid content-start gap-1.5">
+        <Label htmlFor="nb-coupon">
+          Coupon code <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
+        <Input
+          id="nb-coupon"
+          value={couponInput}
+          onChange={(event) => {
+            setCouponInput(event.target.value);
+            setCouponError("");
+          }}
+          placeholder="e.g. SUMMER15"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={40}
+          disabled={saving || custom}
+          aria-invalid={couponInvalid || couponError ? true : undefined}
+          aria-describedby="nb-coupon-status"
+          className="h-11 font-mono font-semibold tracking-wide placeholder:font-sans placeholder:font-normal placeholder:tracking-normal"
+        />
+        <div id="nb-coupon-status" aria-live="polite" className="grid content-start gap-1.5">
+          {custom && couponTyped ? (
+            <p className="text-xs text-muted-foreground">A custom price replaces the villa rate, so the code isn’t used.</p>
+          ) : !couponLive ? null : !property || !dates.checkIn || !dates.checkOut ? (
+            <p className="text-xs text-muted-foreground">Choose the villa and dates to check the code.</p>
+          ) : couponWaiting ? (
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Spinner label="Checking the code" className="size-3.5" />
+              Checking {couponTyped}…
+            </p>
+          ) : coupon.status === "error" ? (
+            <p className="text-xs text-muted-foreground">{coupon.message} The code is checked again when you create the booking.</p>
+          ) : range && coupon.status === "ready" ? (
+            <p className={cn("text-xs", couponInvalid ? "text-destructive" : "text-muted-foreground")}>
+              {coupon.result.problem ? `${couponProblemMessage(coupon.result.problem)}.` : coupon.result.couponStatus === "applied" ? `${couponTyped} comes off when you set the final price, if it can still be used.` : "The direct price is better. The code isn’t sent."}
+            </p>
+          ) : coupon.status === "ready" ? (
+            <QuoteVerdictBox result={coupon.result}>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Total {formatMoney(coupon.result.total, property.currency)}
+                {coupon.result.couponStatus === "applied" ? ` with ${couponTyped}` : coupon.result.couponStatus === "coupon_worse" ? " at the direct rate. The code isn’t sent." : ""}
+              </p>
+            </QuoteVerdictBox>
+          ) : null}
+
+        </div>
+      </div>
+    </section>
+  );
+  const throughField = <Guess {...guess("through")}><BookedThroughField id="nb-through" value={through} onChange={chooseThrough} disabled={saving} /></Guess>;
+  const heardField = (
+    <div className="grid content-start gap-1.5">
+      <p id="nb-heard-label" className="text-xs font-medium text-muted-foreground">
+        Heard from <span className="font-normal">(optional)</span>
+      </p>
+      <HeardFromChips labelledBy="nb-heard-label" value={heardFrom} onChange={setHeardFrom} disabled={saving} />
+    </div>
+  );
+  /** Something under "More" stops the booking, so it can't stay folded. */
+  const moreOpen = more || Boolean(couponError || couponProblem) || custom && Boolean(problem);
+
   return (
     <Dialog open onOpenChange={(next) => (next || saving ? undefined : void close())}>
       <DialogContent className="h-auto max-h-[calc(100dvh-1rem)] max-sm:h-dvh max-sm:max-h-dvh grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-5 pb-0 max-md:pb-0 max-sm:pt-[calc(1.25rem+var(--strip))] sm:max-w-2xl" showCloseButton={!saving}>
@@ -294,250 +628,59 @@ export function NewBookingDialog({
           <DialogDescription className="sr-only">Villa, dates and guest</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex h-full min-h-0 min-w-0 flex-col gap-0 overflow-hidden">
-          <fieldset disabled={saving} className="-mx-5 grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-5 pb-5 [&_label:not(:has(input))]:text-xs [&_label:not(:has(input))]:text-muted-foreground [&_input]:placeholder:text-muted-foreground">
-            <section aria-labelledby="nb-stay-title" className="grid gap-4">
-              <div className="flex items-center justify-between gap-3"><h3 id="nb-stay-title" className="text-base font-semibold">Stay</h3>
-              <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={confirmed && !rangePrice ? "confirmed" : "pending"} onValueChange={value => setConfirmed(value === "confirmed")} aria-label="Booking status" disabled={saving || Boolean(rangePrice)}>
-                <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem><ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
-              </ToggleGroup>
-              </div>
-              <div className="grid content-start gap-1.5">
-                <Label id="nb-villa-label" htmlFor="nb-villa">Villa</Label>
-                <VillaPicker
-                  id="nb-villa"
-                  className="[&>button]:font-normal"
-                  labelId="nb-villa-label"
-                  properties={villas}
-                  value={property?._id}
-                  onChange={(id) => {
-                    const next = properties.find((p) => p._id === id);
-                    if (next) setPropertySlug(next.slug);
-                  }}
-                  disabled={saving}
-                />
-                {prefill?.another && !property ? (
-                  <p role="status" className="text-xs text-muted-foreground">
-                    {taken === null ? "Finding villas free on these dates…" : villas.length ? "Only villas free on these dates are listed." : "No villa is free on these dates. Change the dates."}
-                  </p>
-                ) : null}
-                {historical && properties.some((p) => p.status === "archived") ? (
-                  <p className="text-xs text-muted-foreground">Past stay: archived villas are listed too, to record where the guest stayed.</p>
-                ) : null}
-              </div>
-              {archivedVilla ? (
-                <div className="grid content-start gap-1.5">
-                  <Label htmlFor="nb-villa-reason">This villa is archived. Why record this past stay in it? (required)</Label>
-                  <Input
-                    id="nb-villa-reason"
-                    maxLength={500}
-                    value={villaReason}
-                    onChange={(event) => setVillaReason(event.target.value)}
-                    disabled={saving}
-                  />
-                </div>
-              ) : null}
-              <BookingRangePicker
-                checkIn={dates.checkIn}
-                checkOut={dates.checkOut}
-                onChange={setDates}
-                isDateDisabled={availability.isDateDisabled}
-                unavailableDates={availability.blockedDates}
-                onMonthChange={availability.onMonthChange}
-                past={past}
-              />
-              <Label htmlFor="nb-past" className="flex min-h-11 w-fit cursor-pointer items-center gap-3 font-normal">
-                <Switch
-                  id="nb-past"
-                  checked={past}
-                  disabled={saving}
-                  onCheckedChange={(on) => {
-                    setPast(on);
-                    if (!on && historical) setDates({ checkIn: "", checkOut: "" });
-                  }}
-                />
-                Record past stay
-              </Label>
-
-              {property && dates.checkIn && dates.checkOut ? (
-                <Button type="button" variant="ghost" className="-ms-2 w-fit justify-start px-2 text-sm text-muted-foreground" disabled={saving}
-                  onClick={async () => { if (await confirmDiscard()) onBlockInstead({ propertyId: property._id, start: dates.checkIn, end: dates.checkOut }); }}>
-                  <Ban aria-hidden className="size-4" />
-                  Block these dates instead
+          <fieldset disabled={saving} className={cn("relative -mx-5 grid min-h-0 flex-1 content-start overflow-y-auto px-5 pb-5 [&_label:not(:has(input))]:text-xs [&_label:not(:has(input))]:text-muted-foreground [&_input]:placeholder:text-muted-foreground", phoneLayout ? "gap-4" : "gap-6")}>
+            <PasteBooking onRead={fillFrom} onDates={chooseDates} disabled={saving} />
+            {phoneLayout ? <>
+              {/* On a phone what every booking needs comes first, in the order it is said on the phone; the rest is one tap away. */}
+              {nameField}
+              {phoneField}
+              {returningGuests}
+              {datesField}
+              {villaFields}
+              {guestsField}
+              <div className="grid">
+                <Button ref={moreButton} type="button" variant="ghost" className="-mx-2 min-h-11 justify-between px-2 text-sm" aria-expanded={moreOpen} aria-controls="nb-more" onClick={() => setMore(!moreOpen)}>
+                  <span>More <span className="font-normal text-muted-foreground">· price, email, where from</span></span>
+                  <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform motion-reduce:transition-none", moreOpen && "rotate-180")} />
                 </Button>
-              ) : null}
-              {!confirmed ? <p className="text-xs text-muted-foreground">Pending holds the dates without emailing the guest.</p> : null}
-
-            </section>
-            <section aria-labelledby="nb-guest-title" className="grid gap-4">
-              <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto_9rem]">
-                <div className="grid content-start gap-1.5">
-                  <Label htmlFor="nb-name">Guest name</Label>
-                  <Input id="nb-name" required {...field("name")} />
+                <ExpandableContent open={moreOpen} id="nb-more" onOpened={() => { if (!guessed.size) moreButton.current?.scrollIntoView({ block: "start", behavior: "instant" }); }}>
+                  <div className="grid gap-6 pt-3">
+                    {throughField}
+                    {priceSection}
+                    {emailField}
+                    {languageField}
+                    {notifyFields}
+                    {heardField}
+                    <div className="grid justify-items-start gap-2">{statusSwitch}{pendingNote}{pastSwitch}{otherWays}</div>
+                  </div>
+                </ExpandableContent>
+              </div>
+            </> : <>
+              <section aria-labelledby="nb-stay-title" className="grid gap-4">
+                <div className="flex items-center justify-between gap-3"><h3 id="nb-stay-title" className="text-base font-semibold">Stay</h3>{statusSwitch}</div>
+                {villaFields}
+                {datesField}
+                <div className="flex flex-wrap items-center justify-between gap-x-6">{pastSwitch}{otherWays}</div>
+                {pendingNote}
+              </section>
+              <section aria-labelledby="nb-guest-title" className="grid gap-4">
+                <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_9rem] items-start gap-4">
+                  {nameField}
+                  {guestsField}
+                  {languageField}
                 </div>
-                <div className="grid content-start gap-1.5">
-                  <Label htmlFor="nb-guests">Guests{property ? ` (max ${staffCapacityLabel(property)})` : ""}</Label>
-                  <GuestCountField id="nb-guests" value={guests} max={property ? capacityFor(property, { staff: true }) : undefined} onChange={setGuests} describedBy="nb-guests-hint" />
-                  {property ? <p id="nb-guests-hint" className="sr-only">Max {staffCapacityLabel(property)}</p> : null}
+                <div className="grid grid-cols-2 gap-4">
+                  {phoneField}
+                  {emailField}
                 </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <GuestLanguageField id="nb-language" value={language} onChange={setLanguage} emails disabled={saving} />
-                </div>
-              </div>
-              <PickedGuest guest={returning} />
-              <ReturningGuestList
-                guest={returning}
-                staying={dates.checkIn || serverTodayIso()}
-                also={suggestions.map((s) => ({
-                  key: `${s.guestPhone}|${s.guestEmail ?? ""}`,
-                  name: s.guestName,
-                  detail: `${[s.guestPhone, s.guestEmail].filter(Boolean).join(" · ")} · ${s.stays} ${s.stays === 1 ? "booking found" : "bookings found"}, last ${displayDate(s.lastCheckIn)}`,
-                  onPick: () => {
-                    const e164 = normalizeGuestPhone(s.guestPhone);
-                    // Ambiguous saved numbers are shown verbatim for the host to re-enter.
-                    setPhoneToCheck(e164 ? "" : s.guestPhone);
-                    setGuest({ name: s.guestName, phone: e164 ?? "", email: s.guestEmail ?? "" });
-                    setPickedGuest(`${s.guestPhone}|${s.guestEmail ?? ""}`);
-                    returning.forget();
-                  },
-                }))}
-              />
-              <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid content-start gap-1.5">
-                <Label htmlFor="nb-phone">Phone (optional)</Label>
-                <PhoneInput
-                  id="nb-phone"
-                  defaultCountry="TH"
-                  disabled={saving}
-                  countrySelectComponent={DeskPhoneCountrySelect}
-                  autoComplete="off"
-                  value={guest.phone}
-                  onChange={(phone) => { setGuest((current) => ({ ...current, phone: phone ?? "" })); setPhoneError(""); returning.type("phone", phone ?? ""); }}
-                  aria-invalid={Boolean(phoneError)}
-                  aria-describedby={phoneError ? "nb-phone-error" : undefined}
-                  className="[&_input]:placeholder:text-muted-foreground"
-                />
-                {phoneError ? <p id="nb-phone-error" role="alert" className="text-sm text-destructive">{phoneError}</p> : null}
-                {phoneToCheck ? (
-                  <p className="text-sm text-muted-foreground">
-                    Saved phone: {phoneToCheck}. Select the country and re-enter this number before booking.
-                  </p>
-                ) : null}
-              </div>
-              <div className="grid content-start gap-1.5">
-                <Label htmlFor="nb-email">Email (optional)</Label>
-                <Input id="nb-email" type="email" autoComplete="off" {...field("email")} />
-              </div>
-              </div>
-              {/* The email choice only matters once there is an email to send to. */}
-              {confirmed && guest.email.trim() ? (
-                <NotifyGuestField
-                  id="nb-notify"
-                  guestEmail={guest.email.trim()}
-                  checked={notify}
-                  onChange={setNotifyChoice}
-                  action="this booking"
-                />
-              ) : null}
-              {historical && guest.email.trim() && notifyChoice === null ? (
-                <p className="-mt-2 text-xs text-muted-foreground">Past stay · Email off by default</p>
-              ) : null}
-            </section>
-            <section aria-labelledby="nb-price-title" className="grid gap-4 sm:grid-cols-2 sm:items-start">
-              <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
-              {range ? <StayRangeSummary offer={range} className="text-sm" /> : <div className="grid content-start gap-1.5">
-                <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
-                  <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
-                  <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
-                    <span className="grid min-w-0 gap-0.5 text-left font-normal">
-                      {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
-                    </span>
-                    {approve ? <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" /> : null}
-                  </span>
-                </Label>
-                {custom ? (
-                  <>
-                    <div className="grid gap-1.5 pb-3">
-                      <Label htmlFor="nb-custom-total">Stay total ({property?.currency ?? "THB"})</Label>
-                      <Input
-                        id="nb-custom-total"
-                        inputMode="decimal"
-                        value={customTotal}
-                        onChange={(event) => setCustomTotal(event.target.value)}
-                        aria-invalid={customAmount === null}
-                        disabled={saving}
-                      />
-                    </div>
-                    <div className="grid gap-1.5 pb-3">
-                      <Label htmlFor="nb-custom-reason">Reason (required)</Label>
-                      <Input
-                        id="nb-custom-reason"
-                        maxLength={500}
-                        value={customReason}
-                        onChange={(event) => setCustomReason(event.target.value)}
-                        placeholder="Negotiated rate, long-stay discount…"
-                        disabled={saving}
-                      />
-                    </div>
-                  </>
-                ) : null}
-              </div>}
-              <div className="grid content-start gap-1.5">
-                <Label htmlFor="nb-coupon">
-                  Coupon code <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Input
-                  id="nb-coupon"
-                  value={couponInput}
-                  onChange={(event) => {
-                    setCouponInput(event.target.value);
-                    setCouponError("");
-                  }}
-                  placeholder="e.g. SUMMER15"
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  maxLength={40}
-                  disabled={saving || custom}
-                  aria-invalid={couponInvalid || couponError ? true : undefined}
-                  aria-describedby="nb-coupon-status"
-                  className="h-11 font-mono font-semibold tracking-wide placeholder:font-sans placeholder:font-normal placeholder:tracking-normal"
-                />
-                <div id="nb-coupon-status" aria-live="polite" className="grid content-start gap-1.5">
-                  {custom && couponTyped ? (
-                    <p className="text-xs text-muted-foreground">A custom price replaces the villa rate, so the code isn’t used.</p>
-                  ) : !couponLive ? null : !property || !dates.checkIn || !dates.checkOut ? (
-                    <p className="text-xs text-muted-foreground">Choose the villa and dates to check the code.</p>
-                  ) : couponWaiting ? (
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Spinner label="Checking the code" className="size-3.5" />
-                      Checking {couponTyped}…
-                    </p>
-                  ) : coupon.status === "error" ? (
-                    <p className="text-xs text-muted-foreground">{coupon.message} The code is checked again when you create the booking.</p>
-                  ) : range && coupon.status === "ready" ? (
-                    <p className={cn("text-xs", couponInvalid ? "text-destructive" : "text-muted-foreground")}>
-                      {coupon.result.problem ? `${couponProblemMessage(coupon.result.problem)}.` : coupon.result.couponStatus === "applied" ? `${couponTyped} comes off when you set the final price, if it can still be used.` : "The direct price is better. The code isn’t sent."}
-                    </p>
-                  ) : coupon.status === "ready" ? (
-                    <QuoteVerdictBox result={coupon.result}>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Total {formatMoney(coupon.result.total, property.currency)}
-                        {coupon.result.couponStatus === "applied" ? ` with ${couponTyped}` : coupon.result.couponStatus === "coupon_worse" ? " at the direct rate. The code isn’t sent." : ""}
-                      </p>
-                    </QuoteVerdictBox>
-                  ) : null}
-
-                </div>
-              </div>
-            </section>
-            <div className="grid content-start gap-1.5">
-              <p id="nb-heard-label" className="text-xs font-medium text-muted-foreground">
-                Heard from <span className="font-normal">(optional)</span>
-              </p>
-              <HeardFromChips labelledBy="nb-heard-label" value={heardFrom} onChange={setHeardFrom} disabled={saving} />
-            </div>
-
+                {returningGuests}
+                {notifyFields}
+              </section>
+              {throughField}
+              {heardField}
+              {priceSection}
+            </>}
           </fieldset>
           {/* Separate from the scroller: the footer never covers a field. */}
           <DialogFooter className="-mx-5 shrink-0 flex-col gap-2 border-t border-border bg-card px-5 pt-3 shadow-[0_-8px_12px_-10px_rgb(0_0_0/0.15)] pb-[max(env(safe-area-inset-bottom),1rem)] sm:flex-col sm:items-stretch">

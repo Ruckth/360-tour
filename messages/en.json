@@ -1357,6 +1357,7 @@
     "netPaid": "Paid after refunds",
     "toPay": "To pay",
     "paidInFull": "Paid in full",
+    "paidOnSite": "The villa is paid on {site}",
     "awaitingPayment": "Your booking is waiting for payment. Use the payment link from your booking, or ask us for help.",
     "owedHelp": "Pay at reception, or ask us how to pay before you arrive.",
     "refundPending": "Refund of {amount} in progress",
