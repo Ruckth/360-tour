@@ -6,7 +6,6 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from '../../lib/admin/booking-types';
-import { addDays } from "date-fns";
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -98,7 +97,8 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
-import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelDays, hotelView } from "./calendar-days";
+import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelAsks, hotelDays, hotelView, villaNights } from "./calendar-days";
+import { VillaNights, VillaNightsKey } from "./villa-nights/VillaNights";
 import { HeldShort } from "./HeldForGuest";
 import { StayNightPrices } from "./StayNightPrices";
 import {
@@ -108,7 +108,10 @@ import {
 } from "@/lib/admin/booking-calendar-events";
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
-const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
+// Villas by nights is this calendar's own picture of the calendar's "days"; everywhere else it goes by its saved name, "resource".
+const CALENDAR_I18N = { viewNames: { days: () => "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
+const calendarView = (view: (typeof HOTEL_VIEWS)[number]): CalendarView => view === "resource" ? "days" : view;
+const savedView = (view: CalendarView) => view === "days" ? "resource" : view;
 const VIEW_NAMES: Record<(typeof HOTEL_VIEWS)[number], string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
@@ -149,11 +152,11 @@ function HotelBookings() {
   // View, colours, zoom and villa columns follow the signed-in person.
   const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
-  const setView = (next: CalendarView) => layout.update({ view: next });
+  const setView = (next: CalendarView) => layout.update({ view: savedView(next) });
   // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
   const phone = useIsMobile(640);
   const view = hotelView(prefs.view, phone);
-  const [range, setRange] = useState(() => hotelDays(view));
+  const [range, setRange] = useState<ReturnType<typeof hotelDays>>(() => hotelDays(view, phone));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -358,9 +361,10 @@ function HotelBookings() {
       <Card className="max-sm:-mx-3 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
-          view={view}
+          view={calendarView(view)}
           onViewChange={setView}
-          views={[...HOTEL_VIEWS]}
+          views={HOTEL_VIEWS.map(calendarView)}
+          dayCount={villaNights(phone)}
           resources={resources}
           fixedWeeks={false}
           agendaDayCount={HOTEL_LIST_DAYS}
@@ -410,7 +414,7 @@ function HotelBookings() {
           interval={60}
           i18n={CALENDAR_I18N}
           interactions={{ drag: true, resize: true, selectSlot: true }}
-          canSelectSlot={(slot) => isoDate(slot.start) >= today}
+          canSelectSlot={(slot) => isoDate(slot.start) >= today && !(slot.resourceId && data && stayConflicts(data, slot.resourceId, isoDate(slot.start), isoDate(slot.end)))}
           onSelectSlot={(slot) => {
             const checkIn = isoDate(slot.start);
             if (checkIn < today) return;
@@ -423,7 +427,7 @@ function HotelBookings() {
               setQuick(null);
               return;
             }
-            // In the Villas view a click on a villa's all-day cell starts a one-night booking there.
+            // In the Villas view a click on an empty night starts a one-night booking there.
             const checkIn = isoDate(slot.date);
             if (slot.view === "month" && checkIn >= today) openNew(checkIn, addDaysIso(checkIn, 1));
             if (slot.view === "resource" && slot.allDay && slot.resourceId && checkIn >= today) {
@@ -470,9 +474,7 @@ function HotelBookings() {
               openDetails(eventData.booking._id);
             }
           }}
-          onRangeChange={({ range: visible }) =>
-            setRange({ from: isoDate(addDays(visible.start, -1)), to: isoDate(addDays(visible.end, 1)) })
-          }
+          onRangeChange={({ range: visible, view: shown }) => setRange(hotelAsks(hotelView(savedView(shown), phone), visible.start, visible.end))}
           classNames={{
             agendaItem: "max-sm:px-2 max-sm:py-1",
             monthCellFooter: "absolute left-0 top-1 justify-start pb-0",
@@ -487,6 +489,7 @@ function HotelBookings() {
             DENSITY_CLASS[prefs.density],
             view === "month" || (phone && view === "agenda")
               ? "[--ec-month-bar-h:2.375rem] w-full"
+              : view === "resource" ? "max-h-[max(24rem,calc(100dvh-13rem))] w-full"
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
@@ -559,13 +562,17 @@ function HotelBookings() {
               </AlertDescription>
             </Alert>
           ) : null}
-          <EventCalendarContent />
+          <EventCalendarContent>
+            {view === "resource" ? (
+              <VillaNights data={data} asked={range} events={events} villas={resources} today={today} phone={phone} parties={parties} />
+            ) : undefined}
+          </EventCalendarContent>
         </EventCalendar>
         <details className="border-t px-4 py-2 text-xs sm:hidden">
           <summary className="min-h-9 cursor-pointer content-center">Key</summary>
-          <HotelLegend villas={villaLegend} />
+          {view === "resource" ? <VillaNightsKey cancelled={showCancelled} /> : <HotelLegend villas={villaLegend} />}
         </details>
-        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block"><HotelLegend villas={villaLegend} /></div> : null}
+        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block">{view === "resource" ? <VillaNightsKey cancelled={showCancelled} /> : <HotelLegend villas={villaLegend} />}</div> : null}
         <span role="status" className={notice ? `block px-4 py-2 text-xs ${notice.error ? "text-destructive" : "text-muted-foreground"}` : "sr-only"}>
           {notice?.text}
         </span>

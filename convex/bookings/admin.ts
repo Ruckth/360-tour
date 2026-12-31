@@ -26,6 +26,8 @@ import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
+import { nightsSoldIn } from './private/soldNights';
+import { mayBeGuest } from '../shared/siteStays';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking } from './private/stays';
 import { staysCovering } from './private/stayFinder';
 import { refuse } from '../shared/refuse';
@@ -90,7 +92,8 @@ async function rowsUpTo<T>(ctx: QueryCtx, range: AsyncIterable<T>, limit: number
 	return { rows, whole: true };
 }
 
-type CalendarBlock = { propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string };
+/** `closed`: the site itself says these nights are only closed there, no guest. */
+type CalendarBlock = { propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string; closed?: true };
 /** Villas read side by side. */
 const VILLAS_AT_ONCE = 10;
 
@@ -136,7 +139,7 @@ async function calendarVilla(
 		: [];
 	const blocks = imported.map((row): CalendarBlock => {
 		const stay = stays.find(item => item.sourceId === row.icalSourceId && item.start <= row.date && row.date < item.end);
-		return { propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}) } : {}) };
+		return { propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}), ...(mayBeGuest(stay.site, stay) ? {} : { closed: true as const }) } : {}) };
 	});
 	return { bookings: overlap.bookings, blocks, dateBlocks: hostBlocks.blocks, complete: overlap.complete && hostBlocks.complete && nights.whole };
 }
@@ -152,7 +155,9 @@ export const listForAdmin = adminQuery({
 	right: 'bookings',
 	args: {
 		from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')),
-		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()), ...seenOnArg
+		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()),
+		/** Days that passed (the same ones last year), to say per villa how many of their nights were sold. */
+		before: v.optional(v.object({ from: v.string(), to: v.string() })), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) {
@@ -161,7 +166,11 @@ export const listForAdmin = adminQuery({
 		assertValidIsoDate(args.from, 'From date');
 		assertValidIsoDate(args.to, 'To date');
 		if (args.to <= args.from) refuse('refused', 'To date must be after from date');
-		const days = nightsBetween(args.from, args.to);
+		const { before } = args, days = Math.max(nightsBetween(args.from, args.to), before ? nightsBetween(before.from, before.to) : 0);
+		if (before) {
+			assertValidIsoDate(before.from, 'From date');
+			assertValidIsoDate(before.to, 'To date');
+		}
 		if (days > MAX_CALENDAR_DAYS) refuse('refused', `Show at most ${MAX_CALENDAR_DAYS} days at a time`);
 
 		const budget = readBudget(ctx);
@@ -233,12 +242,16 @@ export const listForAdmin = adminQuery({
 			// One whose money can't be worked out is left out, never listed as owing nothing.
 			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue + row.extrasDue > 0));
 		}
+		// Last, with what is left: without it only last year is not said.
+		const whole = complete && !budget.exhausted;
+		const sold = before ? await inGroups(villaIds.map(propertyId => async () => ({ propertyId, nights: await nightsSoldIn(ctx, propertyId, before) })), atOnce) : [];
 		return {
 			properties,
 			bookings: rows,
 			blocks,
+			...(before ? { before: sold.flatMap(({ propertyId, nights }) => nights ? [{ propertyId, ...nights }] : []) } : {}),
 			dateBlocks: dateBlocks.map(({ _id, propertyId, start, end, reason }) => ({ _id, propertyId, start, end, reason })),
-			complete: complete && !budget.exhausted
+			complete: whole
 		};
 	}
 });

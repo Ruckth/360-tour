@@ -96,6 +96,7 @@ import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_rangeFinal from "../bookings/private/rangeFinal.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
 import type * as bookings_private_siteStays from "../bookings/private/siteStays.js";
+import type * as bookings_private_soldNights from "../bookings/private/soldNights.js";
 import type * as bookings_private_stayAppointments from "../bookings/private/stayAppointments.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
 import type * as bookings_private_stayDue from "../bookings/private/stayDue.js";
@@ -946,6 +947,7 @@ import type * as shared_notifications_stay from "../shared/notifications/stay.js
 import type * as shared_notifications_stopWords from "../shared/notifications/stopWords.js";
 import type * as shared_notifications_types from "../shared/notifications/types.js";
 import type * as shared_notifications_zones from "../shared/notifications/zones.js";
+import type * as shared_occupancy from "../shared/occupancy.js";
 import type * as shared_offers from "../shared/offers.js";
 import type * as shared_orderMath from "../shared/orderMath.js";
 import type * as shared_orderRow from "../shared/orderRow.js";
@@ -1182,6 +1184,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/rangeFinal": typeof bookings_private_rangeFinal;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;
   "bookings/private/siteStays": typeof bookings_private_siteStays;
+  "bookings/private/soldNights": typeof bookings_private_soldNights;
   "bookings/private/stayAppointments": typeof bookings_private_stayAppointments;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
   "bookings/private/stayDue": typeof bookings_private_stayDue;
@@ -2032,6 +2035,7 @@ declare const fullApi: ApiFromModules<{
   "shared/notifications/stopWords": typeof shared_notifications_stopWords;
   "shared/notifications/types": typeof shared_notifications_types;
   "shared/notifications/zones": typeof shared_notifications_zones;
+  "shared/occupancy": typeof shared_occupancy;
   "shared/offers": typeof shared_offers;
   "shared/orderMath": typeof shared_orderMath;
   "shared/orderRow": typeof shared_orderRow;

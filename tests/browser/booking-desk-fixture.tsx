@@ -144,6 +144,21 @@ if (scenario === "cancel") {
   desk.stays.push(stay(7, { propertyId: properties[0]._id, guestName: "Noah Weber", guestPhone: "+49 160 555 0102", checkIn: day(-1), checkOut: day(3), guests: 2, total: 4800000, status: "confirmed", confirmationCode: "CONF-2026-NOAH", paid: [deposit("pay-noah", 12000, "transfer", 8)] }));
 }
 
+// ?nights: villas by nights with everything a night can have: a stay held for a guest who is paying, another site's guest
+// and nights it only closed, an owner's block, and (?lastYear) stays a year ago. ?villas=40 fills a long list.
+if (params.has("nights")) desk.stays.push(
+  stay(20, { propertyId: properties[0]._id, guestName: "Emma Wilson", guestPhone: "+44 20 5555 0120", checkIn: today, checkOut: day(1), guests: 2, total: 1200000, status: "confirmed", confirmationCode: "CONF-2026-EMMA", paid: [deposit("pay-emma", 12000, "card", 4)] }),
+  stay(21, { propertyId: properties[0]._id, guestName: "Chen Wei", guestPhone: "+65 5555 0121", checkIn: day(8), checkOut: day(11), guests: 2, total: 3600000, status: "confirmed", confirmationCode: "CONF-2026-CHEN", paid: [deposit("pay-chen", 18000, "transfer", 2)] }),
+  stay(22, { propertyId: properties[0]._id, guestName: "Priya Nair", guestPhone: "+91 55555 00122", checkIn: day(11), checkOut: day(19), guests: 4, total: 9600000, status: "pending", heldUntil: now + 43 * 60_000, confirmationCode: "CONF-2026-PRIYA" }),
+  stay(23, { propertyId: properties[2]._id, guestName: "Hugo Martin", guestPhone: "+33 5 55 55 01 23", checkIn: day(4), checkOut: day(7), guests: 2, total: 1470000, status: "cancelled", confirmationCode: "CONF-2026-HUGO" }),
+);
+for (let n = properties.length + 1; n <= Number(params.get("villas") ?? 0); n++) {
+  properties.push(villa(n, `Hillside Villa ${n}`, 6000));
+  desk.stays.push(stay(100 + n, { propertyId: properties[n - 1]._id, guestName: `Guest ${n}`, guestPhone: `+66 81 555 ${2000 + n}`, checkIn: day(n % 9), checkOut: day((n % 9) + 1 + (n % 4)), guests: 2, total: 1200000, status: "confirmed", confirmationCode: `CONF-2026-V${n}` }));
+}
+const nightBlocks = params.has("nights") ? [{ _id: fid<"dateBlocks">("block", 1) as Id<"dateBlocks">, propertyId: properties[2]._id, start: day(8), end: day(10), reason: "New pool pump" }] : [];
+const closedNights = params.has("nights") ? [10, 11].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: "fxsite000002", closed: true as const })) : [];
+
 const paidOf = (s: Stay) => s.payments.reduce((sum, p) => sum + p.amount, 0);
 const money = (s: Stay) => {
   const net = paidOf(s);
@@ -338,9 +353,10 @@ registerFixtureFunctions({
     ...spaBackend.queries,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
     "bookings/admin:listCalendarProperties": () => properties,
-    "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
-      properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
-      blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
+    "bookings/admin:listForAdmin": ({ from, to, propertyId, before }: { from: string; to: string; propertyId?: string; before?: { from: string; to: string } }) => propertyId === heldVilla ? undefined : ({
+      properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: nightBlocks, complete: true,
+      ...(before ? { before: params.has("lastYear") ? properties.slice(0, 3).map((property, index) => ({ propertyId: property._id, sold: 9 - index * 3, sellable: 14 - index, blocked: index })) : [] } : {}),
+      blocks: [...!params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })), ...closedNights],
       // `?extras`: Ken arrives today with breakfast to pay and a pick-up already paid.
       bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin).map((row) => !params.has("extras") || row.guestName !== "Ken Tanaka" ? row : { ...row, extrasDue: 140000, extras: [
         { lineId: "breakfast" as Id<"orderLines">, orderId: "bill-12" as Id<"orders">, order: "Order #12", name: "Breakfast", qty: 4, amount: 140000, paid: false, note: "One guest has a nut allergy", detail: undefined, date: undefined, time: undefined, flight: undefined },

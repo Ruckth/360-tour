@@ -50,6 +50,7 @@ import { formatMoney } from "@/shared/format";
 import type { HeardFrom } from "convex/shared/heardFrom";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import { HeardFromChips } from "./HeardFromChips";
+import { CopyStayLink } from "./villa-nights/CopyStayLink";
 
 export type NewBookingPrefill = {
   propertyId?: string; checkIn?: string; checkOut?: string;
@@ -340,13 +341,14 @@ export function NewBookingDialog({
                 Record past stay
               </Label>
 
-              {property && dates.checkIn && dates.checkOut ? (
+              {property && dates.checkIn && dates.checkOut ? <div className="flex flex-wrap items-center gap-x-6">
                 <Button type="button" variant="ghost" className="-ms-2 w-fit justify-start px-2 text-sm text-muted-foreground" disabled={saving}
                   onClick={async () => { if (await confirmDiscard()) onBlockInstead({ propertyId: property._id, start: dates.checkIn, end: dates.checkOut }); }}>
                   <Ban aria-hidden className="size-4" />
                   Block these dates instead
                 </Button>
-              ) : null}
+                {property.status === "active" && !historical && nights && !conflicts && availability.canSubmit ? <CopyStayLink slug={property.slug} checkIn={dates.checkIn} checkOut={dates.checkOut} disabled={saving} /> : null}
+              </div> : null}
               {!confirmed ? <p className="text-xs text-muted-foreground">Pending holds the dates without emailing the guest.</p> : null}
 
             </section>

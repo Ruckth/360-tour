@@ -867,9 +867,9 @@ test("resource and agenda appointment shortcuts work independently of the opener
   }
 });
 
-// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+// Finding 154: what the villa view pins (its dates) stays over its own rows, and no further.
 for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
-  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+  test(`the villa view stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
     try {

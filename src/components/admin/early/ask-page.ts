@@ -77,7 +77,7 @@ function askHotel(ask: AskEarly, { branchId, userId, phone }: Who) {
   ask(api.settings.calendarPreferences.get, { calendar: "hotel" });
   // With one villa chosen on this device, its calendar waits to hear that the villa is still there.
   if (chosenVilla(branchId) !== "all") ask(api.bookings.admin.listCalendarProperties, {});
-  else ask(api.bookings.admin.listForAdmin, hotelDays(hotelView(rememberedView(userId, "hotel"), phone)));
+  else ask(api.bookings.admin.listForAdmin, hotelDays(hotelView(rememberedView(userId, "hotel"), phone), phone));
   ask(api.bookings.admin.listForAdmin, todayBookingArgs(resortTodayIso()));
   ask(api.bookings.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
   ask(api.bookings.payments.stripe.hostedPaymentIssues, {});

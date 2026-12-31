@@ -1,5 +1,6 @@
 import { addDays, endOfMonth, startOfMonth, startOfWeek } from "date-fns";
 import { addDaysIso } from "convex/shared/dates";
+import { yearBefore } from "convex/shared/occupancy";
 import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
 import { isoDate } from "@/lib/admin/booking-calendar-events";
 
@@ -15,6 +16,8 @@ type StaffView = (typeof STAFF_VIEWS)[number];
 export const hotelView = (saved: string | undefined, phone: boolean): HotelView => HOTEL_VIEWS.find((view) => view === saved) ?? (phone ? "agenda" : "month");
 export const staffView = (saved: string | undefined, phone: boolean): StaffView => STAFF_VIEWS.find((view) => view === saved) ?? (phone ? "agenda" : "resource");
 
+/** Nights across in the Villas view: on a phone as many as a finger can still tell apart. */
+export const villaNights = (phone: boolean) => (phone ? 7 : 14);
 /** Days in the Hotel list. */
 export const HOTEL_LIST_DAYS = 14;
 /** Days in the Spa list: one on a phone. `listSchedule` serves at most 14. */
@@ -22,11 +25,18 @@ export const staffListDays = (phone: boolean) => (phone ? 1 : 7);
 /** The spa week starts today, so all of it is still ahead: the weekday the calendar counts its weeks from. */
 export const staffWeekStartsOn = (today: string) => new Date(`${today}T00:00:00Z`).getUTCDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-/** One day more on each side: a stay's last night and the morning it leaves. */
-export function hotelDays(view: HotelView) {
-  const today = new Date(), first = view === "month" ? startOfWeek(startOfMonth(today)) : today;
-  const end = view === "month" ? addDays(startOfWeek(endOfMonth(today)), 7) : addDays(today, view === "agenda" ? HOTEL_LIST_DAYS : 1);
-  return { from: isoDate(addDays(first, -1)), to: isoDate(addDays(end, 1)) };
+/**
+ * What the hotel calendar asks for the days it shows: one day more on each side, for a stay's last night and the morning
+ * it leaves. The Villas view counts its nights, so it asks for the same ones last year too.
+ */
+export function hotelAsks(view: HotelView, start: Date, end: Date) {
+  const days = { from: isoDate(addDays(start, -1)), to: isoDate(addDays(end, 1)) };
+  return view === "resource" ? { ...days, before: yearBefore({ from: isoDate(start), to: isoDate(end) }) } : days;
+}
+export function hotelDays(view: HotelView, phone: boolean) {
+  const today = new Date();
+  if (view === "month") return hotelAsks(view, startOfWeek(startOfMonth(today)), addDays(startOfWeek(endOfMonth(today)), 7));
+  return hotelAsks(view, today, addDays(today, view === "agenda" ? HOTEL_LIST_DAYS : villaNights(phone)));
 }
 
 export function staffDays(view: StaffView, phone: boolean) {
