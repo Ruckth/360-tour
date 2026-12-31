@@ -262,7 +262,7 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
-  await list.locator("[data-session-id] > button").first().click();
+  await list.locator("[data-session-id] > a").first().click();
   if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
   else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
   await run.check("chat selected", { panes });

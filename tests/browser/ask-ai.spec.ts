@@ -416,7 +416,7 @@ test.describe("chat on a phone", () => {
     await older.click();
     await expect(dialog.locator("li")).toHaveCount(37);
     await expect(older).toHaveCount(0);
-    await dialog.getByRole("button", { name: /Older chat 35/ }).click();
+    await dialog.getByRole("link", { name: /Older chat 35/ }).click();
     await expect(page.locator("main ol > li").filter({ hasText: "Older question 35" })).toHaveCount(1);
 
     // New chat disables itself (this is now a new chat), so the keyboard goes to the message box, not the page.

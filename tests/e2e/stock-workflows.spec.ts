@@ -447,7 +447,7 @@ test.describe('Stock touch layouts', () => {
       await expect(product).toHaveCSS('display', compact ? 'grid' : 'table-row');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (compact) {
-        const titleButton = product.getByRole('button', { name, exact: true });
+        const titleButton = product.getByRole('link', { name, exact: true });
         await expect(titleButton).toBeVisible();
         await expect(menu).toBeVisible();
         // A tap anywhere on the row opens the product, so the row is the name's target.

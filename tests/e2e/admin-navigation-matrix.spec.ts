@@ -136,7 +136,7 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
   /** Chats still shows the chat it selected, selected. */
   const stillSelected = (sessionId: string) => async () => {
     await expect(page).toHaveTitle(/^Chats · Admin$/);
-    await expect(page.locator(`[data-session-id="${sessionId}"] button[aria-current="true"]`)).toBeVisible();
+    await expect(page.locator(`[data-session-id="${sessionId}"] a[aria-current="true"]`)).toBeVisible();
   };
   try {
     await owner.mutation(api.messaging.adminChat.setAiPaused, { sessionId: credentials.sessionId, paused: true });
