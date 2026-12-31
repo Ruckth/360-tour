@@ -31,6 +31,7 @@ export default function ChatBooking({ session, onClose, onBooked }: {
         guestPhone: session.visitorPhone ?? (session.channel === "whatsapp" ? session.visitorContactHandle : undefined),
         guestLocale: chat?.locale,
         heardFrom: HEARD_FROM_CHANNEL[session.channel ?? "web"],
+        bookedThrough: session.channel === "line" || session.channel === "whatsapp" ? session.channel : undefined,
       }}
       chatSessionId={session._id}
       onClose={onClose}

@@ -1357,6 +1357,7 @@
     "netPaid": "Bezahlt nach Erstattungen",
     "toPay": "Offen",
     "paidInFull": "Vollständig bezahlt",
+    "paidOnSite": "Die Villa ist über {site} bezahlt",
     "awaitingPayment": "Ihre Buchung wartet auf die Zahlung. Nutzen Sie den Zahlungslink aus Ihrer Buchung oder fragen Sie uns.",
     "owedHelp": "Bezahlen Sie an der Rezeption oder fragen Sie uns, wie Sie vor der Anreise bezahlen können.",
     "refundPending": "Erstattung von {amount} in Bearbeitung",

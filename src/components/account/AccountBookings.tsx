@@ -122,9 +122,11 @@ function DetailBody({ bookingKey }: { bookingKey: string }) {
 function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: ReactNode }) {
   const t = useTranslations("Account");
   const policyT = useTranslations("GuestPolicy");
+  const tripT = useTranslations("Trip");
   const locale = useLocale();
   const from = useAccountFrom();
-  const { money, row } = booking;
+  const { row } = booking;
+  const money: typeof booking.money & { paidOn?: string } = booking.money;
   const money$ = (satang: number) => formatMoney(satang, money.currency, { locale });
   const active = row.status === "upcoming" || row.status === "in_house" || row.status === "in_progress" || row.status === "pending_payment";
   const chat = localizeHref("/chat", locale);
@@ -149,7 +151,8 @@ function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: R
 
       <section aria-labelledby="bd-money">
         <SectionTitle id="bd-money">{t("payment")}</SectionTitle>
-        <dl className="grid">
+        {money.paidOn ? <p className="mb-2 text-sm font-medium text-foreground">{tripT("paidOnSite", { site: money.paidOn })}</p> : null}
+        <dl className={money.paidOn && money.total === 0 && money.paid === 0 ? "hidden" : "grid"}>
           <MoneyRow label={t("total")} value={money$(money.total)} />
           <MoneyRow label={t("paid")} value={money$(money.paid)} />
           {money.refunded > 0 ? <MoneyRow label={t("refunded")} value={money$(money.refunded)} /> : null}

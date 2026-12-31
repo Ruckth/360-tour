@@ -6,6 +6,7 @@ import { readPreferences } from '../../pos/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { refuse } from '../../shared/refuse';
+import { paidOnSite } from '../../shared/siteGuest';
 import { resortDayRange } from '../../shared/time';
 import { stayRideRows } from './stayRide';
 import { sourceKey, appointmentSource } from './visits';
@@ -97,6 +98,8 @@ export async function stayBalance(ctx: QueryCtx, subject: VisitSubject) {
   const amounts = { cancelled: money.net, failed: money.owed, deposit, deposit_paid: money.net, due, credit: money.credit, paid: money.net };
   return {
     bookingId: booking._id, currency: money.currency, state, amount: amounts[state],
+    /** The site this guest pays the villa on. */
+    ...(paidOnSite(booking) ? { paidOn: paidOnSite(booking) } : {}),
     total: money.total, paid: money.net, stayOwed: villa, spa, extras, extrasApart,
     /** What Checkout takes for the stay, its spa and the extras on its bill; it refuses a stay with more appointments than it can read. */
     collect: due > apart && complete ? due - apart : null,

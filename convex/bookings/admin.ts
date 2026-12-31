@@ -1,6 +1,7 @@
 import { appointmentRevision, wasUndone } from '../shared/appointmentWindow';
 import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
-import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
+import { checkoutExpiresAt } from '../shared/siteSettings';
+import { unpaidHoldUntil } from '../shared/stayHold';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
@@ -30,6 +31,8 @@ import { nightsSoldIn } from './private/soldNights';
 import { mayBeGuest } from '../shared/siteStays';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking } from './private/stays';
 import { staysCovering } from './private/stayFinder';
+import { isItsNight } from '../shared/siteGuest';
+import { agentNames } from './private/bookedThrough';
 import { refuse } from '../shared/refuse';
 import { lateArrivalDay, resortTodayIso } from '../shared/time';
 import { realPictures } from '../shared/pictures';
@@ -131,7 +134,9 @@ async function calendarVilla(
 	];
 	const imported = nights.rows.filter(row => row.status !== 'available' && !row.bookingId && !row.dateBlockId
 		// Our own stay or block, closed there because we told that site: it is on the calendar already.
-		&& !(isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)));
+		&& !(isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end))
+		// The stay of a guest staff added is that booking.
+		&& !overlap.bookings.some(booking => booking.status !== 'cancelled' && booking.checkIn <= row.date && row.date < booking.checkOut && isItsNight(booking.siteStay, row)));
 	// Which stay each night belongs to, so two guests in a row are two bars with their own names.
 	const stays = imported.some(row => row.icalSourceId) && budget.range()
 		? (await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', propertyId).gt('end', from)).take(500))
@@ -303,6 +308,8 @@ export const getForAdmin = adminQuery({
 			marketingAttribution: booking.marketingAttribution ?? null,
 			/** What the guest told staff about how they heard of us; null when not recorded. */
 			heardFrom: booking.heardFrom ?? null,
+			/** Where the booking was made, and by which agent; null when not noted. */
+			bookedThrough: booking.bookedThrough ?? null, agentName: booking.agentName ?? null,
 			propertyName: property?.name ?? 'Unknown villa',
 			propertyStatus: property?.status ?? 'archived',
 			reopenVillaBlocker: archivedVillaBlocker(property, booking.checkIn),
@@ -438,6 +445,14 @@ export const searchAttachableStays = adminQuery({
 			limited,
 		};
 	}
+});
+
+/** The agents named on earlier bookings, offered while one is typed in "Booked through". */
+export const listAgents = adminQuery({
+	right: 'bookings',
+	args: {},
+	returns: v.array(v.string()),
+	handler: async (ctx) => onlyToday(ctx.operationsAccess) ? [] : await agentNames(ctx)
 });
 
 /**

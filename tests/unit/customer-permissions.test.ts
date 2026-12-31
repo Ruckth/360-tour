@@ -320,6 +320,7 @@ test('a manager keeps running the branch; a list closes only what its switches s
     'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
+    ...['addGuest', 'answer', 'undoGuest'].map(name => `bookings/calendar/siteGuests:${name}`),
     // What a guest answered: `care` or `treat`.
     'services/intake:saveBeforeServiceAnswers',
     // Booking details: a guest's WhatsApp yes and saved message language.

@@ -8,6 +8,8 @@ import { assertStayFree } from '../private/bookingWrites';
 import { demoCode } from '../../shared/codes';
 import { archivedVillaPolicy, loadBooking, queueBookingEmails } from '../private/stays';
 import { refuse } from '../../shared/refuse';
+import { paidOnSite } from '../../shared/siteGuest';
+import { assertSiteStillHas } from '../private/siteGuests';
 import { onlyToday, requireMoveWithinReach } from '../../pos/model';
 import { customerWhenReopened } from '../private/guestLinks';
 
@@ -42,7 +44,9 @@ export const reopenBooking = adminMutation({
 		const money = stayMoney(booking);
 		const paid = money.net > 0;
 		if (booking.rangeOffer) refuse('refused', 'Reopening requires a new ranged offer and review of the original deposit.');
-		const confirmed = paid || args.confirmed;
+		const site = paidOnSite(booking);
+		if (site) await assertSiteStillHas(ctx, booking);
+		const confirmed = paid || args.confirmed || site !== undefined;
 		if (!confirmed && booking.source && booking.source !== 'admin') {
 			refuse('refused', 'Online bookings reopen as confirmed: unpaid online bookings that are pending expire automatically.');
 		}
@@ -51,7 +55,7 @@ export const reopenBooking = adminMutation({
 		const notify = resolveNotify(args.notifyGuest, booking);
 		await writeBooking(ctx, booking, {
 			status: confirmed ? 'confirmed' : 'pending',
-			paymentStatus: paid && money.owed === 0 ? 'paid' : 'pending',
+			paymentStatus: (paid || site) && money.owed === 0 ? 'paid' : 'pending',
 
 			refundedAt: undefined,
 			cancelledAt: undefined,

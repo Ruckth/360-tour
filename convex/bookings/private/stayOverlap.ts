@@ -4,6 +4,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
+import { isItsNight } from '../../shared/siteGuest';
 
 /** Rows read from each side of an overlap scan in step before refusing to answer. */
 export const OVERLAP_SCAN_LIMIT = 1000;
@@ -139,8 +140,14 @@ export const isOurs = (row: Pick<Doc<'availability'>, 'echo'>) => row.echo === '
  * Nights other sites were told about for this stay. One of them closing such a night (`isOurs`) says nothing
  * new, so it never stops the stay itself from being confirmed, paid or shortened. A cancelled stay has none.
  */
-export function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
+function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
 	return new Set(booking && booking.status !== 'cancelled' ? stayDates(booking.checkIn, booking.checkOut) : []);
+}
+
+/** Whether an imported night never stops this stay: it is the stay itself, sent back or listed on the site its guest booked on. */
+export function itselfElsewhere(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut' | 'siteStay'> | null): (row: Pick<Doc<'availability'>, 'date' | 'echo' | 'icalSourceId'>) => boolean {
+	const told = toldFor(booking);
+	return row => (isOurs(row) && told.has(row.date)) || isItsNight(booking?.siteStay, row);
 }
 
 /**
@@ -159,7 +166,7 @@ export async function findBlockingNight(
 	const budget = readBudget(ctx);
 	const maxRows = Math.max(1, nightsBetween(checkIn, checkOut)) * MAX_ROWS_PER_NIGHT;
 	if (!budget.range()) throw new ReadBudgetExceeded();
-	const told = toldFor(ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null);
+	const itself = itselfElsewhere(ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null);
 	let read = 0;
 	for await (const row of ctx.db
 		.query('availability')
@@ -169,7 +176,7 @@ export async function findBlockingNight(
 		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
 		if (!budget.document(row)) throw new ReadBudgetExceeded();
 		if (row.status === 'available') continue;
-		if (ignoreBookingId && (row.bookingId === ignoreBookingId || (isOurs(row) && told.has(row.date)))) continue;
+		if (ignoreBookingId && (row.bookingId === ignoreBookingId || itself(row))) continue;
 		return row;
 	}
 	return null;

@@ -19,6 +19,8 @@ import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
 import { messageLanguage } from '../../shared/guestProfileOptions';
 import { phoneChanged } from '../../shared/notifications/details';
+import { keepsNights } from '../../shared/stayHold';
+import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -49,6 +51,9 @@ export const editBooking = adminMutation({
 		archivedVillaReason: v.optional(v.string()),
 		/** The language to write to the guest in; left out, the stored one stays. */
 		guestLocale: v.optional(messageLanguage),
+		/** Where the booking was made (shared/bookedThrough), null for "Not noted"; left out, what is stored stays. */
+		bookedThrough: v.optional(v.union(bookedThroughValidator, v.null())),
+		agentName: v.optional(v.string()),
 		/** A guest leaving early: what was paid over the new price and goes back now, one row for each payment. */
 		refunds: v.optional(v.array(v.object(refundInput))),
 		/** A guest in the villa who leaves before the booked day. The reason is kept in the history, and for an archived villa. */
@@ -109,8 +114,7 @@ export const editBooking = adminMutation({
 		}
 		if (couponQuote) await repriceCouponBooking(ctx, couponQuote);
 
-		const holdsDates = booking.status === 'confirmed' || booking.status === 'completed'
-			|| (booking.status === 'pending' && (booking.source !== 'admin' || Boolean(booking.rangeOffer)));
+		const holdsDates = keepsNights(booking);
 		const heldNights = new Set(holdsDates && args.propertyId === booking.propertyId ? stayDates(booking.checkIn, booking.checkOut) : []);
 		await releaseBookingDates(ctx, booking);
 		// Holding validates too (overlaps and blocks), so it replaces the separate check.
@@ -129,6 +133,7 @@ export const editBooking = adminMutation({
 			...guest,
 			...guestLookupFields(guest),
 			...(args.guestLocale ? { guestLocale: args.guestLocale } : {}),
+			...(args.bookedThrough !== undefined ? { bookedThrough: args.bookedThrough ?? undefined, agentName: agentNameOf(args.bookedThrough, args.agentName) } : {}),
 			// A WhatsApp yes is for one number.
 			...(booking.whatsappUpdates && phoneChanged(booking.guestPhone, guest.guestPhone) ? { whatsappUpdates: undefined } : {}),
 			...pricing,

@@ -17,6 +17,8 @@ import { v } from 'convex/values';
 import { bookingPriceOverride, gatewayTender, paymentProvider, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { heardFromValidator } from '../shared/heardFrom';
+import { bookedThroughValidator } from '../shared/bookedThrough';
+import { siteStayValidator } from '../shared/siteGuest';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
@@ -227,6 +229,11 @@ export const bookingsTables = {
 		marketingAttribution: v.optional(marketingAttributionValidator),
 		/** What the guest told staff about how they found us (shared/heardFrom). Staff-set; never on a stay with a tracked link. */
 		heardFrom: v.optional(heardFromValidator),
+		/** Where the booking itself was made (shared/bookedThrough), and which agent. Absent: not noted. */
+		bookedThrough: v.optional(bookedThroughValidator),
+		agentName: v.optional(v.string()),
+		/** Made for a guest of another site: its stay there, which stays in that site's calendar. The villa is paid on that site. */
+		siteStay: v.optional(siteStayValidator),
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
@@ -353,6 +360,9 @@ export const bookingsTables = {
 		.index('by_confirmationCode', ['confirmationCode'])
 		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
 		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])
+		.index('by_agentName', ['agentName'])
+		.index('by_siteStay_and_checkOut', ['siteStay.sourceId', 'checkOut'])
+		.index('by_siteAsk_and_checkOut', ['siteStay.ask', 'checkOut'])
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
 

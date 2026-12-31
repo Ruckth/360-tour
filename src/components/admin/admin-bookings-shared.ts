@@ -1,3 +1,4 @@
+import { paidOnText } from "./site-guests/paid-on";
 import { bookingBalance } from 'convex/shared/orderMath';
 import { resolveNotify } from 'convex/shared/bookingMoney';
 
@@ -35,8 +36,8 @@ export function statusKey(booking: Pick<AdminBooking, "status" | "paymentStatus"
   return "pending";
 }
 
-export function paymentText(booking: Pick<AdminBooking, "paymentStatus" | "paymentMethod">) {
-  return paymentLabel(booking.paymentStatus, booking.paymentMethod);
+export function paymentText(booking: Pick<AdminBooking, "paymentStatus" | "paymentMethod" | "paidOn">) {
+  return paidOnText(booking) ?? paymentLabel(booking.paymentStatus, booking.paymentMethod);
 }
 
 /** Nights in [start, end) as ISO dates. */

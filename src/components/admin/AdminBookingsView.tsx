@@ -63,6 +63,7 @@ import type { BookingSheetAction } from "./BookingSheet";
 import { useBookingEditQuote } from "./useBookingEditQuote";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import type { BlockTarget } from "./DateBlockDialog";
+import { useGuestAdded } from "./site-guests/use-guest-added";
 import {
   BookingCleanupDialog,
   BookingSheet,
@@ -201,6 +202,7 @@ function HotelBookings() {
   // Errors and "can't drag that" hints replace the drag hint for a few seconds; successes go to the toast.
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const toast = useToast();
+  const guestAdded = useGuestAdded(toast.show);
   const report = (next: { text: string; error?: boolean }) => (next.error ? setNotice(next) : toast.show(next.text));
   const [moving, setMoving] = useState<Move | null>(null);
   const [stayDialog, setStayDialog] = useState<Extract<QuickAction, { kind: "pay" | "cancel" }> | null>(null);
@@ -596,9 +598,9 @@ function HotelBookings() {
           closeBooking();
           openStaySpa(booking, booking.propertyName);
         }}
-        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom }) => {
+        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom, bookedThrough, agentName }) => {
           closeBooking();
-          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
+          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, bookedThrough: bookedThrough ?? undefined, agentName: agentName ?? undefined, another: true });
         }}
       /> : null}
       {quick ? (
@@ -645,7 +647,7 @@ function HotelBookings() {
         />
       ) : null}
       {properties && blockTarget ? (
-        <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
+        <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} onGuestAdded={guestAdded} />
       ) : null}
       {properties && calendarsOpen ? (
         <IcalSourcesDialog open onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
@@ -686,7 +688,7 @@ function HotelBookings() {
           onClose={() => setCreating(null)}
           onCreated={(id) => {
             setCreating(null);
-            openDetails(id);
+            openDetails(id, "created");
           }}
           onBlockInstead={(target) => {
             setCreating(null);
