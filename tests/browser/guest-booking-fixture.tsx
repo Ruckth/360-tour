@@ -56,7 +56,7 @@ registerFixtureFunctions({
     // `?compare`: the owner entered what another site asks for the same night.
     "catalog/properties:getOtaComparison": () => params.has("compare") ? { currency: "THB", pricePerNight: 850000, directDiscountPercent: 1500, rates: [{ platform: "airbnb", nightlyRate: 950000, updatedAt: Date.now() }] } : null,
     // `?allIn`: the owner confirmed that villa rates include VAT and service charge.
-    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS, ...(params.has("allIn") ? { allInRates: true } : {}) }),
+    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS, guestPolicy: { checkInLocal: "15:00", checkOutLocal: "11:00", cancellationText: null, newStayHoldMinutes: 30, policyRevision: 1 }, ...(params.has("allIn") ? { allInRates: true } : {}) }),
     // `?blocked=DATE`: that night is taken in Tideglass.
     "bookings/calendar/availability:getBlockedDatesByProperty": () => params.has("blocked") ? { "pool-id": [params.get("blocked")!] } : {},
     // `?signedIn`: a guest with an account; a spec changes who is signed in with `fixture-sign-in`, also over a refresh.
