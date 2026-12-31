@@ -368,6 +368,17 @@ test("the full page opens from More, ready to change when asked; a link still op
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("More leads to the guest's own page while the visit page is off, for a booking with a guest", async ({ page }) => {
+  await open(page, "ipad", "&company");
+  await chip(page, "Anna Schmidt").click();
+  await act(page, "More").click();
+  await expect(page.getByRole("button", { name: "Open the full page" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View customer" })).toHaveCount(0);
+  await change(page, "Anna Schmidt", { attendeeId: "customer-anna" });
+  await expect(page.getByRole("link", { name: "View customer" })).toHaveAttribute("href", "/admin/customers/customer-anna");
+  await expect(page.getByRole("link", { name: "Open visit" })).toHaveCount(0);
+});
+
 test("who may not book sees no Add person and no Book again", async ({ page }) => {
   await open(page, "ipad", "&mayNotBook");
   await expect(page.getByRole("button", { name: "New appointment" })).toHaveCount(0);

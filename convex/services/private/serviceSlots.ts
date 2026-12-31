@@ -12,7 +12,7 @@ import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { WhatsappRefused, WhatsappUpdates } from '../../shared/notifications/types';
 import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
-import { ensureLinkedOrder } from '../../pos/model';
+import { ensureLinkedOrder, markCustomerValueStale } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
 import type { IntakeAnswers } from '../../shared/intakeRules';
 import { resolveAppointmentIntake } from '../../settings/model';
@@ -536,6 +536,8 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
 	if (completed) await syncServiceUse(ctx, { appointmentId, confirmationCode, actor, serviceId: service._id, revision: 0 });
+	// Whoever has a visit booked is not "not back".
+	await markCustomerValueStale(ctx, [input.attendeeId]);
 	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, ...(addOns.length ? { addOns } : {}), guestName, guestPhone, guestEmail: guestEmail ?? null, ...(notes ? { notes } : {}), ...(payPlan ? { payPlan } : {}), warnings: review.warnings };
 	const audit = { appointmentId, at: Date.now(), actor, kind: 'details' as const, currencyBefore: service.currency, currencyAfter: service.currency,
 		...(reason ? { reason } : {}), changes: [

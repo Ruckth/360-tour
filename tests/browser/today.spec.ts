@@ -76,6 +76,39 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await page.getByRole("group", { name: "Dario Fenn" }).getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Confirm 4 visits" }).click();
     await expect(page.getByRole("button", { name: /visits? not closed/ })).toHaveCount(0);
+    // The button went with its line: the keyboard stays with the list.
+    await expect(page.getByRole("heading", { name: "Waiting for you" })).toBeFocused();
+  });
+
+  test("nothing moves from under a finger when the waiting list comes in", async ({ page }) => {
+    await open(page);
+    await expect(page.getByRole("button", { name: "4 visits not closed" })).toBeVisible();
+    // The next time on this device, over a slow line: where the counts and the lists stand in every frame.
+    await page.addInitScript(() => {
+      const seen: Record<string, number[]> = { Hotel: [], Arrivals: [] };
+      Object.assign(window, { seen });
+      const look = () => {
+        for (const [name, tops] of Object.entries(seen)) {
+          const top = document.querySelector(`section[aria-label="${name}"]`)?.getBoundingClientRect().top;
+          if (top !== undefined && Math.abs(top - (tops.at(-1) ?? -99)) > 1) tops.push(Math.round(top));
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.goto("/tests/browser/today.html?late=400");
+    await expect(page.getByRole("button", { name: "4 visits not closed" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Arrivals" }).getByRole("listitem")).toHaveCount(8);
+    const seen = await page.evaluate(() => (window as unknown as { seen: Record<string, number[]> }).seen);
+    expect(seen.Hotel).toHaveLength(1);
+    expect(seen.Arrivals).toHaveLength(1);
+  });
+
+  test("the guest's visit page on: its link stands beside each name", async ({ page }) => {
+    await open(page, "?visit=1");
+    await expect(page.getByRole("region", { name: "Arrivals" }).getByRole("link", { name: /Open visit/ }).first()).toBeVisible();
+    await fits(page);
+    await shot(page, `visit-${size}`);
   });
 
   test("an empty day says so and keeps the counts", async ({ page }) => {

@@ -51,6 +51,11 @@ it('also lists a visit the desk left for the spa when it checked the stay out to
 	const ids = (await read()).rows!.map((row) => row._id);
 	expect(ids).toContain(morning);
 	expect(ids).not.toContain(afternoon);
+	// The guest left the villa and is on the table now: nothing to close until it is over.
+	later(4, '15:10');
+	expect((await read()).rows!.map((row) => row._id)).not.toContain(afternoon);
+	later(4, '18:00');
+	expect((await read()).rows!.map((row) => row._id)).toContain(afternoon);
 });
 
 it('sends the guest nothing when an old visit is marked done or no-show, and one changed meanwhile is refused', async () => {

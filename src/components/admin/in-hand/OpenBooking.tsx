@@ -14,6 +14,8 @@ import { AppointmentMoneyDialog } from "@/components/admin/AppointmentFinancials
 import { addOnsLock } from "@/components/admin/appointment-terms";
 import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDialog";
 import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
+import { canOpenCustomers } from "@/components/admin/admin-access";
+import { customerPath } from "@/components/admin/customers/customer-ui";
 import { PageLink } from "@/components/admin/customers/PageLink";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { LazyReturnItems } from "@/components/admin/lazy-return-items";
@@ -155,7 +157,10 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
                     {extras && !lock && (extras.length || appointment.addOns?.length) ? <TrayLine onClick={choose(() => setDialog({ kind: "addons" }))}>Change add-ons</TrayLine> : null}
                     {offered && mayBook && main?.run !== again ? <TrayLine disabled={finding} onClick={choose(again)}>Book again</TrayLine> : null}
                     {canCancel(appointment) && appointment.start <= now ? <TrayLine onClick={choose(() => void mark("no_show"))}>No-show</TrayLine> : null}
-                    <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>{(href) => <ButtonLink href={href} variant="ghost" className={LINE}>Open visit</ButtonLink>}</PageLink>
+                    <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }}
+                      // With the visit page off, the guest's own page is the way to them.
+                      off={appointment.attendeeId && access.companyScope && canOpenCustomers(access) ? <ButtonLink href={customerPath(appointment.attendeeId)} variant="ghost" className={LINE}>View customer</ButtonLink> : null}
+                    >{(href) => <ButtonLink href={href} variant="ghost" className={LINE}>Open visit</ButtonLink>}</PageLink>
                     <TrayLine onClick={choose(() => onPage())}>Open the full page</TrayLine>
                     {canCancel(appointment) ? <TrayLine className="text-destructive" onClick={() => setTray("cancel")}>Cancel this booking</TrayLine> : null}
                   </div>

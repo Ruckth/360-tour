@@ -87,6 +87,8 @@ const access: StaffAccessView = {
     checkout: true, approve: params.get("approve") !== "no", operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
     orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
   },
+  // ?company: somebody who sees every branch, and so the guests' own pages.
+  ...(params.has("company") ? { companyScope: true } : {}),
   // ?mayNotBook: somebody with their own list, and "book" isn't on it.
   ...(params.has("mayNotBook") ? { ownList: true, customerPermissions: ["note"] } : {}),
 };

@@ -23,11 +23,11 @@ import type { todayGroups } from "../TodayStrip";
 import { useStockBranch } from "../use-stock-branch";
 import { useSafeQueueCounts } from "../waiting-chats";
 import { waitedWords, waitsLong } from "../waiting-transfers";
-import { useRead, type Read } from "./use-read";
+import { useAskAgain, useRead, type Read } from "./use-read";
 
 const CloseVisits = lazy(() => import("./CloseVisits").then((module) => ({ default: module.CloseVisits })));
 
-/** One thing that waits. `at`: when it was due, the oldest first; null: no date, so last. */
+/** One thing that waits. `at`: when it was due, the oldest first; null: no date, so last. `urgent`: before all others, and never folded away. */
 export type Job = {
   key: string;
   at: number | null;
@@ -47,12 +47,14 @@ export type Waiting = {
 };
 
 type Groups = ReturnType<typeof todayGroups> | null;
+/** After every date. */
+const NO_DATE = Number.MAX_SAFE_INTEGER;
 
 /**
  * Everything that waits for this person, from the reads of the pages it belongs to, all asked side by side. Each
  * source is asked only for somebody who may open the page its lines lead to; a failed one says so by itself.
  */
-export function useWaiting(today: string, now: number, groups: Groups): Waiting {
+export function useWaiting(today: string, now: number, groups: Groups, stays: Pick<Read<unknown>, "failed" | "pending" | "again">): Waiting {
   const access = useStaffAccess();
   const hotel = canOpenResortDesk(access, "bookings");
   const chats = canOpenResortDesk(access, "chats");
@@ -73,7 +75,9 @@ export function useWaiting(today: string, now: number, groups: Groups): Waiting 
   const sites = useRead(api.bookings.calendar.siteStays.today, hotel ? {} : "skip");
   const stock = useRead(api.commerce.stockToday.summary, branch ? { branchId: branch.id, today } : "skip");
   // Not kept: every sale changes it. Without a role at the branch the answer is always nothing, so it isn't asked.
-  const low = useQueryStatus(api.commerce.stockToday.lowStock, branch && holdsStockRole ? { branchId: branch.id } : "skip");
+  const [lowSkipped, askLow] = useAskAgain();
+  const low = useQueryStatus(api.commerce.stockToday.lowStock, branch && holdsStockRole && !lowSkipped ? { branchId: branch.id } : "skip");
+  const lowRead = { failed: low.status === "error", pending: holdsStockRole && low.status === "pending", again: askLow };
   const share = useRead(api.marketing.touchpoints.todayLine, marketing ? { today } : "skip");
   const unclosed = useRead(api.services.admin.unclosedVisits, spa ? { today } : "skip");
   const [chatsAsked, setChatsAsked] = useState(0);
@@ -146,7 +150,8 @@ export function useWaiting(today: string, now: number, groups: Groups): Waiting 
   }
   for (const [key, stays] of leftGroups(sites.data?.left ?? [])) {
     jobs.push({
-      key: `left-${key}`, at: resortMidnight(stays[0].start),
+      // The guest may be in the villa now, and only tonight is still closed.
+      key: `left-${key}`, at: resortMidnight(stays[0].start), urgent: stays[0].keeps === "tonight",
       text: `${stays[0].villa}: ${sourceLabel(stays[0].site)} dropped ${stays.length > 1 ? `${stays.length} stays` : "a stay"}`, detail: () => <ul><LeftRow stays={stays} /></ul>,
     });
   }
@@ -182,9 +187,10 @@ export function useWaiting(today: string, now: number, groups: Groups): Waiting 
     jobs.push({ key: "coupons", at: null, text: couponsEndingText(share.data.couponsEnding, share.data.couponsCapped), href: adminMarketingPath("coupons") });
   }
 
-  const sources: [string, Read<unknown>[]][] = [
+  const sources: [string, Pick<Read<unknown>, "failed" | "pending" | "again">[]][] = [
+    ["who did not arrive", [stays]],
     ["transfers", [transfers]], ["refunds", [refunds]], ["customers to chase", [chase]], ["messages", [problems, emails]],
-    ["Stripe payments", [stripe, stayCaptures, spaCaptures]], ["other booking sites", [sites]], ["stock", [stock]], ["marketing", [share]], ["visits not closed", [unclosed]],
+    ["Stripe payments", [stripe, stayCaptures, spaCaptures]], ["other booking sites", [sites]], ["stock", [stock, lowRead]], ["marketing", [share]], ["visits not closed", [unclosed]],
   ];
   const failed: Waiting["failed"] = sources.flatMap(([what, reads]) => reads.some((read) => read.failed)
     ? [{ what, again: () => reads.forEach((read) => { if (read.failed) read.again(); }) }] : []);
@@ -192,9 +198,9 @@ export function useWaiting(today: string, now: number, groups: Groups): Waiting 
 
   return {
     // The same moment keeps the order above: transfers before what has no time of its own.
-    jobs: jobs.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)),
+    jobs: jobs.sort((a, b) => Number(b.urgent ?? false) - Number(a.urgent ?? false) || (a.at ?? NO_DATE) - (b.at ?? NO_DATE)),
     failed,
-    pending: sources.some(([, reads]) => reads.some((read) => read.pending)) || (chats && queue === undefined) || (holdsStockRole && low.status === "pending"),
+    pending: sources.some(([, reads]) => reads.some((read) => read.pending)) || (chats && queue === undefined),
     watched: hotel || chats || spa || checkout || marketing || customers || Boolean(branch),
     notice,
   };

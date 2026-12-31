@@ -38,7 +38,7 @@ export function AdminTodayView() {
   const villas = new Map(stays?.properties?.map((property) => [property._id as string, property.name]));
   const open = scheduleRead.data?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
   const upcoming = open?.filter((appointment) => appointment.end > now).sort((a, b) => a.start - b.start);
-  const waiting = useWaiting(today, now, groups);
+  const waiting = useWaiting(today, now, groups, stayRead);
 
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-4 px-4 py-4 sm:px-6">

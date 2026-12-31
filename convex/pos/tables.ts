@@ -396,7 +396,7 @@ export const posTables = {
 		nextIn: v.optional(v.string()),
 		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
 		houseUntil: v.optional(v.string()),
-		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
+		/** Not back in: the last visit, the held stay's last in-house day while one is held, or the day of a visit still booked. */
 		quietFrom: v.optional(v.string()),
 		/** Finance only: recognized service revenue before VAT, the part with a known cost, and that cost. */
 		serviceRevenue: v.number(),

@@ -298,7 +298,7 @@ const STILL_OPEN = ['booked', 'arrived', 'in_service'] as const;
 
 /**
  * Visits nobody marked done or no-show, oldest first: every one that ended before the resort's `today`, up to
- * UNCLOSED_DAYS back, and today's started ones on a stay already checked out (the desk left those for the spa).
+ * UNCLOSED_DAYS back, and today's ended ones on a stay already checked out (the desk left those for the spa).
  * `list`: the rows, to close them. Nothing is changed by itself.
  */
 export const unclosedVisits = adminQuery({
@@ -312,12 +312,12 @@ export const unclosedVisits = adminQuery({
 			Promise.all(STILL_OPEN.map(status => read(status, from, start))),
 			Promise.all(STILL_OPEN.map(status => read(status, start, start + 2 * DAY))),
 		]);
-		const started = todays.flat().filter(visit => visit.bookingId && visit.start >= start && visit.start <= now);
-		const stayIds = [...new Set(started.map(visit => visit.bookingId!))];
+		const over = todays.flat().filter(visit => visit.bookingId && visit.end <= now);
+		const stayIds = [...new Set(over.map(visit => visit.bookingId!))];
 		const stays = await inGroups(stayIds.map(id => () => ctx.db.get(id)), 20);
 		const left = new Set(stays.flatMap(stay => stay?.stayStatus === 'checked_out' ? [stay._id] : []));
 		// Somebody being erased is in no list.
-		const open = (await withoutErasing(ctx, [...earlier.flat(), ...started.filter(visit => left.has(visit.bookingId!))], visit => visit.attendeeId))
+		const open = (await withoutErasing(ctx, [...earlier.flat(), ...over.filter(visit => left.has(visit.bookingId!))], visit => visit.attendeeId))
 			.sort((a, b) => a.start - b.start);
 		const shown = open.slice(0, UNCLOSED_LIMIT);
 		return {

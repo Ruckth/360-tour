@@ -35,7 +35,7 @@ export function CloseVisits({ today, onSkipped }: { today: string; onSkipped: (t
   const choiceOf = (row: Row) => picked[row._id] !== undefined ? picked[row._id] : row.paid ? "completed" : null;
   const chosen = list.flatMap((row) => { const to = choiceOf(row); return to ? [{ row, to }] : []; });
 
-  async function confirm() {
+  async function confirm(section: Element | null) {
     setBusy(true);
     onSkipped("");
     const skipped: string[] = [];
@@ -50,6 +50,8 @@ export function CloseVisits({ today, onSkipped }: { today: string; onSkipped: (t
     setPicked({});
     setSeen(null);
     setBusy(false);
+    // The button went with its line, or was off while it saved: the keyboard stays with the list.
+    if (document.activeElement === document.body) section?.querySelector<HTMLElement>("h2")?.focus();
   }
 
   return (
@@ -77,7 +79,7 @@ export function CloseVisits({ today, onSkipped }: { today: string; onSkipped: (t
         ))}
       </ul>
       <p className="text-xs text-muted-foreground">Looks back {read.data!.days} days.{read.data!.more ? " There are more: these show first." : ""}</p>
-      <Button className="min-h-11 justify-self-start" disabled={busy || !chosen.length} onClick={() => void confirm()}>
+      <Button className="min-h-11 justify-self-start" disabled={busy || !chosen.length} onClick={(event) => void confirm(event.currentTarget.closest("section"))}>
         {busy ? "Saving…" : chosen.length ? `Confirm ${chosen.length} ${chosen.length === 1 ? "visit" : "visits"}` : "Pick Done or No-show"}
       </Button>
     </div>

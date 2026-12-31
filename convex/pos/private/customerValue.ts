@@ -61,6 +61,8 @@ type Facts = {
 	stays: number; autoStays: number; lastStay?: string; lastStayRef?: string; held?: Held; nextIn?: string;
 	/** The earliest check-in of a paid stay that hasn't started: its money joins the tier basis that day. */
 	startsOn?: string;
+	/** The day of the last visit booked and not over by its status: whoever has one ahead is not away. */
+	bookedOn?: string;
 	serviceRevenue: number; coveredRevenue: number; serviceCost: number;
 };
 
@@ -199,8 +201,9 @@ async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 	const schedules = new Map<string, Doc<'serviceCostSchedules'> | null>();
 	for (const visit of visits.values()) {
 		read.next();
-		if (visit.currency !== 'THB') { facts.otherCurrency = true; continue; }
 		const visitDay = day(visit.end);
+		if ((visit.status === 'booked' || visit.status === 'arrived' || visit.status === 'in_service') && (!facts.bookedOn || visitDay > facts.bookedOn)) facts.bookedOn = visitDay;
+		if (visit.currency !== 'THB') { facts.otherCurrency = true; continue; }
 		if (visit.amountPaid > 0) {
 			// Direct payments only: a visit paid at Checkout has no payment rows (its receipt counts for the payer).
 			for (const payment of await read.rows(ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)).take(ROWS + 1), ROWS)) {
@@ -267,7 +270,7 @@ function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefo
 		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, floorAt: tier.floorAt, floorBefore: tier.floorBefore, vip: isVip(tier.tier),
 		stays: facts.stays, autoStays: facts.autoStays, lastStay: facts.lastStay, lastActivity, lastVisitRef, visitDays: facts.days.size,
 		heldIn: stay?.in, heldOut: stay?.out, checkedIn: stay?.checkedIn ?? false, houseUntil, nextIn: facts.nextIn,
-		quietFrom: latest([facts.lastStay, lastActivity, houseUntil]),
+		quietFrom: latest([facts.lastStay, lastActivity, houseUntil, facts.bookedOn]),
 		serviceRevenue: facts.serviceRevenue, coveredRevenue: facts.coveredRevenue, serviceCost: facts.serviceCost,
 	};
 }

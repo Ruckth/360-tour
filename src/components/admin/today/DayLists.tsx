@@ -33,7 +33,7 @@ function List<T>({ title, heading, rows, children }: { title: string; heading?: 
     <section aria-label={title} className="min-w-0">
       <h2 className="text-sm font-semibold">{heading ?? <>{title} <span className="font-normal text-muted-foreground tabular-nums">{rows.length}</span></>}</h2>
       <ul className="-mx-3 divide-y divide-border sm:-mx-4">{(all ? rows : rows.slice(0, SHOWN)).map(children)}</ul>
-      {!all && rows.length > SHOWN ? <Button variant="ghost" className="min-h-11" aria-label={`Show all ${rows.length}: ${title}`} onClick={() => setAll(true)}>Show all {rows.length}</Button> : null}
+      {!all && rows.length > SHOWN ? <Button variant="ghost" className="-ms-4 min-h-11" aria-label={`Show all ${rows.length}: ${title}`} onClick={() => setAll(true)}>Show all {rows.length}</Button> : null}
     </section>
   );
 }
@@ -66,20 +66,16 @@ export function DayLists({ groups, villas, today, lateDay, appointments, open, d
           <Row
             key={stay._id}
             href={bookingHref(stay)}
-            title={name(stay.guestName)}
+            title={<span className="flex flex-wrap items-center gap-x-2">{name(stay.guestName)}{!visitOn && profiles.has(stay._id) ? <TierBadge tier={profiles.get(stay._id)!.tier} /> : null}</span>}
             subtitle={<>{villas.get(stay.propertyId)}{stay.checkIn < today ? ` · ${dueSince(stay.checkIn, today)}` : ""}{stay.stayStatus === "checked_in" ? " · Checked in" : ""}{stay.extras?.length ? <ArrivalExtras extras={stay.extras} /> : null}</>}
             meta={stayBalance(stay) > 0 ? <span className="text-xs text-muted-foreground">{amount(stay)} due</span> : null}
-            // Beside the name, so it needs no line of its own. Off: the rows are as they were.
+            // Beside the name, so it needs no line of its own.
             trailing={visitOn ? <PageLink {...visitLink(visitKey({ kind: "stay", bookingId: stay._id, date: today }))} off={null}>
               {(href, customerId) => <span className="flex items-center gap-2">
                 {customerId && profiles.has(stay._id) ? <TierBadge tier={profiles.get(stay._id)!.tier} /> : null}
                 {openVisit(stay.guestName, href)}
               </span>}
-            </PageLink> : undefined}
-            controls={!visitOn && profiles.has(stay._id) ? <span className="flex items-center gap-2">
-              <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className={LINK}>View customer</Link>
-              <TierBadge tier={profiles.get(stay._id)!.tier} />
-            </span> : null}
+            </PageLink> : profiles.has(stay._id) ? <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className={`${LINK} whitespace-nowrap`}>View customer</Link> : undefined}
           />
         )}
       </List>

@@ -92,7 +92,7 @@ afterEach(async () => {
 });
 const linkCount = (href: string) => host.querySelector(`a[href="${href}"]`)?.textContent;
 const region = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
-const lines = () => [...region("Waiting for you")?.querySelectorAll(":scope > ul > li > :first-child") ?? []].map((line) => line.textContent);
+const lines = () => [...region("Waiting for you")?.querySelectorAll(":scope > div > ul > li > :first-child") ?? []].map((line) => line.textContent);
 const button = (text: string | RegExp, inside: Element = host) => [...inside.querySelectorAll("button")].find((one) => typeof text === "string" ? one.textContent === text : text.test(one.textContent ?? ""))!;
 const tap = (element: HTMLElement) => act(async () => element.click());
 const spaHref = `/admin/staff/calendar?date=${today}&scope=open`;
@@ -189,6 +189,24 @@ describe("Today home (D01)", () => {
     expect(mocks.dropped).toContain("bookings/payments/stripe:hostedPaymentIssues");
   });
 
+  it("does not say nothing is waiting when the stays could not be read", async () => {
+    mocks.failHotel = true;
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    mocks.reads["pos/customerFollowUps:chaseDueCount"] = { count: 0, more: false };
+    await show();
+    expect(region("Waiting for you")!.textContent).not.toContain("Nothing is waiting.");
+    expect(button("Try again", region("Waiting for you")!).getAttribute("aria-label")).toBe("Try again: who did not arrive");
+  });
+
+  it("keeps what is urgent at the top, never behind Show all", async () => {
+    const soon = addDaysIso(today, 20), side = { kind: "booking", key: "k", start: soon, end: addDaysIso(soon, 2), name: "Other" };
+    mocks.sites = { clashes: [{ id: "clash1", villa: "Sea Villa", start: soon, end: addDaysIso(soon, 2), site: "agoda", others: [side] }], left: [], silent: [], news: [] };
+    mocks.transfers = { count: 8, more: false, rows: Array.from({ length: 8 }, (_, n) => ({ checkId: `t${n}`, guestName: `G${n}`, villa: "V", amountMinor: 100, submittedAt: Date.now() - n * 60_000 })) };
+    await show();
+    expect(lines()[0]).toContain("two stays on the same nights");
+    expect(button(/^Show all/, region("Waiting for you")!)).toBeTruthy();
+  });
+
   it("asks a failed chat count again as a new read, since the menu's badge still holds the old one", async () => {
     mocks.queue = new Error("Count unavailable");
     await act(async () => root.render(createElement(AdminTodayView)));
@@ -207,7 +225,7 @@ describe("Today home (D01)", () => {
     expect(linkCount(spaHref)).toBe("Spa · 1 open");
   });
 
-  it("puts what waits in one list, the oldest deadline first", async () => {
+  it("puts what waits in one list: what waits too long, then the oldest deadline", async () => {
     const DAY = 86_400_000, start = resortMidnight(today);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start + 12 * 3_600_000);
@@ -219,8 +237,8 @@ describe("Today home (D01)", () => {
     mocks.reads["marketing/touchpoints:todayLine"] = { referralsToDecide: 2, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
     await show(staffAccessFor("owner"));
     expect(lines()).toEqual([
-      "4 visits not closed",
       "Check the bank: ฿21,675 from Mia, Sea Villawaiting 4 days",
+      "4 visits not closed",
       "Stripe needs a look: ฿900Stay payment",
       expect.stringContaining("Message did not arrive: Noor"),
       "To chase: 3 due now",
@@ -392,8 +410,8 @@ describe("Today home (D01)", () => {
   it("links company-wide staff to a linked guest's customer profile; managers get no customer reads", async () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers/cust_a")).toBe("View customer");
-    // The earned tier sits beside the link (no VIP word).
-    expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.parentElement?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
+    // The earned tier sits beside the name (no VIP word).
+    expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.closest("li")?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
     // Asked for the day, beside the stays; only a stay that answer leaves out is asked about by its id.
     expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
     expect(mocks.calls.filter(([name, args]) => name === "bookings/guestLinks:todayCustomerLinks" && args !== "skip").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
