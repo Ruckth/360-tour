@@ -64,6 +64,8 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   const service = serviceById.get(appointment.serviceId), offered = services.some((one) => one._id === appointment.serviceId);
   const finance = useQuery(api.services.admin.getAppointmentFinancials, { appointmentId: appointment._id });
   const villa = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment.bookingId && capabilities.bookings ? { bookingId: appointment.bookingId } : "skip"));
+  // A new booking for this guest is linked to their stay too, so it waits until that is known.
+  const finding = appointment.bookingId !== undefined && capabilities.bookings && villa === undefined;
   const asked = useQuery(api.services.intake.appointmentDetails, useForReach(appointment.intakeRevision ? { appointmentId: appointment._id } : "skip"));
   const catalogue = useQuery(api.services.addOns.listAddOns, {});
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
@@ -102,7 +104,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
     if (step?.kind === "page") return { label: step.label, run: () => onPage() };
     // Whoever can't give it back sees that it is still there, and goes on.
     if (step?.kind === "back" && back?.can !== false) return { label: step.label, off: !back, run: () => setDialog({ kind: back!.viaReturn ? "return" : "money" }) };
-    return isOver(appointment) && offered && mayBook ? { label: "Book again", run: again } : null;
+    return isOver(appointment) && offered && mayBook ? { label: "Book again", off: finding, run: again } : null;
   })();
 
   // Pressed on the calendar with the keyboard or the mouse: Enter goes on with the button, Escape goes back.
@@ -135,7 +137,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
           <div className="flex w-full items-stretch justify-around @min-[38rem]:w-auto @min-[38rem]:justify-start">
             {canMove(appointment, now) ? <Act icon={Move} label="Move" disabled={busy} onClick={onMove} /> : null}
             {appointment.status === "booked" && appointment.start > now && mayBook && offered && !appointment.contactHidden && together.length + 1 < MAX_TOGETHER && service
-              ? <Act icon={UserPlus} label="Add person" disabled={busy} onClick={() => onStart({ date: day, booking: addPerson(appointment, [appointment, ...together].map((one) => one._id), service, stay), wanted: { start: appointment.start } })} /> : null}
+              ? <Act icon={UserPlus} label="Add person" disabled={busy || finding} onClick={() => onStart({ date: day, booking: addPerson(appointment, [appointment, ...together].map((one) => one._id), service, stay), wanted: { start: appointment.start } })} /> : null}
             {!pays ? null : appointment.rangeOffer ? <Act icon={CreditCard} label="Payment" disabled={busy} onClick={() => onPage()} />
               : <ButtonLink href={checkout} variant="ghost" className={ACT}><CreditCard aria-hidden className="size-4" />Payment</ButtonLink>}
             <Popover open={tray !== null} onOpenChange={(open) => setTray(open ? "more" : null)}>
@@ -151,7 +153,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
                   <div className="grid gap-0.5">
                     <TrayLine onClick={choose(() => onPage(true))}>Change massage, guest or note</TrayLine>
                     {extras && !lock && (extras.length || appointment.addOns?.length) ? <TrayLine onClick={choose(() => setDialog({ kind: "addons" }))}>Change add-ons</TrayLine> : null}
-                    {offered && mayBook && main?.run !== again ? <TrayLine onClick={choose(again)}>Book again</TrayLine> : null}
+                    {offered && mayBook && main?.run !== again ? <TrayLine disabled={finding} onClick={choose(again)}>Book again</TrayLine> : null}
                     {canCancel(appointment) && appointment.start <= now ? <TrayLine onClick={choose(() => void mark("no_show"))}>No-show</TrayLine> : null}
                     <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>{(href) => <ButtonLink href={href} variant="ghost" className={LINE}>Open visit</ButtonLink>}</PageLink>
                     <TrayLine onClick={choose(() => onPage())}>Open the full page</TrayLine>

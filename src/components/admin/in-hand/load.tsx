@@ -20,8 +20,12 @@ export const wantHand = () => void load().catch(() => {});
 
 const BAR_BOX = "grid min-h-28 shrink-0 place-items-center border-t border-border px-4 max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:z-30 max-md:bg-card";
 
-/** The bar in its place. One that doesn't arrive says so there, with Try again; the calendar goes on. */
-export function WithHand({ onClose, children }: { onClose: () => void; children: (hand: Hand) => ReactNode }) {
+/**
+ * The bar in its place. One that doesn't arrive says so there, with Try again; the calendar goes on. `given`: what it needs
+ * of the calendar, undefined while another day is read: then it keeps the last, so nothing typed in it is lost.
+ */
+export function WithHand<Given extends object>({ given, onClose, children }: { given: Given | undefined; onClose: () => void; children: (hand: Hand, given: Given) => ReactNode }) {
+  const last = useLast(given);
   const [parts, setParts] = useState(hand), [tries, setTries] = useState(0), [failed, setFailed] = useState(false);
   useEffect(() => {
     if (parts) return;
@@ -29,12 +33,20 @@ export function WithHand({ onClose, children }: { onClose: () => void; children:
     load().then((arrived) => { if (!gone) setParts(arrived); }, () => { if (!gone) setFailed(true); });
     return () => { gone = true; };
   }, [parts, tries]);
-  if (parts) return children(parts);
+  if (!last) return null;
+  if (parts) return children(parts, last);
   return (
     <div className={BAR_BOX}>
       {failed ? <LoadFailed retry={() => { setFailed(false); setTries(tries + 1); }} retried={tries > 0} close={onClose} /> : <Spinner label="Opening" />}
     </div>
   );
+}
+
+/** The value, or the last there was while there is none. */
+function useLast<Value extends object>(value: Value | undefined) {
+  const [last, setLast] = useState(value);
+  if (value && value !== last) setLast(value);
+  return value ?? last;
 }
 
 /** What the calendar draws for a booking in the hand; until the bar has said where it fits, `before`. */

@@ -289,14 +289,16 @@ function StaffCalendar() {
     }
   }, [linkKey, targetDay]);
 
-  const days = useKeptQuery(api.services.admin.listSchedule, useForReach({ ...(openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS }), lists: false }));
+  const reads = openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS };
+  const days = useKeptQuery(api.services.admin.listSchedule, useForReach({ ...reads, lists: false }));
   // Asked on their own: a booking changes the days, hardly ever these.
   const team = useKeptQuery(api.services.admin.listStaff, {});
   const services = useKeptQuery(api.services.admin.listServices, { includeArchived: true });
   // Archived people come with the days they still have appointments on.
   const archived = days?.staff;
   const staff = useMemo(() => team && archived ? [...team, ...archived] : undefined, [team, archived]);
-  const data = useMemo(() => days && staff && services ? { ...days, staff, services } : undefined, [days, staff, services]);
+  const { from: dataFrom, to: dataTo } = reads;
+  const data = useMemo(() => days && staff && services ? { ...days, staff, services, from: dataFrom, to: dataTo } : undefined, [days, staff, services, dataFrom, dataTo]);
 
   const beds = days?.beds;
 
@@ -738,6 +740,8 @@ function StaffCalendar() {
     const ids = [...cameTogether(openedId, entries, parties), ...(bar?.kind === "open" ? bar.also : [])];
     return (data?.appointments ?? []).filter((a) => a._id !== openedId && ids.includes(a._id));
   }, [openedId, entries, parties, bar, data?.appointments]);
+  // While another day or view is read there is no `data`; the bar goes on with what it had (`WithHand`).
+  const inBar = data && { schedule: data, opened, mates };
   const openBooking = (appointmentId: Id<"appointments">, also: readonly Id<"appointments">[] = []) => {
     toast.dismiss();
     show({ kind: "open", appointmentId, also });
@@ -794,6 +798,8 @@ function StaffCalendar() {
     if (staffId) landing.current = `[data-slot=event-calendar-day-column][data-ec-resource="${staffId}"]`;
     setView("resource");
     goToDay(day);
+    // That day is read at once, so `landing` doesn't come down on the calendar of the week just before it goes.
+    setRange({ from: resortMidnight(day), to: resortMidnight(day) + DAY_MS });
   };
   const dropOn = (id: string, day: string, staffId: string) => {
     const appointment = data?.appointments.find((a) => a._id === id);
@@ -1104,11 +1110,11 @@ function StaffCalendar() {
             <WhenHeld store={scene} before={<EventCalendarContent />}>{({ HandList }) => <HandList store={scene} staff={visibleStaff} today={today} views={<span className="-me-2 sm:hidden"><CalendarViewSelect disabled={!layout.ready} /></span>} />}</WhenHeld>
           ) : <EventCalendarContent />}
         </EventCalendar>
-        {bar && data && (bar.kind !== "open" || opened) ? (
-          <WithHand onClose={() => show(null)}>
-            {({ InHand, BreakHand, MoveHand, OpenBooking }) => bar.kind === "new" ? (
+        {bar && (bar.kind !== "open" || opened || !data) ? (
+          <WithHand given={inBar} onClose={() => show(null)}>
+            {({ InHand, BreakHand, MoveHand, OpenBooking }, { schedule, opened, mates }) => bar.kind === "new" ? (
               <InHand
-                key={bar.id} start={bar.start} store={scene} schedule={data} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
+                key={bar.id} start={bar.start} store={scene} schedule={schedule} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
                 date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={(left) => { setBar(null); tellLeft(left); }}
                 onForm={(held) => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())), staffId: held.people[0].staffId, held })}
                 onBreak={(left, at) => { show({ kind: "break", at }); tellLeft(left); }}
@@ -1125,7 +1131,7 @@ function StaffCalendar() {
               />
             ) : bar.kind === "break" ? (
               <BreakHand
-                key={bar.id} from={bar.at} store={scene} schedule={data} staff={team ?? []} date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={() => show(null)}
+                key={bar.id} from={bar.at} store={scene} schedule={schedule} staff={team ?? []} date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={() => show(null)}
                 onSaved={({ batchId, message }) => {
                   show(null);
                   said(message, batchId ? () => undoRoster({ batchId }) : undefined);
@@ -1133,7 +1139,7 @@ function StaffCalendar() {
               />
             ) : bar.kind === "move" ? (
               <MoveHand
-                key={bar.id} people={bar.people} only={bar.only} onOnly={(only) => setBar({ ...bar, only })} store={scene} schedule={data} serviceById={serviceById} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
+                key={bar.id} people={bar.people} only={bar.only} onOnly={(only) => setBar({ ...bar, only })} store={scene} schedule={schedule} serviceById={serviceById} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
                 date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={() => show(null)}
                 onGone={(message) => { show(null); toast.show(message, undefined, "stays"); }}
                 onSaved={({ key, start, from, message }) => {

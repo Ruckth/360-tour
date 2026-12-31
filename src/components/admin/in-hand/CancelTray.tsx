@@ -17,7 +17,7 @@ import { holdsMoney } from "@/lib/admin/in-hand/opened";
 import { useConnected } from "@/shared/convex/use-connected";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
-import { TellTick, toldAnyway } from "./Tell";
+import { canTell, TellTick, toldAnyway } from "./Tell";
 import { TrayLine } from "./TrayLine";
 
 type Appointment = Doc<"appointments">;
@@ -44,12 +44,18 @@ export function CancelTray({ people, back, heard, onDialog, onCancelled }: {
   const [first] = people, name = firstName(first.guestName) || "this guest", chosen = all ? people : [first], names = chosen.map((one) => firstName(one.guestName) || "Guest");
   const paid = holdsMoney(first), viaDialog = !all && paid && back?.can === true;
   const ready = useRef(false), attempt = useRef<{ what: string; key: string } | null>(null);
-  const known = back !== undefined;
+  const money = visitReceived(first).net, looking = !all && paid && !back;
+  const said = all ? chosen.some(holdsMoney) ? "What was paid stays here until you give it back." : "Nothing was paid."
+    : first.coverage ? back?.can === false ? "It was paid with a session. The session stays used." : "It was paid with a session. Next: give it back."
+    : money > 0 ? `${formatMoney(money, first.currency)} was paid. ${back?.can === false ? "It stays here until somebody who may gives it back." : "Next: give it back."}`
+    : first.payPlan === "villa_bill" ? "It doesn’t go on the villa bill." : "Nothing was paid.";
+  const news = toldAnyway(heard) ? ` ${heardLine(heard, "dropped")}` : "", ticks = canTell(heard);
+  // What is found out meanwhile only counts when it moves the lines.
   useEffect(() => {
     ready.current = false;
     const timer = setTimeout(() => { ready.current = true; }, SECOND_TAP_MS);
     return () => clearTimeout(timer);
-  }, [known, heard, all]);
+  }, [said, news, ticks, all]);
 
   async function run(reason: string) {
     if (!ready.current || busy) return;
@@ -72,11 +78,6 @@ export function CancelTray({ people, back, heard, onDialog, onCancelled }: {
     }
   }
 
-  const money = visitReceived(first).net, looking = !all && paid && !back;
-  const said = all ? chosen.some(holdsMoney) ? "What was paid stays here until you give it back." : "Nothing was paid."
-    : first.coverage ? back?.can === false ? "It was paid with a session. The session stays used." : "It was paid with a session. Next: give it back."
-    : money > 0 ? `${formatMoney(money, first.currency)} was paid. ${back?.can === false ? "It stays here until somebody who may gives it back." : "Next: give it back."}`
-    : first.payPlan === "villa_bill" ? "It doesn’t go on the villa bill." : "Nothing was paid.";
   return (
     <div className="grid gap-0.5">
       <p className="px-2.5 pt-1.5 text-sm font-semibold">Cancel {and(names)}. Why?</p>
@@ -86,7 +87,7 @@ export function CancelTray({ people, back, heard, onDialog, onCancelled }: {
           <ToggleGroupItem value="all">{people.length === 2 ? "Both" : `All ${people.length}`}</ToggleGroupItem>
         </ToggleGroup>
       ) : null}
-      <p role="status" className="px-2.5 pb-1 text-sm text-muted-foreground">{said}{toldAnyway(heard) ? ` ${heardLine(heard, "dropped")}` : ""}</p>
+      <p role="status" className="px-2.5 pb-1 text-sm text-muted-foreground">{said}{news}</p>
       {error ? <p role="alert" className="px-2.5 pb-1 text-sm text-destructive">{error}</p> : null}
       {busy ? <p role="status" className="flex min-h-11 items-center gap-2 px-2.5 text-sm">{connected ? <><Spinner className="text-current" />Cancelling…</> : "No connection. This is cancelled as soon as you are back online."}</p>
         : other === null ? <>

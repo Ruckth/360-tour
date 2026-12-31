@@ -19,7 +19,8 @@ type StaffId = Id<"staff">;
 type HandPlace = Place<StaffId>;
 /** Where somebody pointed, and what matters more if it is taken. */
 export type Chosen = Wanted<StaffId> & { keep: "therapist" | "time" };
-export type HandSchedule = Pick<ScheduleData, "appointments" | "blocks" | "shifts">;
+/** `from` to `to`: what was read. While another day is on its way it is still the one before. */
+export type HandSchedule = Pick<ScheduleData, "appointments" | "blocks" | "shifts"> & { from: number; to: number };
 
 const same = (a: { start: number; staffIds: readonly string[] } | null | undefined, b: { start: number; staffIds: readonly string[] } | null | undefined) =>
   a?.start === b?.start && (a?.staffIds.join() ?? "") === (b?.staffIds.join() ?? "");
@@ -134,11 +135,15 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
       choose(exact, staffId);
       return;
     }
+    if (!reads(seen.schedule, day)) {
+      setNote(stillLooking(day));
+      return;
+    }
     const why = whyNot(plan, { start: at, staffId }, nameOf(staffId), { taken, shifts: seen.schedule.shifts, service: massage, only: wished && nameOf(wished), now, time });
     const theirs = plan.open.get(staffId)?.length ? nearestPlace(plan, { start: at, staffId }, "therapist") : null;
     setNote(theirs ? `${why} Nearest: ${resortTime24(theirs.start)}.` : why);
     if (theirs) choose(theirs, staffId);
-  }, [choose, massage, nameOf, now, wished, plan, seen.schedule.shifts, taken, time, waiting]);
+  }, [choose, day, massage, nameOf, now, wished, plan, seen.schedule, taken, time, waiting]);
 
   // What the calendar draws. While a new answer is on its way the old places stay, but can't be pressed.
   const drawn = useMemo(() => plan ? {
@@ -151,7 +156,11 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
   const tilesOn = useCallback((one: string) => one === day && !stretches ? drawn?.tiles ?? [] : others(one), [day, drawn, others, stretches]);
   const tapDay = useCallback((staffId: StaffId, one: string, time: number | null) => {
     const plan = plans.get(one);
-    if (waiting || !plan) return;
+    if (waiting) return;
+    if (!plan || !reads(seen.schedule, one)) {
+      setNote(stillLooking(one));
+      return;
+    }
     const held = one === day ? place?.pieces.find((piece) => piece.staffId === staffId) : undefined;
     // Without a point on the screen: the closest to the time in the hand.
     const at = time ?? resortMidnight(one) + (place ? place.start - resortMidnight(day) : 0);
@@ -167,7 +176,7 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
     choose({ start: startIn(near, at), staffIds: [staffId] }, staffId);
     if (one !== day) onDate(one);
     if (time === null) requestAnimationFrame(focusMain);
-  }, [choose, day, massage, nameOf, now, onDate, place, plans, seen.schedule.shifts, tilesOn, today, waiting, wished]);
+  }, [choose, day, massage, nameOf, now, onDate, place, plans, seen.schedule, tilesOn, today, waiting, wished]);
   const shortest = plan ? Math.min(...plan.people.map((person) => person.occupyMs)) / 60_000 : 60;
   const shown = useRef<{ day: string; week: string; drawn: NonNullable<typeof drawn>; tilesOn: typeof tilesOn } | null>(null);
   const moveWeek = useCallback((by: 1 | -1) => {
@@ -199,6 +208,9 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
   };
 }
 export type Places = ReturnType<typeof usePlaces>;
+
+const reads = ({ from, to }: HandSchedule, day: string) => from <= resortMidnight(day) && resortMidnight(day) < to;
+const stillLooking = (day: string) => `Still looking at ${formatDate(day, { style: "short", weekday: true })}.`;
 
 /** What stands in each therapist's day, for the sentence about a place that doesn't fit. */
 function takenBy({ appointments, blocks }: Pick<ScheduleData, "appointments" | "blocks">): Taken[] {

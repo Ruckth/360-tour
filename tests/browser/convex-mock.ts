@@ -18,8 +18,20 @@ let storeVersion = 0;
 const storeListeners = new Set<() => void>();
 const subscribeStore = (listener: () => void) => { storeListeners.add(listener); return () => { storeListeners.delete(listener); }; };
 const readStoreVersion = () => storeVersion;
+/** `?late=300`: the first answer to each new question takes this long, as on a real line. After that it is there, as a subscription is. */
+const late = Number(new URLSearchParams(location.search).get("late"));
+const known = new Map<string, boolean>();
+const answeredLate = (name: string, handler: Handler): Handler => !late ? handler : (args) => {
+  const question = `${name} ${JSON.stringify(args)}`;
+  if (known.get(question)) return handler(args);
+  if (!known.has(question)) {
+    known.set(question, false);
+    setTimeout(() => { known.set(question, true); notifyFixtureStore(); }, late);
+  }
+  return undefined;
+};
 export function registerFixtureFunctions(handlers: { queries?: Record<string, Handler>; mutations?: Record<string, Handler>; actions?: Record<string, Handler> }) {
-  for (const [name, handler] of Object.entries(handlers.queries ?? {})) queryHandlers.set(name, handler);
+  for (const [name, handler] of Object.entries(handlers.queries ?? {})) queryHandlers.set(name, answeredLate(name, handler));
   for (const [name, handler] of Object.entries(handlers.mutations ?? {})) mutationHandlers.set(name, handler);
   for (const [name, handler] of Object.entries(handlers.actions ?? {})) actionHandlers.set(name, handler);
 }
@@ -91,7 +103,10 @@ export const client = {
   /** As the real client: asks now, and holds the answer for five seconds (or as long as asked). */
   prewarmQuery({ query, args = {}, extendSubscriptionFor = 5_000 }: { query: Parameters<typeof getFunctionName>[0]; args?: Record<string, unknown>; extendSubscriptionFor?: number }) {
     const name = getFunctionName(query), backend = backendFor(name, queryHandlers);
-    if (!backend) return;
+    if (!backend) {
+      if (late) void queryHandlers.get(name)?.(args);
+      return;
+    }
     try { backend.read(name, args); } catch { /* the page that asks says so */ }
     const end = backend.watch?.(name, args);
     if (end) setTimeout(end, extendSubscriptionFor);

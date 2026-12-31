@@ -18,9 +18,12 @@ const reachable = (heard: Heard | null): heard is Heard => heard !== null && hea
 /** They are told either way: something they haven't heard yet goes with it. */
 export const toldAnyway = (heard: Heard | null): heard is Heard => reachable(heard) && !heard.canSkip;
 
+/** The tick is there. */
+export const canTell = (heard: Heard | null): heard is Heard => reachable(heard) && heard.canSkip;
+
 /** Guests are never told by themselves: a tick, where an app reaches them. */
 export function TellTick({ name, heard, tell, onTell, disabled }: { name: string; heard: Heard | null; tell: boolean; onTell: (tell: boolean) => void; disabled?: boolean }) {
-  if (!reachable(heard) || !heard.canSkip) return null;
+  if (!canTell(heard)) return null;
   return (
     <label className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm focus-within:ring-2 focus-within:ring-ring hover:bg-muted pointer-coarse:min-h-11">
       <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={tell} disabled={disabled} onChange={(event) => onTell(event.target.checked)} />
