@@ -617,3 +617,19 @@ describe("Lighter copies of room pictures (73)", () => {
     expect(state.lighterCopies).toHaveBeenCalledWith(file, "Pool Deck");
   });
 });
+
+it("keeps the web address and callback time folded, and opens one that holds something unsaved (83)", async () => {
+  state.propertyDetail = { property: makeProperty(), rooms: [], slugLocked: false, deleteBlocker: null };
+  await render(createElement(AdminPropertyEditor, { propertyId: "prop-1" }));
+  const fold = (title: string) => [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")!.textContent!.startsWith(title))!;
+  expect(fold("Web address").open).toBe(false);
+  expect(fold("Callback time").open).toBe(false);
+  const input = document.querySelector<HTMLInputElement>("#pr-slug")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new-address");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(fold("Web address").open).toBe(true);
+  expect(fold("Web address").querySelector("summary")!.textContent).toContain("not saved");
+  expect(fold("Callback time").open).toBe(false);
+});

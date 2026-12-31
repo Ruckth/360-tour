@@ -10,9 +10,10 @@ import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { PaneHeader } from "@/components/ui/layout/pane-header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -157,11 +158,13 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
               <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
               <VillaTranslations property={data.property} onDirtyChange={setDirtyLanguage} />
-              <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
-              <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
               {access.capabilities.manageTeam && data.property.status !== "archived" ? (
                 <PropertyIntakeEditor propertyId={data.property._id} onDirtyChange={setDirtyIntake} />
               ) : null}
+              <div>
+                <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
+                <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
+              </div>
             </div>
             {visitedPricing ? (
               <div hidden={tab !== "pricing"}>
@@ -182,7 +185,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
                     </Link>
                   }
                 >
-                  <OtaRatesPanel propertyId={data.property._id} onDirtyChange={setDirtyRates} />
+                  <OtaRatesPanel propertyId={data.property._id} property={data.property} onDirtyChange={setDirtyRates} />
                 </Section>
               </div>
             ) : null}
@@ -199,8 +202,10 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
               </>
             ) : null}
           </div>
-          <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
-          <HistoryDisclosure hint="deleted villas"><ConfigurationHistoryRecords /></HistoryDisclosure>
+          <HistoryDisclosure hint="changes and deleted villas">
+            <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
+            <ConfigurationHistoryRecords />
+          </HistoryDisclosure>
         </>
       )}
     </div>
@@ -519,6 +524,25 @@ function VillaCalendarColor({ property }: { property: Property }) {
   );
 }
 
+/**
+ * A villa setting that is seldom changed, folded. It opens by itself when it gets something unsaved or
+ * a mistake, and says so on its closed line if staff close it again.
+ */
+function VillaFold({ title, value, unsaved, problem, children }: { title: string; value: string; unsaved: boolean; problem: boolean; children: ReactNode }) {
+  const flag = problem ? "needs a look" : unsaved ? "not saved" : "";
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState("");
+  if (flag !== seen) {
+    setSeen(flag);
+    if (flag) setOpen(true);
+  }
+  return (
+    <Disclosure label={title} hint={flag || value} open={open} onOpenChange={setOpen} className="border-t border-border" contentClassName="space-y-3">
+      {children}
+    </Disclosure>
+  );
+}
+
 /** This resort's promised callback time; guests of other villas never see it. */
 function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onDirtyChange: (dirty: boolean) => void }) {
   const locale = useLocale();
@@ -528,7 +552,8 @@ function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onD
   const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
   const preview = handoffAcceptedReply(locale, Number(hours) || 0);
   return (
-    <Section title="Callback time" description="Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.">
+    <VillaFold title="Callback time" value={property.staffReplyHours ? `${property.staffReplyHours} h` : "as soon as possible"} unsaved={form.mine.length > 0} problem={Boolean(save.error) || form.clash.length > 0}>
+      <p className="text-muted-foreground">Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.</p>
       <form
         className="grid gap-3"
         onSubmit={(event) => {
@@ -546,7 +571,7 @@ function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onD
         </div>
         <p id="pr-callback-preview" className="text-sm text-muted-foreground">Guests see: “{preview}”</p>
       </form>
-    </Section>
+    </VillaFold>
   );
 }
 
@@ -557,7 +582,8 @@ function SlugForm({ property, locked, onDirtyChange }: { property: Property; loc
   const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
 
   return (
-    <Section title="Web address" description="The villa page lives at /rooms/<web address>. Lowercase letters, numbers and dashes.">
+    <VillaFold title="Web address" value={`/rooms/${property.slug}`} unsaved={form.mine.length > 0} problem={Boolean(save.error) || form.clash.length > 0}>
+      <p className="text-muted-foreground">The villa page lives at /rooms/&lt;web address&gt;. Lowercase letters, numbers and dashes.</p>
       {locked ? (
         <p className="flex items-start gap-2 text-sm text-muted-foreground">
           <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -584,6 +610,6 @@ function SlugForm({ property, locked, onDirtyChange }: { property: Property; loc
           <SaveBar save={save} compact />
         </form>
       )}
-    </Section>
+    </VillaFold>
   );
 }
