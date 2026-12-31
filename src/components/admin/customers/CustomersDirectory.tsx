@@ -41,6 +41,7 @@ import { useCustomerLens } from "./use-customer-lens";
 import { useForToday } from "./use-for-today";
 import { MANAGE_TAGS_PATH } from "./TagPicker";
 import { withSearch } from "@/platform/href";
+import { around } from "@/components/admin/RecordSteps";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 const CustomerQuickView = lazySheet(() => import("./CustomerQuickView").then((m) => m.CustomerQuickView));
@@ -256,6 +257,9 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
   // opens the profile (the row stays a real link). Closing returns to the same list URL.
   const openQuick = (customerId: string) => router.push(withSearch(listHref, `qv=${customerId}`), { scroll: false });
   const closeQuick = () => closeAddressPanel(router, listHref);
+  // The arrows of the panel: the same entry, the next customer of the page shown. Typed work was asked about.
+  const stepQuick = (customerId: string) => router.replace(withSearch(listHref, `qv=${customerId}`), { scroll: false, ignoreBlocker: true });
+  const [pageIds, setPageIds] = useState<readonly string[]>([]);
   const remember = useRef<(id: string) => void>(() => undefined);
   const onSuggestOpen = useCallback((open: boolean) => setSuggesting(open), []);
 
@@ -336,6 +340,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
               money={reach === "company" || money}
               selected={qv}
               onQuickView={openQuick}
+              onRows={setPageIds}
               rememberRef={remember}
               cursors={cursors}
               onCursors={(next) => setPaging({ key, cursors: next })}
@@ -360,7 +365,8 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
         </section>
       )}
       {quickView && qv && !chase && !review ? (
-        <CustomerQuickView key={qv} customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+        <CustomerQuickView customerId={qv} onClose={closeQuick} onOpenFull={() => remember.current(qv)}
+          previousId={around(pageIds, qv).previous} nextId={around(pageIds, qv).next} onStep={stepQuick}
           // The row; when it is gone (archived or merged from the panel), the list itself.
           returnFocus={() => [...document.querySelectorAll<HTMLElement>("[data-return-id]")].find((row) => row.dataset.returnId === qv)?.querySelector<HTMLElement>("[data-return-focus]") ?? listSection.current} />
       ) : null}
@@ -381,9 +387,9 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, money, selected, onQuickView, rememberRef, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, filters, paused, restore, fallback, today, origin, quickView, money, selected, onQuickView, onRows, rememberRef, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; filters: ServerFilters | undefined; paused: boolean; restore: boolean; fallback: RefObject<HTMLElement | null>; today: string; origin: { href: AppHref; label: string }; quickView: boolean; /** The spend column. */ money: boolean; selected: string | undefined; onQuickView: (customerId: string) => void; /** The rows now shown, in order: what the panel's arrows step through. */ onRows: (ids: readonly string[]) => void; rememberRef: RefObject<(id: string) => void>; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const paginationOpts = { numItems: CUSTOMERS_PAGE, cursor: cursors.at(-1) ?? null };
   // Filters only when set, so an unfiltered list asks exactly what it always did.
@@ -406,6 +412,8 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
   const loading = result === undefined;
   const back = useListReturn({ ...origin, ids: !restore || loading || stale ? undefined : shown?.page.map((row) => row._id), container: region, fallback });
   useEffect(() => { rememberRef.current = back.remember; });
+  const rowIds = shown?.page.map((row) => row._id).join() ?? "";
+  useEffect(() => { onRows(rowIds ? rowIds.split(",") : []); }, [rowIds, onRows]);
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
   // One live region, kept in every state (skeleton, empty, list), announcing the result once it is in.
   const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;

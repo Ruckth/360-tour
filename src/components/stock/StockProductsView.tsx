@@ -132,6 +132,9 @@ export function StockProductsView() {
   const extended = editingProductId && editingProductId !== "new" ? extendQueue(order, listed) : order;
   if (extended !== order) setOrder(extended);
   const next = editingProductId && editingProductId !== "new" ? nextInQueue(extended, listed, editingProductId).next : null;
+  // The arrows' previous: the nearest one before it that the list still shows.
+  const shownIds = new Set<string>(listed.map((row) => row.layerId));
+  const previous = editingProductId && editingProductId !== "new" ? extended.slice(0, extended.indexOf(editingProductId)).findLast((id) => shownIds.has(id)) : undefined;
   const nextToLoad = editingProductId !== null && editingProductId !== "new" && !next && status === "CanLoadMore";
   useEffect(() => { if (nextToLoad) loadMore(STOCK_PAGE_SIZE); }, [nextToLoad, loadMore]);
 
@@ -473,6 +476,8 @@ export function StockProductsView() {
           onCloseAutoFocus={restoreSheetFocus}
           onAdded={setSavedProductId}
           nextId={next ? next.layerId as Id<"products"> : undefined}
+          previousId={previous as Id<"products"> | undefined}
+          onStep={record.open}
           onNext={record.open}
           onSaved={(productId) => {
             closeEditor();

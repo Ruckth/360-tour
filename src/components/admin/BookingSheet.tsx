@@ -119,7 +119,10 @@ export function BookingSheet({
   onBookSpa,
   onAnotherVilla,
   party,
+  steps,
 }: {
+  /** The arrows to the stays before and after this one (378). */
+  steps?: ReactNode;
   /** The other bookings under this phone number on these days. */
   party?: ReactNode;
   bookingId: string | null;
@@ -193,6 +196,7 @@ export function BookingSheet({
             onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
             onAnotherVilla={onAnotherVilla ? anotherVilla : undefined}
             party={party}
+            steps={steps}
           />
         )}
       </SheetContent>
@@ -212,8 +216,10 @@ function BookingDetails({
   onBookSpa,
   onAnotherVilla,
   party,
+  steps,
 }: {
   party?: ReactNode;
+  steps?: ReactNode;
   booking: BookingDetail;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
@@ -355,6 +361,7 @@ function BookingDetails({
           <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} /></SheetDescription>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {steps}
           {editable ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <Button variant="ghost" size="icon" aria-label="Edit stay" onClick={() => setDialog("edit")} disabled={pending !== null || booking.checkoutLive}>

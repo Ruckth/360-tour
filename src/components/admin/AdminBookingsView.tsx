@@ -111,6 +111,7 @@ import {
 import Link from "@/platform/link";
 import { opensInPlace } from "@/platform/opens-in-place";
 import { bookingPath } from "@/components/admin/customers/customer-stays";
+import { around, RecordSteps } from "./RecordSteps";
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
@@ -271,6 +272,13 @@ function HotelBookings() {
   const villaLegend: LegendItem[] | null = prefs.colorBy === "resource"
     ? orderedVillas.filter((p) => villa === "all" || p._id === villa).map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))
     : null;
+
+  // The order the sheet's arrows walk: the stays on the calendar behind it, by arrival.
+  const stayOrder = useMemo(
+    () => events.flatMap((event) => (event.data?.kind === "booking" ? [{ id: event.data.booking._id as string, at: event.data.booking.checkIn }] : []))
+      .sort((a, b) => a.at.localeCompare(b.at)).map((one) => one.id),
+    [events],
+  );
 
   function openDetails(id: Id<"bookings">, initialAction?: BookingSheetAction) {
     setAsked(initialAction ? { id, action: initialAction } : null);
@@ -594,6 +602,9 @@ function HotelBookings() {
         bookingId={openStay}
         initialAction={asked?.id === openStay ? asked.action : undefined}
         properties={properties ?? []}
+        steps={<RecordSteps what="stay"
+          onPrevious={around(stayOrder, openStay).previous ? () => stay.open(around(stayOrder, openStay).previous!) : undefined}
+          onNext={around(stayOrder, openStay).next ? () => stay.open(around(stayOrder, openStay).next!) : undefined} />}
         onClose={closeBooking}
         onCloseAutoFocus={(event) => {
           const trigger = agendaBookingTrigger.current;

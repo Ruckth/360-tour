@@ -20,6 +20,7 @@ import { useForToday } from "./use-for-today";
 import { useAskProfile } from "./ask-profile";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { refusalData } from "@/shared/format/errors";
+import { RecordSteps } from "@/components/admin/RecordSteps";
 
 /** The customer read the quick view and its profile share (skipped in desk mode, which never reads the profile). */
 const useCustomerDetail = (customerId: CustomerId, skip = false) => useQuery(api.pos.customers.getCustomer, useForToday(skip ? "skip" : { customerId }));
@@ -32,7 +33,7 @@ const useCustomerDetail = (customerId: CustomerId, skip = false) => useQuery(api
  * `mode="desk"` (PR 6): Checkout's trimmed front-desk view, fed only by pos.customers.customerQuickView.
  * "Open full profile" shows only to viewers whose lens opens the Customers pages (`directory`).
  */
-export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus, mode = "profile", onOpenBill }: {
+export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus, mode = "profile", onOpenBill, previousId, nextId, onStep }: {
   customerId: string;
   onClose: () => void;
   /** `profile`: the Customers directory's panel. `desk`: Checkout's front-desk view. */
@@ -43,12 +44,23 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   onOpenFull?: () => void;
   /** The element to focus once the panel has closed; defaults to the element focused when it opened. */
   returnFocus?: () => HTMLElement | null | undefined;
+  /** The customers before and after this one in the list behind, and the way to them. */
+  previousId?: string;
+  nextId?: string;
+  onStep?: (customerId: string) => void;
 }) {
   const [tab, setTab] = useState<ProfileTab | undefined>(undefined);
   const headingId = useId();
   const desk = mode === "desk";
   // Desk mode: a merged profile's kept customer opens in place.
   const [shown, setShown] = useState(customerId);
+  // The arrows moved the panel to another customer: it starts as that one.
+  const [opened, setOpened] = useState(customerId);
+  if (opened !== customerId) {
+    setOpened(customerId);
+    setShown(customerId);
+    setTab(undefined);
+  }
   const today = useResortBusinessDate();
   const { lens, status } = useCustomerLens();
   const profile = useCustomerDetail(customerId as CustomerId, desk);
@@ -90,6 +102,7 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
           : "A summary of this customer with tabs for transactions, balances, activity and details."}</DialogDescription>
         <div className="flex min-h-9 items-center gap-3 pr-10">
           <span className="admin-eyebrow">Quick view</span>
+          {onStep ? <RecordSteps what="customer" onPrevious={previousId ? () => onStep(previousId) : undefined} onNext={nextId ? () => onStep(nextId) : undefined} /> : null}
           <PageLink target={{ customerId: target }} off={full ? fullLink(customerPath(target)) : null}>{href => fullLink(href)}</PageLink>
         </div>
         <InlineErrorBoundary resetKey={`${target} ${today}`} message="Couldn't load this customer." renderFallback={(retry, error) => refusalData(error)?.code === "customer_unavailable" ? <EmptyState compact>This customer isn’t open to you today.</EmptyState>
