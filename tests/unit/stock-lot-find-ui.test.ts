@@ -26,6 +26,8 @@ const type = (value: string) => act(async () => {
 });
 
 beforeEach(() => {
+  // Dates below are of 2026, and a date of another year also shows its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-01T10:00:00+07:00") });
   mock.asked = [];
   mock.result = undefined;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,6 +37,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it("asks nothing until a code is typed, lists what it finds and hands the pick back", async () => {
