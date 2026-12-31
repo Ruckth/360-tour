@@ -21,6 +21,7 @@ import Link from "@/platform/link";
 import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
+import { errorText, refusalData } from "@/shared/format/errors";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phoneText";
@@ -286,8 +287,12 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
   const removeTagFrom = useMutation(api.pos.customerTags.removeTagFromCustomers);
   const [tagging, setTagging] = useState(false);
   const stopPicking = () => { setPicking(false); selection.clear(); };
-  async function tagSelected(tag: PickedTag) {
-    const customerIds = selection.selectedKeys as Id<"customers">[];
+  const ticked = selection.selectedKeys, elsewhere = ticked.filter((id) => !pageIds.includes(id)).length;
+  // Somebody among them can't be tagged now: who and why, with one press for the others. Gone once the ticks change.
+  const [refused, setRefused] = useState<{ tag: PickedTag; message: string; without: readonly string[]; ticked: string } | null>(null);
+  const stuck = refused?.ticked === ticked.join() ? refused : null, others = stuck ? ticked.length - stuck.without.length : 0;
+  async function tagSelected(tag: PickedTag, without: readonly string[] = []) {
+    const customerIds = ticked.filter((id) => !without.includes(id)) as Id<"customers">[];
     setTagging(true);
     try {
       const added = await addTagTo({ customerIds, tagId: tag.id });
@@ -295,8 +300,17 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
       toast.show(added.length
         ? `Added tag ${tag.name} to ${pluralize(added.length, "customer")}.${had ? ` ${had} already had it.` : ""}`
         : `Already on all ${customerIds.length}: nothing changed.`,
-      added.length ? { label: "Undo", run: async () => { await removeTagFrom({ customerIds: added, tagId: tag.id }); } } : undefined);
+      added.length ? { label: "Undo", run: async () => {
+        const kept = await removeTagFrom({ customerIds: added, tagId: tag.id });
+        if (kept) toast.show(kept);
+      } } : undefined);
       stopPicking();
+      // The bar is gone with the button that was pressed.
+      requestAnimationFrame(() => listSection.current?.focus({ preventScroll: true }));
+    } catch (error) {
+      const data = refusalData(error);
+      if (data?.code !== "tag_bulk_closed" || !Array.isArray(data.customers)) throw error;
+      setRefused({ tag, message: errorText(error, "Couldn’t tag them. Try again."), without: [...without, ...data.customers as string[]], ticked: ticked.join() });
     } finally {
       setTagging(false);
     }
@@ -304,9 +318,9 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 sm:px-6">
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start justify-end gap-2">
         {canSearch ? (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-32 flex-1">
             <CustomerSearch onList={() => rowLinks()[0]?.focus()} value={query} onChange={setQuery} open={suggesting} onOpenChange={onSuggestOpen} search={search} suggestions={suggestions.data} inputRef={searchInput}
               hint={query.trim().length === 1 ? "Type at least 2 characters to search." : suggestions.data && "moreToday" in suggestions.data ? "More people match today. Type more of the name." : null} onCustomer={openCustomer}
               onTag={(tagId) => { setQuery(""); setFilters({ ...filters, tags: [...new Set([...(filters?.tags ?? []), tagId])] }); }} />
@@ -416,10 +430,15 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
         </section>
       )}
       {selectable ? (
-        <BulkActionBar count={selection.selectedKeys.length} noun={selection.selectedKeys.length === 1 ? "customer" : "customers"} onClear={selection.clear}
+        <BulkActionBar count={ticked.length} noun={ticked.length === 1 ? "customer" : "customers"} onClear={selection.clear}
           className="top-auto bottom-(--admin-tab-bar,0px) border-t bg-card">
-          {selection.selectedKeys.length > BULK_TAG ? <p className="text-sm text-muted-foreground">Tick {BULK_TAG} or fewer to add a tag.</p> : null}
-          <TagPicker canCreate={manageTags} onPick={tagSelected} label="Add tag" disabled={tagging || selection.selectedKeys.length > BULK_TAG} className="min-h-11 border-solid text-sm text-foreground" />
+          {elsewhere ? <p className="text-sm text-muted-foreground">{elsewhere} not in this list</p> : null}
+          {ticked.length > BULK_TAG ? <p className="text-sm text-muted-foreground">Tick {BULK_TAG} or fewer to add a tag.</p> : null}
+          <TagPicker canCreate={manageTags} onPick={(tag) => tagSelected(tag)} label="Add tag" disabled={tagging || ticked.length > BULK_TAG} className="min-h-11 border-solid text-sm text-foreground" />
+          {stuck ? <div role="alert" className="order-last flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <p className="min-w-0 [overflow-wrap:anywhere] text-destructive">{stuck.message}</p>
+            {others ? <Button variant="outline" className="h-11" disabled={tagging} onClick={() => void tagSelected(stuck.tag, stuck.without).catch((error: unknown) => toast.fail(errorText(error, "Couldn’t tag them. Try again.")))}>Tag the other {others}</Button> : null}
+          </div> : null}
         </BulkActionBar>
       ) : null}
       <Toast {...toast} />

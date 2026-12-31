@@ -161,17 +161,18 @@ export const forReply = adminQuery({
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
     const rows = await ctx.db.query('businessFacts').withIndex('by_status_and_updatedAt', q => q.eq('status', 'approved'))
       .order('desc').take(REPLY_FACTS + 1);
+    const villas = new Map<Id<'properties'>, Doc<'properties'> | null>();
+    for (const id of new Set(rows.flatMap(fact => fact.propertyId ?? []))) villas.set(id, await ctx.db.get(id));
+    // A villa guests can't see gives no facts, as for the AI: not in its own chat, nor in one about another villa or none.
     const read = rows.slice(0, REPLY_FACTS).filter(fact => !isRetiredPolicyFixture(fact)
-      && (!property || !fact.propertyId || fact.propertyId === property._id));
+      && (!fact.propertyId || villas.get(fact.propertyId)?.status === 'active' && (!property || fact.propertyId === property._id)));
     const subject = (fact: Doc<'businessFacts'>) => fact.title.trim().toLowerCase();
     const own = new Set(read.flatMap(fact => property && fact.propertyId ? [subject(fact)] : []));
-    const villas = new Map<Id<'properties'>, string | undefined>();
-    for (const id of new Set(read.flatMap(fact => fact.propertyId ?? []))) villas.set(id, (await ctx.db.get(id))?.name);
     return {
       more: rows.length > REPLY_FACTS,
       facts: read.filter(fact => fact.propertyId || !own.has(subject(fact))).map(fact => ({
         factId: fact._id, title: fact.title, body: fact.body, terms: fact.searchText,
-        villa: fact.propertyId ? villas.get(fact.propertyId) : undefined
+        villa: fact.propertyId ? villas.get(fact.propertyId)?.name : undefined
       }))
     };
   }

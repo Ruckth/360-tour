@@ -52,8 +52,10 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
 }) {
   const [tab, setTab] = useState<ProfileTab | undefined>(undefined);
   // Set while Erase or Adjust credit is the panel's content: the way back to the profile.
-  const [back, setBack] = useState<(() => void) | null>(null);
-  const onPane = useCallback((next: (() => void) | null) => setBack(() => next), []);
+  const [back, setBack] = useState<(() => Promise<boolean>) | null>(null);
+  const onPane = useCallback((next: (() => Promise<boolean>) | null) => setBack(() => next), []);
+  // ✕ closes it all, unless the open step has something to ask or is saving.
+  const close = async () => { if (!back || await back()) onClose(); };
   const headingId = useId();
   const desk = mode === "desk";
   // Desk mode: a merged profile's kept customer opens in place.
@@ -82,7 +84,7 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
     </Link>
   );
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) void close(); }}>
       <DialogContent
         panel
         data-testid="customer-quick-view"
@@ -93,9 +95,9 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
           escapeClosesInfoTipFirst(event);
           if (event.defaultPrevented || !back) return;
           event.preventDefault();
-          back();
+          void back();
         }}
-        onPointerDownOutside={(event) => { if (back) { event.preventDefault(); back(); } }}
+        onPointerDownOutside={(event) => { if (back) { event.preventDefault(); void back(); } }}
         // First focus goes to Close, not to the first control inside (Show contact).
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -130,8 +132,9 @@ export function CustomerQuickView({ customerId, onClose, onOpenFull, returnFocus
   );
 }
 
-function QuickProfile({ profile, headingId, tab, onTab, onPane }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void; onPane: (back: (() => void) | null) => void }) {
+function QuickProfile({ profile, headingId, tab, onTab, onPane }: { profile: ReturnType<typeof useCustomerDetail>; headingId: string; tab: ProfileTab | undefined; onTab: (tab: ProfileTab) => void; onPane: (back: (() => Promise<boolean>) | null) => void }) {
   if (profile === undefined) return <SkeletonRows label="Loading customer" rows={5} />;
   if (profile === null) return <EmptyState compact>Customer not found. It may have been removed.</EmptyState>;
-  return <ProfileView profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} onPane={onPane} />;
+  // Keyed: nothing typed about one customer is ever left for the next.
+  return <ProfileView key={profile._id} profile={profile} mode="drawer" tab={tab} onTab={onTab} headingId={headingId} onPane={onPane} />;
 }

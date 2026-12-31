@@ -2,7 +2,7 @@ import { ArrowLeft, Phone, RotateCcw } from "lucide-react";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import type { CustomerDetail, CustomerId } from "@/components/checkout/types";
 import { useCheckoutActions } from "@/components/checkout/checkout-actions";
@@ -19,7 +19,7 @@ import { Failure } from "./customer-parts";
 import { customerPath, type ProfileTab } from "./customer-ui";
 import { OpenBills, OpenCheckout } from "./ProfileBills";
 import { ErasedRecord, EraseCustomer } from "./EraseCustomer";
-import { CreditAdjustForm } from "./CreditAdjust";
+import { CreditAdjustForm, type LeaveCredit } from "./CreditAdjust";
 import { ProfileAlerts } from "./ProfileAlerts";
 import { ProfileHeader } from "./ProfileHeader";
 import { ProfileStats } from "./ProfileStats";
@@ -50,8 +50,8 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
   headingId?: string;
   /** A section an old link asked for (`#packages`), scrolled to once its tab has drawn. */
   scrollTo?: "packages";
-  /** The quick view: Erase and Adjust credit take its place, with Back. It is told the way back while one is open. */
-  onPane?: (back: (() => void) | null) => void;
+  /** The quick view: Erase and Adjust credit take its place, with Back. It is told the way back while one is open: false when it stays. */
+  onPane?: (back: (() => Promise<boolean>) | null) => void;
 }) {
   const actions = useCheckoutActions();
   const contactId = useId();
@@ -111,17 +111,26 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
   // In the quick view these two are its own content, not a window over it.
   const pane = drawer && (dialog === "erase" || dialog === "credit") ? dialog : null;
   const opener = useRef<HTMLElement | null>(null);
-  const backButton = useRef<HTMLButtonElement>(null);
+  const paneTitle = useRef<HTMLHeadingElement>(null);
+  const leaveCredit: LeaveCredit = useRef(null);
+  const [crediting, setCrediting] = useState(false);
+  const leavePane = useCallback(async () => {
+    if (leaveCredit.current && !await leaveCredit.current()) return false;
+    setError("");
+    setDialog(null);
+    return true;
+  }, [setError]);
   const inPane = useRef(false);
   useEffect(() => {
-    onPane?.(pane ? () => { setError(""); setDialog(null); } : null);
-    if (pane) { inPane.current = true; backButton.current?.focus(); return () => onPane?.(null); }
+    onPane?.(pane ? leavePane : null);
+    // Its title, so it is read out what this is now.
+    if (pane) { inPane.current = true; paneTitle.current?.focus({ preventScroll: true }); return () => onPane?.(null); }
     if (!inPane.current) return;
     // Back where it was opened from: the button, or ⋯ for a choice from the menu.
     inPane.current = false;
     (fromMenu.current ? moreButton.current : opener.current)?.focus();
     fromMenu.current = false;
-  }, [pane, onPane, setError]);
+  }, [pane, onPane, leavePane]);
   const credit = () => { opener.current = document.activeElement as HTMLElement | null; openDialog("credit"); };
   const copy = dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog] : null;
   const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
@@ -164,12 +173,12 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
   return (<>
     {pane ? (
       <div className="grid min-w-0 content-start gap-4">
-        <Button ref={backButton} type="button" variant="ghost" className="-ml-2 h-11 justify-self-start px-2" onClick={closeDialog}><ArrowLeft aria-hidden className="size-4" /> Back</Button>
+        <Button type="button" variant="ghost" className="-ml-2 h-11 justify-self-start px-2" disabled={crediting} onClick={() => void leavePane()}><ArrowLeft aria-hidden className="size-4" /> Back</Button>
         <div className="grid gap-1">
-          <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">{DIALOG_COPY[pane].title}</h2>
+          <h2 ref={paneTitle} tabIndex={-1} className="text-lg font-semibold outline-none [overflow-wrap:anywhere]">{DIALOG_COPY[pane].title}</h2>
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{profile.name}{DIALOG_COPY[pane].description ? `. ${DIALOG_COPY[pane].description}` : ""}</p>
         </div>
-        {pane === "erase" ? erase : <CreditAdjustForm inPane customerId={profile._id as Id<"customers">} onCancel={closeDialog} onSaved={(message) => { closeDialog(); toast.show(message); }} />}
+        {pane === "erase" ? erase : <CreditAdjustForm inPane customerId={profile._id as Id<"customers">} leaveRef={leaveCredit} onSaving={setCrediting} onCancel={() => void leavePane()} onSaved={(message) => { closeDialog(); toast.show(message); }} />}
       </div>
     ) : null}
     {/* Hidden, not gone, so the tab and its pages are as they were left. */}

@@ -535,9 +535,10 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                 const detailsId = `link-card-${link._id}`;
                 return (
                   <li key={link._id} className="grid min-w-0 grid-cols-1 content-start gap-3 p-4 md:rounded-lg md:border md:border-border md:bg-background/60">
-                    <div className="flex items-start gap-3">
+                    {/* With very large text the name takes a line of its own instead of one letter at a time. */}
+                    <div className="flex flex-wrap items-start gap-3">
                       <SlugChip path={link.shortUrlPath} large />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-24 flex-1">
                         {link.status === "archived" ? <p className="font-medium text-foreground">{link.name}</p> : (
                           <button type="button" className="min-h-11 max-w-full text-start font-medium text-foreground hover:underline" onClick={() => openEdit(link)}>{link.name}</button>
                         )}

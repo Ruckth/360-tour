@@ -6,6 +6,7 @@ import { commerceIntl } from "../support/commerce-intl";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
+import { ConvexError } from "convex/values";
 
 type ListArgs = { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } };
 const state = vi.hoisted(() => ({
@@ -386,6 +387,36 @@ describe("Customers directory", () => {
     expect(document.querySelector('[role="toolbar"]')).toBeNull();
     await act(async () => button("Undo")!.click());
     expect(remove).toHaveBeenCalledWith({ customerIds: ["cust_2"], tagId: "t1" });
+  });
+
+  it("says who can't be tagged and tags the others with one press, how many ticks are out of sight, and who keeps the tag after Undo (366)", async () => {
+    vi.useFakeTimers();
+    state.lens = ownerLens();
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+    await render();
+    const box = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    await act(async () => box("Select Nicha Sutham").click());
+    await act(async () => box("Select Daniel Weber").click());
+    const bar = () => document.querySelector('[role="toolbar"]')!;
+    expect(bar().textContent).not.toContain("not in this list");
+    // Archived by somebody else: gone from the list, still ticked.
+    state.pages.set(null, { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+    await search("Dan");
+    expect(bar().textContent).toContain("1 not in this list");
+    const refusal = new ConvexError({ code: "tag_bulk_closed", message: "Nobody was tagged: “Nicha Sutham” is archived.", customers: ["cust_1"] });
+    const add = vi.fn(async ({ customerIds }: { customerIds: string[] }) => { if (customerIds.includes("cust_1")) throw refusal; return customerIds; });
+    const remove = vi.fn(async () => "Taken off 1 customer. It stays on the rest: “Daniel Weber” is archived.");
+    state.mutations.set("pos/customerTags:addTagToCustomers", add);
+    state.mutations.set("pos/customerTags:removeTagFromCustomers", remove);
+    state.tags = [{ _id: "t1", name: "Vegan", color: "green", archived: false, mergingInto: null }];
+    await act(async () => [...bar().querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add tag")!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === "Vegan")!.click());
+    expect(bar().querySelector('[role="alert"]')!.textContent).toContain("“Nicha Sutham” is archived");
+    await act(async () => button("Tag the other 1")!.click());
+    expect(add).toHaveBeenLastCalledWith({ customerIds: ["cust_2"], tagId: "t1" });
+    expect(text()).toContain("Added tag Vegan to 1 customer.");
+    await act(async () => button("Undo")!.click());
+    expect(text()).toContain("It stays on the rest: “Daniel Weber” is archived.");
   });
 
   it("offers no ticking to someone who can't tag, and none on the archived list", async () => {

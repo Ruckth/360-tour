@@ -142,7 +142,7 @@ export function SortMenu({ value, options, onChange, disabled, note }: { value: 
   const current = options.find((option) => option.value === value)?.label ?? options[0]?.label;
   return (
     <Menu.Root>
-      <Menu.Trigger disabled={disabled} title={note} className={cn(triggerClass, "border-border bg-card text-foreground disabled:opacity-50")}>
+      <Menu.Trigger disabled={disabled} title={note} className={cn(triggerClass, "max-w-full shrink border-border bg-card text-start text-foreground disabled:opacity-50")}>
         <ArrowDownUp aria-hidden className="size-3.5" />Sort: {current}<ChevronDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
       <Menu.Portal>

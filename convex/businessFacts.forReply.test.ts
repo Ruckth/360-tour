@@ -13,9 +13,9 @@ async function setup() {
   const t = createHarness(convexTest);
   const owner = await asTestOwner(t, OWNER);
   const chats = await t.run(async ctx => {
-    const villa = (slug: string, name: string) => ctx.db.insert('properties', {
+    const villa = (slug: string, name: string, status: 'active' | 'draft' = 'active') => ctx.db.insert('properties', {
       name, slug, tagline: '', description: '', area: 120, pricePerNight: 1000, currency: 'THB', maxGuests: 4, bedrooms: 2, bathrooms: 2, images: [],
-      directDiscountPercent: 0, amenities: [], tourRoomIds: [], status: 'active',
+      directDiscountPercent: 0, amenities: [], tourRoomIds: [], status,
     });
     const sala = await villa('sala', 'Villa Sala');
     const lotus = await villa('lotus', 'Villa Lotus');
@@ -28,8 +28,10 @@ async function setup() {
     await fact('Pool', 'The Lotus pool is salt water.', 4, lotus);
     await fact('Draft', 'Not checked yet.', 5, undefined, 'draft');
     await fact('Old', 'No longer true.', 6, undefined, 'archived');
+    // Not published: its fact on a general subject shows nowhere, and takes no general fact's place.
+    await fact('Parking', 'The Hidden villa opens in March.', 7, await villa('hidden', 'Villa Not Yet Announced', 'draft'));
     const chat = (propertySlug?: string) => ctx.db.insert('conversations', { channel: 'line', propertySlug, createdAt: 1, adminSearchText: '' });
-    return { sala: await chat('sala'), anywhere: await chat() };
+    return { sala: await chat('sala'), anywhere: await chat(), hidden: await chat('hidden'), gone: await chat('no-such-villa') };
   });
   return { t, owner, ...chats };
 }
@@ -45,6 +47,15 @@ describe('answers staff may insert', () => {
     expect(sala.more).toBe(false);
     expect(bodies(await fx.owner.query(api.concierge.businessFacts.forReply, { sessionId: fx.anywhere })))
       .toEqual(['The Lotus pool is salt water.', 'The Sala pool is heated.', 'The pool is open all day.', 'Free parking beside the villa.']);
+  });
+
+  it('never offers the facts of a villa guests can’t see: not in a chat about another, about none or about itself', async () => {
+    const fx = await setup();
+    for (const sessionId of [fx.anywhere, fx.sala, fx.hidden, fx.gone]) {
+      const said = await fx.owner.query(api.concierge.businessFacts.forReply, { sessionId });
+      expect(JSON.stringify(said)).not.toMatch(/opens in March|Not Yet Announced/);
+      expect(bodies(said)).toContain('Free parking beside the villa.');
+    }
   });
 
   it('is only for someone who may answer chats', async () => {

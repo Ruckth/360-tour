@@ -375,6 +375,13 @@ export function DashboardView({
     }
   }
 
+  /** From the bars on a phone, whatever the breakdown below shows now: it opens there, and the page goes to it. */
+  function openFromBars(row: BreakdownRow) {
+    if (row.drill.level === "sales") return openRow(row);
+    changeScope({ view: "source", path: [row.drill], link: undefined });
+    document.getElementById("marketing-breakdown")?.focus();
+  }
+
   function addSpend(campaignIds: string[]) {
     if (campaignIds.some((id) => report?.campaigns.some((c) => c.id === id && c.status === "active"))) setSpendFor(campaignIds);
   }
@@ -548,7 +555,7 @@ export function DashboardView({
     body = (
       <>
         <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref}
-          afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} /><DashboardChart p={p} /></> : null} />
+          afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} onOpen={openFromBars} /><DashboardChart p={p} /></> : null} />
         {isPhone ? null : <DashboardChart p={p} />}
         <DashboardBreakdown
           p={p}
@@ -562,6 +569,7 @@ export function DashboardView({
           onPath={(next) => { changeScope({ path: next }); setDrillNotice(""); }}
           onOpen={openRow}
           onAddSpend={addSpend}
+          barsAbove={isPhone}
         />
       </>
     );

@@ -111,6 +111,19 @@ describe("SpendDialog", () => {
     expect(props.onSave).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps what is typed for the next bill while the first one saves (373)", async () => {
+    let done!: () => void;
+    const { node } = dialog({ onSave: vi.fn(() => new Promise<void>((resolve) => { done = resolve; })) });
+    await render(node);
+    await type(amountInput(), "900");
+    await type(noteInput(), "Invoice 1");
+    await click(button("Save and add another"));
+    await type(amountInput(), "450");
+    await act(async () => done());
+    expect(amountInput()?.value).toBe("450");
+    expect(noteInput()?.value).toBe("");
+  });
+
   it("starts on the campaign this device used last (373)", async () => {
     const two = [{ id: "c0" as Id<"marketingCampaigns">, name: "Always on" }, { id: c1, name: "November escape" }];
     const first = dialog({ campaigns: two, defaults: { campaignId: c1 } });

@@ -6,6 +6,7 @@ import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { CustomerQuickView } from "@/components/admin/customers/CustomerQuickView";
 import { parseProfileTab } from "@/components/admin/customers/customer-ui";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { registerFixtureFunctions } from "./convex-mock";
 import { bySelector, playScenario, press, waitFor } from "./scenario-play";
@@ -119,6 +120,10 @@ const listRows = [
   listRow("fxcust000006", "Anna Lindqvist", { tier: "platinum", stayStatus: "arriving", stayDate: day(0), spend: 21_000_000 }),
 ];
 const listPage = { page: listRows, isDone: true, continueCursor: "" };
+// Credits saved here, each answered only when the test lets it.
+const credits: unknown[] = [];
+let answer: (() => void) | null = null;
+Object.assign(window, { credits: () => credits.length, answerCredit: () => answer?.() });
 const creditOptions = { usable: true, partial: false, branches: [{ branchId: "fxbranch1", name: "Main", balance: 150_000 }], selected: { branchId: "fxbranch1", balance: 150_000, removable: 0, partial: false } };
 registerFixtureFunctions({
   queries: {
@@ -158,6 +163,11 @@ registerFixtureFunctions({
     "bookings/guestLinks:staySuggestions": () => [],
   },
   mutations: {
+    "pos/customerCredit:adjustCredit": async (args) => {
+      credits.push(args);
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return { balance: 200_000 };
+    },
     "pos/customerTags:addTagToCustomers": (args) => (args as { customerIds: string[] }).customerIds,
     "pos/customerTags:removeTagFromCustomers": () => null,
   },
@@ -165,14 +175,14 @@ registerFixtureFunctions({
 
 const tab = parseProfileTab(scenario?.startsWith("chase-") ? "activity" : scenario?.startsWith("invite") ? "details" : params.get("tab"));
 createRoot(document.getElementById("root")!).render(
-  <StaffAccessProvider access={access}>
+  <StaffAccessProvider access={access}><ConfirmProvider>
     <main className="min-h-dvh bg-background text-foreground" data-fixture-ready="">
       {view === "list" ? <CustomersDirectory archived={false} />
         : view === "quick"
         ? <><p className="p-6 text-sm text-muted-foreground">Customers list behind the panel</p><CustomerQuickView customerId="fxcust000001" onClose={() => undefined} /></>
         : <CustomerProfile customerId="fxcust000001" tab={tab} />}
     </main>
-  </StaffAccessProvider>,
+  </ConfirmProvider></StaffAccessProvider>,
 );
 
 if (scenario === "chase-offer") playScenario([async () => press(await waitFor(bySelector('[data-testid="chase-copy-offer"]')))]);

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { CreditAdjustForm } from "./CreditAdjust";
+import { CreditAdjustForm, type LeaveCredit } from "./CreditAdjust";
 import { ledgerText, type LedgerItem } from "./customer-history";
 import { TOUCH } from "./customer-ui";
 
@@ -37,6 +37,8 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
   const balances = useQuery(visitPage ? api.pos.customerMoney.balances : api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
   const [adjusting, setAdjusting] = useState(false);
   const adjustButton = useRef<HTMLButtonElement>(null);
+  const leave: LeaveCredit = useRef(null);
+  const close = async () => { if (!leave.current || await leave.current()) setAdjusting(false); };
   return (
     <section id={inDialog ? undefined : "packages"} aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -52,9 +54,9 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
           Not every package or voucher could be read.
         </p>
       ) : null}
-      <Dialog open={adjusting} onOpenChange={setAdjusting}>
+      <Dialog open={adjusting} onOpenChange={() => void close()}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); adjustButton.current?.focus(); }}>
-          {adjusting ? <CreditAdjustForm customerId={customerId} onCancel={() => setAdjusting(false)} onSaved={(message) => { setAdjusting(false); onSaved?.(message); }} /> : null}
+          {adjusting ? <CreditAdjustForm customerId={customerId} leaveRef={leave} onCancel={() => void close()} onSaved={(message) => { setAdjusting(false); onSaved?.(message); }} /> : null}
         </DialogContent>
       </Dialog>
     </section>

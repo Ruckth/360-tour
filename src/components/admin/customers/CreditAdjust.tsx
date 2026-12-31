@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type RefObject } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,8 @@ const CREDIT_REASONS = [
 ] as const;
 
 type Change = "add" | "remove";
+/** Whether the form may be left now, set while it is open: not while it saves, and typed work is asked about first. */
+export type LeaveCredit = RefObject<(() => Promise<boolean>) | null>;
 export type CreditDraft = { change: Change; branchId: string; amount: string; reason: string; note: string };
 
 /** The draft as the server takes it, or what to fix first. `removable`: adjusted credit at the chosen branch. */
@@ -42,10 +45,13 @@ export function readCreditDraft(draft: CreditDraft, removable: number | null): {
 /**
  * Add or remove credit with a reason (a manager's adjustment, audited). Removing takes only credit
  * added by adjustments; bought credit leaves through a refund of its top-up at Checkout. A retry of the same
- * request (same key) replays the first result.
+ * request (same key) replays the first result; left and opened again while it saves, it would be a second one, so every
+ * way out asks `leaveRef` first.
  */
-export function CreditAdjustForm({ customerId, onCancel, onSaved, inPane = false }: {
+export function CreditAdjustForm({ customerId, onCancel, onSaved, leaveRef, onSaving, inPane = false }: {
   customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void;
+  leaveRef: LeaveCredit;
+  onSaving?: (saving: boolean) => void;
   /** Inside the quick view, which names itself and gives this its heading. */
   inPane?: boolean;
 }) {
@@ -62,6 +68,11 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved, inPane = false
   const [clientKey] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const { confirmDiscard } = useUnsavedGuard(pending || draft.amount.trim() !== "" || draft.note.trim() !== "");
+  useEffect(() => {
+    leaveRef.current = async () => !pending && await confirmDiscard();
+    return () => { leaveRef.current = null; };
+  }, [leaveRef, pending, confirmDiscard]);
   const branches = options?.branches ?? [];
   const branchId = draft.branchId || (branches.length === 1 ? branches[0].branchId : "");
   const name = branches.find((item) => item.branchId === branchId)?.name ?? null;
@@ -73,6 +84,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved, inPane = false
     const read = readCreditDraft({ ...draft, branchId }, branch?.removable ?? null);
     if (read.problem !== null) return setError(read.problem);
     setPending(true);
+    onSaving?.(true);
     setError("");
     try {
       const { balance } = await adjust({
@@ -84,6 +96,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved, inPane = false
       setError(errorText(err, "Couldn't adjust the credit. Try again."));
     } finally {
       setPending(false);
+      onSaving?.(false);
     }
   }
 

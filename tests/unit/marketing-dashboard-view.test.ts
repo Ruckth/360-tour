@@ -322,6 +322,28 @@ describe("dashboard view", () => {
       expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
       expect(bars.textContent).toContain("Collected");
       expect(bars.textContent).toContain("Booked rate");
+      // They add up to the "Tracked net" above.
+      const sum = () => [...document.querySelectorAll('[data-testid="channel-bars"] .money')].reduce((total, one) => total + Number(one.textContent!.replace(/[^\d.-]/g, "")), 0);
+      const total = (of: typeof model, key: string) => of.totals.find((row) => row.key === key)!.net / 100;
+      expect(sum()).toBeCloseTo(total(model, "tracked"), 0);
+      expect(bars.textContent).not.toContain("Not from a link");
+      // The breakdown below leaves those channels out, and "Show campaigns" goes on there.
+      const below = document.getElementById("breakdown")!;
+      const cards = () => [...below.querySelectorAll("li [data-drill-row]")].map((row) => row.getAttribute("data-drill-row"));
+      for (const row of model.rows) expect(cards()).not.toContain(row.key);
+      expect(cards()).toEqual(model.pinned.map((row) => row.key));
+      expect(below.textContent).toContain("Channels are in the bars above.");
+      click([...bars.querySelectorAll("button")].find((one) => one.textContent === "Show campaigns")!);
+      expect(document.activeElement).toBe(document.getElementById("marketing-breakdown"));
+      expect(below.textContent).toContain(`Campaigns for ${model.rows[0]!.name}`);
+      expect(cards().length).toBeGreaterThan(0);
+      // Finance reads "Business net" above them: the last line is what came from no link.
+      act(() => root.render(null));
+      const cash = dashboardReport({ basis: "cash" });
+      render(ready(cash));
+      const byCash = buildBreakdown(prepareReport(cash, { property: "all", touch: "last" }), "source", [], { key: "net", dir: "desc" });
+      expect(document.querySelector('[data-testid="channel-bars"] li:last-child')!.textContent).toContain("Not from a link");
+      expect(sum()).toBeCloseTo(total(byCash, "business"), 0);
     } finally {
       happyDOM.setViewport({ width });
     }

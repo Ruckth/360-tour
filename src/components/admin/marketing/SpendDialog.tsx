@@ -141,8 +141,8 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
       if (chip) rememberSpendChip(chip);
       if (!entry) rememberSpendCampaign(form.campaignId);
       if (!another) return onOpenChange(false);
-      // The next bill: same campaign and dates, nothing left that could be saved twice.
-      setForm((current) => ({ ...current, amount: "", note: "" }));
+      // The next bill: same campaign and dates, nothing left that could be saved twice. What was typed meanwhile is the next one's.
+      setForm((current) => ({ ...current, amount: current.amount === form.amount ? "" : current.amount, note: current.note === form.note ? "" : current.note }));
       setSubmitted(false);
       setSaved(`Saved ${formatMoney(amount)} for ${campaignName ?? "the campaign"}.`);
       document.getElementById(`${id}-amount`)?.focus();

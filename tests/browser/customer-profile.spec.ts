@@ -114,6 +114,10 @@ test("a phone row of the list is who, then what they spend and their stay, with 
   expect(heights[4]).toBeLessThanOrEqual(72);
   await noOverflow(page, 390);
   await shot(page, "390-list");
+  // Very large text: nothing runs off the side, and the search keeps room to type.
+  await page.addStyleTag({ content: "html{font-size:32px!important}" });
+  await noOverflow(page, 390);
+  expect((await page.getByRole("combobox").first().boundingBox())!.width).toBeGreaterThan(200);
 });
 
 for (const width of [390, 1440] as const) {
@@ -137,6 +141,8 @@ for (const width of [390, 1440] as const) {
     await page.getByRole("option", { name: "Vegan" }).click();
     await expect(page.getByTestId("toast")).toContainText("Added tag Vegan to 2 customers.");
     await expect(bar).toBeHidden();
+    // The button that was pressed is gone with the bar: the keyboard goes on from the list.
+    await expect(page.getByRole("region", { name: "Customers", exact: true })).toBeFocused();
     await noOverflow(page, width);
   });
 }
@@ -160,7 +166,8 @@ for (const width of [390, 1440] as const) {
     await panel.getByRole("button", { name: "More customer actions" }).click();
     await page.getByRole("menuitem", { name: "Erase customer…" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(1);
-    await expect(panel.getByRole("button", { name: "Back" })).toBeFocused();
+    // Its title is what a screen reader hears; Back is the next Tab.
+    await expect(panel.getByRole("heading", { name: "Erase customer" })).toBeFocused();
     await expect(panel.getByRole("button", { name: "Look for their records" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Next customer" })).toBeHidden();
     await noOverflow(page, width);
@@ -169,3 +176,34 @@ for (const width of [390, 1440] as const) {
     await expect(panel.getByRole("button", { name: "More customer actions" })).toBeFocused();
   });
 }
+
+test("a credit can't be left while it saves, and one half typed is asked about first (386)", async ({ page }) => {
+  await open(page, 390, "view=quick&tab=balances");
+  const panel = page.getByTestId("customer-quick-view"), question = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+  const amount = panel.getByLabel("Amount (฿)"), credits = () => page.evaluate(() => (window as unknown as { credits: () => number }).credits());
+  await panel.getByRole("tab", { name: /^Balances/ }).click();
+  await panel.getByRole("button", { name: "Adjust credit" }).click();
+  await expect(panel.getByRole("heading", { name: "Adjust credit" })).toBeFocused();
+  await amount.fill("500");
+  for (const leave of [() => page.keyboard.press("Escape"), () => panel.getByRole("button", { name: "Back" }).click(), () => panel.getByRole("button", { name: "Close" }).click()]) {
+    await leave();
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(amount).toHaveValue("500");
+  }
+  await panel.getByLabel("Reason").click();
+  await page.getByRole("option", { name: "Service recovery" }).click();
+  await panel.getByLabel("Description").fill("Sorry about the pool");
+  await panel.getByRole("button", { name: "Add credit", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Back" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.waitForTimeout(300);
+  await expect(question).toHaveCount(0);
+  await expect(amount).toBeVisible();
+  expect(await credits()).toBe(1);
+  await page.evaluate(() => (window as unknown as { answerCredit: () => void }).answerCredit());
+  await expect(page.getByTestId("toast")).toContainText("Credit added.");
+  await expect(amount).toHaveCount(0);
+  expect(await credits()).toBe(1);
+});

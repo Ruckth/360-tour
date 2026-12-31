@@ -193,16 +193,18 @@ function Divider({ view, noRate, colSpan }: { view: BreakdownView; noRate: boole
 }
 
 /**
- * On a phone: the channels ranked by net, right under the total. A tap on one opens its figures in place (87); drilling
- * into its campaigns stays in the breakdown below.
+ * On a phone: the channels ranked by net, right under the total. A tap on one opens its figures in place (87), with the
+ * way to its campaigns, which open in the breakdown below. They add up to the total above: under Finance's "Business net"
+ * the last line is what came from no link.
  */
-export function ChannelBars({ p, onAddSpend }: { p: Prepared; onAddSpend: (campaignIds: string[]) => void }) {
+export function ChannelBars({ p, onAddSpend, onOpen }: { p: Prepared; onAddSpend: (campaignIds: string[]) => void; onOpen: (row: BreakdownRow) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const b = buildBreakdown(p, "source", [], DEFAULT_SORT);
   if (!b.rows.length) return null;
   const figures = columns(b, p.cash).filter((column) => column.key !== "name" && column.key !== "net");
   const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);
   const most = Math.max(1, ...b.rows.map((row) => row.net));
+  const net = (key: string) => b.totals.find((row) => row.key === key)?.net ?? 0;
   return (
     <section aria-labelledby="channel-bars-title" data-testid="channel-bars" className="grid min-w-0 gap-1">
       <h2 id="channel-bars-title" className="text-base font-semibold text-foreground">Channels by net</h2>
@@ -219,8 +221,8 @@ export function ChannelBars({ p, onAddSpend }: { p: Prepared; onAddSpend: (campa
                 <span className="block h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, (row.net / most) * 100)}%` }} />
               </span>
             </button>
-            {open === row.key ? (
-              <dl className="grid grid-cols-3 gap-x-3 gap-y-2 pb-3 text-xs">
+            {open === row.key ? <>
+              <dl className="grid grid-cols-3 gap-x-3 gap-y-2 pb-1 text-xs">
                 {figures.map((column) => (
                   <div key={column.key} className="min-w-0">
                     <dt className="text-muted-foreground">{column.label}</dt>
@@ -230,9 +232,18 @@ export function ChannelBars({ p, onAddSpend }: { p: Prepared; onAddSpend: (campa
                   </div>
                 ))}
               </dl>
-            ) : null}
+              <button type="button" onClick={() => onOpen(row)} className="inline-flex min-h-11 items-center gap-1 rounded text-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {drillHint(row)}<ChevronRight aria-hidden className="size-4" />
+              </button>
+            </> : null}
           </li>
         ))}
+        {p.cash && b.pinned.length ? (
+          <li className="flex min-h-11 items-center justify-between gap-3 text-sm text-muted-foreground">
+            <span className="min-w-0">Not from a link</span>
+            <span className="money shrink-0 font-semibold">{formatMoney(net("business") - net("tracked"))}</span>
+          </li>
+        ) : null}
       </ul>
     </section>
   );
@@ -247,9 +258,12 @@ export function DashboardBreakdown({
   onPath,
   onOpen,
   onAddSpend,
+  barsAbove = false,
 }: {
   p: Prepared;
   b: Breakdown;
+  /** The channels stand in ChannelBars already: their cards are left out here. */
+  barsAbove?: boolean;
   sort: Sort;
   onSort: (sort: Sort) => void;
   onView: (view: BreakdownView) => void;
@@ -367,6 +381,7 @@ export function DashboardBreakdown({
     </li>
   );
 
+  const inBars = barsAbove && b.view === "source" && !b.path.length && b.rows.length > 0;
   const crumbs = b.path.length ? (
     <nav aria-label="Drill-down" className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/20 px-4 py-2 text-sm">
       <button type="button" onClick={() => backTo([])} className="rounded px-1 font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">
@@ -410,7 +425,7 @@ export function DashboardBreakdown({
           </table>
         </div>
         <div className={CARDS}>
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+          {inBars ? <p className="px-4 py-2.5 text-sm text-muted-foreground">Channels are in the bars above.</p> : <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
             <label htmlFor="breakdown-sort" className="whitespace-nowrap text-xs font-medium text-muted-foreground">
               Sort by
             </label>
@@ -429,10 +444,10 @@ export function DashboardBreakdown({
               {sort.dir === "asc" ? <ArrowUp aria-hidden className="size-4" /> : <ArrowDown aria-hidden className="size-4" />}
               {sortLabel}
             </button>
-          </div>
+          </div>}
           <ul className="grid gap-px bg-border md:grid-cols-2">
-            {b.rows.map(card)}
-            {b.rows.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
+            {inBars ? null : b.rows.map(card)}
+            {!inBars && b.rows.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
             {b.pinned.length ? <Divider view={b.view} noRate={p.cash || !p.allProperties} /> : null}
             {b.pinned.map(card)}
             {b.pinned.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
