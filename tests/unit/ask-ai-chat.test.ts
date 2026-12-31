@@ -39,6 +39,11 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(async (args: unknown) => { void args; return null; }),
   cancel: vi.fn(async (args: unknown) => { void args; return null; }),
 }));
+vi.mock("@/platform/navigation", () => {
+  const router = { push: vi.fn(), replace: vi.fn(), latestLocation: () => ({ pathname: "/admin/ask-ai", search: "" }) };
+  const params = new URLSearchParams();
+  return { useRouter: () => router, useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/ask-ai", usePagePathname: () => "/admin/ask-ai" };
+});
 vi.mock("convex/react", () => ({
   usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (!getFunctionName(reference).endsWith("staffAssistant:threads")) return { results: mocks.recent, status: "Exhausted", loadMore: () => {} };

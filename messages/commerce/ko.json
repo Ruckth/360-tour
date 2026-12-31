@@ -3373,6 +3373,7 @@
         "yesterday": "어제 {time}"
       },
       "chat": {
+        "gone": "해당 채팅을 볼 수 없습니다.",
         "label": "AI에게 요청",
         "you": "나",
         "conversation": "대화",

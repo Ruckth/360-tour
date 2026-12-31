@@ -3373,6 +3373,7 @@
         "yesterday": "昨日 {time}"
       },
       "chat": {
+        "gone": "そのチャットは表示できません。",
         "label": "AIに依頼",
         "you": "あなた",
         "conversation": "会話",

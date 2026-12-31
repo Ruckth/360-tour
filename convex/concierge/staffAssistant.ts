@@ -81,11 +81,13 @@ export const threads = staffQuery({
 /** One of the caller's threads: its latest messages and the cards made in it (the same view as the card endpoints). */
 export const thread = staffQuery({
   capability: 'manageTeam',
-  args: { threadId: v.id('staffAssistantThreads') },
+  // Text, since the id comes from the page's address: one that is not a chat of this person's answers null.
+  args: { threadId: v.string() },
   returns: v.union(threadViewValidator, v.null()),
-  handler: async (ctx, { threadId }) => {
-    const row = await ctx.db.get(threadId);
-    if (!row || row.tokenIdentifier !== ctx.staff.tokenIdentifier) return null;
+  handler: async (ctx, args) => {
+    const threadId = ctx.db.normalizeId('staffAssistantThreads', args.threadId);
+    const row = threadId ? await ctx.db.get(threadId) : null;
+    if (!threadId || !row || row.tokenIdentifier !== ctx.staff.tokenIdentifier) return null;
     const messages = await ctx.db.query('staffAssistantMessages')
       .withIndex('by_threadId_and_createdAt', q => q.eq('threadId', threadId)).order('desc').take(MESSAGES_SHOWN);
     const changes = await ctx.db.query('staffTaskChanges')

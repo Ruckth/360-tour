@@ -79,7 +79,7 @@ export function useAskAiThreads(enabled: boolean) {
  */
 export function useAskAiThread(threadId: string | null, now: number): ChatThread | null | undefined {
   const isOwner = useStaffAccess().role === "owner";
-  const view = useQuery(threadView, threadId ? { threadId: threadId as Id<"staffAssistantThreads"> } : "skip");
+  const view = useQuery(threadView, threadId ? { threadId } : "skip");
   return useMemo(() => {
     if (threadId === null) return null;
     if (!view) return view;

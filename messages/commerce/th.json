@@ -3373,6 +3373,7 @@
         "yesterday": "เมื่อวาน {time}"
       },
       "chat": {
+        "gone": "ไม่พบแชตนั้น",
         "label": "ถาม AI",
         "you": "คุณ",
         "conversation": "บทสนทนา",

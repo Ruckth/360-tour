@@ -3373,6 +3373,7 @@
         "yesterday": "昨天 {time}"
       },
       "chat": {
+        "gone": "无法打开该对话。",
         "label": "问 AI",
         "you": "你",
         "conversation": "对话记录",
