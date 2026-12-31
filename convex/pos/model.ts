@@ -1,6 +1,6 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
-export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, dropSourceRow, isOpenOrder, openVisitCharging, openOrderCharging } from './private/orderLinks';
+export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor, billPlaces, dropSourceRow, isOpenOrder, putBackOnBill, openVisitCharging, openOrderCharging } from './private/orderLinks';
 export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 export { draftExemptVariants, readOrderProjection, receiptPaidBy, receiptWaysBack, type DraftVat, type PackageVat } from './private/orderLifecycle';

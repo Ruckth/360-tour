@@ -270,7 +270,7 @@ const spa: SpaDesk = {
     { name: "Mayumi Sato", phone: "+81 90 5555 4821", customerId: "fxcust000001" as Id<"customers">, last: lastMassage(1, 0, 90, 30) },
     { name: "Ruth Sample", phone: "+44 20 5555 7777", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
-  rules: {}, tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
+  rules: {}, offBill: [], tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
 };
 const breakBlock = ({ staffId, start, end }: SpaDesk["breaks"][number]) => {
@@ -498,11 +498,11 @@ registerFixtureFunctions({
       s.status = args.action === "confirm" ? "confirmed" : "cancelled";
       return null;
     },
-    "services/commands/createAppointment:createAppointment": (args: { serviceId: Id<"services">; start: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings"> }) => {
+    "services/commands/createAppointment:createAppointment": (args: { serviceId: Id<"services">; start: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; customerId?: string }) => {
       write("createAppointment", args);
       const svc = services.find((s) => s._id === args.serviceId)!;
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
-      return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "" };
+      return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "", rule: spa.rules[args.customerId ?? ""] ?? null };
     },
     "bookings/commands/setHeardFrom:setHeardFrom": (args: { bookingId: string; heardFrom: HeardFrom | null }) => {
       write("setHeardFrom", args);

@@ -7,6 +7,7 @@ import { MAX_TOGETHER, openRanges, startsIn, teamAt, type Choosing, type OpenRan
 import { refuse } from '../../shared/refuse';
 import { blocksTime, localDateTimeUtc, localDayRange, type Range } from '../../shared/schedule';
 import { appointmentAddOnsMinutes } from '../../shared/serviceAddOns';
+import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
 import { resortLocalParts } from '../../shared/time';
 import { appointmentAddOns } from './addOns';
@@ -62,6 +63,8 @@ export async function placeAsk(ctx: ReadCtx, wanted: readonly PlacePerson[]): Pr
 		if ('appointmentId' in one) {
 			const appointment = await ctx.db.get(one.appointmentId);
 			if (!appointment || !blocksTime(appointment) || !canCorrectAppointmentTime(appointment, Date.now())) return { person, problem: 'This appointment cannot be rescheduled' };
+			// As its move will be refused (checkMove).
+			if (appointment.rangeOffer && serviceCheckoutExpiresAt(appointment) > Date.now()) return { person, problem: 'The guest is paying online now. It can be moved once that is done.' };
 			if (moving.some(row => row._id === appointment._id)) refuse('refused', 'Choose each booking once');
 			moving.push(appointment);
 			const service = await ctx.db.get(appointment.serviceId);

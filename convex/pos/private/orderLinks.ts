@@ -1,11 +1,13 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, type Infer } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { formatReceiptNumber, orderTitle } from '../../shared/orderMath';
+import type { billPlaceValidator } from '../../shared/orderRow';
 
 import { PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
 import { activeSourceLink, sourceLineLinks } from './lineLinks';
+import { orderLines } from './orderLines';
 import { paymentLocked } from './orderPaymentClaim';
 
 /**
@@ -114,6 +116,34 @@ export async function openVisitCharging(ctx: ReadCtx, visit: Doc<'appointments'>
 export async function dropSourceRow(ctx: MutationCtx, source: OrderSource, actor: string, why: string): Promise<void> {
 	const open = await openLineCharging(ctx, source);
 	if (open && !paymentLocked(open.order)) await ctx.runMutation(internal.pos.sourceRows.drop, { lineId: open.line._id, actor, why });
+}
+
+export type BillPlace = Infer<typeof billPlaceValidator>;
+
+/**
+ * Where these visits stand on unpaid bills, read before they are cancelled together, so that Undo can put them back
+ * (`putBackOnBill`). A bill somebody is paying keeps its rows (`dropSourceRow`): nothing to put back.
+ */
+export async function billPlaces(ctx: ReadCtx, visits: readonly Id<'appointments'>[]): Promise<Map<Id<'appointments'>, BillPlace>> {
+	const places = new Map<Id<'appointments'>, BillPlace>(), ours = new Set<string | undefined>(visits);
+	for (const visit of visits) {
+		const open = await openLineCharging(ctx, { appointmentId: visit });
+		if (!open || paymentLocked(open.order)) continue;
+		const rows = (await orderLines(ctx, open.order._id)).map((row) => ({ ...row, of: row.appointmentId ?? row.addOnAppointmentId }));
+		places.set(visit, {
+			orderId: open.order._id, customerId: open.order.customerId, alone: rows.every((row) => ours.has(row.of)),
+			rows: rows.filter((row) => row.of === visit).map(({ addOnAppointmentId, serviceAddOnId, discount, priceOverride, coverage }) => ({ addOnId: addOnAppointmentId && serviceAddOnId, discount, priceOverride, coverage })),
+		});
+	}
+	return places;
+}
+
+/**
+ * Puts a visit whose cancellation is taken back on the bill it was on, as the till had it. `together`: every visit
+ * cancelled with it. False, and nothing changed, when that bill is closed, being paid or somebody else's by now.
+ */
+export async function putBackOnBill(ctx: MutationCtx, visit: { appointmentId: Id<'appointments'>; together: Id<'appointments'>[]; place: BillPlace; actor: string }): Promise<boolean> {
+	return Boolean(await openLineCharging(ctx, visit)) || await ctx.runMutation(internal.pos.sourceRows.putBack, visit);
 }
 
 /** More late and no-show fee rows than this for one appointment are not all looked at. */

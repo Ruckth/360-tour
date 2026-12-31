@@ -162,6 +162,19 @@ test("closing with a guest in it says so and gives it back", async ({ page }) =>
   expect(await saves(page)).toMatchObject([{ start: at(12.5), people: [{ staffId: MALI, guestName: "Maya Lin" }, { staffId: PLOY, guestName: "Maya Lin +1" }] }]);
 });
 
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("everything in the bar is wide and high enough", async ({ page }) => {
+    await hold(page, "phone", "&tabbar");
+    await page.keyboard.press("Escape");
+    const small = await bar(page).getByRole("button").evaluateAll((all) => all.flatMap((one) => {
+      const { width, height } = one.getBoundingClientRect();
+      return Math.min(width, height) < 43.5 ? [`${one.getAttribute("aria-label") ?? one.textContent} ${Math.round(width)}x${Math.round(height)}`] : [];
+    }));
+    expect(small).toEqual([]);
+  });
+});
+
 test("another day keeps the time and the therapist, and tells how many more fit", async ({ page }) => {
   await hold(page);
   await place(page, "Nok, 12:30 to 13:30, free").click();
@@ -272,6 +285,41 @@ test("the form with every field opens over the bar with what is held, and closin
   await form.getByRole("button", { name: /^Book Hot stone 60/ }).click();
   await expect(bar(page)).toHaveCount(0);
   expect((await page.evaluate(() => window.desk.calls())).find((call) => call.name === "createAppointment")?.args).toMatchObject({ guestName: "Maya Lin", serviceId: "fxsvc000005", bookingId: expect.stringContaining("fx") });
+});
+
+test("the form with every field takes over all that was said in the bar, as long as it is the same guest", async ({ page }) => {
+  const created = async () => (await page.evaluate(() => window.desk.calls())).filter((call) => call.name === "createAppointment").map((call) => call.args as Record<string, unknown>);
+  const openForm = async () => {
+    await hold(page, "ipad", "&pressure");
+    await choose(page, "ruth", /^Ruth Sample/);
+    await bar(page).getByRole("button", { name: /^How it’s paid/ }).click();
+    await page.getByRole("button", { name: /^Uses 1 session/ }).click();
+    await page.getByRole("radio", { name: "Firm" }).click();
+    await page.getByRole("textbox", { name: "Note for the therapist" }).fill("Left knee, no pressure there");
+    await page.getByRole("button", { name: "Another start time, or work already done…" }).click();
+    return page.getByRole("dialog", { name: "New appointment" });
+  };
+  const form = await openForm(), paid = form.getByRole("combobox", { name: "How it’s paid" });
+  await expect(paid).toHaveText("Uses 1 session");
+  await expect(form.getByText("Pressure: Firm")).toBeVisible();
+  await expect(form.getByRole("textbox", { name: "Note for the therapist" })).toHaveValue("Left knee, no pressure there");
+  await expect(form.getByText("Leave phone and email empty to use the ones we have for Ruth Sample.")).toBeVisible();
+  await expect(form.getByRole("combobox", { name: "Language" })).toHaveText("Their own, else English");
+  await page.evaluate(() => window.desk.spa((spa) => { spa.rules.fxcust000002 = "gentle"; }));
+  await form.getByRole("button", { name: /^Book Thai massage 60/ }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByText("Ruth Sample is booked. Gentle pressure only for this customer.")).toBeVisible();
+  expect(await created()).toMatchObject([{ guestName: "Ruth Sample", customerId: "fxcust000002", found: true, payPlan: "package", pressure: "Firm", notes: "Left knee, no pressure there" }]);
+  // Another name is another person: no profile, no session of theirs.
+  const other = await openForm();
+  await other.getByRole("textbox", { name: "Guest name (optional)" }).fill("Ruth Friend");
+  await expect(other.getByRole("combobox", { name: "How it’s paid" })).toHaveText("Not said yet");
+  await expect(other.getByText(/^Leave phone and email empty/)).toHaveCount(0);
+  await other.getByRole("button", { name: /^Book Thai massage 60/ }).click();
+  await expect.poll(created).toHaveLength(1);
+  const [args] = await created();
+  expect(args).toMatchObject({ guestName: "Ruth Friend", notes: "Left knee, no pressure there" });
+  for (const theirs of ["customerId", "found", "payPlan"]) expect(args).not.toHaveProperty(theirs);
 });
 
 test("beds in use stand beside the hours only once their number is set, amber where it is over", async ({ page }) => {
@@ -423,6 +471,26 @@ test("what is typed to find somebody is kept, and is the start of a new guest", 
   await main(page).click();
   await expect(page.getByText("Noa B is booked, 10:00 with Ploy")).toBeVisible();
   expect(await saves(page)).toMatchObject([{ people: [{ guestName: "Noa B", guestPhone: "+66 80 000 0000", guestEmail: "noa@example.com" }] }]);
+});
+
+test("a name that is typed and not chosen isn't thrown away: the main button asks for the guest", async ({ page }) => {
+  await hold(page);
+  await expect(main(page)).toContainText("Book walk-in");
+  await search(page).fill("Noa B");
+  await expect(main(page)).toContainText("Choose guest");
+  await expect(main(page)).toContainText("You typed “Noa B”");
+  await page.keyboard.press("Escape");
+  await main(page).click();
+  await expect(search(page)).toHaveValue("Noa B");
+  expect(await saves(page)).toEqual([]);
+  await search(page).fill("");
+  await expect(main(page)).toContainText("Book walk-in");
+  // The form has a field for it.
+  await search(page).fill("Noa B");
+  await page.keyboard.press("Escape");
+  await bar(page).getByRole("button", { name: /^How it’s paid/ }).click();
+  await page.getByRole("button", { name: "Another start time, or work already done…" }).click();
+  await expect(page.getByRole("textbox", { name: "Guest name (optional)" })).toHaveValue("Noa B");
 });
 
 test("as last time takes the massage and the therapist, and a session can be used", async ({ page }) => {

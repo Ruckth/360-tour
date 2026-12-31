@@ -615,9 +615,10 @@ export async function lookAgain(ctx: MutationCtx, ids: readonly Id<'appointments
 /**
  * An appointment was made, or changed in a way that may be news to its guest (`concernsGuest`): it is looked at after
  * a short wait, with the others of that day. In the transaction that writes it; `before` is how the appointment was
- * until then. `quiet`: staff cancelled it and chose not to tell the guest, who counts as knowing. False when sending is off.
+ * until then. `quiet`: staff cancelled it and chose not to tell the guest, who counts as knowing; `knew`: so does one
+ * who knew of it before a cancellation that is taken back now. False when sending is off.
  */
-export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment, { quiet = false } = {}): Promise<boolean> {
+export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment, { quiet = false, knew = false } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return false;
 	const appointment = await ctx.db.get(appointmentId), now = Date.now();
@@ -625,7 +626,7 @@ export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'app
 	const off = appointment.status === 'cancelled';
 	// Staff said not to tell: the guest counts as knowing. A move only when they know the time it had until now,
 	// else they would never hear of it.
-	if (quiet && before && (off || await knowsItsTime(ctx, row, before, now))) {
+	if (quiet && before && (off || knew || await knowsItsTime(ctx, row, before, now))) {
 		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: !off, at: off ? before.start : appointment.start, ...await toldName(ctx, appointment), who: guestMarks(appointment), told: now }, true);
 		return true;
 	}
@@ -638,6 +639,12 @@ export async function knownFromBooking(ctx: Read, row: Doc<'notificationSettings
 	const told = !isBooked(before) || (await subjectJobs(ctx, 'appointment', before._id)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
 		|| (await newsOf(ctx, before, now)).heard !== null;
 	return told ? undefined : { id: before._id, on: true, at: before.start, ...await toldName(ctx, before), who: guestMarks(before), told: now };
+}
+
+/** Whether the guest of this appointment knows of it now; false when sending is off. */
+export async function guestKnows(ctx: Read, appointment: Appointment): Promise<boolean> {
+	const row = maintenancePaused() ? null : await settingsRow(ctx);
+	return Boolean(row?.on) && await knowsItsTime(ctx, row!, appointment, Date.now());
 }
 
 /** Whether the guest has heard of this appointment as it is: nothing about it is still on its way to them. */

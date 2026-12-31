@@ -54,6 +54,11 @@ describe('the open places of a day', () => {
 		expect(await ask({ serviceId, staffId: mali })).toMatchObject({ problem: "Mali doesn't perform Thai massage" });
 		expect(await ask({ serviceId: nobodyId })).toMatchObject({ problem: 'Nobody performs Sauna' });
 		expect(await ask({ appointmentId: goneId })).toMatchObject({ problem: 'This appointment cannot be rescheduled' });
+		// A price that is agreed first, being paid online now: its move would be refused.
+		const payingId = await appointment(spa.t, { staffId: dao, serviceId, start: at('12:00'), blockedUntil: at('13:00'), rangeOffer: { version: '1', serviceId, serviceSlug: 'thai', serviceName: 'Thai massage', durationMin: 60, start: at('12:00'), currency: 'THB', minimum: 1, maximum: 2, deposit: 1, dueNow: 1, conditions: '', cancellationPolicy: '' }, stripeCheckoutExpiresAt: NOW + 60_000 });
+		expect(await ask({ appointmentId: payingId })).toMatchObject({ problem: 'The guest is paying online now. It can be moved once that is done.' });
+		await spa.t.run(ctx => ctx.db.patch(payingId, { stripeCheckoutExpiresAt: NOW - 1 }));
+		expect(await ask({ appointmentId: payingId })).toMatchObject({ problem: null });
 		await expect(ask()).rejects.toThrow('Choose 1 to 4 people');
 		await expect(ask(...Array.from({ length: 5 }, () => ({ serviceId })))).rejects.toThrow('Choose 1 to 4 people');
 		for (const dates of [[], [DATE, addDays(DATE, 7)]]) await expect(spa.admin.query(api.services.places.openPlaces, { people: [{ serviceId }], dates })).rejects.toThrow('Choose');

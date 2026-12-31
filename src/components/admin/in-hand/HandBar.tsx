@@ -93,7 +93,8 @@ export function HandBar(props: HandBarProps) {
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
     : !plan ? { label: "Looking for places…", run: onSave, off: true }
     : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) } : { label: "No place this day", run: onSave, off: true }
-    // Nobody asks who a walk-in is. For a later time the guest is the first thing missing.
+    // Nobody asks who a walk-in is. For a later time the guest is the first thing missing, and so is one who was typed and not chosen.
+    : !booking.guest && booking.search.trim() ? { label: "Choose guest", detail: `You typed “${booking.search.trim()}”`, run: () => setTray("guest") }
     : !booking.guest && walkIn && missing < 0 ? { label: "Book walk-in", detail: [where, cost].filter(Boolean).join(" · "), run: onSave }
     : !booking.guest ? { label: "Choose guest", detail: [where, cost].filter(Boolean).join(" · "), run: () => setTray("guest") }
     : missing >= 0 ? { label: "Answer the questions", detail: `Before ${serviceById.get(booking.people[missing].serviceId)?.name ?? "this"} can be booked`, run: () => setTray("questions") }

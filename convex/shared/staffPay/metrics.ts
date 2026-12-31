@@ -35,7 +35,7 @@ export const METRICS_FINAL_DAY = 3;
 
 /** The appointment fields the metrics read. */
 export type MetricAppointment = Pick<Doc<'appointments'>,
-  'staffId' | 'status' | 'start' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'coverage' | 'cancelledAt' | 'cancelledBy' | 'cancellationReason'>;
+  'staffId' | 'status' | 'start' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'coverage' | 'cancelledAt' | 'cancelledBy' | 'undone'>;
 
 /** `[from, to)`: resort midnight on the month's 1st up to resort midnight on the next month's 1st. */
 export function monthWindow(month: string): { from: number; to: number } {
@@ -85,7 +85,7 @@ export function isStaffCancel(cancelledBy: string | undefined): boolean {
 }
 
 /** A cancellation by the team less than `lateCancelHours` before the appointment's start. A booking taken back with Undo never was one. */
-export function isLateCancel(appointment: Pick<MetricAppointment, 'status' | 'start' | 'cancelledAt' | 'cancelledBy' | 'cancellationReason'>, lateCancelHours: number): boolean {
+export function isLateCancel(appointment: Pick<MetricAppointment, 'status' | 'start' | 'cancelledAt' | 'cancelledBy' | 'undone'>, lateCancelHours: number): boolean {
   return appointment.status === 'cancelled' && appointment.cancelledAt !== undefined && isStaffCancel(appointment.cancelledBy) && !wasUndone(appointment)
     && appointment.start - appointment.cancelledAt < lateCancelHours * 3_600_000;
 }

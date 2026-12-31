@@ -171,6 +171,22 @@ test("the next step is one tap with Undo; a double tap, or a change under the fi
   await expect(step(page)).toHaveText("Complete");
 });
 
+test("a cancelled one that can't go back on its bill says so, and stays until it is read", async ({ page }) => {
+  await open(page, "ipad");
+  await page.evaluate(() => window.desk.spa((spa) => { spa.offBill.push(spa.appointments.find((one) => one.guestName === "Anna Schmidt")!._id); }));
+  await chip(page, "Anna Schmidt").click();
+  await act(page, "More").click();
+  await page.getByRole("button", { name: "Cancel this booking" }).click();
+  await page.waitForTimeout(350);
+  await page.getByRole("button", { name: "Guest unwell" }).click();
+  await undo(page).click();
+  await expect(chip(page, "Anna Schmidt")).toBeVisible();
+  const message = page.getByText("Anna Schmidt is booked again, but not on the bill any more. Add the massage again in Checkout.");
+  await expect(message).toBeVisible();
+  await page.waitForTimeout(8_500);
+  await expect(message).toBeVisible();
+});
+
 for (const size of ["ipad", "phone"] as const) {
   test(`cancelling what wasn't paid takes a reason and nothing more, and Undo gives it back (${size})`, async ({ page }) => {
     await open(page, size, "&tabbar");

@@ -5,6 +5,7 @@ import { storedRefundMethod, tenderMethod } from '../shared/financeValidators';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { stayAddOnChargeUnitValidator, stayAddOnLimitValidator, stayAddOnPropertyScopeValidator } from '../shared/stayAddOns';
 import { LINE_KINDS } from '../shared/orderMath';
+export { orderLineCoverage, orderLineDiscount, orderLinePriceOverride } from '../shared/orderRow';
 import { guestPaper } from './paperTables';
 
 const catalogPrice = { price: v.number(), rangedPrice: v.optional(rangedPriceValidator) };
@@ -43,13 +44,6 @@ export const orderRefundTenderFields = [
   { method: storedRefundMethod },
   voucherTender,
 ] as const;
-
-export const orderLineCoverage = v.object({
-  grantId: v.id('sessionGrants'),
-  attendeeId: v.id('customers'),
-  useId: v.optional(v.id('sessionUses')),
-  priceBefore: v.number(),
-});
 
 export const saleTenderCell = v.union(
   v.object({ kind: v.literal('external'), amount: v.number() }),

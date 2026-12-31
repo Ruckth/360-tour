@@ -25,9 +25,14 @@ async function together() {
 		await admin.mutation(commands.moveTogether.moveTogether, { key, start: at(days, time), tellGuest, people });
 		await settle();
 	};
+	const cancel = async (ids: Id<'appointments'>[], key: string, tellGuest: boolean) => {
+		const people = await Promise.all(ids.map(async appointmentId => ({ appointmentId, expectedRevision: await appointmentRevision(appointmentId) })));
+		await admin.mutation(commands.cancelTogether.cancelTogether, { key, tellGuest, reason: 'Guest unwell', people });
+		await settle();
+	};
 	const undo = async (key: string) => { await admin.mutation(commands.undoTogether.undoTogether, { key }); await settle(); };
 	const subjects = () => world.mails().map(mail => mail.subject);
-	return { ...world, book, move, undo, subjects };
+	return { ...world, book, move, cancel, undo, subjects };
 }
 
 it('two booked together are one message; taken back at once, there is none', async () => {
@@ -79,4 +84,37 @@ it('a quiet move that is taken back says nothing either, and reminders name the 
 	await undo('move-one');
 	await until(at(2, '13:30'), [8, 10, 12, 14]);
 	expect(subjects().slice(1)).toEqual(['Reminder: your appointments on Thu, Nov 5, 2026', 'Today 14:00, in 2 hours']);
+});
+
+it('a quiet cancellation that is taken back says nothing, and the reminders still come', async () => {
+	const { book, cancel, undo, until, subjects } = await together();
+	const ids = await book(2, '14:00', 'booking-one');
+	await until(Date.now() + 20 * 60_000, []);
+	await cancel(ids, 'cancel-one', false);
+	await undo('cancel-one');
+	await until(at(2, '13:30'), [8, 10, 12, 14]);
+	expect(subjects().slice(1)).toEqual(['Reminder: your appointments on Thu, Nov 5, 2026', 'Today 14:00, in 2 hours']);
+});
+
+it('a quiet cancellation taken back before the guest heard of the booking: they hear of it once', async () => {
+	const { book, cancel, undo, gathered, subjects, mails } = await together();
+	const ids = await book(2, '14:00', 'booking-one');
+	await cancel(ids, 'cancel-one', false);
+	await undo('cancel-one');
+	await gathered();
+	expect(subjects()).toHaveLength(1);
+	expect(mails()[0].text).toContain('14:00');
+});
+
+it('a cancellation that was told and is taken back: the guest hears that it stands again', async () => {
+	const { book, cancel, undo, gathered, subjects, mails, until } = await together();
+	const ids = await book(2, '14:00', 'booking-one');
+	await gathered();
+	await cancel(ids, 'cancel-one', true);
+	await until(Date.now() + 7 * 60_000, []);
+	expect(subjects()).toHaveLength(2);
+	await undo('cancel-one');
+	await gathered();
+	expect(subjects()).toHaveLength(3);
+	expect(mails()[2].text).toContain('14:00');
 });

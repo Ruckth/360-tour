@@ -18,7 +18,7 @@ import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
 
 import {
-  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
+  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineDiscount, orderLineKind, orderLinePriceOverride, orderLineSaleSnapshot,
   orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, packedPart, paymentAttemptReview,
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
@@ -677,8 +677,8 @@ export const posTables = {
 		startAt: v.optional(v.number()),
 
 		schedule: v.optional(v.object({ date: v.optional(v.string()), time: v.optional(v.string()) })),
-		discount: v.optional(v.object({ type: v.union(v.literal('amount'), v.literal('percent')), value: v.number() })),
-		priceOverride: v.optional(v.object({ price: v.number(), note: v.string(), by: v.string(), at: v.number() })),
+		discount: v.optional(orderLineDiscount),
+		priceOverride: v.optional(orderLinePriceOverride),
 		/** Paid before checkout (an attached booking's online payment); deducted from what is due. */
 		deposit: v.optional(v.number()),
 		/** This row's share of the order's coupon (orders.promotion), in satang. Recomputed while unpaid, frozen once paid. */

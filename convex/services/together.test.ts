@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import { UNDONE } from '../shared/appointmentWindow';
+import { wasUndone } from '../shared/appointmentWindow';
 import { isLateCancel } from '../shared/staffPay/metrics';
 import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testing/spaDb.test-support';
 import { bedless, dice, fits, randomDay, teams, type PlainGuest } from '../testing/spaDay.test-support';
@@ -67,6 +67,7 @@ describe('booking people who come together', () => {
 			const customerId = await ctx.db.insert('customers', { name: 'Maya Sample', phone: '+66810000005', email: 'maya@example.com', createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW });
 			const propertyId = await ctx.db.insert('properties', { slug: 'hill-villa', name: 'Hill Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
 			const stayId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Stay Sample', guestPhone: '+4915100000001', guestEmail: 'stay@example.com', guestLocale: 'de', guests: 2, nights: 2, checkIn: DATE, checkOut: addDays(DATE, 2), subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: NOW, confirmationCode: 'STAY-1' });
+			await ctx.db.insert('guestStayPreferences', { customerId, messageLanguage: 'fr', revision: 1, updatedAt: NOW, updatedBy: 'guest' });
 			return { customerId, stayId };
 		});
 		const none = { guestPhone: '' };
@@ -76,7 +77,7 @@ describe('booking people who come together', () => {
 		]);
 		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
 		expect(rows.map(one => [one.guestPhone, one.guestEmail, one.guestLocale])).toEqual([
-			['+4915100000001', 'stay@example.com', 'de'], ['+4915100000001', 'stay@example.com', 'de'], ['+66810000005', 'maya@example.com', undefined], ['+66810000006', undefined, undefined],
+			['+4915100000001', 'stay@example.com', 'de'], ['+4915100000001', 'stay@example.com', 'de'], ['+66810000005', 'maya@example.com', 'fr'], ['+66810000006', undefined, undefined],
 		]);
 		// Somebody added later is told together with those who are there.
 		const [later] = await spa.book('16:00', [{ guestName: 'Maya Sample', customerId, ...none }]);
@@ -269,8 +270,8 @@ describe('taking it back right after', () => {
 		const undone = await spa.undo(key);
 		expect(undone.map(one => one.status)).toEqual(['cancelled', 'cancelled']);
 		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
-		expect(rows.map(one => [one.cancelledBy, one.cancellationReason])).toEqual([['admin@example.com', UNDONE], ['admin@example.com', UNDONE]]);
-		expect([isLateCancel(rows[0], 48), isLateCancel({ ...rows[0], cancellationReason: 'Therapist ill' }, 48)]).toEqual([false, true]);
+		expect(rows.map(one => [one.cancelledBy, wasUndone(one)])).toEqual([['admin@example.com', true], ['admin@example.com', true]]);
+		expect([isLateCancel(rows[0], 48), isLateCancel({ ...rows[0], undone: undefined }, 48)]).toEqual([false, true]);
 		// A second press, or a lost answer: the same, and nothing more in the history.
 		expect(await spa.undo(key)).toEqual(undone);
 		await spa.book('09:00', [{}, {}, {}, {}]);
@@ -432,6 +433,15 @@ describe('taking it back right after', () => {
 		await spa.book('14:00', [{ staffId: mali }]);
 		await expect(spa.undo(bed)).rejects.toThrow('Can’t undo: the beds are full at 14:00 now.');
 	});
+	it('counts a real cancellation, whatever reason somebody typed', async () => {
+		const spa = await spaOfFour(), key = newKey(), [slip] = await spa.book('09:00', [{}], { key });
+		await spa.undo(key);
+		const words = (await spa.row(slip.appointmentId)).cancellationReason, [real] = await spa.book('11:00', [{ guestName: 'Real Guest' }]);
+		await spa.cancel([real], { reason: words });
+		const row = await spa.row(real.appointmentId);
+		expect([row.cancellationReason, isLateCancel(row, 48)]).toEqual([words, true]);
+		expect((await spa.admin.query(api.services.admin.searchAppointments, { query: 'Real Guest' })).results).toHaveLength(1);
+	});
 	it('forgets a save after an hour', async () => {
 		const spa = await spaOfFour();
 		await spa.book('14:00', [{}]);
@@ -440,6 +450,70 @@ describe('taking it back right after', () => {
 		vi.setSystemTime(NOW + 61 * MINUTE);
 		expect(await spa.t.mutation(internal.services.maintenance.cleanAppointmentSaves, {})).toBe(1);
 		expect(await spa.t.run(ctx => ctx.db.query('appointmentSaves').collect())).toHaveLength(1);
+	});
+});
+
+describe('the bill of a cancelled massage that is taken back', () => {
+	const till = api.pos.commands;
+	async function billed(more: Record<string, unknown> = {}) {
+		const spa = await spaOfFour(), addOnId = await spa.t.run(ctx => ctx.db.insert('serviceAddOns', { name: 'Hot stones', price: 200, currency: 'THB', durationMin: 0, categories: [], serviceIds: [spa.serviceId], status: 'active', createdAt: NOW, updatedAt: NOW }));
+		const [one, two] = await spa.book('14:00', [{ guestName: 'Maya', ...more }, { guestName: 'Friend', addOnIds: [addOnId], ...more }]);
+		const { orderId } = await spa.admin.mutation(till.openOrderForLink.openOrderForLink, { appointmentId: one.appointmentId }) as { orderId: Id<'orders'> };
+		if ((await spa.t.run(ctx => ctx.db.query('orderLines').collect())).length < 3) await spa.admin.mutation(till.attach.attach, { orderId, appointmentId: two.appointmentId });
+		const bill = () => spa.t.run(async ctx => {
+			const { total, due, itemCount, hasItems, appointmentId, bookingId, customerId } = (await ctx.db.get(orderId))!;
+			const rows = (await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', orderId)).collect()).map(({ kind, name, detail, unitPrice, catalogUnitPrice, discount, priceOverride, appointmentId, addOnAppointmentId, serviceAddOnId, serviceId, staffId, startAt, durationMin }) => ({ kind, name, detail, unitPrice, catalogUnitPrice, discount, priceOverride, appointmentId, addOnAppointmentId, serviceAddOnId, serviceId, staffId, startAt, durationMin }));
+			return { total, due, itemCount, hasItems, appointmentId, bookingId, customerId, rows: rows.sort((a, b) => a.name.localeCompare(b.name) || (a.appointmentId ?? '').localeCompare(b.appointmentId ?? '')) };
+		});
+		const line = (id: AppointmentId) => spa.t.run(async ctx => (await ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', id)).first())!);
+		return { ...spa, one, two, orderId, bill, line };
+	}
+	it('is what it was: the row, its add-on and what the till had changed', async () => {
+		const spa = await billed(), key = newKey();
+		await spa.admin.mutation(till.updateLine.updateLine, { lineId: (await spa.line(spa.two.appointmentId))._id, discount: { type: 'percent', value: 10 } });
+		await spa.admin.mutation(till.overrideLinePrice.overrideLinePrice, { lineId: (await spa.line(spa.one.appointmentId))._id, price: 700, note: 'Agreed on the phone' });
+		const before = await spa.bill();
+		expect(before.rows).toHaveLength(3);
+		await spa.cancel([spa.two], { key });
+		expect((await spa.bill()).rows).toHaveLength(1);
+		expect(await spa.undo(key)).toMatchObject([{ status: 'booked', offBill: false }]);
+		expect(await spa.bill()).toEqual(before);
+		// Asked again, not put on twice.
+		await spa.undo(key);
+		expect(await spa.bill()).toEqual(before);
+		const both = newKey();
+		await spa.cancel([{ ...spa.one }, { ...spa.two, revision: 2 }], { key: both });
+		expect(await spa.bill()).toMatchObject({ rows: [], total: 0, appointmentId: spa.one.appointmentId });
+		await spa.undo(both);
+		expect(await spa.bill()).toEqual(before);
+	});
+	it('stays as it is by now, and the answer says so: paid meanwhile, or another guest’s', async () => {
+		const water = { kind: 'extra' as const, name: 'Water', unitPrice: 20, catalogUnitPrice: 20, currency: 'THB', qty: 1, createdAt: NOW };
+		for (const change of ['paid', 'payer', 'next guest'] as const) {
+			const spa = await billed(), key = newKey(), gone = change === 'next guest' ? [spa.one, spa.two] : [spa.two];
+			await spa.cancel(gone, { key });
+			await spa.t.run(async ctx => {
+				if (change === 'next guest') await ctx.db.insert('orderLines', { orderId: spa.orderId, ...water });
+				else await ctx.db.patch(spa.orderId, change === 'paid' ? { status: 'paid' } : { customerId: await ctx.db.insert('customers', { name: 'Other', createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW }) });
+			});
+			const before = await spa.bill(), answer = gone.map(() => ({ status: 'booked', offBill: true }));
+			expect(await spa.undo(key), change).toMatchObject(answer);
+			expect(await spa.bill(), change).toEqual(before);
+			expect(await spa.undo(key), change).toMatchObject(answer);
+		}
+	});
+	it('is on it again although somebody else’s row was there all along, and one was added since', async () => {
+		const spa = await billed(), key = newKey(), before = await spa.bill();
+		await spa.cancel([spa.two], { key });
+		await spa.admin.mutation(till.addItem.addItem, { orderId: spa.orderId, item: { kind: 'extra', name: 'Water', price: 20 } });
+		expect(await spa.undo(key)).toMatchObject([{ offBill: false }]);
+		expect((await spa.bill()).total).toBe(before.total + 20);
+	});
+	it('is no question for a massage that was on none', async () => {
+		const spa = await spaOfFour(), key = newKey(), [one] = await spa.book('14:00', [{}]);
+		await spa.cancel([one], { key });
+		expect(await spa.undo(key)).toMatchObject([{ offBill: false }]);
+		expect(await spa.t.run(ctx => ctx.db.query('orderLines').collect())).toEqual([]);
 	});
 });
 

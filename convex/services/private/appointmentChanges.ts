@@ -46,7 +46,7 @@ type Tracked = (typeof TRACKED)[number];
 export type AppointmentPatch = Partial<Pick<Appointment,
 	Tracked
 	| 'serviceDurationMin' | 'addOns' | 'addOnsPaid' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
-	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates' | 'whatsappRefused'
+	| 'undone' | 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt' | 'whatsappUpdates' | 'whatsappRefused'
 	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
 >>;
 
@@ -60,7 +60,9 @@ const POINTS_FIELDS = ['attendeeId', 'end', 'currency', 'amountPaid', 'amountRef
 
 export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }>;
 	/** false: staff chose not to tell the guest that it is cancelled. */
-	tellGuest?: boolean };
+	tellGuest?: boolean;
+	/** With `tellGuest: false`, a cancellation taken back: the guest knew of the booking before it. */
+	guestKnew?: boolean };
 
 /** Refuses a change confirmed against an older version of the appointment. */
 export function assertFresh(appointment: Appointment, expectedRevision: number): void {
@@ -115,7 +117,7 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		? {costScheduleId: undefined, ...((patch.status ?? appointment.status) === 'completed'
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
-	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined, addOnsPaid: undefined, addOnsBilled: undefined, addOnsRefunded: undefined, addOnsVat: undefined}), revision: appointmentRevision(appointment) + 1 });
+	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(appointment.undone && patch.status !== undefined && patch.status !== 'cancelled' && { undone: undefined }), ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined, addOnsPaid: undefined, addOnsBilled: undefined, addOnsRefunded: undefined, addOnsVat: undefined}), revision: appointmentRevision(appointment) + 1 });
 	if (patch.status !== appointment.status && (patch.status === 'cancelled' || patch.status === 'no_show')) {
 		await dropSourceRow(ctx, { appointmentId: appointment._id }, entry.actor, patch.status === 'no_show' ? 'marked no-show' : 'cancelled');
 	}
@@ -180,16 +182,16 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		before: Object.fromEntries(changes.map(change => [change.field, change.from])),
 		after: { ...Object.fromEntries(changes.map(change => [change.field, change.to])), ...(entry.warnings?.length ? { warnings: entry.warnings } : {}) }
 	});
-	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment, { quiet: entry.tellGuest === false });
+	if (concernsGuest(appointment, { ...appointment, ...patch })) await notifyAppointment(ctx, appointment._id, appointment, { quiet: entry.tellGuest === false, knew: entry.guestKnew });
 	await notifyStaff(ctx, { type: 'appointment', appointmentId: appointment._id, before: appointment });
 	return true;
 }
 
-/** Cancels while keeping the record and its payment state; the time is freed because cancelled appointments don't block. */
-export async function cancelAppointmentRecord(ctx: MutationCtx, appointment: Appointment, input: { actor: string; reason?: string; tellGuest?: boolean }) {
+/** Cancels while keeping the record and its payment state; the time is freed because cancelled appointments don't block. `undone`: a booking taken back right after it was made. */
+export async function cancelAppointmentRecord(ctx: MutationCtx, appointment: Appointment, input: { actor: string; reason?: string; tellGuest?: boolean; undone?: true }) {
 	const reason = cleanReason(input.reason);
 	await recordAppointmentChange(ctx, appointment, {
-		status: 'cancelled', cancelledAt: Date.now(), cancelledBy: input.actor, cancellationReason: reason
+		status: 'cancelled', cancelledAt: Date.now(), cancelledBy: input.actor, cancellationReason: reason, undone: input.undone
 	}, { actor: input.actor, kind: 'cancelled', reason, tellGuest: input.tellGuest });
 }
 

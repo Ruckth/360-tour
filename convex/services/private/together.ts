@@ -1,6 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { appointmentRevision, movedWindow, UNDONE } from '../../shared/appointmentWindow';
+import { guestKnows } from '../../notifications/model';
+import { billPlaces, putBackOnBill } from '../../pos/model';
+import { appointmentRevision, movedWindow } from '../../shared/appointmentWindow';
 import { usesBed } from '../../shared/beds';
 import { attemptKey } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
@@ -24,6 +26,8 @@ import { SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
 /** Undo is for right after. Later, somebody cancels or moves it as any other booking. */
 const UNDO_MS = 10 * 60_000;
 
+/** What the history of a booking taken back with Undo says. */
+const UNDONE = 'Undone right after booking';
 export const UNDO_LATE = 'Too late to undo. Move or cancel it on the calendar.';
 export const UNDO_CHANGED = 'Can’t undo: this booking was changed since.';
 const SAME_THERAPIST = 'Choose a different therapist for each person';
@@ -49,11 +53,11 @@ export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit
 	return (await ctx.db.get(id))!;
 }
 
-/** What the caller hears: each booking as it is now, in the order it was asked. */
+/** What the caller hears: each booking as it is now, in the order it was asked. `offBill`: Undo could not put it back on the bill it was on. */
 export async function savedAppointments(ctx: MutationCtx, save: Doc<'appointmentSaves'>) {
-	return await Promise.all(save.rows.map(async ({ appointmentId }) => {
+	return await Promise.all(save.rows.map(async ({ appointmentId, offBill = false }) => {
 		const appointment = await loadAppointment(ctx, appointmentId);
-		return { appointmentId, confirmationCode: appointment.confirmationCode, status: appointment.status, staffId: appointment.staffId, start: appointment.start, revision: appointmentRevision(appointment) };
+		return { appointmentId, confirmationCode: appointment.confirmationCode, status: appointment.status, staffId: appointment.staffId, start: appointment.start, revision: appointmentRevision(appointment), offBill };
 	}));
 }
 
@@ -162,12 +166,13 @@ export async function movePeople(ctx: MutationCtx, start: number, people: readon
 /** Cancels them, each with its payments as they are. The answer is what `keepSave` keeps for Undo. */
 export async function cancelPeople(ctx: MutationCtx, people: readonly PersonOf[], { actor, reason, told }: { actor: string; reason?: string; told: boolean }) {
 	const appointments = await loadPeople(ctx, people), kept = await asBefore(ctx, appointments);
-	const rows: (typeof kept.rows[number] & Pick<SaveRow, 'cancelled'>)[] = [];
+	const bills = await billPlaces(ctx, appointments.map(row => row._id));
+	const rows: Omit<SaveRow, 'revision'>[] = [];
 	for (const [i, appointment] of appointments.entries()) {
-		const { status } = appointment;
+		const { status } = appointment, guestKnew = !told && await guestKnows(ctx, appointment);
 		if (status !== 'booked' && status !== 'arrived') refuse('refused', `${appointment.guestName.trim() || 'This booking'} can’t be cancelled any more. Look at the calendar.`);
 		await cancelAppointmentRecord(ctx, appointment, { actor, reason, tellGuest: told });
-		rows.push({ ...kept.rows[i], cancelled: status });
+		rows.push({ ...kept.rows[i], cancelled: status, guestKnew, bill: bills.get(appointment._id) });
 	}
 	return { rows, more: { ...kept.more, told } };
 }
@@ -182,10 +187,10 @@ const newlyBusy = (now: readonly Range[], then: readonly { from: number; to: num
 /**
  * Takes a save back, once: what was booked is cancelled, what was moved or cancelled is again where and as it was.
  * Refused when one of them was changed since, or when something newer is in its old place. Asked again, it answers
- * the same. A cancelled visit was taken off its unpaid bill; Checkout puts it on again when somebody takes payment.
+ * the same. A cancelled visit was taken off its unpaid bill and goes back on it; if it can't, the save says so (`offBill`).
  */
-export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>): Promise<void> {
-	if (save.undoneAt !== undefined) return;
+export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>): Promise<Doc<'appointmentSaves'>> {
+	if (save.undoneAt !== undefined) return save;
 	if (Date.now() - save.savedAt > UNDO_MS) refuse('refused', UNDO_LATE);
 	const appointments: Doc<'appointments'>[] = [];
 	for (const row of save.rows) {
@@ -194,7 +199,7 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 		appointments.push(appointment);
 	}
 	const moving = appointments.map(row => row._id);
-	const back: CheckedMove[] = [];
+	const back: CheckedMove[] = [], rows = [...save.rows];
 	for (const [i, { before }] of save.rows.entries()) {
 		if (!before) continue;
 		const appointment = appointments[i], window = movedWindow(appointment, before.start);
@@ -208,17 +213,20 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 		const short = await bedsMissing(ctx, { beds: await bedsFor(ctx, {}), wanted: bedWindows(back), moving: appointments });
 		if (short && short.needed > (save.bedsBefore ?? 0)) refuse('refused', `Can’t undo: the beds are full at ${resortTime24(short.from)} now.`);
 		for (const [i, move] of back.entries()) {
-			const { cancelled } = save.rows[i];
+			const { cancelled, guestKnew, bill } = rows[i];
 			if (cancelled) {
 				assertAppointmentStatusPayment(move.appointment, cancelled);
-				await recordAppointmentChange(ctx, move.appointment, { status: cancelled, cancelledAt: undefined, cancelledBy: undefined, cancellationReason: undefined }, { actor: save.actor, kind: 'status', reason: 'Undo', tellGuest: save.told });
+				await recordAppointmentChange(ctx, move.appointment, { status: cancelled, cancelledAt: undefined, cancelledBy: undefined, cancellationReason: undefined }, { actor: save.actor, kind: 'status', reason: 'Undo', tellGuest: save.told, guestKnew });
+				if (bill && !await putBackOnBill(ctx, { appointmentId: move.appointment._id, together: moving, place: bill, actor: save.actor })) rows[i] = { ...rows[i], offBill: true };
 			} else if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, save.actor, save.told);
 		}
 	} else {
-		for (const appointment of appointments) await cancelAppointmentRecord(ctx, appointment, { actor: save.actor, reason: UNDONE });
+		for (const appointment of appointments) await cancelAppointmentRecord(ctx, appointment, { actor: save.actor, reason: UNDONE, undone: true });
 		await unmark(ctx, save);
 	}
-	await ctx.db.patch(save._id, { undoneAt: Date.now() });
+	const undone = { undoneAt: Date.now(), rows };
+	await ctx.db.patch(save._id, undone);
+	return { ...save, ...undone };
 }
 
 export async function loadSave(ctx: MutationCtx, key: string, actor: string): Promise<Doc<'appointmentSaves'>> {

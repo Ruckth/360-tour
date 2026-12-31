@@ -756,6 +756,11 @@ function StaffCalendar() {
     setJustSaved(true);
     toast.show(message, undo && { label: "Undo", run: undo });
   };
+  /** It goes back on its unpaid bill too; where it couldn't, somebody has to know, or it is never paid. */
+  const undoCancel = async (key: string) => {
+    const off = (await undoSave({ key })).filter((one) => one.offBill).map((one) => data?.appointments.find((a) => a._id === one.appointmentId)?.guestName.trim() || "Walk-in");
+    if (off.length) toast.show(`${off.join(" and ")} ${off.length > 1 ? "are" : "is"} booked again, but not on the bill any more. Add the massage again in Checkout.`, undefined, "stays");
+  };
   const newStart = (): HandStart => ({ date: resortTodayIso(Math.max(range.from, Date.now())) });
   const startNew = () => {
     if (!holding) take(newStart());
@@ -1117,7 +1122,7 @@ function StaffCalendar() {
               <InHand
                 key={bar.id} start={bar.start} store={scene} schedule={schedule} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
                 date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={(left) => { setBar(null); tellLeft(left); }}
-                onForm={(held) => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())), staffId: held.people[0].staffId, held })}
+                onForm={(held) => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())), staffId: held.massage.staffId, held })}
                 onBreak={(left, at) => { show({ kind: "break", at }); tellLeft(left); }}
                 onSaved={({ key, start, appointmentId, message, stays, back }) => {
                   setBar(null);
@@ -1171,7 +1176,7 @@ function StaffCalendar() {
                 onCancelled={({ key, ids, owed, message }) => {
                   // What was paid stays in sight until it is given back.
                   show(owed.length ? { kind: "open", appointmentId: owed[0], also: ids } : null);
-                  said(message, () => undoSave({ key }));
+                  said(message, () => undoCancel(key));
                 }}
               />
             ) : null}
@@ -1265,11 +1270,13 @@ function StaffCalendar() {
           services={activeServices}
           staff={data.staff}
           onClose={() => setDraft(null)}
-          onCreated={(id, start) => {
+          onCreated={(id, start, { said }) => {
             setDraft(null);
             setBar(null);
             setDate(new Date(start));
-            setSelectedId(id);
+            // Over the opened appointment nobody would read it.
+            if (said) toast.show(said, undefined, "stays");
+            else setSelectedId(id);
           }}
         />
       ) : null}

@@ -65,6 +65,15 @@ describe('who a massage is for', () => {
 		expect((await spa.ask('', { date: addDays(DATE, 3) })).stays.map(one => one.name)).toEqual(['Later Sample']);
 		expect((await spa.ask('villa 10')).stays.map(one => one.name)).toEqual(['Anna Sample']);
 	});
+	it('finds a guest before every villa whose name has the same letters', async () => {
+		const spa = await resort();
+		for (let i = 1; i <= 22; i++) await spa.stay(await spa.villa(`Villa ${i}`), i === 22 ? 'Victor Sample' : `Guest ${i}`, { checkOut: addDays(DATE, i === 22 ? 5 : 2) });
+		const { stays, more } = await spa.ask('vi');
+		expect([stays[0].name, stays.length, more]).toEqual(['Victor Sample', 20, true]);
+		const attach = await spa.admin.query(api.bookings.admin.searchAttachableStays, { query: 'vi', date: DATE });
+		expect([attach.stays[0].guestName, attach.stays.length, attach.limited]).toEqual(['Victor Sample', 20, true]);
+		expect((await spa.ask('villa 22')).stays.map(one => one.name)).toEqual(['Victor Sample']);
+	});
 	it('says there are more than it lists', async () => {
 		const spa = await resort(), villa = await spa.villa('Villa 1');
 		for (let i = 0; i < 21; i++) await spa.stay(villa, `Guest ${i}`);
@@ -138,4 +147,80 @@ describe('who a massage is for', () => {
 		const elsewhere = await manager(spa, { branch: 'other-branch' });
 		expect(await spa.ask('maya', { by: elsewhere })).toEqual({ stays: [], before: [], more: false });
 	});
+});
+
+describe('the phone and email a booking takes over', () => {
+	const commands = api.services.commands, today = addDays(DATE, -1);
+	/** A manager who sees only today's guests, a stay that begins tomorrow and a massage of somebody else. */
+	async function ownList() {
+		const spa = await resort(), secondId = await spa.therapist('Nok');
+		await spa.t.run(ctx => ctx.db.patch(spa.serviceId, { staffIds: [spa.staffId, secondId] }));
+		const profileId = await spa.customer('Later Sample', { phone: '+4915100000001', email: 'later@example.com' });
+		const bookingId = await spa.stay(await spa.villa('Hill Villa'), 'Later Sample', { guestPhone: '+4915100000001', guestEmail: 'later@example.com', guestLocale: 'de' });
+		const strangerId = await appointment(spa.t, { staffId: spa.staffId, serviceId: spa.serviceId, start: at('14:00'), blockedUntil: at('15:15'), guestName: 'Stranger', guestPhone: '+66810009999', guestEmail: 'stranger@example.com' });
+		const by = await manager(spa, { access: ['book', 'money'] });
+		const book = (who: typeof by, person: Record<string, unknown>, joins?: Id<'appointments'>[]) => who.mutation(commands.bookTogether.bookTogether, { key: `contact-${JSON.stringify([person, joins]).length}-${who === by}`, start: at(joins ? '14:00' : '16:00'), ...(joins && { joins }), people: [{ serviceId: spa.serviceId, guestName: 'Later Sample', guestPhone: '', ...person }] });
+		/** What is on it, and what this manager reads once it is a visit of today. */
+		const kept = async (appointmentId: Id<'appointments'>) => {
+			const row = (await spa.t.run(ctx => ctx.db.get(appointmentId)))!;
+			await spa.t.run(ctx => ctx.db.patch(appointmentId, { start: at('10:00', today), end: at('11:00', today), blockedUntil: at('11:15', today) }));
+			const seen = (await by.query(api.services.admin.listSchedule, { from: at('00:00', today), to: at('00:00', today) + 24 * 60 * MINUTE })).appointments.find(one => one._id === appointmentId);
+			return { on: [row.guestPhone, row.guestEmail, row.guestLocale], seen: [seen?.guestPhone, seen?.guestEmail] };
+		};
+		return { ...spa, by, book, kept, profileId, bookingId, strangerId, secondId };
+	}
+	it('comes from a stay for somebody who may read it, and from nowhere for a manager who may not', async () => {
+		const spa = await ownList();
+		const [mine] = await spa.book(spa.by, { bookingId: spa.bookingId });
+		expect(await spa.kept(mine.appointmentId)).toEqual({ on: ['', undefined, undefined], seen: ['', undefined] });
+		const [owners] = await spa.book(spa.admin, { bookingId: spa.bookingId });
+		expect((await spa.kept(owners.appointmentId)).on).toEqual(['+4915100000001', 'later@example.com', 'de']);
+	});
+	it('adds nobody to a booking this manager may not open, so takes over nothing from it', async () => {
+		const spa = await ownList();
+		await expect(spa.book(spa.by, { guestName: 'Friend' }, [spa.strangerId])).rejects.toThrow();
+		const [added] = await spa.book(spa.admin, { guestName: 'Friend' }, [spa.strangerId]);
+		expect((await spa.kept(added.appointmentId)).on.slice(0, 2)).toEqual(['+66810009999', 'stranger@example.com']);
+	});
+	it('books no profile that is not theirs', async () => {
+		const spa = await ownList();
+		await expect(spa.book(spa.by, { customerId: spa.profileId })).rejects.toThrow();
+		expect((await spa.t.run(ctx => ctx.db.query('appointments').collect())).map(row => row.guestName)).toEqual(['Stranger']);
+	});
+	it('is the same from the form for another start: the chosen guest and their contact, read by the same rules', async () => {
+		const spa = await ownList();
+		const form = (who: typeof spa.by, more: Record<string, unknown>) => who.mutation(commands.createAppointment.createAppointment, { serviceId: spa.serviceId, staffId: spa.staffId, start: at('17:15'), guestName: 'Later Sample', guestPhone: '', ...more });
+		await expect(form(spa.by, { customerId: spa.profileId, found: true })).rejects.toThrow();
+		const made = await form(spa.admin, { customerId: spa.profileId, found: true });
+		const row = (await spa.t.run(ctx => ctx.db.get(made.appointmentId)))!;
+		expect([row.attendeeId, row.guestPhone, row.guestEmail, made.rule]).toEqual([spa.profileId, '+4915100000001', 'later@example.com', null]);
+		// What was typed stays, and so does a phone that was left empty for a guest nobody looked up.
+		const stay = { bookingId: spa.bookingId };
+		const others = [
+			await form(spa.admin, { customerId: spa.profileId, found: true, start: at('10:15'), guestPhone: '+66810000077' }), await form(spa.admin, { ...stay, start: at('12:15') }),
+			await form(spa.admin, { ...stay, found: true, start: at('19:15'), guestLocale: 'fr' }), await form(spa.by, { ...stay, found: true, staffId: spa.secondId }),
+		];
+		expect(await spa.t.run(async ctx => Promise.all(others.map(async one => { const { guestPhone, guestLocale } = (await ctx.db.get(one.appointmentId))!; return `${guestPhone} ${guestLocale ?? '-'}`; })))).toEqual(['+66810000077 -', ' -', '+4915100000001 fr', ' -']);
+		// Work that is done already, too.
+		const done = await form(spa.admin, { customerId: spa.profileId, found: true, start: at('09:07', addDays(DATE, -3)) });
+		expect(await spa.t.run(ctx => ctx.db.get(done.appointmentId))).toMatchObject({ status: 'completed', attendeeId: spa.profileId, guestPhone: '+4915100000001' });
+	});
+});
+
+it('a massage paid with a package session has it again when its cancellation is taken back', async () => {
+	const spa = await resort(), ownerId = await spa.customer('Maya Sample'), grantId = await spa.grant(ownerId), commands = api.services.commands;
+	const [one] = await spa.admin.mutation(commands.bookTogether.bookTogether, { key: 'session-1', start: at('14:00'), people: [{ serviceId: spa.serviceId, guestName: 'Maya Sample', guestPhone: '', customerId: ownerId }] });
+	const { orderId } = await spa.admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId: one.appointmentId }) as { orderId: Id<'orders'> };
+	const bill = () => spa.t.run(async ctx => {
+		const { total, creditBranchId } = (await ctx.db.get(orderId))!, line = await ctx.db.query('orderLines').withIndex('by_appointmentId', q => q.eq('appointmentId', one.appointmentId)).first();
+		return { total, creditBranchId, line: line && [line.coverage ?? null, line.unitPrice, line.catalogUnitPrice], id: line?._id };
+	});
+	await spa.admin.mutation(api.pos.packages.useSession, { lineId: (await bill()).id!, grantId });
+	const before = await bill();
+	expect(before).toMatchObject({ total: 0, creditBranchId: spa.branchId, line: [{ grantId }, 0, 0] });
+	await spa.admin.mutation(commands.cancelTogether.cancelTogether, { key: 'session-2', tellGuest: false, people: [{ appointmentId: one.appointmentId, expectedRevision: one.revision }] });
+	expect(await bill()).toMatchObject({ line: null });
+	await spa.admin.mutation(commands.undoTogether.undoTogether, { key: 'session-2' });
+	const { total, creditBranchId, line } = before;
+	expect(await bill()).toMatchObject({ total, creditBranchId, line });
 });

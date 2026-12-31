@@ -765,6 +765,7 @@ import type * as services_private_appointmentStatus from "../services/private/ap
 import type * as services_private_attendee from "../services/private/attendee.js";
 import type * as services_private_beds from "../services/private/beds.js";
 import type * as services_private_costSchedule from "../services/private/costSchedule.js";
+import type * as services_private_deskGuests from "../services/private/deskGuests.js";
 import type * as services_private_intake from "../services/private/intake.js";
 import type * as services_private_pay_access from "../services/private/pay/access.js";
 import type * as services_private_pay_commissionViews from "../services/private/pay/commissionViews.js";
@@ -946,6 +947,7 @@ import type * as shared_notifications_types from "../shared/notifications/types.
 import type * as shared_notifications_zones from "../shared/notifications/zones.js";
 import type * as shared_offers from "../shared/offers.js";
 import type * as shared_orderMath from "../shared/orderMath.js";
+import type * as shared_orderRow from "../shared/orderRow.js";
 import type * as shared_overlap from "../shared/overlap.js";
 import type * as shared_paperValidators from "../shared/paperValidators.js";
 import type * as shared_papers from "../shared/papers.js";
@@ -1848,6 +1850,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/attendee": typeof services_private_attendee;
   "services/private/beds": typeof services_private_beds;
   "services/private/costSchedule": typeof services_private_costSchedule;
+  "services/private/deskGuests": typeof services_private_deskGuests;
   "services/private/intake": typeof services_private_intake;
   "services/private/pay/access": typeof services_private_pay_access;
   "services/private/pay/commissionViews": typeof services_private_pay_commissionViews;
@@ -2029,6 +2032,7 @@ declare const fullApi: ApiFromModules<{
   "shared/notifications/zones": typeof shared_notifications_zones;
   "shared/offers": typeof shared_offers;
   "shared/orderMath": typeof shared_orderMath;
+  "shared/orderRow": typeof shared_orderRow;
   "shared/overlap": typeof shared_overlap;
   "shared/paperValidators": typeof shared_paperValidators;
   "shared/papers": typeof shared_papers;

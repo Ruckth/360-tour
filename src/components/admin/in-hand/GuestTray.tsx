@@ -1,6 +1,5 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { looksLikePhone } from "convex/shared/phone";
 import { UserPlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useDebounced } from "@/components/admin/admin-bulk";
@@ -10,7 +9,7 @@ import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/Gues
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { FoundGuests, HandGuest } from "@/lib/admin/in-hand/hold";
+import { asNew, type FoundGuests, type HandGuest } from "@/lib/admin/in-hand/hold";
 import { formatDate } from "@/shared/format/dates";
 import { Lines, type Line } from "./Choice";
 import { useStill } from "./use-still";
@@ -85,9 +84,6 @@ function about({ last, sessions }: FoundGuests["before"][number] | FoundGuests["
   if (left) return `${left} ${left === 1 ? "session" : "sessions"} left`;
   return last ? `${last.service}, ${last.therapist}, ${formatDate(last.start, { style: "short" })}` : "";
 }
-
-/** What was typed to find somebody is the start of who they are. */
-const asNew = (text: string): New => ({ kind: "new", name: "", phone: "", email: "", ...(text.includes("@") ? { email: text } : looksLikePhone(text) ? { phone: text } : { name: text }) });
 
 function NewGuest({ guest, onGuest, onDone, onOther }: { guest: New; onGuest: (guest: HandGuest) => void; onDone: () => void; onOther: () => void }) {
   const [language, setLanguage] = useNewGuestLanguage(guest, guest.language), first = useRef<HTMLInputElement>(null);

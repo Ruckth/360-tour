@@ -90,9 +90,11 @@ export const guestsToBook = adminQuery({
 			const profiles = booking.customerId && await reach.customer(booking.customerId) ? await profilesOf(ctx, booking.customerId) : [];
 			return { profiles, row: { ...await about(profiles, booking), name: booking.guestName, bookingId: booking._id, villaName, checkIn: booking.checkIn, checkOut: booking.checkOut } };
 		}));
+		// By villa; a guest called what was typed comes before them.
+		const named = (name: string) => text && name.toLowerCase().includes(text.toLowerCase()) ? 0 : 1;
 		const here = new Set(stays.flatMap(stay => stay.profiles.map(profile => profile._id)));
 		return {
-			stays: stays.map(stay => stay.row).sort((a, b) => a.villaName.localeCompare(b.villaName, 'en', { numeric: true })),
+			stays: stays.map(stay => stay.row).sort((a, b) => named(a.name) - named(b.name) || a.villaName.localeCompare(b.villaName, 'en', { numeric: true })),
 			before: await Promise.all(before.customers.filter(one => !here.has(one._id)).map(async one => ({ ...await about(await profilesOf(ctx, one._id)), name: one.name, contact: maskContact(one.phone, one.email) }))),
 			more: staying.limited || before.more,
 		};

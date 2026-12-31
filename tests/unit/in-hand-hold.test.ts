@@ -4,7 +4,7 @@ import { resortDateTime } from "convex/shared/time";
 import type { IntakeField } from "convex/shared/intakeRules";
 import { firstMassage, firstQuestion } from "@/components/admin/in-hand/first";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { allSame, and, asLastTime, bookArgs, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
+import { allSame, and, asLastTime, bookArgs, forForm, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
 
 const id = <T extends "services" | "staff" | "serviceAddOns" | "bookings">(text: string) => text as Id<T>;
 const service = (name: string, fields: Partial<Doc<"services">> = {}) => ({ _id: id<"services">(name), name, durationMin: 60, bufferMin: 15, price: 1200_00, currency: "THB", staffIds: [], status: "active", category: "Massage", ...fields }) as unknown as Doc<"services">;
@@ -166,5 +166,30 @@ describe("the places asked for while the bar's code is on its way", () => {
   test("are never of a day that is over", () => {
     vi.useFakeTimers({ now: noon("2026-11-12") });
     expect(firstQuestion([foot], { date: "2026-11-10" }).dates).toEqual(["2026-11-12"]);
+  });
+});
+
+describe("what the form with every field takes over", () => {
+  const massage = { serviceId: thai._id, durationMin: 60, addOnIds: [] }, intakes = new Map([["thai", intake([pressure])]]);
+  const withGuest = (guest: Parameters<typeof forForm>[0]["guest"], more: Partial<Parameters<typeof forForm>[0]> = {}) => forForm({ ...newBooking(thai), guest, ...more }, intakes);
+  test("a guest who was found: who they are, never a phone nobody typed", () => {
+    expect(withGuest(stay, { notes: "Left knee", payPlan: "villa_bill" })).toMatchObject({ massage, name: "Maya Lin", contact: { phone: "", email: "" }, found: true, customerId: "c1", stay: { bookingId: "b1" }, sessions: stay.sessions, notes: "Left knee", payPlan: "villa_bill" });
+    expect(withGuest({ kind: "before", name: "Ruth", customerId: null, last: null, sessions: [], contact: { kind: "none" } })).toMatchObject({ name: "Ruth", found: true, customerId: undefined });
+  });
+  test("what was typed, also when it was only searched for", () => {
+    expect(withGuest({ kind: "new", name: " Noa ", phone: "+66", email: "", language: "de" })).toMatchObject({ name: "Noa", contact: { phone: "+66", language: "de" }, found: false });
+    expect([withGuest(null, { search: " Noa B " }), withGuest(null, { search: "+66 81 000 0000" }), withGuest(null, { search: "n@example.com" }), withGuest(null), withGuest({ kind: "walkin" }, { search: "Noa" })].map(({ name, contact }) => [name, contact.phone, contact.email])).toEqual([
+      ["Noa B", "", ""], ["", "+66 81 000 0000", ""], ["", "", "n@example.com"], ["", "", ""], ["", "", ""],
+    ]);
+  });
+  test("of a booking that is there: its contact, its stay, and what it is instead of", () => {
+    const contact = { phone: "+66", email: "m@example.com" }, of = { bookingId: stay.bookingId, villaName: "Garden Villa", checkIn: "2026-11-12", checkOut: "2026-11-15" };
+    expect(withGuest({ kind: "again", name: "Maya", contact, stay: of, again: "a1" as never })).toMatchObject({ name: "Maya", contact, stay: of, again: "a1", found: false });
+    expect(withGuest({ kind: "joins", name: "", lead: "Maya", ids: ["a1" as never], contact, start: 0 })).toMatchObject({ name: "Maya +1", contact, found: false, again: undefined });
+  });
+  test("a pressure only where the massage asks for it", () => {
+    const people = [{ ...newBooking(thai).people[0], pressure: "Firm" }];
+    expect(withGuest(null, { people }).massage.pressure).toBe("Firm");
+    expect(forForm({ ...newBooking(thai), people }, new Map([["thai", intake([pressure], false)]])).massage.pressure).toBeUndefined();
   });
 });

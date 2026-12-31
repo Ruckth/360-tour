@@ -1,5 +1,4 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { UNDONE } from "convex/shared/appointmentWindow";
 import { bedsClosed, bedSteps, bedsShort, usesBed, type BedRule } from "convex/shared/beds";
 import { freeStretches, openRanges, START_STEP_MS, startsIn, type Choosing } from "convex/shared/places";
 import type { FirstPlace } from "convex/shared/siteSettings";
@@ -30,6 +29,8 @@ export type SpaDesk = {
   guests: (Partial<Omit<FoundGuests["stays"][number], "bookingId">> & { name: string; bookingId?: Id<"bookings">; phone?: string })[];
   /** What a doctor said about somebody, told when a massage is booked for them. */
   rules: Record<string, "hold" | "gentle" | "doctor">;
+  /** Their bill changed since they were cancelled: Undo can't put them back on it. */
+  offBill: string[];
   /** Massages that ask for the pressure. */
   asksPressure: string[];
   /** The guest can be told of a change, by email. */
@@ -117,7 +118,7 @@ export function spaDeskBackend(desk: SpaDesk) {
     });
     return found.get(key)!;
   }
-  const answer = (one: Appointment) => ({ appointmentId: one._id, confirmationCode: one.confirmationCode, status: one.status, staffId: one.staffId, start: one.start, revision: one.revision ?? 0, rule: null });
+  const answer = (one: Appointment) => ({ appointmentId: one._id, confirmationCode: one.confirmationCode, status: one.status, staffId: one.staffId, start: one.start, revision: one.revision ?? 0, rule: null, offBill: desk.offBill.includes(one._id) });
 
   return {
     queries: {
@@ -175,7 +176,7 @@ export function spaDeskBackend(desk: SpaDesk) {
       "services/commands/undoTogether:undoTogether": ({ key }: { key: string }) => {
         const save = saves.get(key);
         if (!save || save.undone) throw new Error("This can’t be taken back any more.");
-        for (const id of save.made ?? []) Object.assign(byId(id), { status: "cancelled", cancellationReason: UNDONE, revision: (byId(id).revision ?? 0) + 1 });
+        for (const id of save.made ?? []) Object.assign(byId(id), { status: "cancelled", cancellationReason: "Undone right after booking", undone: true, revision: (byId(id).revision ?? 0) + 1 });
         for (const { id, start, staffId } of save.moved ?? []) moveTo(byId(id), start, staffId);
         for (const { id, status } of save.cancelled ?? []) Object.assign(byId(id), { status, cancellationReason: undefined, cancelledAt: undefined, revision: (byId(id).revision ?? 0) + 1 });
         save.undone = true;

@@ -9,7 +9,8 @@ import { linkAppointmentCustomer } from './appointmentCommands';
 
 /** Not in services/model: it asks the visit page, which asks services. */
 
-type StaffCtx = MutationCtx & { operationsAccess: StaffAccess; admin: { email: string } };
+/** A signed-in member of staff in an `adminMutation`. */
+export type StaffCtx = MutationCtx & { operationsAccess: StaffAccess; admin: { email: string } };
 
 /** Refuses anyone who may not say who a visit is for: this visit, and this customer. */
 async function requireLinking(ctx: StaffCtx, appointmentId: Id<'appointments'>, customerId: Id<'customers'> | null) {

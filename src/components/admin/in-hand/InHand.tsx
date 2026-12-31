@@ -6,7 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { and, bookArgs, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type Intake } from "@/lib/admin/in-hand/hold";
+import { and, bookArgs, forForm, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type HeldForm, type Intake } from "@/lib/admin/in-hand/hold";
 import type { Wanted } from "@/lib/admin/in-hand/places";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -41,7 +41,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   /** Closed without saving. `left`: what was in the hand, when closing lost something. */
   onClose: (left: HandSnapshot | null) => void;
   /** The form with every field, over the bar: for a start off the quarter hour, or work already done. */
-  onForm: (held: HandBooking) => void;
+  onForm: (held: HeldForm) => void;
   /** A break instead, where this booking was held. `left` as with `onClose`. */
   onBreak: (left: HandSnapshot | null, at: Wanted<StaffId> | undefined) => void;
   onSaved: (saved: HandSaved) => void;
@@ -115,7 +115,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       error={error} saving={saving} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back && !start.booking} mayChangeBeds={mayChangeBeds}
       nameOf={nameOf}
       onBooking={change} onPerson={changePerson} onEverybody={(next) => change((before) => ({ ...before, people: before.people.map(next) }))}
-      onForm={() => onForm(booking)}
+      onForm={() => onForm(forForm(booking, intakes))}
       onSave={() => void submit()}
       onBreak={() => onBreak(left(), place ? { start: place.start, staffId: place.staffIds[0] } : undefined)}
       onClose={() => onClose(left())}

@@ -6,6 +6,7 @@ import type { PayPlan } from "convex/shared/payPlan";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { canBookAgain, serviceMinutes } from "convex/shared/appointmentWindow";
+import { looksLikePhone } from "convex/shared/phone";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
 import { resortTodayIso } from "convex/shared/time";
@@ -166,6 +167,36 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
       };
     }),
     ...(joins ? { joins } : {}),
+  };
+}
+
+/** What was typed to find somebody is the start of who they are. */
+export const asNew = (text: string): Extract<HandGuest, { kind: "new" }> => ({ kind: "new", name: "", phone: "", email: "", ...(text.includes("@") ? { email: text } : looksLikePhone(text) ? { phone: text } : { name: text }) });
+
+/** What the form with every field takes over from the bar. Plain values: the form opens elsewhere too, and loads none of this file. */
+export type HeldForm = {
+  massage: HandMassage;
+  name: string;
+  contact: Contact;
+  /** They were found, so their own phone and email are on file. */
+  found: boolean;
+  customerId?: Id<"customers">;
+  stay?: Stay;
+  again?: Id<"appointments">;
+  notes: string;
+  payPlan?: PayPlan;
+  sessions: Known["sessions"];
+};
+export function forForm({ guest: chosen, search, notes, payPlan, people: [massage] }: HandBooking, intakes: Intakes): HeldForm {
+  const guest = chosen ?? (search.trim() ? asNew(search.trim()) : null);
+  return {
+    massage: { ...massage, pressure: pressures(intakes.get(massage.serviceId)).find((one) => one === massage.pressure) },
+    name: !guest || guest.kind === "walkin" ? "" : guest.kind === "joins" ? guestName(guest) : guest.name.trim(),
+    contact: guest?.kind === "new" ? { phone: guest.phone, email: guest.email, language: guest.language } : guest?.kind === "again" || guest?.kind === "joins" ? guest.contact : { phone: "", email: "" },
+    found: guest?.kind === "stay" || guest?.kind === "before",
+    customerId: guest && "customerId" in guest ? guest.customerId ?? undefined : undefined,
+    stay: stayOf(guest), again: guest?.kind === "again" ? guest.again : undefined,
+    notes, payPlan, sessions: guest && "sessions" in guest ? guest.sessions : [],
   };
 }
 

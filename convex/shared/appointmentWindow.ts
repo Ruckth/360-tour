@@ -64,12 +64,9 @@ export const canEditTurnaround = (appointment: Lifecycle) =>
 
 export const canBookAgain = (appointment: Lifecycle) => appointment.status === 'cancelled' || appointment.status === 'no_show';
 
-/** The reason a booking carries that was taken back right after it was made (Undo). */
-export const UNDONE = 'Undone right after booking';
-
 /**
- * Taken back with Undo: a slip of the desk, never a cancellation by the guest. Whatever counts or lists cancelled
- * appointments leaves it out; its own history and its reference still show it.
+ * Taken back with Undo right after it was made: a slip of the desk, never a cancellation by the guest. Whatever counts
+ * or lists cancelled appointments leaves it out; its own history and its reference still show it.
  */
-export const wasUndone = (appointment: Pick<Doc<'appointments'>, 'status' | 'cancellationReason'>) =>
-	appointment.status === 'cancelled' && appointment.cancellationReason === UNDONE;
+export const wasUndone = (appointment: Pick<Doc<'appointments'>, 'status' | 'undone'>) =>
+	appointment.status === 'cancelled' && appointment.undone === true;

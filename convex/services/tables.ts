@@ -1,5 +1,6 @@
 import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
+import { billPlaceValidator } from '../shared/orderRow';
 import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 import { defineTable } from 'convex/server';
 import { messageLanguage } from '../shared/guestProfileOptions';
@@ -42,6 +43,11 @@ export const servicesTables = {
 			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
 			/** What it was before it was cancelled. */
 			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
+			/** Whether the guest knew of it then, so taking the cancellation back is no news to them. */
+			guestKnew: v.optional(v.boolean()),
+			/** The unpaid bill it was on then, and whether Undo could not put it back there. */
+			bill: v.optional(billPlaceValidator),
+			offBill: v.optional(v.literal(true)),
 		})),
 		/** Bookings that were there before and got their mark from this save (`togetherId`). */
 		marked: v.optional(v.array(v.id('appointments'))),
@@ -412,6 +418,8 @@ export const servicesTables = {
 		/** Admin email, or "guest" for a chat cancellation. */
 		cancelledBy: v.optional(v.string()),
 		cancellationReason: v.optional(v.string()),
+		/** Taken back with Undo right after it was booked, while it is cancelled (shared/appointmentWindow:wasUndone). */
+		undone: v.optional(v.literal(true)),
 		/** The cancelled or no-show appointment this one was booked again from. */
 		rebookedFromId: v.optional(v.id('appointments'))
 	})
