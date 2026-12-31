@@ -6,7 +6,7 @@ import { UNDONE } from '../shared/appointmentWindow';
 import { isLateCancel } from '../shared/staffPay/metrics';
 import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testing/spaDb.test-support';
 import { bedless, dice, fits, randomDay, teams, type PlainGuest } from '../testing/spaDay.test-support';
-import { asTestOwner } from '../testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { FIRST_PLACES, startsIn, teamAt } from '../shared/places';
 import { addDays } from '../shared/dates';
 import { insertFixture } from '../testing/completeFixture.test-support';
@@ -57,6 +57,42 @@ describe('booking people who come together', () => {
 		expect(booked[0].confirmationCode).toBe(rows[0].confirmationCode);
 		// Each has its own bill, as one booked alone.
 		expect(await spa.t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(3);
+	});
+	it('brings the phone, email and language of a guest who was found, and keeps what was typed', async () => {
+		const spa = await spaOfFour();
+		const { customerId, stayId } = await spa.t.run(async ctx => {
+			const customerId = await ctx.db.insert('customers', { name: 'Maya Sample', phone: '+66810000005', email: 'maya@example.com', createdBy: 'admin@example.com', createdAt: NOW, updatedAt: NOW });
+			const propertyId = await ctx.db.insert('properties', { slug: 'hill-villa', name: 'Hill Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' });
+			const stayId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Stay Sample', guestPhone: '+4915100000001', guestEmail: 'stay@example.com', guestLocale: 'de', guests: 2, nights: 2, checkIn: DATE, checkOut: addDays(DATE, 2), subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: NOW, confirmationCode: 'STAY-1' });
+			return { customerId, stayId };
+		});
+		const none = { guestPhone: '' };
+		const booked = await spa.book('14:00', [
+			{ ...none, guestName: 'Stay Sample', bookingId: stayId }, { ...none, guestName: 'Friend', bookingId: stayId },
+			{ ...none, guestName: 'Maya Sample', customerId }, { guestName: 'Maya Sample', customerId, guestPhone: '+66810000006' },
+		]);
+		const rows = await Promise.all(booked.map(one => spa.row(one.appointmentId)));
+		expect(rows.map(one => [one.guestPhone, one.guestEmail, one.guestLocale])).toEqual([
+			['+4915100000001', 'stay@example.com', 'de'], ['', undefined, undefined], ['+66810000005', 'maya@example.com', undefined], ['+66810000006', undefined, undefined],
+		]);
+	});
+	it('answers the massage’s own question about pressure in the same save, or saves nothing', async () => {
+		const spa = await spaOfFour();
+		await spa.t.run(ctx => ctx.db.insert('intakeProfileRevisions', { target: `service:${spa.serviceId}`, preferences: { pressure: 'optional' }, effectiveAt: NOW, publishedBy: 'admin@example.com' }));
+		const answers = async (id: AppointmentId) => (await spa.admin.query(api.services.intake.appointmentDetails, { appointmentId: id }))?.beforeServiceAnswers;
+		const [soft, quiet] = await spa.book('14:00', [{ pressure: 'Gentle' }, {}]);
+		expect([await answers(soft.appointmentId), await answers(quiet.appointmentId)]).toEqual([{ pressure: 'Gentle' }, undefined]);
+		expect(await spa.admin.query(api.services.intake.bookingFields, { serviceId: spa.serviceId })).toMatchObject({ answers: true });
+		await expect(spa.book('16:00', [{ pressure: 'Very hard' }])).rejects.toThrow('Enter a valid answer');
+		await expect(spa.book('16:00', [{ serviceId: spa.longId, pressure: 'Gentle' }])).rejects.toThrow('This massage doesn’t ask for the pressure');
+		// Their list opens bookings and money, and nothing guests say about their body.
+		const email = 'desk@example.com';
+		await spa.t.run(async ctx => { await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role: 'manager', branchIds: [await seedTestBranch(ctx)], customerAccess: ['book', 'money', 'openAll'], createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' }); });
+		const by = spa.t.withIdentity({ email, emailVerified: true, tokenIdentifier: email });
+		expect(await by.query(api.services.intake.bookingFields, { serviceId: spa.serviceId })).toMatchObject({ answers: false });
+		await expect(spa.book('16:00', [{ pressure: 'Gentle' }], { by })).rejects.toThrow('Not authorized');
+		await spa.book('16:00', [{}], { by });
+		expect(await spa.all()).toHaveLength(3);
 	});
 	it('books all of them or none, and says why', async () => {
 		const spa = await spaOfFour();

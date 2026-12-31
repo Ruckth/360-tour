@@ -419,6 +419,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'pos/taxDocuments:get': ids => [{ paper: { snapshotId: ids.receiptSnapshots } }, { paper: { documentId: ids.taxDocuments } }],
   'pos/taxDocuments:saveSettings': ids => [{ branchId: ids.branches, expectedRevision: 0, size: 'a4', language: 'en', invoiceDays: 7, footer: '', payNote: '', operationKey: 'canary-fresh-tap' }],
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],
+  'services/guests:guestsToBook': () => ['', 'Quill', CANARY.email].map(query => ({ query, date: '2026-12-29' })),
   'bookings/admin:listCleanupCandidates': () => [{ olderThanDays: 2 }],
   'bookings/guestLinks:linkReviewQueue': () => [{ today: '2026-12-23', paginationOpts: page }],
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],

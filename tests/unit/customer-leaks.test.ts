@@ -27,6 +27,7 @@ const PRICES = ['marketing/queries:catalog', 'marketing/queries:getCoupon', 'mar
  * Does a new function show up as "not in the table"? Add its row, with only what each person may see:
  *                                                          the     everything  everything      a manager
  *                                                          owner   but money   but openAll     with an empty list
+ * A fifth cell: a manager with only `book`, where that opens more than the empty list.
  */
 const ROWS = table(`
   bookings/admin:bookingFinancials                          $     -     -     $
@@ -160,6 +161,7 @@ const ROWS = table(`
   services/admin:listSchedule                               NCW$  -     -     N$
   services/admin:listServices                               $     -     -     $
   services/admin:searchAppointments                         N     -     -     N
+  services/guests:guestsToBook                              NE    -     -     -     N
   services/intake:appointmentDetails                        WG    -     -     -
   services/pay/plans:forStaff                               $     -     -     -
   services/pay/plans:team                                   $     -     -     -
@@ -253,6 +255,7 @@ const HERE_ROWS = `
   pos/taxDocuments:list                                     NC$   NC$   NC$   NC$   NC$   NC$
   services/admin:listAppointmentHistoryPage                 -     CW    -     -     -     -
   services/admin:listSchedule                               -     CW    -     -     -     -
+  services/guests:guestsToBook                              -     E     -     -     -     -
   services/intake:appointmentDetails                        -     -     WG    W     -     -
   settings/recordHistory:list                               -     CW    -     -     -     -
   visits/activities:options                                 N     -     -     -     -     -
@@ -336,8 +339,8 @@ type Person = (typeof PEOPLE)[number];
 type Row = Record<Person, string>;
 function table(text: string): Record<string, Row> {
   return Object.fromEntries(text.trim().split('\n').map(line => {
-    const [name, ...cells] = line.trim().split(/\s+/), [owner, noMoney, noReach, manager] = cells.map(cell => cell.replace('-', ''));
-    return [name, { owner, noMoney, noReach, manager, book: manager, care: manager, treat: manager, forms: manager, nothing: PRICES.includes(name) ? '$' : '' }];
+    const [name, ...cells] = line.trim().split(/\s+/), [owner, noMoney, noReach, manager, book = manager] = cells.map(cell => cell.replace('-', ''));
+    return [name, { owner, noMoney, noReach, manager, book, care: manager, treat: manager, forms: manager, nothing: PRICES.includes(name) ? '$' : '' }];
   }));
 }
 const NOTHING: Row = { owner: '', noMoney: '', noReach: '', manager: '', book: '', care: '', treat: '', forms: '', nothing: '' };

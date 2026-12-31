@@ -26,7 +26,8 @@ import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
-import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem, type AdminBooking } from './private/stays';
+import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking } from './private/stays';
+import { staysCovering } from './private/stayFinder';
 import { refuse } from '../shared/refuse';
 import { lateArrivalDay, resortTodayIso } from '../shared/time';
 import { realPictures } from '../shared/pictures';
@@ -412,42 +413,14 @@ export const searchAttachableStays = adminQuery({
 			return { stays: [], limited: false };
 		}
 		assertValidIsoDate(date, 'Appointment date');
-		const digits = text.replace(/\D/g, '');
-		const project = async (booking: Doc<'bookings'>) => ({
-			_id: booking._id,
-			guestName: booking.guestName,
-			villaName: (await ctx.db.get(booking.propertyId))?.name ?? 'Villa unavailable',
-			checkIn: booking.checkIn,
-			checkOut: booking.checkOut,
-			status: booking.stayStatus ?? booking.status,
-			confirmationCode: booking.confirmationCode,
-		});
-		const exact = (await ctx.db.query('bookings')
-			.withIndex('by_confirmationCode', (q) => q.eq('confirmationCode', text.toUpperCase()))
-			.take(5)).filter((booking) => !stayAttachProblem(booking, date));
-		if (exact.length) return { stays: await Promise.all(exact.map(project)), limited: false };
-		const reach = reachReader(ctx, ctx.operationsAccess);
-		const matches: Doc<'bookings'>[] = [];
-		let scanned = 0;
-		let limited = false;
-		for await (const booking of ctx.db.query('bookings').withIndex('by_checkOut', (q) => q.gte('checkOut', date))) {
-			if (++scanned > 512) {
-				limited = true;
-				break;
-			}
-			if (stayAttachProblem(booking, date)) continue;
-			if (!booking.guestName.toLowerCase().includes(text) &&
-				!booking.confirmationCode?.toLowerCase().includes(text) &&
-				!((booking.guestEmail?.toLowerCase().includes(text) || digits.length >= 3 && booking.guestPhone.replace(/\D/g, '').includes(digits)) &&
-					await reach.guestContact(booking))) continue;
-			if (matches.length === 20) {
-				limited = true;
-				break;
-			}
-			matches.push(booking);
-		}
-		const stays = await Promise.all((await withoutErasing(ctx, matches, row => row.customerId)).map(project));
-		return { stays, limited };
+		const { stays, limited } = await staysCovering(ctx, ctx.operationsAccess, { query: text, date });
+		return {
+			stays: stays.map(({ booking, villaName }) => ({
+				_id: booking._id, guestName: booking.guestName, villaName, checkIn: booking.checkIn, checkOut: booking.checkOut,
+				status: booking.stayStatus ?? booking.status, confirmationCode: booking.confirmationCode,
+			})),
+			limited,
+		};
 	}
 });
 

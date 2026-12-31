@@ -100,6 +100,7 @@ import type * as bookings_private_stayAppointments from "../bookings/private/sta
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
 import type * as bookings_private_stayDue from "../bookings/private/stayDue.js";
 import type * as bookings_private_stayEmailFacts from "../bookings/private/stayEmailFacts.js";
+import type * as bookings_private_stayFinder from "../bookings/private/stayFinder.js";
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
 import type * as bookings_private_stayStatus from "../bookings/private/stayStatus.js";
@@ -736,6 +737,7 @@ import type * as services_commands_updateService from "../services/commands/upda
 import type * as services_commands_updateStaff from "../services/commands/updateStaff.js";
 import type * as services_commands_updateTimeOff from "../services/commands/updateTimeOff.js";
 import type * as services_commands_uploadStaffAvatar from "../services/commands/uploadStaffAvatar.js";
+import type * as services_guests from "../services/guests.js";
 import type * as services_intake from "../services/intake.js";
 import type * as services_maintenance from "../services/maintenance.js";
 import type * as services_model from "../services/model.js";
@@ -1179,6 +1181,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
   "bookings/private/stayDue": typeof bookings_private_stayDue;
   "bookings/private/stayEmailFacts": typeof bookings_private_stayEmailFacts;
+  "bookings/private/stayFinder": typeof bookings_private_stayFinder;
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
   "bookings/private/stayStatus": typeof bookings_private_stayStatus;
@@ -1815,6 +1818,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/updateStaff": typeof services_commands_updateStaff;
   "services/commands/updateTimeOff": typeof services_commands_updateTimeOff;
   "services/commands/uploadStaffAvatar": typeof services_commands_uploadStaffAvatar;
+  "services/guests": typeof services_guests;
   "services/intake": typeof services_intake;
   "services/maintenance": typeof services_maintenance;
   "services/model": typeof services_model;

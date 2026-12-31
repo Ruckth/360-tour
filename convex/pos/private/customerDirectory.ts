@@ -14,7 +14,7 @@ import { refuse } from '../../shared/refuse';
 import { pageSize, withoutSpend } from './customerAccess';
 import { chaseRow } from './customerChaseQueue';
 import { findCustomers } from './customerModel';
-import { erasingProfiles, todayCustomers, withinReach } from './customerScope';
+import { erasingProfiles, onlyToday, todayCustomers, withinReach } from './customerScope';
 import { rowTags, tagReader } from './customerTagModel';
 import { valueSummary } from './customerValue';
 import { valueRow } from './customerValueQueue';
@@ -265,13 +265,23 @@ const SEARCHED = 50;
  * Today's customers a search finds, active ones only. On a day too full for one read, the search also goes
  * through the customer index and keeps who has a visit today, so typing a name finds anyone.
  */
-export async function findToday(ctx: QueryCtx, staff: StaffActor, query: string): Promise<TodayFound> {
+export async function findToday(ctx: QueryCtx, staff: Parameters<typeof withinReach>[1], query: string): Promise<TodayFound> {
 	const { customers, complete } = await todayCustomers(ctx, staff);
 	const found = new Map(customers.filter(customer => customer.archivedAt === undefined && matchesSearch(customer, query)).map(customer => [customer._id, customer]));
 	if (complete || query.trim().length < 2) return { customers: [...found.values()], more: !complete };
 	const hits = await findCustomers(ctx, query, false, { numItems: SEARCHED, cursor: null });
 	for (const customer of await withinReach(ctx, staff, hits.page.filter(hit => !hit.mergedInto), hit => hit._id)) if (matchesSearch(customer, query)) found.set(customer._id, customer);
 	return { customers: [...found.values()].sort((a, b) => a.name.localeCompare(b.name)), more: !hits.isDone };
+}
+
+/** The first active customers a search finds, among those this person may open: for choosing one of them. */
+export async function findToChoose(ctx: QueryCtx, staff: Parameters<typeof withinReach>[1], query: string, count: number): Promise<TodayFound> {
+	if (onlyToday(staff)) {
+		const { customers, more } = await findToday(ctx, staff, query);
+		return { customers: customers.slice(0, count), more: more || customers.length > count };
+	}
+	const hits = await findCustomers(ctx, query, false, { numItems: count, cursor: null });
+	return { customers: await withinReach(ctx, staff, hits.page.filter(hit => !hit.mergedInto), hit => hit._id), more: !hits.isDone };
 }
 
 /** One page of today's customers for a search: a plain offset, since the list is short. `moreToday`: the day holds more people than were read. */

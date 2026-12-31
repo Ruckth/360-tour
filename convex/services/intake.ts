@@ -12,16 +12,17 @@ import { ERASED_NAME, keepBookingChoices } from '../visits/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { refuse } from '../shared/refuse';
 
+/** What guests answer about their health and wishes stays at the resort: a manager of another branch reads none of it. */
+const readsAnswers = async (ctx: QueryCtx, access: StaffAccess) => readsIntake(access) && await worksAtResort(ctx, access);
+
 export const bookingFields = adminQuery({
 	args: { serviceId: v.id('services') },
 	handler: async (ctx, { serviceId }) => {
-		const service = await ctx.db.get(serviceId);
-		return service ? resolveAppointmentIntake(ctx, service) : null;
+		const service = await ctx.db.get(serviceId), intake = service && await resolveAppointmentIntake(ctx, service);
+		// `answers`: may also say what the guest wants before the massage, such as the pressure.
+		return intake ? { ...intake, answers: await readsAnswers(ctx, ctx.operationsAccess) } : null;
 	}
 });
-
-/** What guests answer about their health and wishes stays at the resort: a manager of another branch reads none of it. */
-const readsAnswers = async (ctx: QueryCtx, access: StaffAccess) => readsIntake(access) && await worksAtResort(ctx, access);
 
 export const appointmentDetails = adminQuery({
 	args: { appointmentId: v.id('appointments'), ...seenOnArg },
