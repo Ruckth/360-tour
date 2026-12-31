@@ -601,6 +601,13 @@ for (const width of [390, 1280]) test(`a guest who came for a villa sees one row
   await expect(page.getByRole("button", { name: /Tideglass Pool Residence/ })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("a villa page's link without dates shows the one row too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/browser/guest-booking.html?unit=garden-suite&noDates");
+  await expect(page.getByTestId("booking-check-in")).toBeVisible();
+  await expect(page.getByTestId("booking-villa-row")).toContainText("Mossbell Garden Suite");
+});
+
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/rooms/pool-villa");

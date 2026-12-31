@@ -690,7 +690,7 @@ function LiveBookingFunnel({
                 availablePropertyIds={availablePropertyIds}
                 onSelect={selectProperty}
                 nights={checkOut ? nightsBetweenIso(checkIn, checkOut) : 0}
-                named={picked ? undefined : initialProperty}
+                named={pickedVilla ? undefined : initialProperty}
               />
 
               <div className="grid gap-4">
