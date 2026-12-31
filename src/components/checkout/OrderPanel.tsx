@@ -34,6 +34,7 @@ import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 
 const BillLabel = lazy(() => import("./BillLabel"));
+const GuestHolds = lazy(() => import("./GuestHolds"));
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { loadAttempts, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
 import { useConnected } from "@/shared/convex/use-connected";
@@ -171,6 +172,7 @@ export function OrderPanel({
   if (rewardFor !== null && rewardFor !== rewardKey) setRewardFor(null);
   const useReward = rewardKey !== null && rewardFor === rewardKey;
   const vouchers = useOrderVouchers(view, useReward);
+  const [codeAsked, setCodeAsked] = useState(0);
   const creditFits = vouchers.parts.length < COMMERCE_LIMITS.sale.distinctFundingVouchers;
   const credit = creditFits && creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
     ? creditAmounts(payerCredit, view, vouchers)
@@ -341,6 +343,12 @@ export function OrderPanel({
         </div>
       </div>
 
+      {view && vouchers.holds && !paying && !rowsLocked ? (
+        <Suspense fallback={null}>
+          <GuestHolds key={view.order._id} holds={vouchers.holds} run={run} disabled={busy || waiting || offline}
+            onVoucher={lines.length && !payDesk && vouchers.shown && !vouchers.block && vouchers.vouchers.length < vouchers.max && vouchers.total < totals.due ? () => setCodeAsked((n) => n + 1) : undefined} />
+        </Suspense>
+      ) : null}
       {discountNotice}
       {view?.tripStay && !paying ? (
         <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 bg-muted/30 px-4 py-2.5 sm:px-5">
@@ -480,7 +488,7 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
-              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
+              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} asked={codeAsked} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
               {view && !payDesk && vouchers.reward.available > 0 ? <Suspense fallback={null}><UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /></Suspense> : null}
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
