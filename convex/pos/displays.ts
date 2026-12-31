@@ -213,6 +213,7 @@ export const current = deviceQuery({
 		const display = ctx.device;
 		if (!display || display.status === 'revoked') return { state: 'unpaired' };
 		if (display.status === 'pending') {
+			// eslint-disable-next-line convex-queries/no-clock -- pairing code expiry; the waiting display asks for a new code by itself
 			return display.pairCode && (display.pairCodeExpiresAt ?? 0) > Date.now() ? { state: 'pending', code: display.pairCode } : { state: 'unpaired' };
 		}
 		return await displayOrderState(ctx, await ctx.db.get(display.tillId));

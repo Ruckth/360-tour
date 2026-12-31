@@ -164,6 +164,7 @@ export const recent = staffQuery({
   args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(changeViewValidator),
   handler: async (ctx, { paginationOpts }) => {
+    // eslint-disable-next-line convex-queries/no-clock -- the 30-day undo window is the server's to decide
     const since = Date.now() - UNDO_WINDOW_MS;
     const result = await ctx.db.query('staffTaskChanges')
       .withIndex('by_createdAt')
@@ -189,6 +190,7 @@ export const openPastWindow = staffQuery({
   args: {},
   returns: v.array(changeViewValidator),
   handler: async (ctx) => {
+    // eslint-disable-next-line convex-queries/no-clock -- the undo window is the server's to decide
     const rows = await openUndosPastWindow(ctx, Date.now());
     const lookups = viewLookups(ctx, rows);
     return await Promise.all(rows.map(change => changeView(change, ctx.staff, lookups)));

@@ -128,6 +128,7 @@ export const expiredLotsReview = staffQuery({
   returns: v.object({ canWriteOff: v.boolean(), more: v.boolean(), lots: v.array(v.object(expiredLot)) }),
   handler: async (ctx, { branchId }) => {
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    // eslint-disable-next-line convex-queries/no-clock -- lot expiry: which lots wait for a check
     return { canWriteOff: access.lead, ...await readExpiredLots(ctx, branchId, Date.now()) };
   },
 });
@@ -139,6 +140,7 @@ export const expiredLotsToWriteOff = staffQuery({
   returns: v.object({ more: v.boolean(), lots: v.array(writeOffLot) }),
   handler: async (ctx, { branchId }) => {
     await requireStockAccess(ctx, ctx.staff, branchId, 'lead');
+    // eslint-disable-next-line convex-queries/no-clock -- lot expiry: which lots may be written off
     return await readWritableLots(ctx, ctx.staff, branchId, Date.now());
   },
 });
@@ -325,6 +327,7 @@ export const findByCode = staffQuery({
     const found = [...new Map(ranges.flatMap(range => range.slice(0, CODE_SEARCH_READ)).map(lot => [lot._id, lot])).values()];
     // The code as typed ranks above its capitals or lower case form.
     const rank = (lotCode: string) => lotCode === code ? 2 : forms.includes(lotCode) ? 1 : 0;
+    // eslint-disable-next-line convex-queries/no-clock -- lot expiry, as of the search
     const now = Date.now();
     const rows = (await Promise.all(found.map(async lot => {
       if (isPlaceholderLot(lot.code)) return [];
@@ -478,6 +481,7 @@ export const previewLotCorrection = staffQuery({
   handler: async (ctx, { branchId, lotId }) => {
     const { access, owner, editor, lot, holding, unidentified } = await readLotScope(ctx, ctx.staff, branchId, lotId);
     if (!access.read && !owner) forbidden();
+    // eslint-disable-next-line convex-queries/no-clock -- hold expiry: units still held limit how early the lot's date may become
     const holds = await readLotHolds(ctx, lot, holding, Date.now());
     const here = holding.find(branch => branch.here)?.row;
     let free = 0;
@@ -653,6 +657,7 @@ export const lotHistory = staffQuery({
     const shown = movements.slice(0, HISTORY_LIMIT);
     // The lot expired here only if this branch held it then: from when its stock row here was made.
     const expired = here && !isPlaceholderLot(lot.code)
+      // eslint-disable-next-line convex-queries/no-clock -- history as of when it was opened
       ? expiryMoments(lot, corrections, cut, Date.now()).filter(at => at >= here._creationTime) : [];
     const evidence = await Promise.all(shown.map(movement => readLotMovement(ctx, movement._id)));
     const names = new Map(await Promise.all([...new Set(corrections.map(row => row.branchId).filter(id => id !== branchId))]

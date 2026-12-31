@@ -437,6 +437,7 @@ export const lotBalances = staffQuery({
   handler: async (ctx, args) => {
     const access = await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const onHand = (await readStockLevel(ctx, args.branchId, args.variantId))?.onHand ?? 0;
+    // eslint-disable-next-line convex-queries/no-clock -- stock that has expired can't be sold: the server's clock says which
     const now = Date.now();
     const { lots, sellable, held, assigned, tracking } = await stockAvailability(ctx, args, onHand, now);
     const mayEnable = ctx.staff.companyScope && access.lead && !tracking;
@@ -503,6 +504,7 @@ export const branchExpiryCounts = staffQuery({
   }),
   handler: async (ctx, { branchId }) => {
     const access = await requireStockAccess(ctx, ctx.staff, branchId, 'read');
+    // eslint-disable-next-line convex-queries/no-clock -- lot expiry, by the same clock as the sale check
     const now = Date.now();
     // Index ranges only: each read takes at most EXPIRY_COUNT_CAP + 1 rows.
     const rows = (window: StockExpiryWindow) => lotsInExpiryWindow(ctx, branchId, window, now).take(EXPIRY_COUNT_CAP + 1);
@@ -522,6 +524,7 @@ export const branchExpiry = staffQuery({
   },
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
+    // eslint-disable-next-line convex-queries/no-clock -- lot expiry, by the same clock as the sale check
     const now = Date.now();
     const page = await lotsInExpiryWindow(ctx, args.branchId, args.window, now).paginate(stockPage(args.paginationOpts));
     // One availability read per item on the page (at most 25), shared by its rows. A row expiring inside the checkout
@@ -550,6 +553,7 @@ export const branchReservations = staffQuery({
   handler: async (ctx, args) => {
     await requireStockAccess(ctx, ctx.staff, args.branchId, 'read');
     const page = await ctx.db.query('stockReservations').withIndex('by_branchId_and_state_and_expiresAt',
+      // eslint-disable-next-line convex-queries/no-clock -- hold expiry; a scheduled job ends each hold on time, which runs this again
       q => q.eq('branchId', args.branchId).eq('state', 'active').gt('expiresAt', Date.now()))
       .paginate(stockPage(args.paginationOpts));
     // An order holds several rows (one a line), and an item is often in several orders.

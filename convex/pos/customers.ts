@@ -84,6 +84,7 @@ export const listCustomers = deskCustomerQuery({
 	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), filters: v.optional(directoryFiltersValidator), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		openCustomerSection(ctx.staff, 'directory');
+		// eslint-disable-next-line convex-queries/no-clock -- for a caller that sends no day; the directory sends it
 		const today = args.today ?? resortTodayIso();
 		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
@@ -255,6 +256,7 @@ export const customerQuickView = deskCustomerQuery({
 		await requireReach(ctx, ctx.staff, args.customerId, { created: true });
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- access: the server's day decides what may be shown; `today` only asks again
 		const now = Date.now();
 		return await readQuickView(ctx, customer, ctx.staff, staffCustomerLens(ctx.staff), resortTodayIso(now), now);
 	}

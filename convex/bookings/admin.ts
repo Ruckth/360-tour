@@ -191,6 +191,7 @@ export const getForAdmin = adminQuery({
 			paidAt: booking.paidAt,
 			refundedAt: booking.refundedAt,
 			hasStripePayment: Boolean(booking.stripePaymentIntentId),
+			// eslint-disable-next-line convex-queries/no-clock -- payment state: whether Stripe's checkout can still be paid; its own expiry event changes the booking
 			checkoutLive: checkoutExpiresAt(booking) > Date.now(),
 			adminNotes: contact ? booking.adminNotes : undefined,
 			accessToken: payable && contact ? booking.accessToken : undefined,
@@ -427,6 +428,7 @@ export const listCleanupCandidates = adminQuery({
 	args: { olderThanDays: v.number(), refreshToken: v.optional(v.string()), ...seenOnArg },
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.olderThanDays) || args.olderThanDays < 0) refuse('refused', 'Enter a number of days.');
+		// eslint-disable-next-line convex-queries/no-clock -- decides which bookings may be deleted: unpaid holds that have run out
 		const now = Date.now();
 		const cutoff = now - args.olderThanDays * DAY_MS;
 		const byStatus = (status: 'pending' | 'cancelled') =>

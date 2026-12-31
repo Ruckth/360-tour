@@ -31,7 +31,7 @@ function besideVisit(ask: Ask, permissions: readonly CustomerPermission[], { cus
   if (visit && kind === "stay") ask(api.visits.stay.details, { visit });
   else if (visit && may("care", "treat", "note")) ask(api.visits.care.current, { visit });
   if (!customerId) return;
-  if (may("care")) ask(api.visits.warnings.list, { customerId, today: true });
+  if (may("care")) ask(api.visits.warnings.list, { customerId, today: true, seenOn: resortTodayIso() });
   if (may("healthSee", "healthAdd")) ask(api.visits.health.status, { customerId });
   if (visit && activityKey && kind === "appointment" && may("care", "treat")) ask(api.visits.care.history, { customerId, activityKey, before: visit, limit: 20 });
   if (may("forms", "healthAdd", "care", "treat")) {
@@ -49,8 +49,8 @@ function afterVisit(ask: Ask, permissions: readonly CustomerPermission[], visit:
   const form = step === "form" && open?.mine && open.formKey && !HEALTH_CARD_FORMS.includes(open.formKey) ? open.formKey : null;
   if (customerId) for (const formKey of new Set([visit.ask, form])) if (formKey) ask(api.visits.answers.prepare, { visit: key, formKey });
   if (card("plan") && customerId && may("healthSee", "healthAdd")) ask(api.visits.health.standing, { customerId });
-  if (may("treat") && customerId && (step === "body" || step === "run" || card("prefs"))) ask(api.visits.warnings.rules, { customerId });
-  if (card("pack") && customerId) ask(api.visits.care.packages, { customerId });
+  if (may("treat") && customerId && (step === "body" || step === "run" || card("prefs"))) ask(api.visits.warnings.rules, { customerId, seenOn: resortTodayIso() });
+  if (card("pack") && customerId) ask(api.visits.care.packages, { customerId, seenOn: resortTodayIso() });
   if ((card("due") || step === "key") && visit.bookingId && may("money")) ask(api.visits.stay.balance, { visit: key });
   if (step === "register" || step === "key") ask(api.visits.stay.registrationState, { visit: key });
 }

@@ -311,6 +311,7 @@ async function channelStats(ctx: QueryCtx, channel: ChannelKey, now: number) {
 export const channelHealth = adminQuery({
 	args: {},
 	handler: async (ctx) => {
+		// eslint-disable-next-line convex-queries/no-clock -- report: failures of the last day and week, as of when it was opened
 		const now = Date.now();
 		const channels = await Promise.all(
 			(Object.keys(CHANNEL_TABLES) as ChannelKey[]).map(async (channel) => ({

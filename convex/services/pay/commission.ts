@@ -188,6 +188,7 @@ export const previewStaffChange = staffQuery({
     const fromAmount = splitCleared
       ? entries.reduce((n, e) => n + e.amount, 0)
       : entries.reduce((n, e) => n + (e.staffId === visit.staffId ? e.amount : 0), 0);
+    // eslint-disable-next-line convex-queries/no-clock -- pay: the month a visit without a bill would count in
     const at = entries[0]?.paidAt ?? source?.paidAt ?? Date.now();
     return { enabled: true as const,
       from: entries.length ? { staffId: visit.staffId, amount: fromAmount } : null,

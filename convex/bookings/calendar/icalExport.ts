@@ -1,5 +1,6 @@
 import { internal } from '../../_generated/api';
 import type { ActionCtx } from '../../_generated/server';
+import { resortTodayIso } from '../../shared/time';
 
 const compactDate = (date: string) => date.replace(/-/g, '');
 
@@ -7,7 +8,7 @@ const compactDate = (date: string) => date.replace(/-/g, '');
 export async function handleIcalExport(ctx: Pick<ActionCtx, 'runQuery'>, request: Request): Promise<Response> {
   const token = new URL(request.url).searchParams.get('token');
   if (!token) return new Response('Not found', { status: 404 });
-  const data = await ctx.runQuery(internal.bookings.calendar.ical.getExport, { token });
+  const data = await ctx.runQuery(internal.bookings.calendar.ical.getExport, { token, from: resortTodayIso() });
   if (!data) return new Response('Not found', { status: 404 });
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Spin and Stay//Booking Calendar//EN', 'CALSCALE:GREGORIAN'];
   for (const booking of data.bookings) {

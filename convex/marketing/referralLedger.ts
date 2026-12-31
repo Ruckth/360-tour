@@ -200,6 +200,7 @@ export const partnerBalances = marketingQuery({
     const listed = partners.slice(0, AFFILIATE_LIMIT);
     const [owed, paid] = await Promise.all([
       partnerOwed(ctx, listed, onHold.slice(0, STAGE_READ)),
+      // eslint-disable-next-line convex-queries/no-clock -- money: paid this year, by the resort's calendar
       paidInYearByPartner(ctx, resortTodayIso(Date.now()).slice(0, 4)),
     ]);
     const rows = listed.map(partner => ({

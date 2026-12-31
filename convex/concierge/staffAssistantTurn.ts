@@ -77,6 +77,7 @@ export const load = internalQuery({
       access: { role: actor.role, capabilities: actor.capabilities, companyScope: actor.companyScope },
       // The account's Fast replies switch (Settings › AI), off unless the owner turned it on.
       fastReplies: (await getEffectiveSettings(ctx)).ai.fastReplies,
+      // eslint-disable-next-line convex-queries/no-clock -- read once for each answer: what became of each change the assistant offered
       history: historyMessages(messages.reverse().map(row => ({ ...row, howTo: row.howTo && stillShown(actor, row.howTo) || undefined })), cards, Date.now()),
     };
   },
@@ -146,6 +147,7 @@ export const recentChanges = internalQuery({
   handler: async (ctx, { threadId, everyone }) => {
     requireChatOpen();
     const actor = await threadActor(ctx, threadId);
+    // eslint-disable-next-line convex-queries/no-clock -- read once for each answer: only changes that can still be undone
     const now = Date.now();
     const since = now - UNDO_WINDOW_MS;
     const rows = everyone

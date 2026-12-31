@@ -122,6 +122,7 @@ export const orderMembership = staffQuery({
     const payer = await ctx.db.get(payerId);
     if (!order && (!payer || payer.mergedInto || payer.archivedAt)) return null;
     const merging = (!order || lines.some(line => membershipCategory(line) || line.membershipPlanId)) && await membershipMergePending(ctx, payerId);
+    // eslint-disable-next-line convex-queries/no-clock -- prices: a membership's discount holds on the server's day
     const today = resortTodayIso();
     const active = await activeMemberships(ctx, payerId, today);
     const stale = order?.status === 'draft' && !memberSharesMatch(lines, memberShares(lines, active));
@@ -203,6 +204,7 @@ export const customerMembership = deskCustomerQuery({
   }),
   handler: async (ctx, { customerId }) => {
     await openCustomer(ctx, ctx.staff, 'money', customerId);
+    // eslint-disable-next-line convex-queries/no-clock -- prices: a membership's discount holds on the server's day
     const today = resortTodayIso();
     const rows = await ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', customerId)).order('desc').take(10);
     const history = [];

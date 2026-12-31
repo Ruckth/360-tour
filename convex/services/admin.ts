@@ -57,6 +57,7 @@ export const countUpcomingAppointments = adminQuery({
 export const firstUpcomingAppointment = adminQuery({
 	args: { staffId: v.id('staff') },
 	handler: async (ctx, { staffId }) => {
+		// eslint-disable-next-line convex-queries/no-clock -- decides whether this person can be archived: visits still to come
 		const now = Date.now();
 		const rows = ctx.db.query('appointments').withIndex('by_staff_start', (q) => q.eq('staffId', staffId).gte('start', now - APPOINTMENT_LOOKBACK));
 		for await (const appointment of boundedIntegrityRows(rows)) {
@@ -81,6 +82,7 @@ export const searchAppointments = adminQuery({
 	handler: async (ctx, args) => {
 		const text = args.query.trim();
 		if (text.length < 2 || text.length > 100) return { results: [], windowDays: SEARCH_WINDOW_DAYS, sampled: false, continueCursor: null };
+		// eslint-disable-next-line convex-queries/no-clock -- search around today, as of when it was typed
 		const now = Date.now();
 		const found = new Map<string, Doc<'appointments'>>();
 		if (args.cursor == null) {
@@ -169,6 +171,7 @@ export const upcomingOptionUsage = adminQuery({
 	args: { serviceId: v.id('services') },
 	returns: v.array(v.object({ durationMin: v.number(), count: v.number() })),
 	handler: async (ctx, { serviceId }) => {
+		// eslint-disable-next-line convex-queries/no-clock -- booked visits still to come, before an option is taken away
 		const now = Date.now();
 		const rows = ctx.db.query('appointments').withIndex('by_service_start', q => q.eq('serviceId', serviceId).gt('start', now));
 		const counts = new Map<number, number>();
@@ -292,12 +295,14 @@ export const findOpenSlots = adminQuery({
 		const day = localDayRange(args.date);
 		const occupyMs = blockMinutes(option.durationMin + addOnsMin, service.bufferMin) * MINUTE;
 		const staffId = args.staffId;
+		// eslint-disable-next-line convex-queries/no-clock -- availability: past times follow other rules than future ones
 		if (staffId && args.date <= resortLocalParts(Date.now()).date) {
 			const person = await ctx.db.get(staffId);
 			if (!person) return [];
 			const canBookFuture = person.status === 'active' && service.status === 'active' && service.staffIds.includes(staffId);
 			const slots = await adminStarts(ctx, [person], args.date, occupyMs);
 			return slots
+				// eslint-disable-next-line convex-queries/no-clock -- availability: only a time that is already over may go to someone who can't be booked any more
 				.filter(slot => canBookFuture || slot.start + occupyMs <= Date.now())
 				.map(slot => ({ ...slot, autoStaffId: staffId }));
 		}
@@ -321,6 +326,7 @@ const NEXT_SLOT_DAYS = 14;
 export const findNextOpenSlot = adminQuery({
 	args: { serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: addOnIdsArg, afterDate: v.string(), staffId: v.optional(v.id('staff')) },
 	handler: async (ctx, args) => {
+		// eslint-disable-next-line convex-queries/no-clock -- availability: never offers a day that is over
 		const today = resortLocalParts(Date.now()).date;
 		const first = addDays(args.afterDate < today ? today : args.afterDate, args.afterDate < today ? 0 : 1);
 		const through = addDays(first, NEXT_SLOT_DAYS - 1);
@@ -413,7 +419,9 @@ export const previewAppointmentTime = adminQuery({
 			occupied = blockMinutes(option.durationMin + appointmentAddOnsMinutes(addOns), service.bufferMin) * MINUTE;
 			baseOccupied = blockMinutes(option.durationMin, service.bufferMin) * MINUTE;
 		}
-		if (args.start + occupied > Date.now()) {
+		// eslint-disable-next-line convex-queries/no-clock -- availability: a time that is over follows other rules than one still to come
+		const now = Date.now();
+		if (args.start + occupied > now) {
 			let problem: string | null = null;
 			let fix: StartFix | null = null;
 			if ((!appointment || args.staffId !== appointment.staffId) && (service.status !== 'active' || !service.staffIds.includes(args.staffId))) problem = 'Choose an active service and a currently assigned staff member for current or future work.';
@@ -423,7 +431,7 @@ export const previewAppointmentTime = adminQuery({
 				// Ways out only for a new booking someone can take: never for an archived service or staff
 				// member, nor a time that has already started.
 				const bookable = person.status === 'active' && service.status === 'active' && service.staffIds.includes(person._id);
-				if (!appointment && bookable && args.start >= Date.now()) {
+				if (!appointment && bookable && args.start >= now) {
 					const clash = await startClash(ctx, service, person, args.start, occupied, baseOccupied);
 					problem = clash.problem ?? problem;
 					fix = clash.fix;
@@ -524,6 +532,7 @@ export const listTimeOffPage = adminQuery({
 			const staff = q.eq('staffId', args.staffId);
 			return args.from !== undefined ? (args.to !== undefined ? staff.gte('start', args.from).lt('start', args.to) : staff.gte('start', args.from)) : args.to !== undefined ? staff.lt('start', args.to) : staff;
 		}).order('desc').paginate(args.paginationOpts);
+		// eslint-disable-next-line convex-queries/no-clock -- past or coming time off, as of when the list was opened
 		const now = Date.now();
 		return { ...result, page: result.page.filter(row => args.range === 'all' || (args.range === 'past' ? row.end <= now : row.end > now)) };
 	}
@@ -535,11 +544,13 @@ export const rescheduleOptions = adminQuery({
 	handler: async (ctx, args) => {
 		const appointment = await loadAppointment(ctx, args.appointmentId);
 		const service = await ctx.db.get(appointment.serviceId);
-		const historicalDate = args.date <= resortLocalParts(Date.now()).date;
+		// eslint-disable-next-line convex-queries/no-clock -- availability: a time that is over follows other rules than one still to come
+		const now = Date.now();
+		const historicalDate = args.date <= resortLocalParts(now).date;
 		const staff = historicalDate ? await boundedStaff(ctx) : service
 			? (await Promise.all([...new Set([...service.staffIds, appointment.staffId])].map(id => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person && (person.status === 'active' || person._id === appointment.staffId)) : [];
 		const starts = await adminStarts(ctx, staff, args.date, appointment.blockedUntil - appointment.start, appointment._id, !blocksTime(appointment));
-		const slots = starts.map(slot => slot.start + appointment.blockedUntil - appointment.start <= Date.now() ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
+		const slots = starts.map(slot => slot.start + appointment.blockedUntil - appointment.start <= now ? slot : { ...slot, staffIds: slot.staffIds.filter(id => id === appointment.staffId || service?.staffIds.includes(id)) }).filter(slot => slot.staffIds.length);
 		return { staff: staff.map(({ _id, name }) => ({ _id, name })), slots };
 	}
 });

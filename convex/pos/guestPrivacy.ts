@@ -83,6 +83,7 @@ export const exportSummary = authenticatedQuery({
 		const held = await heldRecords(ctx, ids);
 		return {
 			...(held.length ? { held } : {}),
+			// eslint-disable-next-line convex-queries/no-clock -- the time printed on a copy of the guest's data; read once for each download
 			format: GUEST_EXPORT_FORMAT, generatedAt: Date.now(),
 			profile: {
 				name: customer.name, email: guest.email, phone: customer.phone ?? null, birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null,

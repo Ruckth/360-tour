@@ -44,6 +44,7 @@ export const options = customerQuery({
     const actor = ctx.customerStaff;
     const [rows, activities] = await Promise.all([ctx.db.query('services').take(SERVICE_ROWS), readActivities(ctx)]);
     const services = new Map(rows.map(service => [service._id, service]));
+    // eslint-disable-next-line convex-queries/no-clock -- access: examples only from visits this person may open today
     const day = resortDayRange();
     const [today, past, stays] = await Promise.all([
       ctx.db.query('appointments').withIndex('by_start', q => q.gte('start', day.start).lt('start', day.end)).take(EXAMPLE_ROWS),

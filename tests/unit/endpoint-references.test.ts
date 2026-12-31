@@ -12,7 +12,7 @@ it('requires makeFunctionReference to be consumed', () => {
   expect(inspect("const ref = makeFunctionReference('pos/orders:list'); client.query(ref, {});")).toEqual(['pos/orders:list']);
 });
 it.each([
-  'useMutation(ref)', 'useAction(ref)', 'usePaginatedQuery(ref, {})',
+  'useMutation(ref)', 'useAction(ref)', 'usePaginatedQuery(ref, {})', 'useAboutToday(ref, {})',
   'client.query(ref, {})', 'client.mutation(ref, {})', 'client.action(ref, {})',
   'ctx.runQuery(ref, {})', 'ctx.runMutation(ref, {})', 'ctx.runAction(ref, {})',
   'ctx.scheduler.runAfter(0, ref, {})', 'ctx.scheduler.runAt(new Date(), ref, {})',

@@ -175,6 +175,7 @@ export const holdingReplyAllowed = internalQuery({
   handler: async (ctx, { eventId, claimToken }) => {
     const turn = await holdingReplyTurn(ctx, eventId, claimToken);
     return turn?.event.holdingReplyReservedAt !== undefined
+      // eslint-disable-next-line convex-queries/no-clock -- lease: enough time must be left to send before another worker takes over
       && (turn.event.leaseExpiresAt ?? 0) - Date.now() > HOLDING_REPLY_TIMEOUT_MS;
   },
 });

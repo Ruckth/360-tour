@@ -193,6 +193,7 @@ export const getById = publicQuery({
 		else await requireAdmin(ctx);
 		// Read only after access is established, so an unauthorized link learns nothing about the stay.
 		const property = await ctx.db.get(booking.propertyId);
+		// eslint-disable-next-line convex-queries/no-clock -- payment state: an unpaid hold past its deadline can no longer be paid
 		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
 		// An open bank transfer check keeps the dates until staff decide (bookings/transferChecks.ts).
 		const transferDueAt = (await activeCheck(ctx, booking))?.dueAt ?? 0;
@@ -584,6 +585,7 @@ export const getConfirmProposalStatus = publicQuery({
 	handler: async (ctx, args) => {
 		const proposal = await authenticProposal(ctx, args.token);
 		if (!proposal) return 'unavailable' as const;
+		// eslint-disable-next-line convex-queries/no-clock -- booking and hold expiry: says why this link can't be confirmed any more
 		const now = Date.now();
 		const { pending } = proposal;
 		if (!pending.bookingId) return now >= proposal.expiresAt ? 'summary_expired' as const : 'unavailable' as const;
@@ -665,6 +667,7 @@ export const listChatGuestBookings = internalQuery({
 					guests: b.guests,
 					...(priceNotFinal ? { priceNotFinal } : { total: b.total }),
 					amountPaid: money.net,
+					// eslint-disable-next-line convex-queries/no-clock -- money: what is owed ends with the hold; read once for each answer in the chat
 					amountOwed: await guestAmountOwed(ctx, b, property, Date.now()),
 					...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
 					currency: b.currency,

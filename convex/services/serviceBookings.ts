@@ -508,12 +508,14 @@ async function guestAppointments(ctx: ReadCtx, session: Doc<'conversations'>) {
 export const listChatGuestServiceBookings = internalQuery({
 	args: { sessionId: v.id('conversations') },
 	handler: async (ctx, args) => {
+		// eslint-disable-next-line convex-queries/no-clock -- money: what is owed ends with the hold; read once for each answer in the chat
+		const now = Date.now();
 		const appointments = (await guestAppointments(ctx, await sessionFor(ctx, args.sessionId)))
-			.filter((row) => row.start > Date.now()).sort((a, b) => a.start - b.start).slice(0, 10);
+			.filter((row) => row.start > now).sort((a, b) => a.start - b.start).slice(0, 10);
 		return await Promise.all(appointments.map(async (row) => {
 			const payable = Boolean(
 				row.rangeOffer && row.status === 'booked' && row.paymentStatus === 'unpaid' && !row.coverage
-				&& ((row.amountPaid === 0 && !row.rangeFinal && Date.now() < appointmentHoldExpiresAt(row))
+				&& ((row.amountPaid === 0 && !row.rangeFinal && now < appointmentHoldExpiresAt(row))
 					|| (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
 			);
 			const money = appointmentMoney(row);
@@ -522,7 +524,7 @@ export const listChatGuestServiceBookings = internalQuery({
 			return {
 				appointmentId: row._id,
 				amountPaid: money.net,
-				amountOwed: owed || await guestDepositDue(ctx, row, Date.now()),
+				amountOwed: owed || await guestDepositDue(ctx, row, now),
 				...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
 				...(money.pendingFinalPrice ? { priceNotFinal: true } : {}),
 				currency: row.currency,

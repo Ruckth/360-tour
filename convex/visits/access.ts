@@ -42,6 +42,7 @@ export const until = customerQuery({
   handler: async (ctx, { customerId, visit }) => {
     if (customerId === undefined && visit === undefined) refuse('invalid_input', 'Open a visit or a customer.');
     const subject = customerId !== undefined ? await requireCustomerSubject(ctx, 'any', customerId) : await requireVisitSubject(ctx, 'any', visit!);
+    // eslint-disable-next-line convex-queries/no-clock -- the server's clock is what this is asked for; `ask` makes each answer new
     return { now: Date.now(), until: subject.until, customerId: subject.customer?._id ?? null };
   },
 });
@@ -73,6 +74,7 @@ export const people = staffQuery({
       const expiresAt = staffInvitationExpiry(grant);
       return {
         grantId: grant._id, revision: grant.revision ?? 0, name: grant.displayName ?? null, email: grant.email, role: grant.role,
+        // eslint-disable-next-line convex-queries/no-clock -- access: whether an invitation has run out
         claimed: Boolean(grant.tokenIdentifier), branchIds: grant.branchIds, expired: expiresAt !== null && expiresAt <= Date.now(),
         access: grant.role === 'owner' ? null : grant.customerAccess ?? null,
         permissions: customerPermissionsFor(grant.role, grant.customerAccess), locked: lockedPermissions(grant.role),

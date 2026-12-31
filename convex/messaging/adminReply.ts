@@ -209,6 +209,7 @@ export const followUpContext = internalQuery({
     if (!session) refuse('not_found', 'Chat session not found');
     const window = await getChannelReplyWindow(ctx, session);
     const accountId = await resolveSessionAccountId(ctx, session);
+    // eslint-disable-next-line convex-queries/no-clock -- delivery: whether the channel still takes a reply to this guest
     return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), runtimeEnv(), accountId) : null;
   },
 });

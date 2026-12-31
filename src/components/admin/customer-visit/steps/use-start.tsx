@@ -14,6 +14,7 @@ import { statusChangeOf, useStartState, useStepFrame, useVisitAction } from "./f
 import { NewWarnings } from "./ReadWarnings";
 import { choiceFromMap, missingBeforeServiceFields } from "./start-rules";
 import { lazyPart } from "../load/lazy-part";
+import { useAboutToday } from "../load/use-about-today";
 
 type MapPicks = { pressure: string | null; scent: string | null };
 
@@ -39,7 +40,7 @@ export default function useStart({ visit, permissions }: Pick<StepBodyProps, "vi
   /** From the tap until the last answer: saving what was asked, what the step saves, and the start. */
   const [going, setGoing] = useState(false);
   const before = visit.beforeService;
-  const rules = useQuery(api.visits.warnings.rules, visit.customerId && permissions.includes("treat") && before?.fields.some((field) => field.key === "pressure") ? { customerId: visit.customerId } : "skip");
+  const rules = useAboutToday(api.visits.warnings.rules, visit.customerId && permissions.includes("treat") && before?.fields.some((field) => field.key === "pressure") ? { customerId: visit.customerId } : "skip");
   const gentle = !!rules && (rules.gentle || rules.hold);
   const given = { ...typed?.answers ?? before?.answers };
   // Answered before a doctor's rule began: asked again.

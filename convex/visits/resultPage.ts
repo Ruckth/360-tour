@@ -46,6 +46,7 @@ export const byToken = publicQuery({
   args: { token: v.string() },
   returns: pageResult,
   handler: async (ctx, { token }): Promise<Infer<typeof pageResult>> => {
+    // eslint-disable-next-line convex-queries/no-clock -- secret results link expiry
     const found = await readLink(ctx, token, Date.now());
     if (!found) return UNAVAILABLE;
     const { link, customerIds } = found;

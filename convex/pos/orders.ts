@@ -293,6 +293,7 @@ export const getOrder = staffQuery({
 				...withoutCreditIds(line, credit),
         ...(line.retailRange && !line.retailRange.sourceLineId ? {
           pickupExpiresAt,
+          // eslint-disable-next-line convex-queries/no-clock -- hold expiry: a pickup can't be priced after it; the open bill goes on from `pickupExpiresAt`
           pickupCanQuote: (pickupExpiresAt ?? 0) > Date.now() && !line.saleSnapshot?.returnedAmount,
           pickupRefundDue: Math.max(0, refundablePickupDeposit(line) - (line.saleSnapshot?.returnedAmount ?? 0)),
         } : {}),
