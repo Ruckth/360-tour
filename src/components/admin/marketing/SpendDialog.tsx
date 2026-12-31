@@ -4,7 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { reportDayCount, spendInRange, validateSpend, type ReportSpend, type SpendDraft } from "convex/shared/marketingReport";
 import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
 import { Trash2 } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import Link from "@/platform/link";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -18,7 +18,7 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
-import { SPEND_CHIPS, chipFor, rememberSpendChip, spendChipRange, startingSpendChip, type SpendChip } from "./spend-chips";
+import { SPEND_CHIPS, chipFor, rememberSpendCampaign, rememberSpendChip, rememberedSpendCampaign, spendChipRange, startingSpendChip, type SpendChip } from "./spend-chips";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -36,7 +36,8 @@ export type SpendDialogProps = {
   entry?: ReportSpend;
   /**
    * Prefill when adding. Default: the date chip this device used last (else this month so far, in
-   * Bangkok), the first campaign, no amount. Dates given here win over the remembered chip.
+   * Bangkok), no amount. Dates given here win over the remembered chip; the campaign this device used
+   * last wins over the one given here, else the first one.
    */
   defaults?: Partial<SpendDraft>;
   reportScope?: { from: string; to: string; campaignsHref: Href; entries: ReportSpend[] };
@@ -75,8 +76,9 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const [form, setForm] = useState(() => {
     const start = entry ?? defaults;
     const chip = spendChipRange(picked ?? "thisMonth", today);
+    const last = entry ? undefined : campaigns.find((campaign) => campaign.id === rememberedSpendCampaign())?.id;
     return {
-      campaignId: (start?.campaignId ?? campaigns[0]?.id ?? "") as string,
+      campaignId: (last ?? start?.campaignId ?? campaigns[0]?.id ?? "") as string,
       amount: wholeText(start?.amount === undefined ? undefined : start.amount / 100),
       from: start?.from ?? chip.from,
       to: start?.to ?? chip.to,
@@ -93,6 +95,9 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [serverError, setServerError] = useState("");
+  // What “Save and add another” just saved. The ref stops a second save before the buttons turn off.
+  const [saved, setSaved] = useState("");
+  const saving = useRef(false);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   const amount = parseMoneyInput(form.amount.replaceAll(",", ""));
@@ -116,25 +121,35 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
   const existingEntries = reportScope?.entries.filter((entry) => entry.campaignId === form.campaignId) ?? [];
   const allocation = reportScope && !firstError ? spendInRange({ amount, from: form.from, to: form.to }, reportScope.from, reportScope.to) : null;
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent | { preventDefault(): void; stopPropagation(): void }, another = false) {
     event.preventDefault();
     // React events bubble through portals: keep this submit away from a form the dialog was opened from.
     event.stopPropagation();
+    if (saving.current) return;
     setSubmitted(true);
     setServerError("");
+    setSaved("");
     if (firstError) {
       const target = { campaign: `${id}-campaign`, amount: `${id}-amount`, dates: `${id}-from`, note: `${id}-note` }[firstError];
       document.getElementById(target)?.focus();
       return;
     }
+    saving.current = true;
     setBusy("save");
     try {
       await onSave({ id: entry?.id, campaignId: form.campaignId as Id<"marketingCampaigns">, amount, from: form.from, to: form.to, note: note || undefined });
       if (chip) rememberSpendChip(chip);
-      onOpenChange(false);
+      if (!entry) rememberSpendCampaign(form.campaignId);
+      if (!another) return onOpenChange(false);
+      // The next bill: same campaign and dates, nothing left that could be saved twice. What was typed meanwhile is the next one's.
+      setForm((current) => ({ ...current, amount: current.amount === form.amount ? "" : current.amount, note: current.note === form.note ? "" : current.note }));
+      setSubmitted(false);
+      setSaved(`Saved ${formatMoney(amount)} for ${campaignName ?? "the campaign"}.`);
+      document.getElementById(`${id}-amount`)?.focus();
     } catch (error) {
       setServerError(errorText(error, "Couldn’t save the spend."));
     } finally {
+      saving.current = false;
       setBusy(null);
     }
   }
@@ -181,7 +196,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
         document.getElementById(`${id}-amount`)?.focus();
       }}
     >
-      <form id={`${id}-form`} noValidate onSubmit={save} className="grid gap-4">
+      <form id={`${id}-form`} noValidate onSubmit={(event) => void save(event)} className="grid gap-4">
         <DialogHeader>
           <DialogTitle>{entry ? "Edit spend" : "Add spend"}</DialogTitle>
           <DialogDescription>
@@ -270,6 +285,8 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
           </p>
         ) : null}
 
+        <p role="status" className={saved ? "text-sm font-medium text-foreground" : "sr-only"}>{saved}</p>
+
         <DialogFooter className="sm:items-center">
           {entry && onDelete ? (
             <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => void remove()} className="text-destructive hover:text-destructive sm:me-auto">
@@ -280,6 +297,11 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
+          {entry ? null : (
+            <Button type="button" variant="ghost" disabled={busy !== null} onClick={(event) => void save(event, true)}>
+              Save and add another
+            </Button>
+          )}
           <Button type="submit" disabled={busy !== null}>
             {busy === "save" ? <Spinner label="Saving" className="text-current" /> : null}
             {entry ? "Save" : "Add spend"}

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DESK_NOW, openDesk } from "./helpers/desk-taps";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /* Other booking sites, as staff see them: Today's rows and the Calendar links dialog (site-calendars-fixture.tsx). */
 test.use({ timezoneId: "Asia/Bangkok" });
@@ -108,7 +109,7 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
 
   test("the New booking picker: passed days grey, today ringed, no phone needed", async ({ page }) => {
     await openDesk(page);
-    await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+    await openBookingForm(page);
     await page.getByTestId("booking-check-in").click();
     await expect(page.locator('[data-day="2026-11-11"]')).toHaveAttribute("data-disabled", "true");
     await shot(page, `picker-${size}`, false);

@@ -178,6 +178,17 @@ export async function repriceCouponBooking(ctx: MutationCtx, { coupon, redemptio
 	}
 }
 
+/**
+ * Takes `repriceCouponBooking`, or the cancelling of a stay, back: `booking`, as it is now, has its coupon again for what
+ * `promotion` says. A use that was given up unpaid is held again by the booking write that follows, within the coupon's limit.
+ */
+export async function restoreCouponBooking(ctx: MutationCtx, booking: Doc<'bookings'>, promotion: NonNullable<Doc<'bookings'>['promotion']>): Promise<void> {
+	const redemption = await ctx.db.get(promotion.redemptionId), coupon = redemption && await ctx.db.get(redemption.couponId);
+	if (!redemption || !coupon) refuse('not_found', 'Booking redemption not found');
+	if (booking.promotion && booking.status !== 'cancelled') await repriceCouponBooking(ctx, { coupon, redemption, pricing: { promotion } });
+	else if (redemption.state === 'reversed' && stayMoney(booking).net > 0) await ctx.db.patch(redemption._id, { state: 'consumed', updatedAt: Date.now() });
+}
+
 /** POS has no holds. The caller validates the frozen quote before any money writes. */
 export async function consumeOrderCoupon(ctx: MutationCtx, orderId: Id<'orders'>, promotion: NonNullable<Doc<'orders'>['promotion']>) {
 	const existing = await ctx.db.query('couponRedemptions').withIndex('by_orderId', q => q.eq('orderId', orderId)).unique();

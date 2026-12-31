@@ -22,7 +22,8 @@ import { chosen, isChosen, mayAnswer, mayApprove, recipient, type Recipient } fr
 import { isTheirs, staffChange } from './work';
 
 export type StaffEvent =
-	| { type: 'stay'; bookingId: Id<'bookings'> }
+	/** `wait`: as in `notifyStay`. */
+	| { type: 'stay'; bookingId: Id<'bookings'>; wait?: number }
 	| { type: 'appointment'; appointmentId: Id<'appointments'>; before: Doc<'appointments'> | null }
 	| { type: 'help'; conversationId: Id<'conversations'> }
 	| { type: 'transfer'; checkId: Id<'guestTransferChecks'> }
@@ -47,18 +48,18 @@ export function canUse(config: NotificationConfig, message: MessageId, one: Reci
 
 export const canReach = (config: NotificationConfig, message: MessageId, one: Recipient) => canUse(config, message, one, 'line') || canUse(config, message, one, 'email');
 
-type Given = { subject: string; key: string; message: Message; about: StaffAbout; locale: Recipient['locale']; last: number };
+type Given = { subject: string; key: string; message: Message; about: StaffAbout; locale: Recipient['locale']; last: number; wait?: number };
 
 /** One message for one person; the key keeps the same event from making a second. */
-export async function makeStaffJob(ctx: MutationCtx, { subject, key, message, about, locale, last }: Given, now: number) {
+export async function makeStaffJob(ctx: MutationCtx, { subject, key, message, about, locale, last, wait = 0 }: Given, now: number) {
 	const full = `${message}:${key}:${about.to}`;
 	if (await ctx.db.query('notificationJobs').withIndex('by_key', (q) => q.eq('key', full)).first()) return;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key: full, message, audience: 'staff', subjectType: 'day', subjectId: subject, version: key,
 		// No hours between two messages to staff: each is its own.
-		person: `staff:${full}`, locale, due: now, last, state: 'due', tries: [], nextAt: now, createdAt: now, staff: about,
+		person: `staff:${full}`, locale, due: now + wait, last, state: 'due', tries: [], nextAt: now + wait, createdAt: now, staff: about,
 	});
-	await ctx.scheduler.runAfter(0, internal.notifications.run.step, { jobId });
+	await ctx.scheduler.runAfter(wait, internal.notifications.run.step, { jobId });
 }
 
 export const subjectJobs = (ctx: Pick<QueryCtx, 'db'>, subject: string) =>
@@ -85,7 +86,7 @@ async function audience(ctx: MutationCtx, config: NotificationConfig, message: M
  * is the owner's inbox never gets a staff email: theirs is the owner's usual one, with its retries and "Send
  * again". LINE goes first when they have it, and the usual email only when LINE didn't get there (fallback.ts).
  */
-async function stayBooked(ctx: MutationCtx, config: NotificationConfig, bookingId: Id<'bookings'>, now: number) {
+async function stayBooked(ctx: MutationCtx, config: NotificationConfig, { bookingId, wait }: Extract<StaffEvent, { type: 'stay' }>, now: number) {
 	const stay = await ctx.db.get(bookingId), setting = config.messages.newb;
 	if (!stay || !setting.on) return false;
 	const address = normalizeEmail(ownerNotificationEmail(await getEffectiveSettings(ctx)) ?? '');
@@ -100,7 +101,7 @@ async function stayBooked(ctx: MutationCtx, config: NotificationConfig, bookingI
 		if (!canUse(config, 'newb', one, 'line') && (inbox || !canUse(config, 'newb', one, 'email'))) continue;
 		const standsIn = !atOnce && (one.owner || inbox);
 		replaces ||= standsIn;
-		await makeStaffJob(ctx, { subject: bookingId, key: `stay:${bookingId}:${stay.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId, standsIn, inbox }, locale: one.locale, last: now + 2 * DAY_MS }, now);
+		await makeStaffJob(ctx, { subject: bookingId, key: `stay:${bookingId}:${stay.revision ?? 0}`, message: 'newb', about: { to: one.ref, bookingId, standsIn, inbox }, locale: one.locale, last: now + 2 * DAY_MS, wait }, now);
 	}
 	return replaces;
 }
@@ -186,7 +187,7 @@ async function approvalAsked(ctx: MutationCtx, config: NotificationConfig, reque
 export async function notifyStaff(ctx: MutationCtx, event: StaffEvent): Promise<boolean> {
 	const on = await staffConfig(ctx), now = Date.now();
 	if (!on) return false;
-	if (event.type === 'stay') return await stayBooked(ctx, on.config, event.bookingId, now);
+	if (event.type === 'stay') return await stayBooked(ctx, on.config, event, now);
 	if (event.type === 'help') return await needsHelp(ctx, on.config, event.conversationId, now);
 	if (event.type === 'transfer') return await transferWaits(ctx, on.config, event.checkId, now);
 	if (event.type === 'approval') return await approvalAsked(ctx, on.config, event.requestId, now);

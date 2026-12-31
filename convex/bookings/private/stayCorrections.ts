@@ -210,6 +210,8 @@ export type CancelInput = {
 	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
 	policyException?: string;
 	fullRangeRefund?: number;
+	/** How long the guest's message stays unsent, while the cancellation can still be taken back. */
+	wait?: number;
 };
 
 /**
@@ -236,7 +238,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		rangeCancelRefundTarget: input.fullRangeRefund,
 		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify, ...(input.noShow ? { noShow: true } : {}) } });
-	if (notify) await queueCancellationEmail(ctx, booking);
+	if (notify) await queueCancellationEmail(ctx, booking, input.wait);
 	await releaseBookingDates(ctx, booking);
 	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor, notify);
 }

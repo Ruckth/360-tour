@@ -44,7 +44,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
     'pos/guestProfileOptions:forCustomer',
     'pos/customers:contactMatches', 'pos/customers:createCustomer', 'pos/customers:updateCustomer', 'pos/customers:customerHistory', 'pos/customerHistory:customerTimeline',
     'pos/customerConsent:customerConsent', 'pos/customerConsent:customerOccasions', 'pos/customerConsent:recordConsent', 'pos/customerConsent:setOccasions', 'pos/customerConsent:withdrawConsent',
-    'pos/customerTags:addTag', 'pos/customerTags:removeTag',
+    'pos/customerTags:addTag', 'pos/customerTags:removeTag', 'pos/customerTags:addTagToCustomers', 'pos/customerTags:removeTagFromCustomers',
     'visits/day:bookNext', 'visits/day:bookOptions', 'visits/day:cancelNext', 'visits/day:contact', 'visits/day:createCustomer', 'visits/day:freeTimes', 'visits/day:linkCustomer', 'visits/day:moveNext', 'visits/day:updateContact',
     'visits/stay:handKey', 'visits/visit:arrive',
     'notifications/admin:beforeCustomerVisitChange',

@@ -9,7 +9,7 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { StatStrip } from "@/components/ui/stat";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
-import { Callout } from "../MarketingBits";
+import { ProgrammeOff } from "./ProgrammeOff";
 
 type Period = "month" | "quarter" | "year";
 const PERIODS: { value: Period; label: string }[] = [
@@ -34,7 +34,7 @@ export function GuestsTab() {
     <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 px-4 py-4 sm:px-6" data-testid="guests-tab">
       <SegmentedTabs label="Period" value={period} onValueChange={setPeriod} tabs={PERIODS} />
       {summary === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : !summary.enabled ? (
-        <Callout title="Guest invites are off">Turn on GUEST_INVITES_ENABLED and AFFILIATE_PROGRAMME_ENABLED to let returning guests invite friends.</Callout>
+        <ProgrammeOff title="Guest invites are off" what="Once on, returning guests can invite friends." settings="GUEST_INVITES_ENABLED, AFFILIATE_PROGRAMME_ENABLED" />
       ) : (
         <>
           <p className="text-sm text-muted-foreground" data-testid="guests-status">

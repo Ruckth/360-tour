@@ -73,15 +73,15 @@ async function currentAddress(ctx: QueryCtx, booking: Doc<'bookings'>, recipient
 }
 
 /** Queues one recipient's confirmation in the outbox; each is its own event, so the key is never reused. */
-async function queueOutboxConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, recipient: Recipient, actor?: string) {
+async function queueOutboxConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, recipient: Recipient, actor?: string, wait = 0) {
     const to = await currentAddress(ctx, booking, recipient);
     if (!to) return false;
     const kind = OUTBOX_KIND[recipient];
-    return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`, kind, booking, recipient: to, locale: recipient === 'guest' ? bookingLocale(booking) : 'en' }, actor);
+    return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`, kind, booking, recipient: to, locale: recipient === 'guest' ? bookingLocale(booking) : 'en', wait }, actor);
 }
 
-/** Confirms a stay to the guest and the owner once per confirmation (again on reopen), through the outbox. */
-export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'bookings'>, reopened = false) {
+/** Confirms a stay to the guest and the owner once per confirmation (again on reopen), through the outbox. `wait`: how long the messages stay unsent, while whoever saved can still take it back. */
+export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'bookings'>, reopened = false, wait = 0) {
     // Read the stay as this transaction left it: callers confirm it just before, and the outbox checks its status now.
     const booking = (await ctx.db.get(written._id)) ?? written;
     if (hasUntrackedConfirmation(booking) && !reopened) return;
@@ -91,12 +91,12 @@ export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'booking
         const { row, message } = reopened ? { row: null, message: null } : await latestConfirmation(ctx, booking, recipient);
         const told = row !== null || message !== null;
         // On the guest's own apps when the owner has started that; otherwise by email, as always.
-        if (recipient === 'guest' && !told && await notifyStay(ctx, booking._id, 'confirmed', { again: reopened })) {
+        if (recipient === 'guest' && !told && await notifyStay(ctx, booking._id, 'confirmed', { again: reopened, wait })) {
             tracked = true;
             continue;
         }
         // The people the owner chose for new bookings are told, instead of the owner's email.
-        if (recipient === 'owner' && !told && ((!reopened && await staffTold(ctx, booking._id)) || await notifyStaff(ctx, { type: 'stay', bookingId: booking._id }))) {
+        if (recipient === 'owner' && !told && ((!reopened && await staffTold(ctx, booking._id)) || await notifyStaff(ctx, { type: 'stay', bookingId: booking._id, wait }))) {
             tracked = true;
             continue;
         }
@@ -105,7 +105,7 @@ export async function queueBookingEmails(ctx: MutationCtx, written: Doc<'booking
             tracked = true;
             continue;
         }
-        tracked = await queueOutboxConfirmation(ctx, booking, recipient) || tracked;
+        tracked = await queueOutboxConfirmation(ctx, booking, recipient, undefined, wait) || tracked;
     }
     if (tracked && (reopened || booking.confirmationEmailsQueuedAt === undefined)) await markTracked(ctx, booking);
 }

@@ -22,6 +22,8 @@ import { messageLanguage } from '../../shared/guestProfileOptions';
 import { phoneChanged } from '../../shared/notifications/details';
 import { keepsNights } from '../../shared/stayHold';
 import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
+import { cancelVisitsForUndo, feedNights, keepStaySave, STAY_UNDO_MS, stayPress } from '../private/staySaves';
+import { queueLifecycleGuestEmail } from '../private/deliveryJobs';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -31,6 +33,9 @@ import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough'
  * custom price must say which when its villa or dates change. Paid bookings keep what was paid,
  * so any difference shows as a balance due or a credit. The guest is emailed about stay, guest
  * count or price changes when `notifyGuest` resolves true (default: not for past stays).
+ * `undoKey`: a change of the villa, dates, guests or price made on the calendar, that can be taken back with undoStay;
+ * the guest then hears of it when the time for that is over. The answer says whether it can: money that went
+ * back, a price range and another guest can't be undone.
  */
 export const editBooking = adminMutation({
 	right: 'bookings',
@@ -66,10 +71,14 @@ export const editBooking = adminMutation({
 			total: v.optional(v.number()),
 			/** Spa visits after the new check-out that are cancelled with it. */
 			visits: v.optional(visitsInput)
-		}))
+		})),
+		undoKey: v.optional(v.string())
 	},
-	handler: async (ctx, args) => {
+	returns: v.union(v.null(), v.object({ undo: v.boolean() })),
+	handler: async (ctx, { undoKey, ...args }) => {
 		const admin = ctx.admin;
+		const { save: press, done } = await stayPress(ctx, undoKey, admin.email, args);
+		if (done) return { undo: true };
 		const booking = await loadBooking(ctx, args.bookingId);
 		// Setting a custom price, and dropping one somebody agreed with the guest.
 		if (args.priceOverride || args.priceOverride === null && booking.priceOverride || args.refunds?.length) requireApproval(ctx.operationsAccess);
@@ -115,6 +124,8 @@ export const editBooking = adminMutation({
 		if (leaving && booking.rangeOffer && args.refunds?.length && args.refunds.reduce((sum, row) => sum + row.amount, 0) > stayMoney(booking).net - leaving.total!) {
 			refuse('refused', 'The refund and what is kept are more than was paid.');
 		}
+		const otherGuest = guest.guestName !== booking.guestName || guest.guestPhone !== booking.guestPhone || guest.guestEmail !== booking.guestEmail;
+		const save = booking.rangeOffer || args.refunds?.length || otherGuest ? null : press, known = save ? await feedNights(ctx, booking) : [];
 		if (couponQuote) await repriceCouponBooking(ctx, couponQuote);
 
 		const holdsDates = keepsNights(booking);
@@ -152,15 +163,25 @@ export const editBooking = adminMutation({
 
 		if (args.propertyId !== booking.propertyId) await moveStayingGuests(ctx, booking, args.propertyId, ctx.operationsAccess);
 		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds, notify), admin.email, notify);
-		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
+		if (leaving?.visits?.length) {
+			if (save) await cancelVisitsForUndo(ctx, save, booking, leaving.visits, { reason: leftWhy, told: notify });
+			else await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
+		}
 
 		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
 		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {
 			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email, { exact: onlyToday(ctx.operationsAccess) });
 		}
 
-		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed', { before: booking }) && guest.guestEmail) {
-			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
+		const wait = save ? STAY_UNDO_MS : 0;
+		if (notify && guestFacingChange && !await notifyStay(ctx, booking._id, 'changed', { before: booking, wait }) && guest.guestEmail) {
+			if (wait) await queueLifecycleGuestEmail(ctx, booking._id, 'updated', wait);
+			else await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
 		}
+		if (save) await keepStaySave(ctx, save, booking._id, 'changed', {
+			nightPrices: booking.nightPrices, feedNights: known,
+			...(args.propertyId !== booking.propertyId ? { movedFrom: booking.propertyId } : {}), ...(leaving?.visits?.length ? { visits: true as const } : {}),
+		});
+		return press && { undo: save !== null };
 	}
 });

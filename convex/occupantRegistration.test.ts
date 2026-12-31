@@ -238,7 +238,7 @@ async function stayWithGuests() {
   const stay = async () => (await s.t.run(ctx => ctx.db.get(s.target.bookingId)))!;
   await s.t.run(ctx => ctx.db.patch(s.second.bookingId, { checkIn: isoInDays(20), checkOut: isoInDays(21) }));
   await s.t.run(async ctx => { for (const row of await ctx.db.query('availability').collect()) if (row.propertyId === s.second.propertyId) await ctx.db.delete(row._id); });
-  const move = async (propertyId: typeof s.target.propertyId, fields: { moveGuests?: boolean; checkOut?: string } = {}, who: Pick<typeof s.owner, 'mutation'> = s.owner) => {
+  const move = async (propertyId: typeof s.target.propertyId, fields: { moveGuests?: boolean; checkOut?: string; undoKey?: string } = {}, who: Pick<typeof s.owner, 'mutation'> = s.owner) => {
     const { guestName, guestPhone, guests, checkIn, checkOut, revision } = await stay();
     return await who.mutation(api.bookings.commands.editBooking.editBooking, { bookingId: s.target.bookingId, guestName, guestPhone, guests, checkIn, checkOut, expectedRevision: revision, propertyId, ...fields });
   };
@@ -277,6 +277,25 @@ it('moves the registered guests with the stay in the same save, their records un
   expect(await s.t.run(ctx => ctx.db.get(s.ids[3]))).toMatchObject({ propertyId: s.target.propertyId, status: 'removed' });
   // The saved number can still be shown in the new villa, by who may, with a reason.
   await expect(s.owner.mutation(register.revealDocumentNumber, { ...s.target, propertyId: s.second.propertyId, occupantId: s.ids[0], expectedRevision: 2, purpose: 'verify_original' })).resolves.toBe('SAMPLE0001');
+});
+
+it('brings the registered guests back with Undo of the move, or refuses once their register changed there', async () => {
+  const s = await stayWithGuests(), undo = (key: string) => s.owner.mutation(api.bookings.commands.undoStay.undoStay, { key });
+  await s.enableVilla(s.second.propertyId);
+  const before = await s.records(), home = (await s.rosterAt(s.target.propertyId))?.guests;
+  await s.move(s.second.propertyId, { moveGuests: true, undoKey: 'move-press-1' });
+  expect((await s.rosterAt(s.second.propertyId))?.guests).toHaveLength(3);
+  await undo('move-press-1');
+  expect((await s.stay()).propertyId).toBe(s.target.propertyId);
+  expect((await s.rosterAt(s.target.propertyId))?.guests).toMatchObject(home!.map(({ id, number, status }) => ({ id, number, status })));
+  await expect(s.rosterAt(s.second.propertyId)).resolves.toBeNull();
+  expect(await s.records()).toEqual(before);
+
+  await s.move(s.second.propertyId, { moveGuests: true, undoKey: 'move-press-2' });
+  await s.owner.mutation(register.addGuest, { bookingId: s.target.bookingId, propertyId: s.second.propertyId, requestId: crypto.randomUUID() });
+  await expect(undo('move-press-2')).rejects.toThrow('the guest register of this stay was changed since');
+  expect((await s.stay()).propertyId).toBe(s.second.propertyId);
+  expect((await s.rosterAt(s.second.propertyId))?.guests).toHaveLength(4);
 });
 
 it('keeps guests and villa together: a refused move moves nobody, and a move back brings everyone', async () => {

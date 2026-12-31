@@ -141,6 +141,15 @@ test("while it is being saved nothing can be pressed twice, and a lost answer ne
   await expect(bar(page).getByRole("alert")).toHaveText("The connection dropped. Try again.");
   await page.evaluate(() => window.desk.loseAnswers(false));
   expect(await booked(page)).toBe(4);
+  // It stands there by now, so the bar went on to the next place: the server knows this bar's key and books nobody twice.
+  // That is over an hour away, so it asks who it is for first.
+  await main(page).click();
+  await page.getByRole("button", { name: /^Walk-in/ }).click();
+  await main(page).click();
+  await expect(bar(page).getByRole("alert")).toHaveText("This was saved already with other details. Look at the calendar, then start again.");
+  const [, second, third] = await saves(page);
+  expect(third.key).toBe(second.key);
+  expect(await booked(page)).toBe(4);
 });
 
 test("closing with a guest in it says so and gives it back", async ({ page }) => {

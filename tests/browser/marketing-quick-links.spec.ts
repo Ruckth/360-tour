@@ -170,3 +170,23 @@ test("the spend dialog remembers the last chip on this device", async ({ page })
   await open(page, "spend-chips");
   await expect(page.getByRole("dialog", { name: "Add spend" }).getByRole("radio", { name: "Yesterday" })).toHaveAttribute("aria-checked", "true");
 });
+
+for (const width of [320, 390]) for (const size of [16, 24]) {
+  test(`${width}px, ${size}px text: a create sheet's main button takes the width and nothing is cut (86)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [scenario, title, main] of [["new-link", "New link", "Create & copy"], ["new-campaign", "New campaign", "Create & start"]] as const) {
+      await open(page, scenario);
+      await page.addStyleTag({ content: `html { font-size: ${size}px; }` });
+      const sheet = page.getByRole("dialog", { name: title });
+      const buttons = [main, "Cancel", "Save draft"].map((name) => sheet.getByRole("button", { name, exact: true }));
+      for (const button of buttons) {
+        await expect(button).toBeVisible();
+        expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.getBoundingClientRect().right <= innerWidth)).toBe(true);
+      }
+      const [first, cancel, draft] = await Promise.all(buttons.map(async (button) => (await button.boundingBox())!));
+      // The footer is inset by 1.25rem a side.
+      expect(first!.width).toBeGreaterThan(width - size * 2.5 - 2);
+      expect(Math.min(cancel!.y, draft!.y)).toBeGreaterThanOrEqual(first!.y + first!.height);
+    }
+  });
+}

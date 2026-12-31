@@ -35,6 +35,7 @@ import { guestRegister } from "./guest-register-fixture";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import { spaDeskBackend, type SpaDesk } from "./spa-desk-backend";
+import { stayDeskBackend } from "./stay-desk-backend";
 import "@/app.css";
 
 /*
@@ -88,6 +89,8 @@ const access: StaffAccessView = {
   capabilities: {
     checkout: true, approve: params.get("approve") !== "no", operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
     orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
+    // ?frontdesk: a cashier the owner gave "Bookings" and no massages (convex/stayHandRights.test.ts has the server's side).
+    ...(params.has("frontdesk") ? { approve: false, operations: false, customers: false, services: false, orders: false, chats: false, properties: false, roster: false, reports: false } : {}),
   },
   // ?company: somebody who sees every branch, and so the guests' own pages.
   ...(params.has("company") ? { companyScope: true } : {}),
@@ -108,7 +111,7 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; bookedThrough?: BookedThrough; agentName?: string; paidOn?: string; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in" | "checked_out"; stillComingOn?: string;
+  heardFrom?: HeardFrom; bookedThrough?: BookedThrough; agentName?: string; paidOn?: string; attribution?: MarketingAttribution; heldUntil?: number; custom?: { total: number; reason: string }; stayStatus?: "checked_in" | "checked_out"; stillComingOn?: string;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
@@ -163,8 +166,34 @@ for (let n = properties.length + 1; n <= Number(params.get("villas") ?? 0); n++)
   properties.push(villa(n, `Hillside Villa ${n}`, 6000));
   desk.stays.push(stay(100 + n, { propertyId: properties[n - 1]._id, guestName: `Guest ${n}`, guestPhone: `+66 81 555 ${2000 + n}`, checkIn: day(n % 9), checkOut: day((n % 9) + 1 + (n % 4)), guests: 2, total: 1200000, status: "confirmed", confirmationCode: `CONF-2026-V${n}` }));
 }
-const nightBlocks = params.has("nights") ? [{ _id: fid<"dateBlocks">("block", 1) as Id<"dateBlocks">, propertyId: properties[2]._id, start: day(8), end: day(10), reason: "New pool pump" }] : [];
+let nightBlocks = params.has("nights") ? [{ _id: fid<"dateBlocks">("block", 1) as Id<"dateBlocks">, propertyId: properties[2]._id, start: day(8), end: day(10), reason: "New pool pump" }] : [];
 const closedNights = params.has("nights") ? [10, 11].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: "fxsite000002", closed: true as const })) : [];
+
+/** The nights of the stays by the server's rule; `?holdStays` keeps the answer back, `?extrasToSell` has two extras. */
+let staysHeld = params.has("holdStays"), stayAnswersLost = false, stayHeld: (() => void)[] | null = null;
+const nights = stayDeskBackend<Stay>({
+  stays: () => desk.stays, put: (stays) => { desk.stays = stays; }, villas: properties, waits: () => staysHeld,
+  blocked: () => [
+    ...nightBlocks.map((one) => ({ propertyId: one.propertyId, from: one.start, to: one.end })),
+    ...[...closedNights, ...!params.has("otherSites") || otherSite.opened ? [] : siteNightsLeft().map((n) => ({ propertyId: properties[1]._id, date: day(n) }))].map((one) => ({ propertyId: one.propertyId, from: one.date, to: addDaysIso(one.date, 1) })),
+  ],
+});
+/** As the server: saved, and then the answer is on its way. */
+async function answered<T>(result: T): Promise<T> {
+  if (stayAnswersLost) throw new Error("The connection dropped. Try again.");
+  if (stayHeld) {
+    notifyFixtureStore();
+    await new Promise<void>((resolve) => stayHeld!.push(resolve));
+  }
+  return result;
+}
+const createdBy = new Map<string, { id: Id<"bookings">; what: string }>();
+/** Every different question the villa check was asked. */
+const villaQuestions: string[] = [];
+const forSale = params.has("extrasToSell") ? [
+  { name: "Breakfast", price: 35000, chargeUnit: "per_guest_per_morning", limit: { kind: "none" } }, { name: "Late check-out", price: 90000, chargeUnit: "per_stay", limit: { kind: "per_stay", max: 1 } },
+].map((one, n) => ({ _id: `fxextra00000${n}`, _creationTime: 0, description: "", currency: "THB", noticeHours: 0, propertyScope: "all", propertyIds: [], requiresConfirmation: false, status: "active", revision: 1, createdAt: 0, updatedAt: 0, questions: [], ...one })) : [];
+const extrasForSale = { items: forSale, properties: [] };
 
 const paidOf = (s: Stay) => s.payments.reduce((sum, p) => sum + p.amount, 0);
 const money = (s: Stay) => {
@@ -194,7 +223,7 @@ const detail = (s: Stay) => ({
   stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
   unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null, bookedThrough: s.bookedThrough ?? null, agentName: s.agentName ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
-  subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
+  subtotal: s.total, discountAmount: 0, priceOverride: s.custom ?? null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
   money: money(s), createdBy: EMAIL, cancelledAt: undefined, cancelledBy: undefined, cancelReason: undefined,
   historical: s.checkIn < today, guestEmailsOff: false, confirmationEmailed: true, notifyByDefault: false,
@@ -292,7 +321,7 @@ const spa: SpaDesk = {
   guests: [
     ...desk.stays.filter((s) => s.status !== "cancelled").map((s) => ({ name: s.guestName, phone: s.guestPhone, bookingId: s._id, villaName: properties.find((p) => p._id === s.propertyId)!.name, checkIn: s.checkIn, checkOut: s.checkOut })),
     { name: "Mayumi Sato", phone: "+81 90 5555 4821", customerId: "fxcust000001" as Id<"customers">, last: lastMassage(1, 0, 90, 30) },
-    { name: "Ruth Sample", phone: "+44 20 5555 7777", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
+    { name: "Ruth Sample", phone: "+44 20 5555 7777", email: "ruth@example.com", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
   rules: {}, offBill: [], tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
@@ -367,7 +396,14 @@ registerFixtureFunctions({
   queries: {
     ...spaBackend.queries,
     ...register?.queries,
-    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
+    ...(params.has("frontdesk") ? { "services/guests:guestsToBook": () => { throw new Error("Not authorized"); } } : {}),
+    "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00", guestPolicy: { newStayHoldMinutes: 120 } }),
+    "bookings/calendar/openStays:openStays": (args: { from: string; to: string; bookingId?: string }) => {
+      const asked = JSON.stringify(args);
+      if (!villaQuestions.includes(asked)) villaQuestions.push(asked);
+      return nights.openStays(args);
+    },
+    "bookings/stayAddOns:listStayAddOns": () => extrasForSale,
     "bookings/admin:listCalendarProperties": () => properties,
     "bookings/admin:listForAdmin": ({ from, to, propertyId, before }: { from: string; to: string; propertyId?: string; before?: { from: string; to: string } }) => propertyId === heldVilla ? undefined : ({
       properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: nightBlocks, complete: true,
@@ -402,9 +438,10 @@ registerFixtureFunctions({
     },
     "bookings/admin:datesHeldUntil": () => null,
     "bookings/admin:quoteStayFinal": () => null,
-    "bookings/admin:quoteBookingEdit": ({ bookingId, propertySlug, checkIn, checkOut }: { bookingId: string; propertySlug: string; checkIn: string; checkOut: string }) => {
+    "notifications/admin:beforeStayChange": ({ bookingId }: { bookingId: string }) => spa.tells ? { apps: find(bookingId)?.guestEmail ? ["email"] : [], soon: true, held: false, nothing: find(bookingId)?.guestEmail ? null : "no_app", confirmation: false, canSkip: true } : null,
+    "bookings/admin:quoteBookingEdit": ({ bookingId, propertySlug, checkIn, checkOut, clearPriceOverride }: { bookingId: string; propertySlug: string; checkIn: string; checkOut: string; clearPriceOverride?: boolean }) => {
       const s = find(bookingId)!, to = properties.find((property) => property.slug === propertySlug)!, moves = to._id !== s.propertyId;
-      const total = (moves ? to.pricePerNight : Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut))) * nightsBetweenIso(checkIn, checkOut);
+      const total = (moves || clearPriceOverride ? to.pricePerNight : Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut))) * nightsBetweenIso(checkIn, checkOut);
       return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true, ...(moves ? { movingGuests: s === maya ? register?.moving() ?? null : null } : {}) };
     },
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
@@ -487,26 +524,52 @@ registerFixtureFunctions({
       desk.stays = desk.stays.filter((s) => s._id !== args.bookingId);
       return null;
     },
-    "bookings/commands/createBooking:createBooking": (args: { propertySlug: string; guestName: string; guestPhone: string; guestEmail?: string; checkIn: string; checkOut: string; guests: number; confirmed?: boolean; priceOverride?: { total: number }; bookedThrough?: BookedThrough; agentName?: string; heardFrom?: HeardFrom }) => {
+    "bookings/commands/createBooking:createBooking": async (args: { idempotencyKey?: string; propertySlug: string; guestName: string; guestPhone: string; guestEmail?: string; checkIn: string; checkOut: string; guests: number; confirmed?: boolean; holdUntilPaid?: boolean; undo?: boolean; priceOverride?: { total: number; reason: string }; bookedThrough?: BookedThrough; agentName?: string; heardFrom?: HeardFrom }) => {
       write("createBooking", args);
+      const before = args.idempotencyKey && createdBy.get(args.idempotencyKey);
+      if (before && before.what !== JSON.stringify(args)) throw new Error("This booking was already created with different details. Open it from the calendar to edit it.");
+      if (before) return await answered(before.id);
       const property = properties.find((p) => p.slug === args.propertySlug)!;
-      const made = stay(80 + desk.stays.length, {
+      if (args.undo) nights.check(property._id, args.checkIn, args.checkOut);
+      const made = stay(80 + desk.stays.length + createdBy.size, {
         propertyId: property._id, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail, checkIn: args.checkIn, checkOut: args.checkOut, guests: args.guests,
         total: args.priceOverride?.total ?? property.pricePerNight * nightsBetweenIso(args.checkIn, args.checkOut), status: args.confirmed ? "confirmed" : "pending", confirmationCode: "CONF-2026-NEW",
-        bookedThrough: args.bookedThrough, agentName: args.agentName, heardFrom: args.heardFrom,
+        bookedThrough: args.bookedThrough, agentName: args.agentName, heardFrom: args.heardFrom, ...(args.holdUntilPaid ? { heldUntil: Date.now() + 120 * 60_000 } : {}), ...(args.priceOverride ? { custom: args.priceOverride } : {}),
       });
       made.source = "admin";
       desk.stays.push(made);
-      return made._id;
+      if (args.idempotencyKey) createdBy.set(args.idempotencyKey, { id: made._id, what: JSON.stringify(args) });
+      if (args.undo) nights.keep(args.idempotencyKey, made._id, null);
+      return await answered(made._id);
     },
-    "bookings/commands/editBooking:editBooking": (args: { bookingId: string; expectedRevision: number; guestName: string; guests: number; propertyId?: Id<"properties">; moveGuests?: boolean; bookedThrough?: BookedThrough | null; agentName?: string }) => {
+    "bookings/calendar/addDateBlocks:addDateBlocks": ({ propertyIds, ...range }: { propertyIds: Id<"properties">[]; start: string; end: string; reason: string }) => {
+      write("addDateBlocks", { propertyIds, ...range });
+      return propertyIds.map((propertyId) => {
+        const blockId = fid<"dateBlocks">("block", 10 + desk.calls.length + nightBlocks.length) as Id<"dateBlocks">;
+        nightBlocks = [...nightBlocks, { _id: blockId, propertyId, ...range }];
+        return { propertyId, blockId, error: null };
+      });
+    },
+    "bookings/calendar/removeDateBlock:removeDateBlock": ({ blockId, also = [] }: { blockId: string; also?: { blockId: string }[] }) => {
+      write("removeDateBlock", { blockId, also });
+      nightBlocks = nightBlocks.filter((one) => ![blockId, ...also.map((other) => other.blockId)].includes(one._id));
+      return null;
+    },
+    "bookings/commands/undoStay:undoStay": (args: { key: string }) => {
+      write("undoStay", args);
+      return nights.undoStay(args);
+    },
+    "bookings/commands/editBooking:editBooking": async (args: { bookingId: string; expectedRevision: number; guestName: string; guests: number; propertyId?: Id<"properties">; checkIn?: string; checkOut?: string; priceOverride?: { total: number; reason: string } | null; expectedPrice?: { total: number }; moveGuests?: boolean; undoKey?: string; bookedThrough?: BookedThrough | null; agentName?: string }) => {
       write("editBooking", args);
-      const s = find(args.bookingId)!;
+      const s = find(args.bookingId)!, before = structuredClone(s);
       const moves = args.propertyId !== undefined && args.propertyId !== s.propertyId;
       if (moves && s === maya && register?.moving() && !args.moveGuests) throw new Error("Remove the staying guests before moving this booking to another villa.");
+      if (args.undoKey) nights.check(args.propertyId ?? s.propertyId, args.checkIn ?? s.checkIn, args.checkOut ?? s.checkOut, s._id);
       fresh(s, args.expectedRevision);
-      Object.assign(s, { guestName: args.guestName, guests: args.guests }, moves ? { propertyId: args.propertyId } : {}, args.bookedThrough === undefined ? {} : { bookedThrough: args.bookedThrough ?? undefined, agentName: args.agentName });
-      return null;
+      Object.assign(s, { guestName: args.guestName, guests: args.guests }, moves ? { propertyId: args.propertyId } : {}, args.bookedThrough === undefined ? {} : { bookedThrough: args.bookedThrough ?? undefined, agentName: args.agentName },
+        args.undoKey ? { checkIn: args.checkIn ?? s.checkIn, checkOut: args.checkOut ?? s.checkOut, custom: args.priceOverride ?? undefined, total: args.priceOverride?.total ?? args.expectedPrice?.total ?? s.total } : {});
+      nights.keep(args.undoKey, s._id, before);
+      return await answered(args.undoKey ? { undo: true } : null);
     },
     "bookings/calendar/siteStays:setName": (args: { stayId: string; name: string }) => {
       write("setName", args);
@@ -548,12 +611,13 @@ registerFixtureFunctions({
       if (!money(s).owed) s.status = "confirmed";
       return { paymentId: s.payments.at(-1)!._id, replayed: false, revision: s.revision };
     },
-    "bookings/commands/cancelStay:cancelStay": (args: { bookingId: string; expectedRevision: number }) => {
+    "bookings/commands/cancelStay:cancelStay": (args: { bookingId: string; expectedRevision: number; undoKey?: string }) => {
       write("cancelStay", args);
-      const s = find(args.bookingId)!;
+      const s = find(args.bookingId)!, before = structuredClone(s);
       fresh(s, args.expectedRevision);
       s.status = "cancelled";
-      return null;
+      nights.keep(args.undoKey, s._id, before);
+      return args.undoKey ? { replayed: false, undo: true } : null;
     },
     "bookings/commands/updateBooking:recordStayStatus": (args: { bookingId: string; expectedRevision: number; status: "checked_in" | "checked_out" | "not_checked_in" }) => {
       write("recordStayStatus", args);
@@ -577,10 +641,11 @@ registerFixtureFunctions({
       s.status = args.action === "confirm" ? "confirmed" : "cancelled";
       return null;
     },
-    "services/commands/createAppointment:createAppointment": (args: { serviceId: Id<"services">; start: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; customerId?: string }) => {
+    "services/commands/createAppointment:createAppointment": (args: { serviceId: Id<"services">; start: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; customerId?: string; undoKey?: string }) => {
       write("createAppointment", args);
       const svc = services.find((s) => s._id === args.serviceId)!;
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
+      if (args.undoKey) spaBackend.keepMade(args.undoKey, created._id);
       return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "", rule: spa.rules[args.customerId ?? ""] ?? null };
     },
     "bookings/commands/setHeardFrom:setHeardFrom": (args: { bookingId: string; heardFrom: HeardFrom | null }) => {
@@ -649,7 +714,12 @@ function routeFor(href: string, checkout: DeskCheckout): Route | Promise<Route> 
 }
 
 function Desk({ checkout }: { checkout: DeskCheckout }) {
-  const [route, setRoute] = useState<Route>({ kind: "desk" });
+  const [route, setRoute] = useState<Route>({ kind: "desk" }), [page, setPage] = useState(view);
+  useEffect(() => {
+    const show = (event: Event) => setPage((event as CustomEvent<string>).detail);
+    window.addEventListener("fixture-page", show);
+    return () => window.removeEventListener("fixture-page", show);
+  }, []);
   useEffect(() => {
     const go = (event: Event) => {
       const next = routeFor((event as CustomEvent<string>).detail, checkout);
@@ -663,11 +733,11 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
     <div className="min-h-dvh bg-background text-foreground" data-fixture-ready="" data-route={route.kind}>
       <header className="flex min-h-16 items-center border-b border-border bg-card/95 px-4 sm:px-6">
         <h1 className="truncate font-serif text-2xl font-semibold tracking-tight">
-          {route.kind === "desk" ? (view === "staff" ? "Staff bookings" : "Hotel bookings") : route.kind === "receipt" ? "Receipt" : "Checkout"}
+          {route.kind === "desk" ? (page === "staff" ? "Staff bookings" : "Hotel bookings") : route.kind === "receipt" ? "Receipt" : "Checkout"}
         </h1>
       </header>
       {route.kind === "desk" ? (
-        view === "staff" ? (
+        page === "staff" ? (
           <div className="mx-auto flex w-full max-w-7xl flex-col px-4 py-4 sm:px-6 md:h-[calc(100dvh-4rem)] md:min-h-[40rem]">
             <AdminStaffBookingsView tab="calendar" />
           </div>
@@ -695,11 +765,21 @@ declare global {
   interface Window {
     desk: { calls: () => { name: string; args: unknown }[]; payments: () => Promise<Record<string, unknown>[]>; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts;
       /** Somebody else at another desk: changes the spa and tells every screen. */
-      spa: (change: (spa: SpaDesk) => void) => void; holdPlaces: (held: boolean) => void; holdSaves: (held: boolean) => void; /** Saves, but the answer never comes back. */ loseAnswers: (lost: boolean) => void };
+      spa: (change: (spa: SpaDesk) => void) => void;
+      /** The stays as they are, a change somebody makes at another desk, and answers that wait or never come. */
+      /** From one page to the other, as the menu does: nothing is loaded again. */
+      show: (page: "staff" | "hotel") => void; villaQuestions: () => { from: string; to: string; bookingId?: string }[];
+      stays: () => Stay[]; changeStays: (change: (stays: Stay[]) => Stay[]) => void; holdStays: (held: boolean) => void; holdStaySaves: (held: boolean) => void; loseStayAnswers: (lost: boolean) => void; holdPlaces: (held: boolean) => void; holdSaves: (held: boolean) => void; /** Saves, but the answer never comes back. */ loseAnswers: (lost: boolean) => void };
   }
 }
 window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts,
   spa: (change) => { change(spa); notifyFixtureStore(); },
+  show: (page) => { window.dispatchEvent(new CustomEvent("fixture-page", { detail: page })); }, villaQuestions: () => villaQuestions.map((asked) => JSON.parse(asked)),
+  stays: () => structuredClone(desk.stays),
+  changeStays: (change) => { desk.stays = change(desk.stays); notifyFixtureStore(); },
+  holdStays: (held) => { staysHeld = held; notifyFixtureStore(); },
+  loseStayAnswers: (lost) => { stayAnswersLost = lost; },
+  holdStaySaves: (held) => { const waiting = stayHeld; stayHeld = held ? [] : null; waiting?.forEach((go) => go()); },
   holdPlaces: (held) => { placesHeld = held; notifyFixtureStore(); },
   loseAnswers: (lost) => { answersLost = lost; },
   holdSaves: (held) => { const waiting = saveHeld; saveHeld = held ? [] : null; waiting?.forEach((go) => go()); },
@@ -739,7 +819,8 @@ async function openStay(guest: string) {
 }
 async function openScenario() {
   if (scenario === "new-booking-heard-from") {
-    (await until(() => button("New booking"))).click();
+    (await until(() => button("More calendar tools"))).click();
+    (await until(() => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => item.textContent?.startsWith("New booking, all fields")))).click();
     // Looked up afresh each time: a frame of the same name stands in until the form's code is there.
     typeInto(await until(() => dialogNamed("New booking")?.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     const dialog = await until(() => dialogNamed("New booking"));

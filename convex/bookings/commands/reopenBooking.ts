@@ -64,6 +64,8 @@ export const reopenBooking = adminMutation({
 			noShow: undefined,
 			cancellationException: undefined,
 			cancellationEmailQueuedAt: undefined,
+			// Its time to pay ran out with it: opened again without a payment, staff only note it.
+			...(confirmed ? {} : { unpaidHoldExpiresAt: undefined }),
 			confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string, booking.createdAt),
 			// A stale online checkout can't be resumed; a new pay link starts a new one.
 			stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, checkoutRequest: undefined

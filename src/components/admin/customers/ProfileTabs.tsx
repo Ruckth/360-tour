@@ -34,11 +34,13 @@ function visibleTabs(lens: CustomerLens, merged: boolean): ProfileTab[] {
 /** The tab shown: the one asked for if this viewer has it, else the first they have. */
 const shownTab = (tabs: readonly ProfileTab[], wanted: ProfileTab | undefined): ProfileTab => (wanted && tabs.includes(wanted) ? wanted : tabs[0]);
 
-export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged, archived, wide, toast, pending, canAdjustCredit, onChoose, onEdit, onMerge }: {
+export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged, archived, wide, toast, pending, canAdjustCredit, onChoose, onEdit, onMerge, onAdjustCredit }: {
   profile: CustomerDetail; lens: CustomerLens; data: ProfileData; tab: ProfileTab; onTab: (tab: ProfileTab) => void;
   /** A section to scroll to once its tab has drawn: an old `#packages` link. */
   scrollTo?: "packages";
   merged: boolean; archived: boolean; wide: boolean; toast: ReturnType<typeof useToast>; pending: boolean; canAdjustCredit: boolean;
+  /** The quick view opens Adjust credit in its own pane. */
+  onAdjustCredit?: () => void;
   onChoose: () => void; onEdit: () => void; onMerge: () => void;
 }) {
   const id = useId();
@@ -83,7 +85,7 @@ export function ProfileTabs({ profile, lens, data, tab, onTab, scrollTo, merged,
           </section>
         ) : null}
         <InlineErrorBoundary resetKey={customerId} message="Couldn't load packages and vouchers." renderFallback={(retry) => <Failure className="p-0" message="Couldn't load this customer's packages and vouchers." retry={retry} />}>
-          <CustomerLedger customerId={customerId} className="" canAdjust={!archived && canAdjustCredit} onSaved={(message) => toast.show(message)} />
+          <CustomerLedger customerId={customerId} className="" canAdjust={!archived && canAdjustCredit} onSaved={(message) => toast.show(message)} onAdjust={onAdjustCredit} />
         </InlineErrorBoundary>
       </div>
     );

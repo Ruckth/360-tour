@@ -7,8 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDebounced } from "@/components/admin/admin-bulk";
 import { contactLabel } from "@/components/admin/customers/customer-ui";
 import { useForToday } from "@/components/admin/customers/use-for-today";
-import { useMayBook } from "@/components/admin/SiteStayDetails";
-import { useStaffAccess } from "@/components/admin/staff-access";
+import { useFindsGuests } from "@/components/admin/SiteStayDetails";
 import { Button } from "@/components/ui/button";
 import { aboutGuest, type FoundGuests } from "@/lib/admin/in-hand/hold";
 import { formatDate } from "@/shared/format/dates";
@@ -39,17 +38,18 @@ const partOfPhone = (typed: string, saved: string) => {
   return [digits, digits.replace(/^66/, "")].some((part) => part && phoneLookupDigits(saved).some((form) => form.includes(part)));
 };
 
-export function useReturningGuest({ fields, write, date }: {
+export function useReturningGuest({ fields, write, date, first }: {
   fields: GuestFields;
+  /** Already chosen before the form opened (the calendar's bar): it starts with them picked. */
+  first?: Omit<Picked, "before">;
   /** Puts values into the form's own fields. `gone`: the guest who was picked is taken back. */
   write: (next: Partial<GuestFields>, gone?: boolean) => void;
   date: string;
 }) {
-  // Front desk books villas without this search: the server keeps it to those who book massages too.
-  const { capabilities } = useStaffAccess(), mayBook = useMayBook() && capabilities.operations;
+  const finds = useFindsGuests();
   const [typed, setTyped] = useState<{ field: keyof GuestFields; text: string }>();
-  const [pick, setPick] = useState<Picked>();
-  const wanted = mayBook && !pick && typed && enough(typed.field, typed.text) ? typed.text : "";
+  const [pick, setPick] = useState<Picked | undefined>(first && { ...first, before: { name: "", phone: "", email: "" } });
+  const wanted = finds && !pick && typed && enough(typed.field, typed.text) ? typed.text : "";
   const query = useDebounced(wanted);
   const found = useQuery(api.services.guests.guestsToBook, useForToday(query && query === wanted ? { query, date } : "skip"));
   const file = useQuery(api.services.guests.guestContact, useForToday(pick
@@ -75,6 +75,8 @@ export function useReturningGuest({ fields, write, date }: {
     ...(put?.phone && samePhone(fields.phone, put.phone.value) ? { phone: put.phone.before } : {}),
     ...(put?.email && fields.email === put.email.value ? { email: put.email.before } : {}),
   });
+  /** The field still holds what their file put there: nothing was typed. */
+  const asSaved = (field: "phone" | "email") => Boolean(put?.[field] && (field === "phone" ? samePhone : sameEmail)(fields[field], put[field].value));
   const clear = () => {
     setPick(undefined);
     setTyped(undefined);
@@ -82,6 +84,7 @@ export function useReturningGuest({ fields, write, date }: {
 
   return {
     pick,
+    asSaved,
     /** Their contact is on its way into the form: a booking saved now would go without it. */
     loading: Boolean(pick && !put),
     /** The profile the booking is linked to. */
@@ -180,8 +183,11 @@ export function ReturningGuestList({ guest, staying, also = [], onStay = guest.c
 export function PickedGuest({ guest }: { guest: ReturningGuest }) {
   const { pick, differs } = guest;
   // The row that was pressed is gone, so the keyboard goes on from the way back.
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (pick) back.current?.focus({ preventScroll: true }); }, [pick]);
+  const back = useRef<HTMLButtonElement>(null), last = useRef(pick);
+  useEffect(() => {
+    if (pick && pick !== last.current) back.current?.focus({ preventScroll: true });
+    last.current = pick;
+  }, [pick]);
   if (!pick) return null;
   const typed = pick.before.name.trim();
   const replaced = typed && !pick.name.toLowerCase().includes(typed.toLowerCase()) ? typed : "";

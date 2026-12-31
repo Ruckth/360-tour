@@ -182,6 +182,31 @@ export async function findBlockingNight(
 	return null;
 }
 
+/**
+ * Every night of [from, to) a stay can't have: exactly the ones `assertStayFree` refuses. The date pickers and the
+ * calendar's empty places read this, so what looks free there is what a save takes. `stay`: one that keeps or moves
+ * its own nights. `bookings` are the ones read on the way, of any status.
+ */
+export async function takenDates(
+	ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, from: string, to: string, stay: Doc<'bookings'> | null = null
+): Promise<{ taken: string[]; bookings: Doc<'bookings'>[] }> {
+	const budget = readBudget(ctx), dates = new Set<string>(), itself = itselfElsewhere(stay), maxRows = Math.max(1, nightsBetween(from, to)) * MAX_ROWS_PER_NIGHT;
+	if (!budget.range()) throw new ReadBudgetExceeded();
+	let read = 0;
+	for await (const row of ctx.db.query('availability').withIndex('by_property_date', (q) => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
+		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
+		if (!budget.document(row)) throw new ReadBudgetExceeded();
+		// The stay keeps its own nights, also where another site closed them because of it.
+		if (row.status !== 'available' && !(stay && row.bookingId === stay._id) && !itself(row)) dates.add(row.date);
+	}
+	const bookings = await findOverlappingBookings(ctx, propertyId, from, to);
+	for (const booking of bookings) {
+		if (booking._id === stay?._id || !blocksNewBookings(booking)) continue;
+		for (const date of stayDates(booking.checkIn > from ? booking.checkIn : from, booking.checkOut < to ? booking.checkOut : to)) dates.add(date);
+	}
+	return { taken: [...dates].sort(), bookings };
+}
+
 /** Every availability row of one night, refusing more than `MAX_ROWS_PER_NIGHT`. */
 export async function nightRows(
 	ctx: Pick<QueryCtx, 'db'>,

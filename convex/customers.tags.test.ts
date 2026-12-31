@@ -30,7 +30,7 @@ const CAP_CUSTOMER = `A customer can have up to ${TAGS_PER_CUSTOMER} tags. Remov
 const TODAY = resortTodayIso();
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
-afterEach(() => { vi.useRealTimers(); lensOverride.current = null; });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); lensOverride.current = null; });
 
 async function setup() {
 	const t = convexTest(schema, modules);
@@ -79,6 +79,8 @@ const READS: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 const EDITS: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 	['addTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTag, { customerId, tagId })],
 	['removeTag', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTag, { customerId, tagId })],
+	['addTagToCustomers', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.addTagToCustomers, { customerIds: [customerId], tagId })],
+	['removeTagFromCustomers', (c, { customerId, tagId }) => c.mutation(api.pos.customerTags.removeTagFromCustomers, { customerIds: [customerId], tagId })],
 ];
 const MANAGES: [string, (c: Client, ids: Ids) => Promise<unknown>][] = [
 	['createTag', c => c.mutation(api.pos.customerTags.createTag, { name: 'New one', color: 'blue' })],
@@ -471,5 +473,83 @@ describe('customer merge and tags', () => {
 		await s.add(born, await s.tag('Anniversary'));
 		await expect(s.merge(born, other, s.manager)).rejects.toThrow('This merge needs an owner.');
 		expect(await s.tagsOf(born)).toEqual(['Anniversary']);
+	});
+});
+
+describe('tagging ticked customers together (366)', () => {
+	const bulk = (s: Setup, customerIds: Id<'customers'>[], tagId: Id<'customerTags'>, who = s.owner) => who.mutation(api.pos.customerTags.addTagToCustomers, { customerIds, tagId });
+	const unbulk = (s: Setup, customerIds: Id<'customers'>[], tagId: Id<'customerTags'>, who = s.owner) => who.mutation(api.pos.customerTags.removeTagFromCustomers, { customerIds, tagId });
+
+	it('adds only where it is missing, says where, writes the same history as one, and Undo takes away only that', async () => {
+		const s = await setup();
+		const [a, b, c] = [await s.customer('Mia'), await s.customer('Ben'), await s.customer('Lek')];
+		const tagId = await s.tag('Honeymoon');
+		await s.add(b, tagId);
+		const added = await bulk(s, [a, b, c, a], tagId);
+		expect(added).toEqual([a, c]);
+		for (const id of [a, b, c]) expect(await s.tagsOf(id)).toEqual(['Honeymoon']);
+		expect(await s.listed()).toEqual([['Honeymoon', 3]]);
+		for (const id of [a, b, c]) expect((await s.history(id)).filter(row => row.kind === 'tag_added')).toHaveLength(1);
+		await unbulk(s, added, tagId);
+		expect([await s.tagsOf(a), await s.tagsOf(b), await s.tagsOf(c)]).toEqual([[], ['Honeymoon'], []]);
+		expect(await s.listed()).toEqual([['Honeymoon', 1]]);
+		expect((await s.history(a)).map(row => row.kind).slice(-2)).toEqual(['tag_added', 'tag_removed']);
+	});
+
+	it('changes nothing and names the customer when one is archived or has no room, and takes at most 100', async () => {
+		const s = await setup();
+		const ok = await s.customer('Mia'), old = await s.customer('Ben'), packed = await s.customer('Lek');
+		const tagId = await s.tag('Honeymoon');
+		await s.t.run(ctx => ctx.db.patch(old, { archivedAt: 5 }));
+		await expect(bulk(s, [ok, old], tagId)).rejects.toThrow('Nobody was tagged: “Ben” is archived.');
+		for (let i = 0; i < TAGS_PER_CUSTOMER; i++) await s.link(packed, await s.tag(`Tag ${i}`));
+		await expect(bulk(s, [ok, packed], tagId)).rejects.toThrow(`Nobody was tagged: “Lek” already has ${TAGS_PER_CUSTOMER} tags, the most allowed.`);
+		// All of them at once, so one press can leave them out; someone being erased has no name any more.
+		const leaving = await s.customer('Som');
+		await s.t.run(ctx => ctx.db.patch(leaving, { erasingAt: 5 }));
+		const refusal = await bulk(s, [ok, old, packed, leaving], tagId).catch((error: { data: unknown }) => error.data);
+		expect(refusal).toEqual({ code: 'tag_bulk_closed', customers: [old, leaving, packed], message: `Nobody was tagged: “Ben” is archived, “Lek” already has ${TAGS_PER_CUSTOMER} tags, the most allowed, one is being erased.` });
+		expect(await s.tagsOf(ok)).toEqual([]);
+		const many = await s.bulkCustomers(101);
+		await expect(bulk(s, many, tagId)).rejects.toThrow('Tick 1 to 100 customers.');
+		expect(await bulk(s, many.slice(0, 100), tagId)).toHaveLength(100);
+		await expect(bulk(s, [], tagId)).rejects.toThrow('Tick 1 to 100 customers.');
+	});
+
+	it('Undo takes the tag off everyone it still can, and says who keeps it', async () => {
+		const s = await setup();
+		const [a, b, c] = [await s.customer('Mia'), await s.customer('Ben'), await s.customer('Lek')];
+		const tagId = await s.tag('Wrong');
+		const added = await bulk(s, [a, b, c], tagId);
+		await s.t.run(ctx => ctx.db.patch(b, { archivedAt: 5 }));
+		expect(await unbulk(s, added, tagId)).toBe('Taken off 2 customers. It stays on the rest: “Ben” is archived.');
+		expect([await s.tagsOf(a), await s.tagsOf(b), await s.tagsOf(c)]).toEqual([[], ['Wrong'], []]);
+		await expect(unbulk(s, [b], tagId)).rejects.toThrow('The tag stays: “Ben” is archived.');
+		expect(await unbulk(s, [a, c], tagId)).toBeNull();
+	});
+
+	it('refuses a customer this person cannot open, without their name, and Undo leaves them as they are', async () => {
+		// Its own list of rights counts only with the customer page's switch on.
+		vi.stubEnv('CUSTOMER_VISIT_ENABLED', 'true');
+		const s = await setup();
+		const here = await s.customer('Mia'), away = await s.customer('Ben'), closed = await s.customer('Lek');
+		const tagId = await s.tag('Honeymoon');
+		await s.t.run(async ctx => {
+			const grant = await ctx.db.query('staffGrants').withIndex('by_email', q => q.eq('email', 'cashier@example.com')).unique();
+			await ctx.db.patch(grant!._id, { customerAccess: ['book'] });
+			await ctx.db.patch(closed, { archivedAt: 5 });
+			const propertyId = await ctx.db.insert('properties', { name: 'Villa Sala', slug: 'sala', tagline: '', description: '', area: 120, pricePerNight: 1000, currency: 'THB', maxGuests: 4, bedrooms: 2, bathrooms: 2, images: [], directDiscountPercent: 0, amenities: [], tourRoomIds: [], status: 'active' });
+			await insertFixture(ctx, 'bookings', { propertyId, customerId: here, guestName: 'Mia', guestPhone: '+66811112222', checkIn: TODAY, checkOut: TODAY, guests: 2, nights: 1, subtotal: 1000, discountAmount: 0, total: 1000, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', source: 'admin', createdAt: 1 } as never);
+		});
+		await expect(s.add(here, tagId, s.cashier)).resolves.toBeNull();
+		await s.t.run(async ctx => { for (const link of await ctx.db.query('customerTagLinks').collect()) await ctx.db.delete(link._id); });
+		const said = await bulk(s, [here, away, closed], tagId, s.cashier).catch((error: { data: unknown }) => error.data);
+		expect(said).toEqual({ code: 'tag_bulk_closed', customers: [away, closed], message: 'Nobody was tagged: 2 aren’t open to you now.' });
+		expect(await s.tagsOf(here)).toEqual([]);
+		expect(await bulk(s, [here], tagId, s.cashier)).toEqual([here]);
+		await s.link(away, tagId);
+		expect(await unbulk(s, [here, away], tagId, s.cashier)).toBe('Taken off 1 customer. It stays on the rest: one isn’t open to you now.');
+		expect([await s.tagsOf(here), await s.tagsOf(away)]).toEqual([[], ['Honeymoon']]);
+		await expect(unbulk(s, [away], tagId, s.cashier)).rejects.toThrow('The tag stays: one isn’t open to you now.');
 	});
 });

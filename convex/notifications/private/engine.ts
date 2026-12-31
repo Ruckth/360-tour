@@ -9,7 +9,7 @@ import { configFrom, MESSAGE_KINDS, TELLS, timingRules, type App, type Notificat
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { resortDayOf } from '../../shared/notifications/appointment';
 import { DAY_MS } from '../../shared/time';
-import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, reopenStays, scheduleStep, subjectJobs, TRY_LIMIT_MS, wasTried } from '../model';
+import { correctsEarlier, counts, isAppointmentNews, isLook, jobRefusal, jobStay, lookAgain, noteKnown, noteTold, reopenStays, scheduleStep, subjectJobs, TRY_LIMIT_MS, waitsForUndo, wasTried } from '../model';
 import { ADAPTERS } from './apps';
 import { writeEmail } from './apps/email';
 import { aboutJob, contactOf, type About } from './about';
@@ -176,6 +176,8 @@ export async function stepJob(ctx: MutationCtx, jobId: Id<'notificationJobs'>, n
 	const stored = await ctx.db.get(jobId);
 	// During maintenance nothing moves; the tick picks it up afterwards.
 	if (!stored || maintenancePaused()) return;
+	// A later save put it off: it has a step of its own then.
+	if (waitsForUndo(stored, now)) return;
 	const found = await dropLostLink(ctx, stored);
 	if (found.state !== 'due' && found.state !== 'trying') return;
 	let job = await withAnswers(ctx, found, now);

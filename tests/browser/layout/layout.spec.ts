@@ -271,7 +271,8 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
 
 layoutCase("checkout", (vp, open) => test("checkout: an order line with its stepper and editor", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/checkout.html?layout&lines=3");
-  const desktop = vp.viewport.width >= 1024;
+  // From a tablet held upright on, the order stands beside the products.
+  const desktop = vp.viewport.width >= 768;
   if (!desktop) await page.locator("[data-admin-bottom-bar]").getByRole("button", { name: /^View order/ }).click();
   const order = desktop ? page.getByRole("complementary", { name: "Order", exact: true }) : page.getByRole("dialog");
   const line = order.locator("li").filter({ has: page.getByRole("group", { name: /^Quantity for / }) }).first();

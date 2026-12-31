@@ -12,16 +12,18 @@ import { listed, type Placed } from "./place-pasted";
  * "Paste booking": the text of a confirmation or a chat fills the form. It is read on this device by rules, never sent
  * and never kept; nothing is saved by it. Dates that can be read two ways are asked about.
  */
-export function PasteBooking({ onRead, onDates, disabled }: {
+export function PasteBooking({ onRead, onDates, disabled, starts = false }: {
   /** Puts what was found in the form. */
   onRead: (found: PastedBooking) => Placed;
   /** The dates somebody chose of two readings. */
   onDates?: (dates: StayDates) => void;
   disabled?: boolean;
+  /** Open from the start, with the cursor in it. */
+  starts?: boolean;
 }) {
   const id = useId();
   const opener = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(starts);
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const [choices, setChoices] = useState<StayDates[]>([]);
