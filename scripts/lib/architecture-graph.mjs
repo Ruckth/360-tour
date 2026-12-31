@@ -6,7 +6,9 @@ import { inspectConvexAccess } from './convex-access.mjs';
 
 /** @param {Record<string, string>} sources */
 export function inspectRuntimeGraph(sources) {
-  /** @type {Map<string, {path: string, endpoints: string[], exports: {name: string, original: string, target: string}[]}>} */
+  /** @typedef {{path: string, endpoints: string[], exports: {name: string, original: string, target: string}[]}} Entry */
+  // Read when the walk from a model first gets there: most files never forward anything to one, and emitting them all is slow.
+  /** @type {Map<string, {path: string, read: () => Entry}>} */
   const modules = new Map();
   /** @type {Set<string>} */
   const issues = new Set();
@@ -14,6 +16,12 @@ export function inspectRuntimeGraph(sources) {
     if (!path.startsWith('convex/') || path.includes('/_generated/') || path.endsWith('.d.ts') || isTestSource(path) && !isConvexEntryFile(path)) continue;
     const key = modulePath(path);
     if (modules.has(key)) issues.add(`Ambiguous deployed module: ${key}`);
+    /** @type {Entry | undefined} */
+    let entry;
+    modules.set(key, { path, read: () => entry ??= readModule(path, source) });
+  }
+  /** @param {string} path @param {string} source @returns {Entry} */
+  function readModule(path, source) {
     const emitted = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
     const tree = ts.createSourceFile(path, emitted, ts.ScriptTarget.Latest, true);
     const exports = [];
@@ -70,7 +78,7 @@ export function inspectRuntimeGraph(sources) {
       if (!node.exportClause || ts.isNamespaceExport(node.exportClause)) exports.push({ name: '*', original: '*', target });
       else for (const entry of node.exportClause.elements) exports.push({ name: entry.name.text, original: (entry.propertyName ?? entry.name).text, target });
     }
-    modules.set(key, { path, exports, endpoints: inspectConvexAccess(path, source).endpoints });
+    return { path, exports, endpoints: inspectConvexAccess(path, source).endpoints };
   }
   /** @param {string} target */
   const resolve = target => modules.has(target) ? target : `${target}/index`;
@@ -81,7 +89,7 @@ export function inspectRuntimeGraph(sources) {
     const token = `${key}:${name}`;
     if (seen.has(token)) return false;
     seen.add(token);
-    const entry = modules.get(key);
+    const entry = modules.get(key)?.read();
     if (entry?.endpoints.some(endpoint => name === '*' || endpoint === name)) return true;
     return !!entry?.exports.some(edge => (name === '*' || edge.name === '*' || edge.name === name) && forwardsEndpoint(resolve(edge.target), edge.original === '*' ? name : edge.original, seen));
   }
