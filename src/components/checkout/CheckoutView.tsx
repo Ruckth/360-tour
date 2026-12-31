@@ -13,7 +13,7 @@ import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useMediaQuery } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
@@ -49,6 +49,9 @@ export function CheckoutView(props: CheckoutViewProps) {
   // A tapped tile keeps the focus, so a scanner's Enter would press it again: the guard Stock has stops that.
   return <StockKeyGuard enterSubmits><CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider></StockKeyGuard>;
 }
+
+/** Where the order is a sheet behind a bottom bar. The same rule as the till-phone variant in app.css. */
+const TILL_PHONE = "(width < 48rem), (width < 64rem) and (height < 32rem)";
 
 type CheckoutViewProps = {
   orderId: OrderId | null;
@@ -143,7 +146,7 @@ function CheckoutContent({
   }
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
-  const narrow = useIsMobile(1024);
+  const narrow = useMediaQuery(TILL_PHONE);
   // The phone bar can open the cash panel or top-up form directly.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | "topUp" | undefined>();
   const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer, refusalCopy);
@@ -275,9 +278,9 @@ function CheckoutContent({
   // Rotation closes a clean phone sheet. A dirty editor stays visible until staff agree to
   // discard it; CSS must not hide that sheet (and leave its overlay trapping focus).
   useEffect(() => {
-    const wide = window.matchMedia("(min-width: 64rem)");
+    const phone = window.matchMedia(TILL_PHONE);
     const onChange = () => {
-      if (wide.matches && sheetOpen && !paymentSaving.current) {
+      if (!phone.matches && sheetOpen && !paymentSaving.current) {
         void confirmDiscard().then((discard) => {
           if (!discard) return;
           setSheetOpen(false);
@@ -285,8 +288,8 @@ function CheckoutContent({
         });
       }
     };
-    wide.addEventListener("change", onChange);
-    return () => wide.removeEventListener("change", onChange);
+    phone.addEventListener("change", onChange);
+    return () => phone.removeEventListener("change", onChange);
   }, [confirmDiscard, sheetOpen, paymentSaving]);
 
   /** The order sheet's ×, Escape, a press outside it and the browser's Back. */
@@ -363,7 +366,7 @@ function CheckoutContent({
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
           aria-label="Order"
-          className="mt-1 mr-4 mb-4 hidden max-h-full lg:w-[420px] shrink-0 overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-xl shadow-navy/10 backdrop-blur-xl supports-[backdrop-filter:blur(1px)]:bg-card/80 lg:flex lg:flex-col xl:w-[440px] 2xl:w-[480px] dark:shadow-black/30"
+          className="mt-1 mr-4 mb-4 hidden max-h-full w-[44%] lg:w-[420px] shrink-0 overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-xl shadow-navy/10 backdrop-blur-xl supports-[backdrop-filter:blur(1px)]:bg-card/80 till-side:flex till-side:flex-col xl:w-[440px] 2xl:w-[480px] dark:shadow-black/30"
         >
           {panel()}
         </aside> : null}
@@ -387,7 +390,7 @@ function CheckoutContent({
           order can be paid, Cash ฿X beside it opens the sheet on the cash panel, prefilled; its
           Confirm is still the one that takes the money. */}
       <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }}>
-        <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 flex-wrap items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
+        <div data-admin-bottom-bar="till" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 flex-wrap items-stretch gap-1 rounded-2xl p-1 till-side:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
           {count || request || topUp || canStartMembershipSale ? <SheetTrigger asChild>
             <button
               type="button"
