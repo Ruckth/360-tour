@@ -171,7 +171,6 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
   };
 }
 
-/** What was typed to find somebody is the start of who they are. */
 /** "3 sessions left", else the last massage: what helps to choose, in a few words. */
 export function aboutGuest({ last, sessions }: FoundGuests["before"][number] | FoundGuests["stays"][number]) {
   const left = sessions.reduce((sum, one) => sum + one.left, 0);
@@ -179,6 +178,7 @@ export function aboutGuest({ last, sessions }: FoundGuests["before"][number] | F
   return last ? `${last.service}, ${last.therapist}, ${formatDate(last.start, { style: "short" })}` : "";
 }
 
+/** What was typed to find somebody is the start of who they are. */
 export const asNew = (text: string): Extract<HandGuest, { kind: "new" }> => ({ kind: "new", name: "", phone: "", email: "", ...(text.includes("@") ? { email: text } : looksLikePhone(text) ? { phone: text } : { name: text }) });
 
 /** What the form with every field takes over from the bar. Plain values: the form opens elsewhere too, and loads none of this file. */

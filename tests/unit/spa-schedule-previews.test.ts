@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getFunctionName, type FunctionReference } from 'convex/server';
 import type { Doc, Id } from 'convex/_generated/dataModel';
+import { resortDateTime } from 'convex/shared/time';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { RescheduleDialog } from '@/components/admin/RescheduleDialog';
 import { TurnaroundDialog } from '@/components/admin/TurnaroundDialog';
@@ -128,6 +129,19 @@ it('16: the turnaround window draws service, turnaround and the same therapistâ€
   await type('#ta-minutes', '30');
   expect(width()).toBeGreaterThan(short);
   expect(document.querySelector('table')).not.toBeNull();
+});
+
+it('16: names the day of a next booking that is not on the same day, and speaks only for this day when there is none', async () => {
+  state.queries.previewAppointmentTurnaround = () => ({ problem: null, blocker: null, maxMin: null });
+  // Ten at night at the resort, whatever the clock says now.
+  const late = resortDateTime('2027-01-10', '22:00'), one = { ...appointment, start: late, end: late + HOUR, blockedUntil: late + HOUR };
+  const morning = resortDateTime('2027-01-11', '09:00'), next = { ...one, _id: 'n1' as Id<'appointments'>, guestName: 'Bee', start: morning, end: morning + HOUR, blockedUntil: morning + HOUR };
+  const words = async (appointments: Doc<'appointments'>[]) => {
+    await render(createElement(TurnaroundDialog, { key: appointments.length, appointment: one, appointments, onClose: vi.fn() }));
+    return document.body.textContent;
+  };
+  expect(await words([one, next])).toContain('Next: Bee at 09:00 the next day');
+  expect(await words([one])).toContain('Nothing booked after it that day');
 });
 
 it('16: says in words where the turnaround runs into the next booking', async () => {

@@ -9,6 +9,7 @@ import {
   withTurnaround,
 } from "convex/shared/appointmentWindow";
 import { blocksTime } from "convex/shared/schedule";
+import { resortTodayIso } from "convex/shared/time";
 import { useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { HATCH } from "@/components/admin/PaidBar";
@@ -53,7 +54,8 @@ function Timeline({ appointment, after, next }: { appointment: Doc<"appointments
         <li className="flex items-center gap-1.5"><span aria-hidden className={cn(key, "border border-muted-foreground", HATCH)} />{after > end ? `Turnaround until ${endTime(start, after)}` : "No turnaround"}</li>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className={cn(key, "border border-muted-foreground bg-muted")} />
-          {next ? `Next: ${appointmentGuestLabel(next)} at ${staffTime(next.start)}` : "Nothing booked after it"}
+          {/* The day after may not be loaded, so with nothing found only this day is spoken for. */}
+          {next ? `Next: ${appointmentGuestLabel(next)} at ${staffTime(next.start)}${resortTodayIso(next.start) === resortTodayIso(start) ? "" : " the next day"}` : "Nothing booked after it that day"}
         </li>
       </ul>
     </div>
