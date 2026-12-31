@@ -46,7 +46,7 @@ export function adminPageAllowed(pathname: string, tab: string | null, caps: Sta
   return !page || opensStaffPage(page, { can: caps, companyScope, customerPages, resortDesk }, pathname);
 }
 
-function linkAllowed(href: string, access: Access & Partial<Pick<StaffAccessView, "branches">>) {
+export function linkAllowed(href: string, access: Access & Partial<Pick<StaffAccessView, "branches">>) {
   const url = new URL(href, "http://admin.local"), { branches, companyScope } = access;
   const resortDesk = branches && companyScope !== undefined ? worksAtResort({ branches, companyScope }) : undefined;
   return adminPageAllowed(url.pathname, url.searchParams.get("tab"), access.capabilities, companyScope, access.customerPages, resortDesk);

@@ -4,7 +4,9 @@ import { CalendarClock, Check, Link2, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { formatMoney } from "@/shared/format";
 import { useForToday } from "@/components/admin/customers/use-for-today";
+import { linkAllowed } from "@/components/admin/admin-access";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +19,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
+import { staffCalendarHref } from "@/lib/staff-links";
+import Link from "@/platform/link";
 import type { Id } from "convex/_generated/dataModel";
 import { newAttemptKey } from "./pay-desk";
 import type { LinkCandidate, OrderLine, OrderLink, OrderView } from "./types";
@@ -50,9 +54,7 @@ export function LineLink({ view, line }: { view: OrderView; line: OrderLine }) {
   return (
     <>
       {link ? (
-        <span data-testid="line-link" className={cn("inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs font-medium", TONE_LINKED)}>
-          <Check aria-hidden className="size-3.5" /> Linked · {link.target.reference}
-        </span>
+        <Linked link={link} />
       ) : null}
       {canLink ? (
         link ? (
@@ -67,6 +69,17 @@ export function LineLink({ view, line }: { view: OrderView; line: OrderLine }) {
       {open === "unlink" && link ? <UnlinkDialog view={view} line={line} link={link} onClose={() => setOpen(null)} /> : null}
     </>
   );
+}
+
+/** What the row is linked to, and the way there for people who may open that page. */
+function Linked({ link }: { link: OrderLink }) {
+  const access = useStaffAccess();
+  const href = link.kind === "appointment" ? staffCalendarHref({ appointmentId: link.target.id }) : bookingPath(link.target.id);
+  const chip = cn("inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs font-medium", TONE_LINKED);
+  const text = <><Check aria-hidden className="size-3.5" /> Linked · {link.target.reference}</>;
+  return linkAllowed(href, access)
+    ? <Link data-testid="line-link" href={href} preload={false} className={cn(chip, "min-h-11 underline underline-offset-4")}>{text}</Link>
+    : <span data-testid="line-link" className={chip}>{text}</span>;
 }
 
 const TONE_LINKED = "bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300";
