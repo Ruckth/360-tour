@@ -55,7 +55,7 @@ The dev server starts TanStack Start and a local Convex backend. It seeds an emp
 
 ```sh
 export VITEST_MAX_WORKERS=2
-bun run check:fast          # Type checks, typed oxlint and cached ESLint
+bun run check:fast          # What changed since the last green run: types, lint, nearest tests
 bun check                   # Full static gate: all three TypeScript projects and both linters
 bun run knip                # Unused files, exports and dependencies
 bun run test:dom <file>     # One UI test file (also test:pure, test:convex, test:guards)
