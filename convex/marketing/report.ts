@@ -9,7 +9,9 @@ import { readRangeWithinBudget } from '../lib/readBudget';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
-import { reportHealth } from './private/reportHealth';
+import { filled, readState, reportHealth } from './private/reportHealth';
+import { assertValidIsoDate } from '../shared/validation';
+import { dayMoneyOf } from './private/dayMoney';
 import { addHeldMoney, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
@@ -41,6 +43,21 @@ export const getReport = marketingQuery({
     }
 		return { ...report, health };
 	}
+});
+
+/**
+ * Today's money line: what came in and went out on one day of the resort, by the same stored sale rows Finance adds up
+ * (`reportSales`), so the two can't differ. One day's range. `receipts`: each sale behind it, for the list it opens.
+ */
+export const dayMoney = marketingQuery({
+  permission: 'sales',
+  args: { day: v.string(), receipts: v.optional(v.boolean()) },
+  handler: async (ctx, { day, receipts }) => {
+    assertValidIsoDate(day, 'Day');
+    if (!filled(await readState(ctx), 'marketing')) return null;
+    const health = await reportHealth(ctx, 'marketing', false);
+    return { ...await dayMoneyOf(ctx, day, receipts ? { personal: canReadMarketingPersonalData(ctx.marketing) } : undefined), notCounted: health.updating + health.late.length };
+  }
 });
 
 export const listSpend = marketingQuery({

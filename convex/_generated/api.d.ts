@@ -348,6 +348,7 @@ import type * as marketing_private_aiTasks_createCoupon from "../marketing/priva
 import type * as marketing_private_aiTasks_makeTrackingLink from "../marketing/private/aiTasks/makeTrackingLink.js";
 import type * as marketing_private_aiTasks_marketingParts from "../marketing/private/aiTasks/marketingParts.js";
 import type * as marketing_private_aiTasks_recordAdSpend from "../marketing/private/aiTasks/recordAdSpend.js";
+import type * as marketing_private_dayMoney from "../marketing/private/dayMoney.js";
 import type * as marketing_private_guestCredit from "../marketing/private/guestCredit.js";
 import type * as marketing_private_inviteFriends from "../marketing/private/inviteFriends.js";
 import type * as marketing_private_ledgerLines from "../marketing/private/ledgerLines.js";
@@ -1433,6 +1434,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/private/aiTasks/makeTrackingLink": typeof marketing_private_aiTasks_makeTrackingLink;
   "marketing/private/aiTasks/marketingParts": typeof marketing_private_aiTasks_marketingParts;
   "marketing/private/aiTasks/recordAdSpend": typeof marketing_private_aiTasks_recordAdSpend;
+  "marketing/private/dayMoney": typeof marketing_private_dayMoney;
   "marketing/private/guestCredit": typeof marketing_private_guestCredit;
   "marketing/private/inviteFriends": typeof marketing_private_inviteFriends;
   "marketing/private/ledgerLines": typeof marketing_private_ledgerLines;

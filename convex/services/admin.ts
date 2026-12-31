@@ -15,12 +15,13 @@ import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, t
 import { bedSteps } from '../shared/beds';
 import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../shared/schedule';
 import { serviceOptions } from '../shared/serviceOptions';
-import { resortLocalParts } from '../shared/time';
+import { resortLocalParts, resortMidnight } from '../shared/time';
 import { addDays } from '../shared/dates';
 import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
 import { inGroups } from '../lib/readBudget';
 import { refuse } from '../shared/refuse';
+import { assertValidIsoDate } from '../shared/validation';
 import { reachesContact, reachReader, withoutErasing } from '../pos/model';
 import { seenOnArg } from '../shared/customerToday';
 import { isGuestContact, withoutGuestContact } from '../shared/customerPermissions';
@@ -287,6 +288,44 @@ export const listSchedule = adminQuery({
 			}
 		}
 		return { staff: args.lists === false ? archived : staff, services, appointments, blocks, shifts, beds: bedRule ? { have: bedRule.have, inUse: bedSteps(bedRanges) } : undefined };
+	}
+});
+
+/** How far back Today looks for visits nobody closed, and the most it lists. */
+export const UNCLOSED_DAYS = 60;
+export const UNCLOSED_LIMIT = 100;
+const STILL_OPEN = ['booked', 'arrived', 'in_service'] as const;
+
+/**
+ * Visits nobody marked done or no-show, oldest first: every one that ended before the resort's `today`, up to
+ * UNCLOSED_DAYS back, and today's started ones on a stay already checked out (the desk left those for the spa).
+ * `list`: the rows, to close them. Nothing is changed by itself.
+ */
+export const unclosedVisits = adminQuery({
+	args: { today: v.string(), list: v.optional(v.boolean()) },
+	handler: async (ctx, { today, list }) => {
+		assertValidIsoDate(today, 'Day');
+		const start = resortMidnight(today), now = Date.now(), from = start - UNCLOSED_DAYS * DAY;
+		const read = (status: (typeof STILL_OPEN)[number], after: number, before: number) => ctx.db.query('appointments')
+			.withIndex('by_status_and_end', q => q.eq('status', status).gte('end', after).lt('end', before)).take(UNCLOSED_LIMIT + 1);
+		const [earlier, todays] = await Promise.all([
+			Promise.all(STILL_OPEN.map(status => read(status, from, start))),
+			Promise.all(STILL_OPEN.map(status => read(status, start, start + 2 * DAY))),
+		]);
+		const started = todays.flat().filter(visit => visit.bookingId && visit.start >= start && visit.start <= now);
+		const stayIds = [...new Set(started.map(visit => visit.bookingId!))];
+		const stays = await inGroups(stayIds.map(id => () => ctx.db.get(id)), 20);
+		const left = new Set(stays.flatMap(stay => stay?.stayStatus === 'checked_out' ? [stay._id] : []));
+		const open = [...earlier.flat(), ...started.filter(visit => left.has(visit.bookingId!))].sort((a, b) => a.start - b.start);
+		const shown = open.slice(0, UNCLOSED_LIMIT);
+		return {
+			count: shown.length, more: open.length > shown.length || earlier.some(rows => rows.length > UNCLOSED_LIMIT),
+			since: shown[0]?.start ?? null, days: UNCLOSED_DAYS,
+			...(list ? { rows: shown.map(({ _id, start, guestName, confirmationCode, serviceNameSnapshot, status, paymentStatus, coverage, revision }) => ({
+				_id, start, guestName, confirmationCode, service: serviceNameSnapshot, status, revision: revision ?? 0,
+				paid: paymentStatus === 'paid' || Boolean(coverage),
+			})) } : {}),
+		};
 	}
 });
 
