@@ -2,6 +2,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation } from "convex/react";
 import { useState } from "react";
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -51,10 +52,15 @@ export function StripePaymentIssues() {
       <div className="space-y-2">
         <h3 className="text-sm font-medium">Waiting for Stripe</h3>
         {issues.waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p>
-          : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= now ? <ReviewRow key={row.id} row={row} overdue /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
+          : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= now ? <ReviewRow key={row.id} row={row} overdue /> : <WaitingRow key={row.id} row={row} />)}</ul>}
       </div>
     </Card>
   );
+}
+
+function WaitingRow({ row }: { row: Issue }) {
+  const linked = useLinkedRow("stripe", row.id);
+  return <li ref={linked} tabIndex={-1} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>;
 }
 
 function Summary({ row, overdue = false }: { row: Issue; overdue?: boolean }) {
@@ -77,6 +83,7 @@ function ReviewRow({ row, overdue = false }: { row: Issue; overdue?: boolean }) 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const linked = useLinkedRow("stripe", row.id);
   async function done() {
     setBusy(true);
     setError(null);
@@ -89,7 +96,7 @@ function ReviewRow({ row, overdue = false }: { row: Issue; overdue?: boolean }) 
     }
   }
   return (
-    <li className="space-y-2 rounded-md border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-2 rounded-md border p-3 text-sm">
       <Summary row={row} overdue={overdue} />
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="What you did (for example: refunded by bank transfer)" aria-label="What you did" />

@@ -83,6 +83,7 @@ const ROWS = table(`
   marketing/queries:listCampaignCoupons                     $     $     $     $
   marketing/referralLedger:list                             N$    -     $     $
   marketing/referralLedger:partnerBalances                  $     -     $     $
+  marketing/report:dayMoney                                 N$    -     $     $
   marketing/report:getReport                                N$    -     $     $
   marketing/report:listSpend                                $     -     $     $
   marketing/statements:printData                            $     -     $     $
@@ -160,6 +161,7 @@ const ROWS = table(`
   services/admin:listAppointmentHistoryPage                 NCW   -     -     N
   services/admin:listSchedule                               NCW$  -     -     N$
   services/admin:listServices                               $     -     -     $
+  services/admin:unclosedVisits                             N     -     -     N
   services/admin:searchAppointments                         N     -     -     N
   services/guests:guestsToBook                              NE    -     -     -     N
   services/intake:appointmentDetails                        WG    -     -     -

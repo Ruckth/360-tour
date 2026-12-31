@@ -316,7 +316,9 @@ export const unclosedVisits = adminQuery({
 		const stayIds = [...new Set(started.map(visit => visit.bookingId!))];
 		const stays = await inGroups(stayIds.map(id => () => ctx.db.get(id)), 20);
 		const left = new Set(stays.flatMap(stay => stay?.stayStatus === 'checked_out' ? [stay._id] : []));
-		const open = [...earlier.flat(), ...started.filter(visit => left.has(visit.bookingId!))].sort((a, b) => a.start - b.start);
+		// Somebody being erased is in no list.
+		const open = (await withoutErasing(ctx, [...earlier.flat(), ...started.filter(visit => left.has(visit.bookingId!))], visit => visit.attendeeId))
+			.sort((a, b) => a.start - b.start);
 		const shown = open.slice(0, UNCLOSED_LIMIT);
 		return {
 			count: shown.length, more: open.length > shown.length || earlier.some(rows => rows.length > UNCLOSED_LIMIT),

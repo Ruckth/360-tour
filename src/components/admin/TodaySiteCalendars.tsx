@@ -1,18 +1,16 @@
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
-import { staffDateTime } from "@/shared/format/dates";
 import { stayRange } from "./admin-bookings-shared";
 import { useConfirm } from "./ConfirmDialog";
 import { sourceLabel } from "./labels";
 import { SiteStayName, useMayBook, useWork } from "./SiteStayDetails";
-import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
 
 type Today = FunctionReturnType<typeof api.bookings.calendar.siteStays.today>;
 type Clash = Today["clashes"][number];
@@ -52,7 +50,7 @@ function Bars({ sides }: { sides: Side[] }) {
   );
 }
 
-function ClashRow({ clash }: { clash: Clash }) {
+export function ClashRow({ clash }: { clash: Clash }) {
   const allow = useMutation(api.bookings.calendar.siteStays.allowOverlap);
   const confirm = useConfirm();
   const { busy, error, run } = useWork("Could not save.");
@@ -61,7 +59,7 @@ function ClashRow({ clash }: { clash: Clash }) {
   const what = clash.others.every((other) => other.kind === "block") ? `sold on ${sourceLabel(clash.site)}, but blocked here`
     : clash.others.some((other) => other.kind !== "block" && other.start === clash.start && other.end === clash.end) ? "same dates twice. One guest or two?" : "two stays on the same nights";
   return (
-    <li className="grid gap-2 rounded-xl border border-destructive/50 bg-destructive/5 p-3 sm:p-4">
+    <li className="grid gap-2 py-2">
       <p className="font-semibold text-destructive">{clash.villa}: {what}</p>
       <Bars sides={sides} />
       <ul className="grid gap-0.5 text-sm">
@@ -74,7 +72,7 @@ function ClashRow({ clash }: { clash: Clash }) {
       </ul>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {clash.link ? <a href={clash.link} target="_blank" rel="noreferrer" className={LINK}>Open on {sourceLabel(clash.site)}</a> : null}
-        {mayBook ? <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
+        {mayBook ? <Button variant="ghost" size="sm" className="min-h-11" disabled={busy} onClick={async () => {
           if (await confirm({ title: "Same guest, or no problem?", description: "This warning goes away until the dates change. The nights stay closed.", confirmLabel: "Hide warning" })) await run(() => allow({ stayId: clash.id, others: clash.others.map((other) => other.key) }));
         }}>Not a problem</Button> : null}
       </div>
@@ -85,7 +83,7 @@ function ClashRow({ clash }: { clash: Clash }) {
 
 type Left = Today["left"][number];
 /** What a calendar dropped: one line for all it dropped at once, and one for each guest who may be in the villa now. */
-function LeftRow({ stays }: { stays: Left[] }) {
+export function LeftRow({ stays }: { stays: Left[] }) {
   const open = useMutation(api.bookings.calendar.siteStays.openStays), stay = useMutation(api.bookings.calendar.siteStays.guestStays);
   const confirm = useConfirm();
   const { busy, error, run } = useWork("Could not change the nights.");
@@ -94,7 +92,7 @@ function LeftRow({ stays }: { stays: Left[] }) {
   const dates = `${stays.slice(0, 3).map(stayRange).join(", ")}${stays.length > 3 ? ` and ${stays.length - 3} more` : ""}`;
   const guest = tonight && stays[0].guestName ? ` (${stays[0].guestName})` : "";
   return (
-    <li className="grid gap-2 rounded-xl border border-amber-500/50 bg-amber-50/70 p-3 text-sm sm:p-4 dark:bg-amber-400/5">
+    <li className="grid gap-2 py-2 text-sm">
       <p className="[overflow-wrap:anywhere]">
         <span className="font-semibold">{villa}: {name} dropped {stays.length > 1 ? "these stays" : "this stay"}: {dates}{guest}.</span>{" "}
         {tonight ? "Is the guest there? Only tonight is still closed."
@@ -103,8 +101,8 @@ function LeftRow({ stays }: { stays: Left[] }) {
       </p>
       {mayBook ? (
         <div className="flex flex-wrap gap-2">
-          {tonight ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => stay({ stayId: id, reason: `${name} guest${stays[0].guestName ? `: ${stays[0].guestName}` : ""}` }))}>Guest is there</Button> : null}
-          <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
+          {tonight ? <Button variant="ghost" size="sm" className="min-h-11" disabled={busy} onClick={() => void run(() => stay({ stayId: id, reason: `${name} guest${stays[0].guestName ? `: ${stays[0].guestName}` : ""}` }))}>Guest is there</Button> : null}
+          <Button variant="ghost" size="sm" className="min-h-11" disabled={busy} onClick={async () => {
             if (await confirm({ title: tonight ? "Open tonight?" : "Open these nights?", description: tonight ? "Only if nobody is staying." : `Check on ${name} first that nobody booked them.`, confirmLabel: tonight ? "Open tonight" : "Open the nights" })) await run(() => open({ stayIds: stays.map((one) => one.id), onlyLeft: true }));
           }}>{tonight ? "Nobody is there" : "Open the nights"}</Button>
         </div>
@@ -137,14 +135,14 @@ function NewsRow({ item, onDone, busy }: { item: Today["news"][number]; onDone: 
   );
 }
 
-function News({ news }: { news: Today["news"] }) {
+export function News({ news }: { news: Today["news"] }) {
   const seen = useMutation(api.bookings.calendar.siteStays.seen);
   const { busy, error, run } = useWork("Could not save.");
   const [all, setAll] = useState(false);
   const mayBook = useMayBook();
   const shown = all ? news : news.slice(0, SHOWN);
   return (
-    <div className="rounded-xl border border-border bg-card px-3 py-2 text-sm sm:px-4">
+    <div className="text-sm">
       <ul className="divide-y divide-border">
         {shown.map((item) => <NewsRow key={item.id} item={item} busy={busy} onDone={() => void run(() => seen({ stayIds: [item.id] }))} />)}
       </ul>
@@ -159,32 +157,12 @@ function News({ news }: { news: Today["news"] }) {
   );
 }
 
-const List = ({ children }: { children: ReactNode }) => <ul className="grid gap-3">{children}</ul>;
-
-/** Today's lines about the other booking sites: guests on the same nights first, then what was booked or changed there. */
-export function TodaySiteCalendars() {
-  const { data } = useKeptQueryStatus(api.bookings.calendar.siteStays.today, {});
-  if (!data || !(data.clashes.length + data.left.length + data.silent.length + data.news.length)) return null;
+/** What a calendar dropped at once is one line; a guest who may be in the villa now has their own. */
+export function leftGroups(rows: Today["left"]) {
   const left = new Map<string, Today["left"]>();
-  for (const stay of data.left) {
+  for (const stay of rows) {
     const key = stay.keeps === "tonight" ? stay.id : `${stay.sourceId} ${stay.keeps}`;
     left.set(key, [...left.get(key) ?? [], stay]);
   }
-  return (
-    <section aria-label="Other booking sites" className="grid gap-3">
-      {data.clashes.length ? <List>{data.clashes.map((clash) => <ClashRow key={clash.id} clash={clash} />)}</List> : null}
-      {left.size || data.silent.length ? (
-        <List>
-          {[...left].map(([key, stays]) => <LeftRow key={key} stays={stays} />)}
-          {data.silent.map((source) => (
-            <li key={source.id} className="flex flex-wrap items-center gap-x-4 rounded-xl border border-amber-500/50 bg-amber-50/70 px-3 py-1 text-sm sm:px-4 dark:bg-amber-400/5">
-              <p className="min-w-40 flex-1"><span className="font-semibold">{source.villa}: we can’t read {sourceLabel(source.site)}.</span> New bookings there don’t close here{source.since ? ` since ${staffDateTime(source.since)}` : ""}.</p>
-              <Link href={`/admin/hotel?panel=ota-calendars&villa=${encodeURIComponent(source.propertyId)}` as AppHref} className={LINK}>Fix the link</Link>
-            </li>
-          ))}
-        </List>
-      ) : null}
-      {data.news.length ? <News news={data.news} /> : null}
-    </section>
-  );
+  return [...left];
 }

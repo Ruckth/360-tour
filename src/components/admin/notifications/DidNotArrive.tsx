@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -91,6 +92,7 @@ function Contacts({ title, hideTitle = false, note, rows, emails, more }: {
 }
 
 function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
+  const linked = useLinkedRow("message", row.id);
   const contacted = useMutation(api.notifications.admin.contacted);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -106,7 +108,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
   }
   const lastTry = [...row.tries].reverse().find((item) => item.state !== "skipped") ?? row.tries.at(-1);
   return (
-    <li tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="min-w-0 break-words font-medium">{row.guestName}</span>
         <span className="font-semibold">{row.contactAt ? `Contact by ${staffDateTime(row.contactAt)}` : "Still not sent"}</span>

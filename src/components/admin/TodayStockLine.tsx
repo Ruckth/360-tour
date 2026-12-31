@@ -18,7 +18,7 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 
 type Summary = FunctionReturnType<typeof api.commerce.stockToday.summary>;
 type Low = FunctionReturnType<typeof api.commerce.stockToday.lowStock>;
-type Job = { key: string; href: AppHref; message: string; values?: ReturnType<typeof jobCount> };
+export type Job = { key: string; href: AppHref; message: string; values?: ReturnType<typeof jobCount> };
 
 /** The line is one row of one height, loading or not, so Today below it moves only when the person opens the rest. */
 const ROW = "h-11";
@@ -32,7 +32,7 @@ const MORE = `${LINK} min-w-11 shrink-0 justify-center whitespace-nowrap tabular
  * best wait. Goods at the door and expired lots lead, then what keeps someone else waiting, then buying and counting.
  * Deliveries someone else has to receive come last: there is nothing for this person to do with them.
  */
-function jobsOf(summary: Summary, low: Low | undefined): Job[] {
+export function jobsOf(summary: Summary, low: Low | undefined): Job[] {
   const jobs: Job[] = [];
   const add = (key: string, job: { count: number; more: boolean } | undefined, href: () => AppHref, message = key) => {
     if (job) jobs.push({ key, href: href(), message, values: jobCount(job) });
@@ -186,4 +186,9 @@ function JobList({ jobs }: { jobs: Job[] }) {
       </div>
     </nav>
   );
+}
+
+/** One Stock job in this person's words. */
+export function StockJobText({ job }: { job: Job }) {
+  return useTranslations("Commerce.stock.today")(job.message, job.values);
 }

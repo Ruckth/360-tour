@@ -1,3 +1,4 @@
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -10,6 +11,7 @@ import { formatMoney } from "@/shared/format";
 import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureReviews"> }) {
+  const linked = useLinkedRow("stripe", review._id);
   const resolve = useMutation(api.services.payments.stripe.resolveCaptureReview);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
@@ -28,7 +30,7 @@ function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureRev
   }
 
   return (
-    <li className="grid gap-2 border-t pt-3">
+    <li ref={linked} tabIndex={-1} className="grid gap-2 border-t pt-3">
       <p>
         <strong>{formatMoney(review.amount, review.currency.toUpperCase())}</strong> · {review.reason}
       </p>

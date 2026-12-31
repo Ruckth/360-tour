@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { storedPaymentMethod } from '../../shared/financeValidators';
 import { inGroups } from '../../lib/readBudget';
+import { erasingProfiles } from '../../pos/model';
 import { resortTodayIso } from '../../shared/time';
 
 /** Sales with money on one day: far above a full day at this resort. Past it the line says it is partial. */
@@ -25,6 +26,7 @@ export type DayReceipt = {
 
 type Sum = { method: Method; in: number; out: number };
 type Sold = { row: Doc<'reportSales'>; extra: Method[] };
+type Sale = Sold & { sale: NonNullable<Doc<'reportSales'>['sale']>; paid: number; back: number };
 
 /**
  * A bill that only paid a stay sells nothing itself, so it has no row and its money is only on the stay, as `order`.
@@ -55,6 +57,26 @@ async function unfoldStayBills(ctx: QueryCtx, day: string, sales: Sold[], found:
   }
 }
 
+/** The sales behind a day's money. Names only with `personal`, and never of somebody being erased. */
+async function receiptsOf(ctx: QueryCtx, sales: Sale[], personal: boolean) {
+  const found = await inGroups(sales.map(sale => async () => {
+    const { row } = sale;
+    const visitId = ctx.db.normalizeId('appointments', row.sourceId), stayId = ctx.db.normalizeId('bookings', row.sourceId), billId = ctx.db.normalizeId('orders', row.sourceId);
+    const visit = visitId ? await ctx.db.get(visitId) : null;
+    const stay = stayId ? await ctx.db.get(stayId) : null;
+    const bill = billId ? await ctx.db.get(billId) : null;
+    return { ...sale, start: visit?.start, customerId: visit?.attendeeId ?? stay?.customerId ?? bill?.customerId };
+  }), 20);
+  const erasing = await erasingProfiles(ctx, found.map(sale => sale.customerId));
+  return found.map(({ row, sale, paid, back, extra, start, customerId }): DayReceipt => {
+    const named = personal && !(customerId && erasing.has(customerId));
+    return {
+      id: row.sourceId, kind: sale.kind, in: paid, out: back, methods: [...new Set([...row.moves.map(move => move.method), ...extra].filter(method => method !== 'order'))],
+      label: named ? sale.label : 'Guest', ...(named && sale.ref ? { ref: sale.ref } : {}), ...(start === undefined ? {} : { start }),
+    };
+  });
+}
+
 /**
  * The money of one day from the stored sale rows. A bill that paid a stay takes that part off itself under the method
  * `order` and the stay counts it under the same, so the two cancel and every method stays what was handed over.
@@ -64,7 +86,7 @@ export async function dayMoneyOf(ctx: QueryCtx, day: string, receipts?: { person
   const found = await ctx.db.query('reportSales').withIndex('by_day', q => q.eq('day', day)).take(DAY_SALES + 1);
   const methods = new Map<Method, Sum>();
   let inSum = 0, outSum = 0, otherCurrency = 0;
-  const sales = [];
+  const sales: Sale[] = [];
   for (const row of found.slice(0, DAY_SALES)) {
     if (!row.moves.length) continue;
     if (!row.sale) { otherCurrency++; continue; }
@@ -77,21 +99,14 @@ export async function dayMoneyOf(ctx: QueryCtx, day: string, receipts?: { person
     inSum += paid;
     outSum += back;
     // A bill that only paid a stay is nothing by itself: the stay is listed with its money.
-    if (paid || back) sales.push({ row, sale: row.sale, paid, back, extra: [] as Method[] });
+    if (paid || back) sales.push({ row, sale: row.sale, paid, back, extra: [] });
   }
   await unfoldStayBills(ctx, day, sales, found, methods);
   return {
     day, in: inSum, out: outSum, otherCurrency, partial: found.length > DAY_SALES,
     methods: [...methods.values()].filter(sum => sum.in || sum.out),
     ...(receipts ? {
-      receipts: await inGroups(sales.map(({ row, sale, paid, back, extra }) => async (): Promise<DayReceipt> => {
-        const visitId = sale.kind === 'appointment' ? ctx.db.normalizeId('appointments', row.sourceId) : null;
-        const start = visitId ? (await ctx.db.get(visitId))?.start : undefined;
-        return {
-          id: row.sourceId, kind: sale.kind, in: paid, out: back, methods: [...new Set([...row.moves.map(move => move.method), ...extra].filter(method => method !== 'order'))],
-          label: receipts.personal ? sale.label : 'Guest', ...(receipts.personal && sale.ref ? { ref: sale.ref } : {}), ...(start === undefined ? {} : { start }),
-        };
-      }), 20),
+      receipts: await receiptsOf(ctx, sales, receipts.personal),
     } : {}),
   };
 }
