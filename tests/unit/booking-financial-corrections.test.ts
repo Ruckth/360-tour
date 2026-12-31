@@ -25,6 +25,7 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 
 const mutations = vi.hoisted(() => ({
+  undoStayStatus: vi.fn(), undoAppointmentStep: vi.fn(),
   updateBooking: vi.fn(), resendBookingEmails: vi.fn(), deleteBooking: vi.fn(), updateNotes: vi.fn(),
   linkRecordedStripeRefund: vi.fn(),
   recordPayment: vi.fn(),

@@ -99,9 +99,12 @@ export function StaffRosterView() {
   const [selected, setSelected] = useState<Set<string>>(() => (link.date && link.staffId ? new Set([cellKey(link.staffId, link.date)]) : new Set()));
   // Back to another week drops the picked cells, as the week buttons do.
   const [pickedWeek, setPickedWeek] = useState(weekStart);
+  // Undo of a week change: the week it goes back to gets its picked cells again.
+  const [bringBack, setBringBack] = useState<{ week: string; keys: Set<string> } | null>(null);
   if (pickedWeek !== weekStart) {
     setPickedWeek(weekStart);
-    setSelected(new Set());
+    setSelected(bringBack?.week === weekStart ? bringBack.keys : new Set());
+    setBringBack(null);
   }
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos>({ row: 0, col: 0 });
@@ -217,14 +220,13 @@ export function StaffRosterView() {
     setSelected(new Set([...anchorBase.current, ...keys]));
   }
 
-  async function goToWeek(next: string) {
+  function goToWeek(next: string) {
     if (next === weekStart) return;
-    // D24: a pending selection is never dropped silently; nothing in it has been saved.
-    if (selectedKeys.length && !(await confirm({
-      title: `Clear ${plural(selectedKeys.length, "selected cell")}?`,
-      description: `Changing week clears the selection in ${weekRange(weekStart, weekEnd)}. Nothing has been changed yet.`,
-      confirmLabel: "Clear and change week",
-    }))) return;
+    // D24: a pending selection is never dropped silently. Nothing in it has been saved, so it is said, with Undo.
+    if (selectedKeys.length) {
+      const week = weekStart, keys = new Set(selectedKeys);
+      toast.show(`Cleared ${plural(keys.size, "selected cell")}.`, { label: "Undo", run: () => { setBringBack({ week, keys }); setWeekStart(week); } });
+    } else toast.dismiss();
     setWeekStart(next);
     replaceSelection(new Set());
     setWarnings([]);

@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "@/platform/navigation";
@@ -44,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { Toast, useToast } from "@/components/ui/toast";
+import { Toast, ToastLine, useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WEEKDAYS } from "@/lib/staff-bookings";
 import { timeOffInput, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
@@ -796,13 +797,15 @@ export function TimeOffList({ staff }: { staff: Staff }) {
   const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
   const [editing, setEditing] = useState<TimeOff | null>(null);
   const [error, setError] = useState("");
-  const confirm = useConfirm();
+  const toast = useToast();
+  const putBack = usePutBackTimeOff();
+  const removed = (row: TimeOff) => toast.show(`Removed “${row.label}” time off.`, { label: "Undo", run: () => putBack(row) });
 
   async function remove(row: TimeOff) {
-    if (!(await confirm({ title: `Remove "${row.label}" time off?`, confirmLabel: "Remove", destructive: true }))) return;
     setError("");
     try {
       await removeTimeOff({ timeOffId: row._id });
+      removed(row);
     } catch (err) {
       setError(errorText(err, "Could not remove time off."));
     }
@@ -847,12 +850,22 @@ export function TimeOffList({ staff }: { staff: Staff }) {
         </Button>
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} staffName={staff.name} onClose={() => setEditing(null)} /> : null}
+      <ToastLine {...toast} />
+      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} staffName={staff.name} onRemoved={removed} onClose={() => setEditing(null)} /> : null}
     </section>
   );
 }
 
-export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: { timeOff: TimeOff; staffName?: string; onClose: () => void }) {
+/** Undo of a removal: the same days and name again, unless somebody was booked into them meanwhile. */
+export function usePutBackTimeOff() {
+  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  return async ({ staffId, start, end, label }: TimeOff) => {
+    const [result] = await addTimeOff({ staffId, start, end, label });
+    if (!result.timeOffId) throw new ConvexError("Can’t put it back: an appointment was booked in that time.");
+  };
+}
+
+export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, onClose }: { timeOff: TimeOff; staffName?: string; /** Says so where the dialog was, with Undo. */ onRemoved: (row: TimeOff) => void; onClose: () => void }) {
   const [timeOff] = useState(initialTimeOff);
   const updateTimeOff = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
   const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
@@ -860,7 +873,6 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
   // Set synchronously, so a double tap can't send two writes before `pending` re-renders.
   const busy = useRef(false);
   const [error, setError] = useState("");
-  const confirm = useConfirm();
   const [typed, setTyped] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(typed);
   const close = async () => { if (!busy.current && await confirmDiscard()) onClose(); };
@@ -896,11 +908,11 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
     await act("save", () => updateTimeOff({ timeOffId: timeOff._id, ...next, expected: { start: timeOff.start, end: timeOff.end, label: timeOff.label } }));
   }
 
-  // Removing can't be undone here, so it still asks.
   async function remove() {
-    if (busy.current) return;
-    if (!(await confirm({ title: `Remove "${timeOff.label}" time off?`, confirmLabel: "Remove", destructive: true }))) return;
-    await act("remove", () => removeTimeOff({ timeOffId: timeOff._id }));
+    await act("remove", async () => {
+      await removeTimeOff({ timeOffId: timeOff._id });
+      onRemoved(timeOff);
+    });
   }
 
   return (

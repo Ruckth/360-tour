@@ -207,6 +207,8 @@ test('without a list, the page being on or off changes no answer outside the pag
       const off = await client.ask(endpoint);
       pageIs(true);
       if (endpoint.name === 'auth/staffAccess:myAccess') expect({ ...JSON.parse(on) as object, customerSwitches: undefined, customerPermissions: undefined }).toEqual(JSON.parse(off));
+      // The setup list says which switches are on, which is its whole point.
+      else if (endpoint.name === 'settings/settings:setupChecklist' && on.startsWith('{')) expect({ ...JSON.parse(on) as object, switchedOn: undefined }).toEqual({ ...JSON.parse(off) as object, switchedOn: undefined });
       else expect(on, endpoint.name).toBe(off);
     }
   }
@@ -324,7 +326,7 @@ test('a manager keeps running the branch; a list closes only what its switches s
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'bookings/commands/updateBooking:undoStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
     ...['addGuest', 'answer', 'undoGuest'].map(name => `bookings/calendar/siteGuests:${name}`),

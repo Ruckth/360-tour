@@ -14,7 +14,7 @@ import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn() }));
+const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn(), undoStayStatus: vi.fn(), undoAppointmentStep: vi.fn() }));
 const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
 const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));

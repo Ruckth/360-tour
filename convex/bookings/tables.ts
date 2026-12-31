@@ -249,7 +249,12 @@ export const bookingsTables = {
 		activeTransferCheckId: v.optional(v.id('guestTransferChecks')),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
-		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
+		/** `from` and `prior`: what the last check-in or check-out found, for its short Undo. */
+		stayStatusTransition: v.optional(v.object({
+			revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()),
+			from: v.optional(v.union(v.literal('checked_in'), v.literal('checked_out'), v.literal('none'))),
+			prior: v.optional(v.object({ actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
+		})),
 		stayStatus: v.optional(v.union(v.literal("checked_in"), v.literal("checked_out"))),
 
 		createdBy: v.optional(v.string()),

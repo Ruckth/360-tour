@@ -8,7 +8,7 @@ import { StaffRosterView } from '@/components/admin/StaffRosterView';
 
 const state = vi.hoisted(() => ({ apply: vi.fn(), search: '' }));
 vi.mock('@/platform/navigation', async () => ({
-  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
+  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock('@/components/admin/RecordHistoryPanel', () => ({ RecordHistoryPanel: () => null }));
 const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
 const staff = ['Mali', 'Nok', 'Pim'].map((name, i) => ({ _id: `staff${i}`, name, role: 'Therapist', color: '#abc' }));
@@ -80,7 +80,7 @@ it('opens the week grid with staff names pinned and returns to the selected day'
   expect(friday().getAttribute('aria-pressed')).toBe('true');
 }, 30_000);
 
-it('D24: selections on days that are not shown are counted and named, and changing week asks before clearing them', async () => {
+it('D24: selections on days that are not shown are counted and named, and changing week clears them with Undo', async () => {
   await act(async () => root.render(createElement(ConfirmProvider, null, createElement(StaffRosterView))));
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Fri 4 Dec"]')!.click());
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('li button')].find(b => b.textContent?.includes('Mali'))!.click());
@@ -91,8 +91,10 @@ it('D24: selections on days that are not shown are counted and named, and changi
   expect(document.querySelector('[aria-label^="Fri 4 Dec"]')!.getAttribute('aria-label')).toBe('Fri 4 Dec, 1 selected');
 
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Next week"]')!.click());
-  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')?.textContent).toContain('Clear 2 selected cells?');
-  await act(async () => byText('Cancel').click());
+  // No question (142): it is said, and Undo goes back to that week with both cells picked.
+  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+  expect(document.body.textContent).toContain('Cleared 2 selected cells.');
+  await act(async () => byText('Undo').click());
   expect(document.body.textContent).toContain('2 cells selected');
 
   await act(async () => byText('Keep only this day').click());
