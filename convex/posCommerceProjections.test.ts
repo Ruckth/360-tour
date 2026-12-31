@@ -462,3 +462,34 @@ it('blocks receipt correction, link candidates and direct amendments on a mixed 
   })).rejects.toMatchObject({ data: blocker });
   expect((await view(orderId)).paymentRecord.correctionRevision).toBe(0);
 });
+
+it('says what is left on the vouchers and packages a receipt was paid with, not on an open or void bill', async () => {
+  const { t, view } = await setup();
+  const { orderId, voucherId, voucherExpiry } = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const soldLine = await line(ctx, sold, 'voucher', 50000);
+    const { voucherId, issuedExpiresAt: voucherExpiry } = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: soldLine }, branchId);
+    await ctx.db.patch(voucherId, { paidBalance: 30000 });
+    const ownerId = await ctx.db.insert('customers', { name: 'Holder', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    const grantId = await ctx.db.insert('sessionGrants', {
+      ownerId, orderId: sold, lineId: soldLine, contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    const orderId = await order(ctx, 20000);
+    await line(ctx, orderId, 'appointment', 0, { coverage: { grantId, attendeeId: ownerId, priceBefore: 100000 } });
+    await line(ctx, orderId, 'service', 20000);
+    await ctx.db.insert('orderPayments', { orderId, createdAt: now, createdBy: 'owner', idempotencyKey: 'part', method: 'voucher', voucherId, amount: 20000 });
+    return { orderId, voucherId, voucherExpiry };
+  });
+  const paid = await view(orderId);
+  expect(paid.voucherPayments).toMatchObject([{ voucherId, amount: 20000, left: { amount: 30000, of: 50000, expiresAt: voucherExpiry } }]);
+  expect(paid.packagesLeft).toEqual([{ name: 'Five massages', left: 3, total: 5, expiresAt: now + 86400000 }]);
+  await t.run(ctx => ctx.db.patch(orderId, { status: 'void' }));
+  const voided = await view(orderId);
+  expect(voided.voucherPayments![0]).not.toHaveProperty('left');
+  expect(voided).not.toHaveProperty('packagesLeft');
+});

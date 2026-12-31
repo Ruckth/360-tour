@@ -247,7 +247,11 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
 type Satang = number;
 type CommerceLine = OrderView["lines"][number] & { goodwillDiscount?: Satang };
 /** A voucher spend on the receipt. It's never cash, and never counted as money received. */
-export type VoucherTender = { _id: string; amount: Satang; voucherId: Id<"vouchers">; codeMask?: string };
+export type VoucherTender = {
+  _id: string; amount: Satang; voucherId: Id<"vouchers">; codeMask?: string;
+  /** On a paid receipt, what is on the voucher now; absent once it can't be spent, or isn't this person's to see. */
+  left?: { amount: Satang; of: Satang; expiresAt: number | null };
+};
 /**
  * The masked code of each voucher that paid this receipt ("GV-••••-Q9XD"), by voucher: how staff tell
  * which original voucher each replacement stands in for (D8). `known` (a quote's masks) comes first.
@@ -262,6 +266,7 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
 export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; /** A voucher with nothing left: it has no slip. */ usedUp?: true; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
+  packagesLeft?: { name: string; left: number; total: number; expiresAt: number }[];
   /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */
   creditPayments?: { _id: string; amount: Satang }[];
   commerce?: {

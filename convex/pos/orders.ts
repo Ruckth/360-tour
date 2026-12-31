@@ -38,11 +38,13 @@ import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
 import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
-import { fundedAmounts } from './private/creditSpend';
+import { coversBranch, fundedAmounts } from './private/creditSpend';
+import type { StaffActor } from '../auth/model';
 import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 import { paymentLocked } from './private/orderPaymentClaim';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
+import { packageName, sessionsLeft } from './private/sessionDesk';
 import { flags } from '../lib/env';
 import { inGroups, whileRoom } from '../lib/readBudget';
 import { isSellerLine } from '../shared/staffPay/lines';
@@ -130,6 +132,23 @@ async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPa
 		const codeMask = voucher ? await voucherCodeMask(ctx, voucher) : null;
 		return { ...payment, ...(codeMask ? { codeMask } : {}) };
 	}));
+}
+
+/** What is still on a voucher, for who may look at it here; nothing for one that can't be spent any more. */
+function voucherLeft(actor: StaffActor, voucher: Doc<'vouchers'> | null | undefined) {
+	if (!voucher || voucher.status !== 'active' || voucher.pendingReturnId || !coversBranch(actor, voucher.branchId)) return {};
+	return { left: { amount: voucher.paidBalance + voucher.goodwillBalance, of: voucher.faceValue, expiresAt: voucher.effectiveExpiresAt } };
+}
+
+/** The sessions left in each package this bill used, for who may open its guest. */
+async function readPackagesLeft(ctx: QueryCtx, actor: StaffActor, lines: readonly Doc<'orderLines'>[]) {
+	const reach = reachReader(ctx, actor);
+	const rows = await Promise.all([...new Set(lines.flatMap(line => line.coverage ? [line.coverage.grantId] : []))].map(async grantId => {
+		const grant = await readOrderProjection(ctx, () => ctx.db.get(grantId));
+		if (!grant || grant.pendingReturnId || !await reach.customer(grant.ownerId)) return null;
+		return { name: await packageName(ctx, grant), left: sessionsLeft(grant), total: grant.total, expiresAt: grant.expiresAt };
+	}));
+	return rows.filter(row => row !== null);
 }
 
 function returnCreditMask(mask: string | null | undefined) {
@@ -346,6 +365,9 @@ export const getOrder = staffQuery({
 		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
 		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
 			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
+		// A paid receipt says what is left on what paid for it, as it stands now. A guest's link never gets this.
+		const holding = order.status === 'paid';
+		const packagesLeft = holding ? await readPackagesLeft(ctx, ctx.staff, lines) : [];
 		const paidWith = orderPaymentRecord(order, payments);
 		// Paid in more than one way: a refund of a row starts on one that still has the money.
 		const refundWays = !commerce && new Set(paidWith.tenders.map(tender => tender.method)).size > 1 && rows.some(row => (row.remainingRefundableSatang ?? 0) > 0)
@@ -403,7 +425,8 @@ export const getOrder = staffQuery({
 			promotion,
 			/** As recorded when the receipt was issued; never changed (see `paymentRecord` for corrections). */
 			payments: externalOrderPayments(payments),
-			...(giftTenders.length ? { voucherPayments: giftTenders } : {}),
+			...(giftTenders.length ? { voucherPayments: holding ? giftTenders.map(tender => ({ ...tender, ...voucherLeft(ctx.staff, fundingRead.get(tender.voucherId)) })) : giftTenders } : {}),
+			...(packagesLeft.length ? { packagesLeft } : {}),
 			...(creditPayments.length ? { creditPayments } : {}),
 			audit,
 			totals,

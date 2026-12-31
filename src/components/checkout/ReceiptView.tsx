@@ -39,6 +39,7 @@ import { isSellerLine } from "convex/shared/staffPay/lines";
 import { staffDateTime, formatResort } from "@/shared/format/dates";
 import { CASHIER_MISSING, TENDER_LABELS, TOUCH_TARGETS, couponLabel, maskReceiptCodes, receiptBookings, receiptCommerce, receiptName, receiptSchedule, receiptText, receiptTripStayReference } from "./checkout-ui";
 import { VatWithVisits } from "./VatNotes";
+import { ReceiptLeft } from "./ReceiptLeft";
 import { CommerceReceiptRow, CommerceReceiptStatus, GoodwillTotals, NotTaxInvoice, RowHistory, ShareCopyBridge, VoucherTenderRows } from "./ReceiptCommerce";
 import { LineLink, linkTarget, useCanLink } from "./AfterPayment";
 import { takeJustPaid } from "./just-paid";
@@ -564,6 +565,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               </>
             ) : null}
           </dl>
+          <ReceiptLeft tenders={commerce?.voucherTenders} packages={view.packagesLeft} />
           {totals.coupon ? (
             <p className="mt-3 border-t border-dashed border-border pt-2 text-center text-xs">You saved {formatMoney(totals.coupon)} with <span className="whitespace-nowrap">{view.promotion?.code ?? "a coupon"}</span></p>
           ) : null}
