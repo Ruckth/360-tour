@@ -24,7 +24,7 @@ import { errorText } from "@/shared/format/errors";
 import { displayDate, isoNights, type AdminProperty, type DateBlock } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";
 import type { GuestAdded } from "./site-guests/use-guest-added";
-import { SiteStayDetails } from "./SiteStayDetails";
+import { ImportedStay } from "./site-guests/ImportedStay";
 
 export type BlockTarget =
   | { kind: "new"; propertyId?: string; start?: string; end?: string }
@@ -62,7 +62,7 @@ export function DateBlockDialog({
               ? "This older block has no editable record."
               : `Closed on ${source}, so closed here too. Change the dates on ${source}.`}
           </p>
-          {target.stay ? <SiteStayDetails stayId={target.stay} site={source} onAdded={(added) => { onClose(); onGuestAdded?.(added); }} /> : null}
+          {target.stay ? <ImportedStay stayId={target.stay} site={source} onAdded={(added) => { onClose(); onGuestAdded?.(added); }} /> : null}
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               Close
