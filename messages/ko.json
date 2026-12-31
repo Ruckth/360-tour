@@ -278,7 +278,12 @@
     "proposalHoldExpired": "이 날짜의 홀드가 종료되었습니다. 채팅에서 새 요약을 요청해 주세요.",
     "proposalSettled": "이 예약은 이미 결제되었습니다. 추가 결제는 필요하지 않습니다.",
     "proposalUnavailable": "이 결제 링크는 사용할 수 없습니다. 가장 최근에 받은 링크를 열거나 새로 예약해 주세요.",
-    "viewInAccount": "내 계정에서 예약 보기"
+    "viewInAccount": "내 계정에서 예약 보기",
+    "share": "공유",
+    "linkCopied": "링크를 복사했어요",
+    "continueStay": "이어서: {villa}, {dates}",
+    "linkDatesPast": "이 링크의 날짜는 지났어요. 새 날짜를 선택해 주세요.",
+    "linkDatesFar": "이 링크의 날짜는 아직 예약할 수 없어요. 더 이른 날짜를 선택해 주세요."
   },
   "Coupon": {
     "haveCode": "코드가 있으신가요?",

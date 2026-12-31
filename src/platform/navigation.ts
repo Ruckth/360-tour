@@ -566,6 +566,14 @@ export function useRouter() {
         resetScroll: false,
         hashScrollIntoView: false,
       }),
+      /** Rewrites this page's own search in place: no new Back step, what `history.state` holds is kept. */
+      replaceSearch: (search: string) => void router.navigate({
+        href: window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
+        replace: true,
+        state: (current: object) => ({ ...current }),
+        resetScroll: false,
+        hashScrollIntoView: false,
+      }),
       /** Where the router is, or is heading during a pending navigation. `search` has no leading "?". */
       latestLocation,
       prefetch(href: Href) {

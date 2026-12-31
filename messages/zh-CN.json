@@ -278,7 +278,12 @@
     "proposalHoldExpired": "这些日期的保留已结束。请在聊天中索取新的摘要。",
     "proposalSettled": "此预订已付款，无需再次付款。",
     "proposalUnavailable": "此付款链接不可用。请打开您收到的最新链接，或重新预订。",
-    "viewInAccount": "在我的账户中查看预订"
+    "viewInAccount": "在我的账户中查看预订",
+    "share": "分享",
+    "linkCopied": "链接已复制",
+    "continueStay": "继续：{villa}，{dates}",
+    "linkDatesPast": "此链接中的日期已过，请重新选择。",
+    "linkDatesFar": "此链接中的日期尚未开放预订，请选择更早的日期。"
   },
   "Coupon": {
     "haveCode": "有优惠码吗？",

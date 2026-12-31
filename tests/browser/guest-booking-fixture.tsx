@@ -57,7 +57,8 @@ registerFixtureFunctions({
     "catalog/properties:getOtaComparison": () => params.has("compare") ? { currency: "THB", pricePerNight: 850000, directDiscountPercent: 1500, rates: [{ platform: "airbnb", nightlyRate: 950000, updatedAt: Date.now() }] } : null,
     // `?allIn`: the owner confirmed that villa rates include VAT and service charge.
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", bookingRules: BOOKING_RULE_DEFAULTS, ...(params.has("allIn") ? { allInRates: true } : {}) }),
-    "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
+    // `?blocked=DATE`: that night is taken in Tideglass.
+    "bookings/calendar/availability:getBlockedDatesByProperty": () => params.has("blocked") ? { "pool-id": [params.get("blocked")!] } : {},
     // `?signedIn`: a guest with an account; a spec changes who is signed in with `fixture-sign-in`, also over a refresh.
     "pos/guestAccount:profile": () => ACCOUNTS[sessionStorage.getItem("fixture-account") ?? (params.has("signedIn") ? "nok" : "")] ?? null,
   },
@@ -114,8 +115,9 @@ function Funnel() {
     <BookingFunnel
       villas={params.has("opening") ? villas.map((villa) => ({ ...villa, id: villa.slug, source: "live" as const })) : null}
       initialProperty={useUnit()}
-      initialCheckIn={params.has("noDates") ? "" : checkIn}
-      initialCheckOut={params.has("noDates") ? "" : addDaysIso(checkIn, 2)}
+      // `?checkin=` and `?checkout=`: the dates a shared link names.
+      initialCheckIn={params.get("checkin") ?? (params.has("noDates") ? "" : checkIn)}
+      initialCheckOut={params.get("checkout") ?? (params.has("noDates") ? "" : addDaysIso(checkIn, 2))}
       initialCoupon={params.get("coupon") ?? ""}
     />
   );

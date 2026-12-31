@@ -7,7 +7,11 @@ import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
+import { ShareStayButton } from "@/components/booking/ShareStayButton";
 import { useChatPageContext } from "@/components/chat/ChatContext";
+import { VillaStaySlot } from "@/components/rooms/VillaStaySlot";
+import { useStayDates } from "@/lib/booking/stay-dates";
+import { staySearch } from "@/lib/booking/stay-link";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { RoomTourViewer } from "@/components/rooms/RoomTourViewer";
@@ -76,6 +80,7 @@ export function RoomDetailClient({ property, renderer = "pannellum" }: {
     return () => clearChatContext?.();
   }, [clearChatContext, property.id, property.name, setChatContext]);
 
+  const dates = useStayDates();
   const roomPath: AppHref = `/rooms/${property.id}`;
   const older = renderer === "three";
   // Where "Try again" goes if the lighter viewer and then the older one both failed to load.
@@ -234,9 +239,16 @@ export function RoomDetailClient({ property, renderer = "pannellum" }: {
             ) : null}
 
             <div className="mt-5 md:mt-8">
-              <h1 className="font-serif text-3xl font-semibold text-foreground md:text-4xl">
-                {property.name}
-              </h1>
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="min-w-0 font-serif text-3xl font-semibold text-foreground md:text-4xl">
+                  {property.name}
+                </h1>
+                <ShareStayButton
+                  title={property.name}
+                  path={dates.checkOut ? `/booking?${staySearch({ unit: property.id, ...dates })}` : roomPath}
+                  className="max-w-[60%] shrink-0"
+                />
+              </div>
               <p className="mt-1 text-sm text-muted-foreground md:text-lg">
                 {property.tagline}
               </p>
@@ -285,6 +297,7 @@ export function RoomDetailClient({ property, renderer = "pannellum" }: {
               property={property}
               onOpen360={openTour}
               onPreload360={preloadViewer}
+              stay={<VillaStaySlot property={property} />}
             />
           </div>
         </div>

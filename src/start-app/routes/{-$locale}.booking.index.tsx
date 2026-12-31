@@ -17,7 +17,7 @@ const loadStartBookingVillaServerFn = createServerFn({ method: "GET" })
     if (!data.property) return null;
     const { getStartVilla } = await import("../villas.server");
     const villa = await getStartVilla(data.property, data.locale).then((read) => read.page?.villa ?? null, () => null);
-    return villa ? { name: villa.name, description: villa.description, image: previewPicture(villa.images) } : null;
+    return villa ? { slug: data.property, name: villa.name, description: villa.description, image: previewPicture(villa.images) } : null;
   });
 
 /** The villas to draw while the live list is on its way: only what a card shows. None when they can't be read. */
@@ -35,17 +35,18 @@ const loadStartBookingVillasServerFn = createServerFn({ method: "GET" })
 export const Route = createFileRoute("/{-$locale}/booking/")({
   validateSearch: guestSearch,
   beforeLoad: guestLocaleContext,
-  loaderDeps: ({ search }) => ({ unit: firstParam(search, "unit") ?? firstParam(search, "property") }),
   // The Good to know panel's text and the invite banner's depend on the locale alone. The villas are read only
   // while the document is made on the server, for its link preview and first picture; moving around the site
-  // doesn't wait on them.
-  loader: async ({ context, deps }) => {
+  // doesn't wait on them. The villa is read from the address, not `loaderDeps`: the page rewrites it as the
+  // guest chooses, and that must not load the page again.
+  loader: async ({ context, location }) => {
     const making = typeof document === "undefined";
+    const unit = firstParam(location.search, "unit") ?? firstParam(location.search, "property");
     const [goodToKnow, invite, villa, villas] = await Promise.all([
       loadRouteMessagesServerFn({ data: { locale: context.guestLocale, group: "goodToKnow" } }),
       loadRouteMessagesServerFn({ data: { locale: context.guestLocale, group: "invite" } }),
-      deps.unit && making
-        ? loadStartBookingVillaServerFn({ data: { locale: context.guestLocale, property: deps.unit } })
+      unit && making
+        ? loadStartBookingVillaServerFn({ data: { locale: context.guestLocale, property: unit } })
         : null,
       making ? loadStartBookingVillasServerFn({ data: { locale: context.guestLocale } }) : null,
     ]);
@@ -53,8 +54,9 @@ export const Route = createFileRoute("/{-$locale}/booking/")({
   },
   staleTime: Infinity,
   preloadStaleTime: Infinity,
-  head: ({ matches, loaderData }) => guestHead(matches, (messages) => {
-    const villa = loaderData?.villa;
+  head: ({ match, matches, loaderData }) => guestHead(matches, (messages) => {
+    const unit = firstParam(match.search, "unit") ?? firstParam(match.search, "property");
+    const villa = loaderData?.villa?.slug === unit ? loaderData?.villa : undefined;
     const title = villa ? `${villa.name} — ${messages.SEO.bookingTitle}` : messages.SEO.bookingTitle;
     const description = villa?.description || messages.SEO.rootDescription;
     return { title, description, path: "/booking", social: { title, description, image: villa?.image ?? LINK_CARD } };

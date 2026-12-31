@@ -278,7 +278,12 @@
     "proposalHoldExpired": "この日程の仮押さえは終了しました。チャットで新しい見積もりをご依頼ください。",
     "proposalSettled": "このご予約はお支払い済みです。追加のお支払いは不要です。",
     "proposalUnavailable": "この支払いリンクはご利用いただけません。最新のリンクを開くか、新しくご予約ください。",
-    "viewInAccount": "マイアカウントで予約を見る"
+    "viewInAccount": "マイアカウントで予約を見る",
+    "share": "共有",
+    "linkCopied": "リンクをコピーしました",
+    "continueStay": "続きから：{villa}、{dates}",
+    "linkDatesPast": "このリンクの日付は過ぎています。新しい日付を選んでください。",
+    "linkDatesFar": "このリンクの日付はまだ予約できません。もっと早い日付を選んでください。"
   },
   "Coupon": {
     "haveCode": "コードをお持ちですか？",

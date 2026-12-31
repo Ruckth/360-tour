@@ -3,7 +3,7 @@ import { calculateStayRange } from "convex/shared/stayRange";
 import { api } from 'convex/_generated/api';
 
 import { ClientOnly } from "@tanstack/react-router";
-import { useRouter } from "@/platform/navigation";
+import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { useLocale, useTranslations } from "use-intl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
 import { BookingPriceSummary, PriceLines } from "@/components/booking/BookingPriceSummary";
@@ -43,6 +43,7 @@ import { useBookingCouponState } from "@/components/booking/useBookingCouponStat
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import {
   bookingSteps,
@@ -67,6 +68,10 @@ import {
 } from "@/lib/booking/coupon";
 import { useStayBlockedDates, useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
 import { readStayDates, saveStayDates } from "@/lib/booking/stay-dates";
+import { forgetLastStay, saveLastStay, useLastStay } from "@/lib/booking/last-stay";
+import { staySearch } from "@/lib/booking/stay-link";
+import { ContinueStay } from "@/components/booking/ContinueStay";
+import { ShareStayButton } from "@/components/booking/ShareStayButton";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import {
   localizePropertyLike,
@@ -114,7 +119,12 @@ export function BookingFunnel({ villas, ...props }: FunnelProps & OpeningProps) 
     reported.current.add(metric);
     finishGuestPerformanceClock(firstVisit.current, { metric });
   }, []);
-  const initialProperty = props.initialProperty;
+  // The villa a link asked for. The page writes the guest's choice back into its address, which must not
+  // start the form again, so its own last write doesn't count as a new link.
+  const [link, setLink] = useState({ unit: props.initialProperty, written: undefined as string | undefined });
+  if (props.initialProperty !== link.unit && props.initialProperty !== link.written) setLink({ unit: props.initialProperty, written: undefined });
+  const initialProperty = link.unit;
+  const onWritten = useCallback((written: string) => setLink((current) => ({ ...current, written })), []);
   const rows = useQuery(api.catalog.properties.list, initialProperty ? { includeSlug: initialProperty } : {});
   const t = useTranslations("Booking");
   // The pay page of a booking already written. It lives here, above the catalog guard, so no catalog
@@ -173,7 +183,7 @@ export function BookingFunnel({ villas, ...props }: FunnelProps & OpeningProps) 
     {!rows?.length || !bookingRules ? opening ?? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <p role={rows?.length === 0 ? "alert" : "status"}>{t(rows?.length === 0 ? "liveBookingUnavailable" : "loadingInventory")}</p>
       <AnalyticsConsentChoice inline className="mt-4 max-w-lg" />
-    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} bookingRules={bookingRules} record={record} savedHref={savedHref} picked={picked} onPickedTaken={setPicked} place={place}
+    </div> : <LiveBookingFunnel key={initialProperty} {...props} initialProperty={initialProperty} onWritten={onWritten} rows={rows} bookingRules={bookingRules} record={record} savedHref={savedHref} picked={picked} onPickedTaken={setPicked} place={place}
       onRecoveryState={state => { setPreserveDraft(true); setRestoring(state); }}
       onSaved={(href, recovered) => { setSavedHref(href); if (recovered) setSavedShown(true); }} />}
   </>;
@@ -203,6 +213,7 @@ function LiveBookingFunnel({
   initialChildren = "",
   initialProperty = "",
   initialCoupon = "",
+  onWritten,
   rows,
   bookingRules,
   record,
@@ -217,6 +228,8 @@ function LiveBookingFunnel({
   picked: string;
   onPickedTaken: (none: "") => void;
   place: RefObject<OpeningPlace>;
+  /** The villa the page has just written into its address. */
+  onWritten: (unit: string) => void;
   rows: FunctionReturnType<typeof api.catalog.properties.list>;
   bookingRules: PublicBookingRules;
   record: (metric: BookingMetric) => void;
@@ -246,6 +259,8 @@ function LiveBookingFunnel({
   const arrival = keptStay ? keptStay.checkIn : initialCheckIn || picked?.checkIn || "";
   const validArrival = isCalendarDate(arrival) && arrival >= todayIso && arrival <= maxCheckIn;
   const startingCheckIn = validArrival ? arrival : "";
+  // A link whose arrival can't be booked any more says so, and keeps its villa.
+  const [linkDates] = useState<"past" | "far" | null>(() => keptStay || !isCalendarDate(initialCheckIn) || validArrival ? null : initialCheckIn < todayIso ? "past" : "far");
   const parsedInitialNights = Number(initialNights);
   const checkoutFromLink = keptStay ? keptStay.checkOut :
     initialCheckOut || picked?.checkOut ||
@@ -291,6 +306,8 @@ function LiveBookingFunnel({
   const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(keptGuest?.phone ?? emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
   const [whatsappUpdates, setWhatsappUpdates] = useState(false);
+  // Set once the guest has chosen a villa, dates or party: from then the address and this device keep it.
+  const [chose, setChose] = useState(false);
   const contact = { name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone };
   const { reading: readingAccount, keep: contactToKeep } = useAccountDetails(contact, keptContact);
   const rememberMe = useRememberMe(contact, readingAccount);
@@ -439,6 +456,30 @@ function LiveBookingFunnel({
     if (!availablePropertyIds.has(selectedId) && suggestion) setSelectedId(suggestion.slug);
   }
 
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  useEffect(() => {
+    if (!chose || villaMissing || savedHref) return;
+    const next = staySearch({ unit: selectedId, checkIn, checkOut, adults, children }, search);
+    if (next === new URLSearchParams(search).toString()) return;
+    onWritten(selectedId);
+    router.replaceSearch(next);
+  }, [chose, villaMissing, savedHref, selectedId, checkIn, checkOut, adults, children, search, pathname, router, onWritten]);
+  useEffect(() => {
+    if (chose && !villaMissing && !savedHref) saveLastStay({ unit: selectedId, checkIn, checkOut });
+  }, [chose, villaMissing, savedHref, selectedId, checkIn, checkOut]);
+  const lastStay = useLastStay();
+  const lastVilla = lastStay && propertyList.find((item) => item.slug === lastStay.unit);
+  function continueLastStay() {
+    if (!lastStay || !lastVilla) return;
+    setMaySuggest(false);
+    setSelectedId(lastStay.unit);
+    updateDateRange(lastStay);
+    const next = fitParty({ adults, children }, lastVilla.maxGuests);
+    setAdults(next.adults);
+    setChildren(next.children);
+  }
+
   function isStayDateDisabled(date: Date) {
     const iso = dateToIso(date);
     return iso < todayIso || unknownMonths.has(monthOf(iso)) || isDateInIsoList(date, blockedDateSet);
@@ -452,6 +493,7 @@ function LiveBookingFunnel({
     }
     // The price warning ends only with a real change to the stay.
     setMaySuggest(false);
+    setChose(true);
     if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
@@ -462,6 +504,7 @@ function LiveBookingFunnel({
   }
 
   function updateDateRange(nextRange: { checkIn: string; checkOut: string }) {
+    setChose(true);
     if (nextRange.checkIn !== checkIn || nextRange.checkOut !== checkOut) setPriceRaise(null);
     setError("");
     setCheckIn(nextRange.checkIn);
@@ -563,6 +606,7 @@ function LiveBookingFunnel({
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
       const href = paymentHref(result, result.quotedTotal ?? price.total, locale);
+      forgetLastStay();
       setPriceRaise(null);
       onSaved(href);
       router.push(href);
@@ -628,6 +672,8 @@ function LiveBookingFunnel({
 
           {step === "select" ? (
             <div className="space-y-4 md:space-y-5">
+              {lastStay && lastVilla && !checkIn && !checkOut ? <ContinueStay stay={lastStay} villa={lastVilla.name} onContinue={continueLastStay} /> : null}
+              {linkDates && !checkIn ? <Alert variant="warning"><AlertDescription>{t(linkDates === "past" ? "linkDatesPast" : "linkDatesFar")}</AlertDescription></Alert> : null}
               <VillaSelector
                 properties={propertyList}
                 selectedId={villaMissing ? "" : property.slug}
@@ -648,6 +694,7 @@ function LiveBookingFunnel({
                   helperText={invalidRange ? t("checkoutAfterCheckin") : nightHelperText}
                   onMonthChange={(month) => setVisibleMonth(monthOf(dateToIso(month)))}
                   onReady={handleDatePickerReady}
+                  isMonthLoading={(month) => unknownMonths.has(monthOf(dateToIso(month)))}
                 />
                 {failedMonths.length > 0 ? (
                   <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -669,9 +716,10 @@ function LiveBookingFunnel({
                 property={property}
                 adults={adults}
                 childCount={children}
-                onChangeAdults={setAdults}
-                onChangeChildren={setChildren}
+                onChangeAdults={(count) => { setChose(true); setAdults(count); }}
+                onChangeChildren={(count) => { setChose(true); setChildren(count); }}
               />
+              {villaMissing ? null : <ShareStayButton title={property.name} className="-mt-2" path={`/booking?${staySearch({ unit: property.slug, checkIn, checkOut, adults, children })}`} />}
 
               {/* Select step only: the details step already shows the policy in BookingTermsAgreement. Flat inside the Card. */}
               <GoodToKnow className="rounded-xl bg-muted/40 shadow-none" />

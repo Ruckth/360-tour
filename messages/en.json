@@ -278,7 +278,12 @@
     "proposalHoldExpired": "The hold on these dates has ended. Ask in the chat for a new summary.",
     "proposalSettled": "This booking is already paid. No further payment is needed.",
     "proposalUnavailable": "This payment link is not available. Open the latest link you received, or start a new booking.",
-    "viewInAccount": "See your bookings in My account"
+    "viewInAccount": "See your bookings in My account",
+    "share": "Share",
+    "linkCopied": "Link copied",
+    "continueStay": "Continue: {villa}, {dates}",
+    "linkDatesPast": "The dates in this link have passed. Choose new ones.",
+    "linkDatesFar": "The dates in this link are not open for booking yet. Choose earlier ones."
   },
   "Coupon": {
     "haveCode": "Have a code?",

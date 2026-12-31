@@ -278,7 +278,12 @@
     "proposalHoldExpired": "Il blocco di queste date è terminato. Chiedi un nuovo riepilogo in chat.",
     "proposalSettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "proposalUnavailable": "Questo link di pagamento non è disponibile. Apri l’ultimo link ricevuto o inizia una nuova prenotazione.",
-    "viewInAccount": "Vedi le tue prenotazioni in Il mio account"
+    "viewInAccount": "Vedi le tue prenotazioni in Il mio account",
+    "share": "Condividi",
+    "linkCopied": "Link copiato",
+    "continueStay": "Riprendi: {villa}, {dates}",
+    "linkDatesPast": "Le date di questo link sono passate. Scegline altre.",
+    "linkDatesFar": "Le date di questo link non sono ancora prenotabili. Scegli date più vicine."
   },
   "Coupon": {
     "haveCode": "Hai un codice?",

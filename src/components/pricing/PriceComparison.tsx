@@ -1,6 +1,6 @@
 import { useStayDates, villaBookingPath } from "@/lib/booking/stay-dates";
 import { calculateStayRange } from "convex/shared/stayRange";
-import type { MouseEventHandler } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
@@ -21,10 +21,13 @@ export function PriceComparison({
   property,
   onOpen360,
   onPreload360,
+  stay,
 }: {
   property: Pick<PublicVilla, "id" | "pricePerNight" | "rangedPrice" | "directDiscountPercent" | "currency">;
   onOpen360?: MouseEventHandler<HTMLButtonElement>;
   onPreload360?: () => void;
+  /** The villa's free nights, under the nightly price. */
+  stay?: ReactNode;
 }) {
   const hydrated = useHydrated();
   const locale = useLocale();
@@ -79,6 +82,7 @@ export function PriceComparison({
           showLinks
         />
       ) : null}
+      {stay}
       <div className="mt-5 space-y-2">
         {benefits.slice(0, 5).map((benefit) => (
           <div key={benefit.benefit} className="flex items-center gap-2 text-sm text-muted-foreground">

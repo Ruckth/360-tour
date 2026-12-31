@@ -102,6 +102,8 @@ export const fixtureRouter = {
   push: (href: string, options?: NavigateOptions) => navigate(href, options, true), replace: (href: string, options?: NavigateOptions) => navigate(href, options), latestLocation,
   /** The browser's own entries, so Back leaves a step here too. */
   pushStep: (state: object) => history.pushState({ ...history.state, ...state }, ""),
+  /** Recorded like a navigation (`data-navigation`); a live fixture follows it. */
+  replaceSearch: (search: string) => void navigate(`${pathname}?${search}`),
   back: () => { if (livePaths) history.back(); }, forward: () => { if (livePaths) history.forward(); }, refresh: () => undefined, prefetch: () => undefined,
 };
 const subscribe = (listener: () => void) => {
