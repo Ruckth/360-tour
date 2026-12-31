@@ -34,7 +34,7 @@ it('lists the bills with money pending, oldest first, with the amount, the metho
   const second = await pay('Cake', 'transfer', 5050);
   const rows = await owner.query(api.pos.payDesk.waitingBills, {});
   expect(rows).toMatchObject([
-    { orderId: first, state: 'waiting', method: 'promptpay', amount: 120000, tillId, who: 'Ploy' },
+    { orderId: first, state: 'waiting', method: 'promptpay', amount: 120000, tillId, who: 'Ploy', mine: true },
     { orderId: second, state: 'waiting', method: 'transfer', amount: 5050 },
   ]);
   expect(rows[0].tillLabel).toMatch(/^Till /);

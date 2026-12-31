@@ -252,7 +252,7 @@ export const waitingBills = staffQuery({
   capability: 'checkout',
   args: {},
   returns: v.array(v.object({
-    orderId: v.id('orders'), title: v.string(), tillId: v.string(), tillLabel: v.union(v.string(), v.null()), who: v.union(v.string(), v.null()),
+    orderId: v.id('orders'), attemptId: v.id('paymentAttempts'), title: v.string(), tillId: v.string(), mine: v.boolean(), tillLabel: v.union(v.string(), v.null()), who: v.union(v.string(), v.null()),
     /** waiting: money is out; taken: the money came and the sale is not saved; open: chosen, not yet asked for. */
     state: v.union(v.literal('waiting'), v.literal('taken'), v.literal('open')),
     method: v.union(v.literal('cash'), v.literal('promptpay'), v.literal('card'), v.literal('transfer'), v.null()), amount: v.number(),
@@ -267,7 +267,8 @@ export const waitingBills = staffQuery({
       const taken = legs.reduce((sum, leg) => sum + (leg.state === 'taken' ? leg.amount : 0), 0);
       const state = out ? 'waiting' as const : attempt.status !== 'collecting' ? 'taken' as const : 'open' as const;
       return {
-        orderId: order._id, title: orderTitle(order.orderNumber), tillId: attempt.tillId, tillLabel: attempt.tillLabel ?? null,
+        orderId: order._id, attemptId: attempt._id, title: orderTitle(order.orderNumber), tillId: attempt.tillId,
+        mine: ctx.staff.tokenIdentifier !== undefined && attempt.ownerToken === ctx.staff.tokenIdentifier, tillLabel: attempt.tillLabel ?? null,
         who: attempt.ownerDisplayName ?? null, state, method: out?.method ?? null,
         amount: out?.amount ?? (state === 'taken' ? taken : attempt.reviewedRequest.due - taken),
       };

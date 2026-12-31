@@ -1,4 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { askHandOver, useHandOverAsked } from "./pay-desk";
 import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -156,7 +157,9 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
  */
 export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; disabled?: boolean }) {
   const actions = usePayActions();
-  const [open, setOpen] = useState(false);
+  const [chosen, setOpen] = useState(false);
+  const asked = useHandOverAsked() === attempt.attemptId;
+  const open = chosen || asked;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const tills = useHandoverTills(open);
@@ -191,7 +194,7 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
           ))}
         </div>
       ) : <p>{t("pay.noOtherTill")}</p>}
-      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => setOpen(false)}>{t("pay.keepPayment")}</Button>
+      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => { setOpen(false); askHandOver(null); }}>{t("pay.keepPayment")}</Button>
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} />
       <ProblemNotice problem={problem} />
     </section>

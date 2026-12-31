@@ -1,5 +1,4 @@
 import { useQuery, usePaginatedQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
@@ -7,6 +6,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type For
 import { adminTillOnly } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
+import { waitingWords } from "./waiting-words";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -590,14 +590,6 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
       <OrderNumberLookup cashier onOpen={onOpen} />
     </div>
   );
-}
-
-const METHOD_WORDS = { cash: "cash", promptpay: "PromptPay", card: "card", transfer: "transfer" } as const;
-
-function waitingWords(bill: FunctionReturnType<typeof api.pos.payDesk.waitingBills>[number]) {
-  const amount = formatMoney(bill.amount, "THB");
-  if (bill.state === "taken") return `${amount} taken, sale not saved`;
-  return bill.state === "waiting" && bill.method ? `Waiting ${amount} ${METHOD_WORDS[bill.method]}` : `Payment open ${amount}`;
 }
 
 /** Bills with money pending, above the rest and the oldest first; `ids` keeps them out of the list below. */
