@@ -39,6 +39,7 @@ import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./la
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 import { opensInPlace } from "@/platform/href";
 import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
+import { useTabTitle } from "@/lib/react/use-tab-title";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -118,9 +119,14 @@ export function StockProductsView() {
   // The same read the editor makes. A link to a product that is gone, archived or not this person's to edit gets one sentence.
   const opened = useQueryStatus(api.commerce.stock.getProduct,
     branch && mayRead && openedProductId ? { branchId: branch.id, productId: openedProductId } : "skip");
-  const linkRefused = Boolean(openedProductId) && (opened.status === "error" || opened.data === null
-    || (record.byLink && Boolean(opened.data) && (!access?.canManageProducts || opened.data?.product.status === "archived")));
-  const editingProductId = adding ? "new" as const : linkRefused || (record.byLink && !opened.data) ? null : openedProductId;
+  // Asked once, as the link arrives: from then on the editor answers a colleague's change itself, with the typed work in it.
+  const [letIn, setLetIn] = useState<string | null>(null);
+  const linkMayOpen = Boolean(opened.data) && Boolean(access?.canManageProducts) && opened.data?.product.status !== "archived";
+  if (letIn !== openedProductId && (letIn || (record.byLink && linkMayOpen))) setLetIn(record.byLink && linkMayOpen ? openedProductId : null);
+  const asking = record.byLink && letIn !== openedProductId && !linkMayOpen;
+  const linkRefused = Boolean(openedProductId) && (opened.status === "error" || opened.data === null || (asking && Boolean(opened.data)));
+  const editingProductId = adding ? "new" as const : linkRefused || asking ? null : openedProductId;
+  useTabTitle(editingProductId && editingProductId !== "new" ? opened.data?.product.name : null);
   // A linked draft is listed under Drafts.
   const linkedStatus = record.byLink && opened.data && !linkRefused ? opened.data.product : null;
   const [wentTo, setWentTo] = useState<{ id: Id<"products">; tab: CatalogueStatus }>();

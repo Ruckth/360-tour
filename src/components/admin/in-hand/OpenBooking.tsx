@@ -26,6 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { canMove, firstName } from "@/lib/admin/in-hand/calendar";
 import { addPerson, bookAgain, type Stay } from "@/lib/admin/in-hand/hold";
 import { canCancel, DONE, isOver, moneyWords, nextStep } from "@/lib/admin/in-hand/opened";
+import { firstName as tabName, useTabTitle } from "@/lib/react/use-tab-title";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { appointmentStatus, displayStatus, useNow } from "@/lib/staff-bookings";
 import { useRouter } from "@/platform/navigation";
@@ -78,6 +79,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   // Asked when More opens, so it is known by the time somebody cancels.
   const heard = useHeard(tray && canCancel(appointment) ? { appointmentId: appointment._id, start: null } : "skip");
   const name = firstName(appointment.guestName) || "The guest", together = mates.filter((one) => !isOver(one) && one.start === appointment.start);
+  useTabTitle(tabName(appointment.guestName));
   const back = finance && visitGiveBack(finance, capabilities), step = nextStep(appointment, now);
   const stay: Stay | undefined = villa && appointment.bookingId ? { bookingId: appointment.bookingId, villaName: villa.propertyName, checkIn: villa.checkIn, checkOut: villa.checkOut } : undefined;
   const pressure = asked && pressureQuestion(asked.snapshot.fields), wants = pressure && (asked.beforeServiceAnswers?.[pressure.key] ?? asked.bookingAnswers[pressure.key]);

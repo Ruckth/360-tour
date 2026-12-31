@@ -141,7 +141,7 @@ export type LocalizableProperty = Property & {
  * used to match a per-locale DB translation entry.
  */
 /** Whether the bundled copy of this language still stands: an English edit replaces English only. */
-export function usesBundledCopy(property: { contentEditedAt?: number | null; englishEditedAt?: number | null }, localeTag: string) {
+function usesBundledCopy(property: { contentEditedAt?: number | null; englishEditedAt?: number | null }, localeTag: string) {
   return !property.contentEditedAt && !(property.englishEditedAt && normalizeTag(localeTag) === defaultLocale);
 }
 

@@ -38,7 +38,7 @@ export function NoAccessCard({ email, changed, expired = false }: { email: strin
       )}
       {expired ? null : <p>If this looks wrong, ask the owner.</p>}
       <SignOutButton redirectUrl="/admin">
-        <Button className="w-full">
+        <Button className="w-full" onClick={releaseSession}>
           <LogOut aria-hidden className="size-4" />
           Sign out
         </Button>
