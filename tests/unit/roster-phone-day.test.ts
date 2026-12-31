@@ -122,3 +122,16 @@ it('D24: a concurrent change while the editor is open is sent as the reviewed pl
   await act(async () => document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(malisFriday()).toEqual({ shifts: evening, breaks: [] });
 }, 30_000);
+
+it('62: the tools appear as a bar under the grid only once cells are picked, and no week control moves', async () => {
+  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(StaffRosterView))));
+  const bar = () => document.querySelector<HTMLElement>('[role="toolbar"][aria-label="Change selected cells"]')!;
+  expect(bar().textContent).toBe('Select cells');
+  expect(bar().querySelectorAll('button')).toHaveLength(0);
+  expect(bar().className).not.toContain('sticky');
+  // After the grid, so it can never push the cells under a finger.
+  expect(document.querySelector('table')!.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async () => document.querySelector<HTMLButtonElement>('li button')!.click());
+  expect(bar().className).toContain('sticky');
+  expect([...bar().querySelectorAll('button')].map(b => b.textContent)).toContain('Off');
+});
