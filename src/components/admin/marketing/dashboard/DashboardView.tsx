@@ -27,6 +27,7 @@ import { DashboardChart } from "./DashboardChart";
 import { DashboardNotes, type DashboardNote } from "./DashboardNotes";
 import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
 import { DashboardTiles, type ComparedWith } from "./DashboardTiles";
+import { MoneyByMethod } from "./MoneyByMethod";
 import { comparisonWindow, headlineChanges, reportThrough } from "./period-change";
 import { rememberRange, rememberedRange } from "./remembered-range";
 import { SPIN_CLASSES } from "@/components/ui/spinner";
@@ -556,6 +557,7 @@ export function DashboardView({
       <>
         <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref}
           afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} onOpen={openFromBars} /><DashboardChart p={p} /></> : null} />
+        {p.cash ? <MoneyByMethod report={p.report} everywhere={propertyFilter === "all"} /> : null}
         {isPhone ? null : <DashboardChart p={p} />}
         <DashboardBreakdown
           p={p}

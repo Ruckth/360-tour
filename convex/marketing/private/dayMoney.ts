@@ -2,8 +2,10 @@ import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { storedPaymentMethod } from '../../shared/financeValidators';
-import { inGroups } from '../../lib/readBudget';
+import { inGroups, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { erasingProfiles } from '../../pos/model';
+import { moneyByMethod } from '../../shared/moneyByMethod';
+import { addTenderDay, type TenderDay } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
 
 /** Sales with money on one day: far above a full day at this resort. Past it the line says it is partial. */
@@ -24,37 +26,63 @@ export type DayReceipt = {
   start?: number;
 };
 
-type Sum = { method: Method; in: number; out: number };
-type Sold = { row: Doc<'reportSales'>; extra: Method[] };
-type Sale = Sold & { sale: NonNullable<Doc<'reportSales'>['sale']>; paid: number; back: number };
+type Row = Doc<'reportSales'>;
+type Sale = { row: Row; sale: NonNullable<Row['sale']>; paid: number; back: number; extra: Method[] };
 
 /**
  * A bill that only paid a stay sells nothing itself, so it has no row and its money is only on the stay, as `order`.
- * The methods come from that bill's own payments. The day's total is not touched: only which method it is under.
+ * The methods come from that bill's own payments, as movements to add to the stay's. No total is touched: only which
+ * method it is under. `found`: every sale row of the day. `budget`: throws `ReadBudgetExceeded` past it.
  */
-async function unfoldStayBills(ctx: QueryCtx, day: string, sales: Sold[], found: Doc<'reportSales'>[], methods: Map<Method, Sum>) {
+async function stayBillMoves(ctx: QueryCtx, day: string, found: readonly Row[], budget?: ReadBudget) {
+  const read = async <T>(query: Promise<T[]>) => {
+    if (budget && !budget.range()) throw new ReadBudgetExceeded();
+    const rows = await query;
+    for (const row of rows) if (budget && !budget.document(row)) throw new ReadBudgetExceeded();
+    return rows;
+  };
   const counted = new Set<string>(found.map(row => row.sourceId));
-  for (const { row, extra } of sales) {
-    if (!row.moves.some(move => move.kind === 'payment' && move.method === 'order')) continue;
+  const extra = new Map<string, Row['moves']>();
+  for (const row of found) {
+    if (!row.sale || !row.moves.some(move => move.kind === 'payment' && move.method === 'order')) continue;
     const stayId = ctx.db.normalizeId('bookings', row.sourceId);
     if (!stayId) continue;
-    const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', stayId)).order('desc').take(STAY_PAYMENTS);
+    const payments = await read(ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', stayId)).order('desc').take(STAY_PAYMENTS));
     for (const { orderId, method, status, effectiveAt } of payments) {
       if (method !== 'order' || status !== 'recorded' || !orderId || counted.has(orderId) || resortTodayIso(effectiveAt) !== day) continue;
       counted.add(orderId);
-      const bill = await ctx.db.get(orderId);
-      const tenders = bill?.amendedTenders ?? await ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(STAY_PAYMENTS);
-      for (const tender of tenders) {
-        if (tender.method === 'voucher') continue;
-        for (const [under, amount] of [[tender.method, tender.amount], ['order', -tender.amount]] as const) {
-          const sum = methods.get(under) ?? { method: under, in: 0, out: 0 };
-          sum.in += amount;
-          methods.set(under, sum);
-        }
-        extra.push(tender.method);
+      const [bill] = await read(ctx.db.get(orderId).then(order => order ? [order] : []));
+      const tenders = bill?.amendedTenders ?? await read(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(STAY_PAYMENTS));
+      const moves = extra.get(row.sourceId) ?? [];
+      for (const { method: under, amount } of tenders) {
+        if (under !== 'voucher') moves.push({ kind: 'payment', method: under, amount }, { kind: 'payment', method: 'order', amount: -amount });
       }
+      extra.set(row.sourceId, moves);
     }
   }
+  return extra;
+}
+
+/**
+ * Finance only: puts what paid a stay on a bill under its own method in the report's days, as Today does. Read again
+ * only for days where a bill paid nothing but a stay. Past its budget those days keep it under `order`.
+ */
+export async function splitStayBills(ctx: QueryCtx, tenderByDay: TenderDay[], budget = new ReadBudget(2_000, 800, 1.5 * 1024 * 1024)) {
+  const days = new Map(tenderByDay.map(row => [`${row.day}:${row.method}`, row]));
+  try {
+    for (const { day } of tenderByDay.filter(row => row.method === 'order' && row.moneyIn)) {
+      const found: Row[] = [];
+      if (!budget.range()) return [...days.values()];
+      for await (const row of ctx.db.query('reportSales').withIndex('by_day', q => q.eq('day', day))) {
+        if (!budget.document(row)) return [...days.values()];
+        found.push(row);
+      }
+      for (const moves of (await stayBillMoves(ctx, day, found, budget)).values()) for (const move of moves) addTenderDay(days, { day, ...move });
+    }
+  } catch (error) {
+    if (!(error instanceof ReadBudgetExceeded)) throw error;
+  }
+  return [...days.values()].filter(row => row.moneyIn || row.moneyOut);
 }
 
 /** The sales behind a day's money. Names only with `personal`, and never of somebody being erased. */
@@ -84,27 +112,21 @@ async function receiptsOf(ctx: QueryCtx, sales: Sale[], personal: boolean) {
  */
 export async function dayMoneyOf(ctx: QueryCtx, day: string, receipts?: { personal: boolean }) {
   const found = await ctx.db.query('reportSales').withIndex('by_day', q => q.eq('day', day)).take(DAY_SALES + 1);
-  const methods = new Map<Method, Sum>();
   let inSum = 0, outSum = 0, otherCurrency = 0;
-  const sales: Sale[] = [];
-  for (const row of found.slice(0, DAY_SALES)) {
+  const sales: Sale[] = [], listed = found.slice(0, DAY_SALES), extra = await stayBillMoves(ctx, day, listed);
+  for (const row of listed) {
     if (!row.moves.length) continue;
     if (!row.sale) { otherCurrency++; continue; }
     let paid = 0, back = 0;
-    for (const { kind, method, amount } of row.moves) {
-      const sum = methods.get(method) ?? { method, in: 0, out: 0 };
-      if (kind === 'payment') { sum.in += amount; paid += amount; } else { sum.out += amount; back += amount; }
-      methods.set(method, sum);
-    }
+    for (const { kind, amount } of row.moves) if (kind === 'payment') paid += amount; else back += amount;
     inSum += paid;
     outSum += back;
     // A bill that only paid a stay is nothing by itself: the stay is listed with its money.
-    if (paid || back) sales.push({ row, sale: row.sale, paid, back, extra: [] });
+    if (paid || back) sales.push({ row, sale: row.sale, paid, back, extra: extra.get(row.sourceId)?.map(move => move.method) ?? [] });
   }
-  await unfoldStayBills(ctx, day, sales, found, methods);
   return {
     day, in: inSum, out: outSum, otherCurrency, partial: found.length > DAY_SALES,
-    methods: [...methods.values()].filter(sum => sum.in || sum.out),
+    methods: moneyByMethod(listed.flatMap(row => row.sale ? [...row.moves, ...extra.get(row.sourceId) ?? []] : [])),
     ...(receipts ? {
       receipts: await receiptsOf(ctx, sales, receipts.personal),
     } : {}),

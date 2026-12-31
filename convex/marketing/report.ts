@@ -13,7 +13,7 @@ import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
 import { filled, readState, reportHealth } from './private/reportHealth';
 import { assertValidIsoDate } from '../shared/validation';
-import { dayMoneyOf } from './private/dayMoney';
+import { dayMoneyOf, splitStayBills } from './private/dayMoney';
 import { addHeldMoney, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
@@ -27,7 +27,10 @@ export const getReport = marketingQuery({
 		const personal = canReadMarketingPersonalData(access);
 		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
 		// Before the ids are replaced below.
-		if (args.basis === 'cash') await addHeldMoney(ctx, report);
+		if (args.basis === 'cash') {
+			await addHeldMoney(ctx, report);
+			report.tenderByDay = await splitStayBills(ctx, report.tenderByDay);
+		}
     if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {
