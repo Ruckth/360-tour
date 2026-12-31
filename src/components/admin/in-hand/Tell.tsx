@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useState } from "react";
-import { by, type Heard } from "@/components/admin/guest-news";
+import { by, heardLine, type Heard } from "@/components/admin/guest-news";
 
 /**
  * Who would hear of a change, and on which app; null while booking messages are off. Until a new time has its
@@ -15,13 +15,20 @@ export function useHeard(change: { appointmentId: Id<"appointments">; start: num
 }
 
 const reachable = (heard: Heard | null): heard is Heard => heard !== null && heard.apps.length > 0;
-/** They are told either way: something they haven't heard yet goes with it. */
-export const toldAnyway = (heard: Heard | null): heard is Heard => reachable(heard) && !heard.canSkip;
+/**
+ * What staff should know besides the tick, with a space before it: they are told either way (something they
+ * haven't heard yet goes with it), sending is paused, or that they have to tell the guest themselves.
+ */
+export const newsLine = (heard: Heard | null, message: "moved" | "dropped", tell: boolean) =>
+  heard && (heard.nothing === "no_app" || (reachable(heard) && (!heard.canSkip || (heard.held && tell)))) ? ` ${heardLine(heard, message)}` : "";
 
 /** The tick is there. */
 export const canTell = (heard: Heard | null): heard is Heard => reachable(heard) && heard.canSkip;
 
-/** Guests are never told by themselves: a tick, where an app reaches them. */
+/**
+ * Guests are told as Settings, Notifications says: whether this message goes, and on which app. The tick starts on;
+ * taken off, nobody is told of this one change.
+ */
 export function TellTick({ name, heard, tell, onTell, disabled }: { name: string; heard: Heard | null; tell: boolean; onTell: (tell: boolean) => void; disabled?: boolean }) {
   if (!canTell(heard)) return null;
   return (

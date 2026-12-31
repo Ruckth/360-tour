@@ -43,6 +43,8 @@ test("a booking in the week opens in the bar, and dragged to another day it keep
   await line(page, "Anna Schmidt").click();
   const opened = page.getByTestId("open-booking");
   await expect(opened).toContainText("Anna Schmidt");
+  // The keyboard goes into the bar one frame after it opens.
+  await expect(page.getByTestId("open-booking-main")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
   await line(page, "Anna Schmidt").dragTo(cell(page, DAO, 14));

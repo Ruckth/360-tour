@@ -168,6 +168,7 @@ export const ERASURE_RULES = {
   commerceSettings: { text: ['stockCosting.changes[].reason'] },
   rosterBatches: { text: ['label'] },
   rosterBatchItems: { text: ['previous.note'] },
+  appointmentSaves: { text: ['rows[].bill.rows[].priceOverride.note'] },
   appointmentFeeAttempts: { ...byOrder, spent: ['fingerprint'] },
   retailCartAdds: { ...byOrder, spent: ['fingerprint'] },
   serviceCostSchedules: { text: ['reason'] },

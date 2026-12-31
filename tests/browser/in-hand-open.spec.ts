@@ -40,8 +40,8 @@ for (const size of ["ipad", "phone"] as const) {
     expect(await saves(page, "moveTogether")).toEqual([]);
     await t.tap(place(page, "Dao, 16:00 to 17:00, free"), "Dao at 16:00");
     await expect(move(page)).toContainText("Was 16:00 with Mali.");
-    // Nobody is told unless it is ticked.
-    await expect(move(page).getByRole("checkbox", { name: "Tell Anna by email" })).not.toBeChecked();
+    // Settings says guests hear of it, so the tick is on: nothing more to tap.
+    await expect(move(page).getByRole("checkbox", { name: "Tell Anna by email" })).toBeChecked();
     // Its old place is empty, and can be taken again.
     await expect(place(page, "Mali, 16:00 to 17:00, free")).toHaveCount(1);
     await t.tap(moves(page), "Move to 16:00 with Dao");
@@ -49,7 +49,7 @@ for (const size of ["ipad", "phone"] as const) {
     expect(t.summary()).toMatchObject({ taps: 4, typed: 0 });
     expect(t.log.filter((one) => one.startsWith("scroll") && one !== "scroll to the booking")).toEqual([]);
     await expect(move(page)).toHaveCount(0);
-    expect(await saves(page, "moveTogether")).toMatchObject([{ start: at(16), tellGuest: false, people: [{ staffId: DAO }] }]);
+    expect(await saves(page, "moveTogether")).toMatchObject([{ start: at(16), tellGuest: true, people: [{ staffId: DAO }] }]);
     expect(await row(page, "Anna Schmidt")).toMatchObject({ staffId: DAO, start: at(16) });
 
     await undo(page).click();
@@ -59,17 +59,17 @@ for (const size of ["ipad", "phone"] as const) {
   });
 }
 
-test("to another day it keeps the time and the therapist, and the message goes only with its tick", async ({ page }) => {
+test("to another day it keeps the time and the therapist, and without its tick the guest is told nothing", async ({ page }) => {
   await open(page, "ipad", "&tells");
   await chip(page, "Anna Schmidt").click();
   await act(page, "Move").click();
   await page.getByRole("button", { name: /^Sat 14/ }).click();
   await expect(moves(page)).toHaveText("Move to Sat 14 Nov, 16:00 with Mali");
   await expect(move(page)).toContainText("Was Thu 12 Nov, 16:00 with Mali.");
-  await move(page).getByRole("checkbox", { name: "Tell Anna by email" }).check();
+  await move(page).getByRole("checkbox", { name: "Tell Anna by email" }).uncheck();
   await moves(page).click();
   await expect(page.getByText("Anna moved to Sat 14 Nov, 16:00 with Mali")).toBeVisible();
-  expect(await saves(page, "moveTogether")).toMatchObject([{ start: at(16, 2), tellGuest: true }]);
+  expect(await saves(page, "moveTogether")).toMatchObject([{ start: at(16, 2), tellGuest: false }]);
   await expect(chip(page, "Anna Schmidt")).toBeVisible();
   await undo(page).click();
   // Back on its own day, with nothing held.
@@ -187,6 +187,21 @@ test("a cancelled one that can't go back on its bill says so, and stays until it
   await expect(message).toBeVisible();
 });
 
+test("a guest no app reaches: staff read that they have to tell them", async ({ page }) => {
+  await open(page, "ipad", "&tells");
+  await change(page, "Anna Schmidt", { guestEmail: undefined });
+  await chip(page, "Anna Schmidt").click();
+  await act(page, "Move").click();
+  await place(page, "Dao, 16:00 to 17:00, free").click();
+  await expect(move(page)).toContainText("No app can reach this guest, so nothing is sent. Tell them yourself.");
+  await expect(move(page).getByRole("checkbox")).toHaveCount(0);
+  await move(page).getByRole("button", { name: "Close without moving" }).click();
+  await chip(page, "Anna Schmidt").click();
+  await act(page, "More").click();
+  await page.getByRole("button", { name: "Cancel this booking" }).click();
+  await expect(page.getByRole("dialog", { name: "Cancel this booking" })).toContainText("Nothing was paid. No app can reach this guest, so nothing is sent. Tell them yourself.");
+});
+
 for (const size of ["ipad", "phone"] as const) {
   test(`cancelling what wasn't paid takes a reason and nothing more, and Undo gives it back (${size})`, async ({ page }) => {
     await open(page, size, "&tabbar");
@@ -205,7 +220,7 @@ for (const size of ["ipad", "phone"] as const) {
     expect(t.summary()).toMatchObject({ taps: 4, typed: 0 });
     expect(t.log.filter((one) => one.startsWith("scroll") && one !== "scroll to the booking")).toEqual([]);
     await expect(card(page)).toHaveCount(0);
-    expect(await saves(page, "cancelTogether")).toMatchObject([{ reason: "Guest unwell", tellGuest: false, people: [{}] }]);
+    expect(await saves(page, "cancelTogether")).toMatchObject([{ reason: "Guest unwell", tellGuest: true, people: [{}] }]);
     await undo(page).click();
     await expect(chip(page, "Anna Schmidt")).toBeVisible();
     expect((await row(page, "Anna Schmidt")).status).toBe("booked");

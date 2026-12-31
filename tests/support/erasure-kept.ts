@@ -60,7 +60,7 @@ export const KEPT: Record<string, string> = {
   stayAddOns: 'name description imageUrl imageStorageId limit.byPropertyId questionPreferences',
   appointmentFeeAttempts: 'key actor',
   // Who saved it, its key and a hash of what was asked: gone within the hour.
-  appointmentSaves: 'key actor fingerprint',
+  appointmentSaves: 'key actor fingerprint rows[].bill.rows[].priceOverride.by',
   appointmentPayments: 'currency providerSessionId providerPaymentIntentId recordedBy idempotencyKey amendedBy cancelledBy',
   appointmentPaymentCorrections: 'idempotencyKey actor',
   appointmentRefunds: 'currency recordedBy idempotencyKey providerChargeId providerRefundId providerEventId',
