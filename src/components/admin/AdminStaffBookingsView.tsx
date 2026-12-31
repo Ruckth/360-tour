@@ -1223,6 +1223,7 @@ function StaffCalendar() {
         editsFirst={editsFirst}
         party={selected ? familyOf(selected._id) : null}
         appointment={selected}
+        appointments={data?.appointments}
         services={activeServices}
         staffById={staffById}
         serviceById={serviceById}
@@ -1252,6 +1253,7 @@ function StaffCalendar() {
           appointment={proposedAppointment}
           serviceDefaultMin={serviceById.get(proposedAppointment.serviceId)?.bufferMin}
           initialMin={proposal.turnaroundMin}
+          appointments={data?.appointments}
           onClose={dismissProposal}
         />
       ) : null}

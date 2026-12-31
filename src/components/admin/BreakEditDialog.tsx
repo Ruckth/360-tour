@@ -58,9 +58,9 @@ export function BreakEditDialog({
     <ChangeConfirmDialog
       title={`${remove ? "Remove" : "Change"} ${staffName}'s ${original.label.toLowerCase()}?`}
       description={`${staffName} · ${staffDate(resortMidnight(shown.date), { weekday: true })}`}
-      rows={[
+      rows={unchanged ? [] : [
         { label: "Break", before: breakText(original), after: next ? breakText(next) : "Removed" },
-        { label: "Applies to", before: shown.override ? "This day's own plan" : scopeText("weekly"), after: scopeText(scope) },
+        { label: "Applies to", before: shown.override ? "This day's own plan" : scopeText("weekly"), after: scopeText(scope), keep: true },
       ]}
       footnote={
         <>

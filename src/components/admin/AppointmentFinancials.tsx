@@ -417,15 +417,15 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
     description={description}
     rows={isRefund ? [] : isFinalize
       ? [
-        { label: "Final total", before: format(appointment.price), after: format(finalizeTotal) },
-        { label: "Deposit credit", before: format(finalizeNetPaid), after: format(finalizeNetPaid) },
+        { label: "Final total", before: format(appointment.price), after: format(finalizeTotal), keep: true },
+        { label: "Deposit credit", before: format(finalizeNetPaid), after: format(finalizeNetPaid), keep: true },
         { label: finalizeSurplus > 0 ? "Refundable surplus" : "Balance due", before: "—", after: format(finalizeSurplus > 0 ? finalizeSurplus : finalizeBalance) },
       ]
       : isDeposit && offer
         ? [{ label: "Deposit", before: "Unpaid", after: format(offer.dueNow) }]
         : isLinkStripe
           ? [{ label: "Refund", before: format(dialog.refund.amount), after: `${chargeId.trim() || "ch_…"} / ${providerRefundId.trim() || "re_…"}` }]
-          : [{ label: "Amount", before: format(payableAmount), after: isCancel ? "No money received" : format(payableAmount) }]}
+          : [{ label: "Amount", before: format(payableAmount), after: isCancel ? "No money received" : format(payableAmount), keep: true }]}
     confirmLabel={confirmLabel}
     keepLabel={isCancel ? "Keep payment" : null}
     destructive={isCancel}
