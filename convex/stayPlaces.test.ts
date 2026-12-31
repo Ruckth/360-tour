@@ -96,7 +96,7 @@ describe('what looks empty', () => {
 		await expect(stranger.query(api.bookings.calendar.openStays.openStays, { from: day(0), to: day(7) })).rejects.toThrow();
 	});
 
-	it.each([[3, 21], [40, 45]])('is read by index: %i villas for %i days', async (count, days) => {
+	it.each([[3, 21], [40, 45], [40, 150]])('is read by index: %i villas for %i days', async (count, days) => {
 		const { t, villas, open } = await hotel(Array.from({ length: count }, () => 2));
 		await t.run(async ctx => {
 			for (const propertyId of villas) for (let n = -200; n < 120; n += 4) {

@@ -112,7 +112,8 @@ import {
   type AdminProperty,
 } from "./admin-bookings-shared";
 import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelAsks, hotelDays, hotelView, villaNights } from "./calendar-days";
-import { VillaNights, VillaNightsKey } from "./villa-nights/VillaNights";
+import { VillaNights } from "./villa-nights/VillaNights";
+import { VillaNightsKey } from "./villa-nights/VillaNightsKey";
 import { HeldShort } from "./HeldForGuest";
 import { StayNightPrices } from "./StayNightPrices";
 import {

@@ -1,5 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
-import { addDays, stayDates } from "convex/shared/dates";
+import { stayDates } from "convex/shared/dates";
 import type { BookedThrough } from "convex/shared/bookedThrough";
 import type { HeardFrom } from "convex/shared/heardFrom";
 
@@ -71,4 +71,3 @@ export function stayDeskBackend<Stay extends DeskStay>(desk: StayDesk<Stay>) {
     },
   };
 }
-export const nightsFrom = (from: string, nights: number) => ({ checkIn: from, checkOut: addDays(from, nights) });

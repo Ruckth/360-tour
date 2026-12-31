@@ -51,7 +51,7 @@ export const guestsWords = ({ adults, children }: Pick<HandStay, "adults" | "chi
   children ? `${count(adults, "adult", "adults")}, ${count(children, "child", "children")}` : count(adults, "guest", "guests");
 
 /** An agent's price needs no reason of its own. */
-export const agreedReason = ({ through, reason }: Pick<HandStay, "through" | "reason">) => reason.trim() || agreedWith(through);
+const agreedReason = ({ through, reason }: Pick<HandStay, "through" | "reason">) => reason.trim() || agreedWith(through);
 
 /** What the agreed price still lacks: first the price, then why. */
 export function agreedMissing(stay: HandStay): "price" | "reason" | null {

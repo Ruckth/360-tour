@@ -6,7 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { MOST_NIGHTS, nightsText, priceWords, stayPrice, type HandVilla, type StayPlace } from "@/lib/admin/in-hand/villas";
 import { dateToIso, formatDate, isoToDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { VillaNightsKey } from "../villa-nights/VillaNights";
+import { VillaNightsKey } from "../villa-nights/VillaNightsKey";
 import { Lines, type Line } from "./Choice";
 import type { Stays } from "./use-stays";
 
