@@ -21,3 +21,4 @@ export { readCountPause, type CountPause } from './private/stockCount';
 export { recordOversell } from './private/stockExceptions';
 export { readServiceUse, readSupplyItem, recordServiceUse, reverseServiceUse } from './private/serviceUse';
 export { activeItemsByCode } from './private/stockCatalog';
+export { branchesNotCounted, itemsWithoutCost } from './private/monthEnd';

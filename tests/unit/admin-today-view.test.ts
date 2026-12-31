@@ -571,3 +571,70 @@ describe("other booking sites on Today", () => {
     expect(mocks.saved[1]).toEqual(["bookings/calendar/siteStays:seen", { stayIds: ["stay-1", "stay-2", "stay-3", "stay-4"] }]);
   });
 });
+
+describe("what is left of the month before", () => {
+  const LEFT = "marketing/monthEnd:left";
+  const row = (key: string, left = 0, more = {}) => ({ key, left, more: false, ...more });
+  const asked = () => mocks.calls.filter(([name, args]) => name === LEFT && args !== "skip");
+  let idle: (() => void) | undefined;
+  const on = async (day: string, access = staffAccessFor("owner")) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${day}T09:00:00+07:00`) });
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => { idle = run; return 1; });
+    vi.stubGlobal("cancelIdleCallback", () => { idle = undefined; });
+    idle = undefined;
+    await show(access);
+  };
+  const settle = () => act(async () => idle?.());
+
+  it("is asked for the owner once the rest of the page is there, and opens its rows on a tap", async () => {
+    mocks.reads[LEFT] = [row("visits", 1, { at: "2026-12-28" }), row("bills", 2, { at: "bill1" }), row("payClosed"), row("costs", 100, { more: true })];
+    mocks.reads["bookings/admin:listForAdmin"] = undefined;
+    await on("2027-01-01");
+    expect(idle).toBeUndefined();
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("owner"));
+    expect(asked()).toEqual([]);
+    await settle();
+    expect(asked()[0]).toEqual([LEFT, { month: "2026-12" }]);
+    const month = region("Left of December")!;
+    expect(month.querySelectorAll("a")).toHaveLength(0);
+    await tap(button("December: 3 things left", month));
+    expect([...month.querySelectorAll("a")].map((one) => [one.textContent, one.getAttribute("href")])).toEqual([
+      ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost"],
+    ]);
+    expect(month.textContent).not.toContain("Staff pay closed");
+    await tap(button("1 done", month));
+    expect(month.textContent).toContain("Staff pay closed");
+  });
+
+  it("stays away when everything is done, and after the 20th", async () => {
+    mocks.reads[LEFT] = [row("visits"), row("bills")];
+    await on("2027-01-20");
+    await settle();
+    expect(asked()).not.toEqual([]);
+    expect(region("Left of December")).toBeNull();
+    mocks.calls = [];
+    await act(async () => root.render(null));
+    await on("2027-01-21");
+    await settle();
+    expect(asked()).toEqual([]);
+  });
+
+  it.each(["manager", "cashier"] as const)("asks nothing more for a %s", async (role) => {
+    await on("2027-01-01", staffAccessFor(role));
+    await settle();
+    expect(mocks.calls.filter(([name]) => name === LEFT)).toEqual([]);
+  });
+
+  it("says when it could not be read, and asks again", async () => {
+    mocks.reads[LEFT] = new Error("down");
+    await on("2027-01-02");
+    await settle();
+    expect(host.textContent).toContain("Could not check what is left of December.");
+    mocks.reads[LEFT] = [row("bills", 1)];
+    await tap(host.querySelector<HTMLButtonElement>('button[aria-label="Try again: December"]')!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(button("December: 1 thing left")).toBeTruthy();
+  });
+});
+

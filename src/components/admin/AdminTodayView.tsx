@@ -11,6 +11,7 @@ import { useStaffAccess } from "./staff-access";
 import { Counts } from "./today/Counts";
 import { DayLists } from "./today/DayLists";
 import { MoneyToday } from "./today/MoneyToday";
+import { LAST_DAY, MonthEnd } from "./today/MonthEnd";
 import { useRead } from "./today/use-read";
 import { useWaiting } from "./today/waiting";
 import { WaitingList } from "./today/WaitingList";
@@ -54,6 +55,8 @@ export function AdminTodayView() {
       {access.marketingCapabilities?.sales ? <MoneyToday today={today} /> : null}
       {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
       <WaitingList waiting={waiting} />
+      {/* The whole company's month: the owner's, and only while last month still needs closing. */}
+      {access.role === "owner" && Number(today.slice(8)) <= LAST_DAY ? <MonthEnd key={today.slice(0, 7)} today={today} ready={!waiting.pending && !stayRead.pending && !scheduleRead.pending} /> : null}
       {canOpenHotel ? <Counts groups={groups} complete={stays?.complete !== false} failed={stayRead.failed} retry={stayRead.again} /> : null}
       {scheduleRead.failed ? (
         <p className="flex flex-wrap items-center gap-x-2 text-sm"><span role="status">Could not read the spa day.</span><Button variant="ghost" className="min-h-11" aria-label="Try again: Spa" onClick={scheduleRead.again}>Try again</Button></p>
