@@ -12,6 +12,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { OrdersBrowser } from "@/components/checkout/OrderStrip";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /*
  * K6: items come before their history, the customer is named once beside the catalog, and every
  * existing line edit stays. K8: Discard (confirmed) and Restore… (reviewed) sit beside each row.

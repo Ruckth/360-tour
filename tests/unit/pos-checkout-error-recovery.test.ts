@@ -10,6 +10,9 @@ import { OpenOrders } from "@/components/checkout/OrderStrip";
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 class PageBoundary extends Component<{ children?: ReactNode }, { failed: boolean }> {
   state = { failed: false };

@@ -49,6 +49,8 @@ import { errorText } from "@/shared/format/errors";
 import { isoWeekdayShort, staffDate, staffTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useViewInAddress } from "@/platform/address-state";
+import { isCalendarDate } from "convex/shared/dates";
 
 type Week = FunctionReturnType<typeof api.services.roster.getWeek>;
 type Cell = Week["cells"][number];
@@ -90,8 +92,16 @@ export function StaffRosterView() {
   // A deep link (?date=&staff=) opens that week with that person's day selected.
   const searchParams = useSearchParams();
   const [link] = useState(() => parseStaffRosterLink(searchParams));
-  const [weekStart, setWeekStart] = useState(() => mondayOf(link.date ?? today));
+  // The shown week is in the address (467); this week is left out.
+  const [weekDate, setWeekStart] = useViewInAddress<string>("date", mondayOf(today), isCalendarDate);
+  const weekStart = mondayOf(weekDate);
   const [selected, setSelected] = useState<Set<string>>(() => (link.date && link.staffId ? new Set([cellKey(link.staffId, link.date)]) : new Set()));
+  // Back to another week drops the picked cells, as the week buttons do.
+  const [pickedWeek, setPickedWeek] = useState(weekStart);
+  if (pickedWeek !== weekStart) {
+    setPickedWeek(weekStart);
+    setSelected(new Set());
+  }
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos>({ row: 0, col: 0 });
   const [busy, setBusy] = useState(false);

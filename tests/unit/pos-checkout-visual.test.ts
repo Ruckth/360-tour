@@ -13,6 +13,9 @@ import { sectionCount } from "@/components/checkout/CatalogPane";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const shown: { orderId: OrderId | null } = { orderId: null };
 function Page({ start = null }: { start?: OrderId | null }) {

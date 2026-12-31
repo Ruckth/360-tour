@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { toCsv } from "@/lib/admin/csv";
 import { errorText } from "@/shared/format/errors";
+import { useViewInAddress } from "@/platform/address-state";
 
 const SOURCES = {
   tour_completion: "Tour completed",
@@ -43,7 +44,7 @@ function downloadCsv(name: string, rows: string[][]) {
 export function AdminLeadsView() {
   const convex = useConvex();
   const confirm = useConfirm();
-  const [source, setSource] = useState<Source | "all">("all");
+  const [source, setSource] = useViewInAddress<Source | "all">("source", "all", (value) => Object.hasOwn(SOURCES, value));
   const exporting = useRef(false);
   const [exportPending, setExportPending] = useState(false);
   const deleting = useRef(new Set<string>());

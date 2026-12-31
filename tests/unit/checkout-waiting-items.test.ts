@@ -12,6 +12,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { FixtureProvider } from "../support/convex-client";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 const addItem = api.pos.commands.addItem.addItem;
 const updateLine = api.pos.commands.updateLine.updateLine;
 const getOrder = api.pos.orders.getOrder;

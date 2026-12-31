@@ -53,6 +53,7 @@ import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
+import { useViewInAddress } from "@/platform/address-state";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;
@@ -79,7 +80,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const [editing, setEditing] = useState<{ kind: "staff"; staff?: Staff } | { kind: "service"; service?: Service } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState({ staff: "", services: "" });
-  const [view, setView] = useState<"list" | "matrix">("list");
+  const [view, setView] = useViewInAddress<"list" | "matrix">("view", "list", (value) => value === "matrix");
   const [matrixDirty, setMatrixDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
   const archiveStaff = useMutation(api.services.commands.archiveStaff.archiveStaff);
@@ -98,6 +99,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const canManageTeam = caps.operations && caps.manageTeam;
   // Staff tabs ask via hasDirtyUnsavedGuard(); navigations and reloads are guarded here.
   const { confirmDiscard } = useUnsavedGuard(matrixDirty && section === "services" && view === "matrix");
+
+  if (view === "list" && matrixDirty) setMatrixDirty(false);
 
   async function switchView(next: "list" | "matrix") {
     if (next === view) return;

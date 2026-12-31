@@ -9,6 +9,9 @@ import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 import { api } from 'convex/_generated/api';
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const customerId = 'fxcust000002' as CustomerId;
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === text)!;

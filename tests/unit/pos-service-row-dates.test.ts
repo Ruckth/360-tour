@@ -12,6 +12,9 @@ import { receiptSchedule, scheduleLabel } from "@/components/checkout/checkout-u
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { changeSchedule } from "convex/shared/serviceSchedule";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /** A resort (Bangkok, UTC+7) wall-clock time, whatever zone the test machine runs in. */
 const at = (date: string, time: string) => Date.parse(`${date}T${time}:00+07:00`);
 const NOW = at("2026-10-28", "10:00");

@@ -18,6 +18,7 @@ import { ConfigurationHistoryRecords, HistoryDisclosure } from "./RecordHistoryP
 import { StatusBadge } from "./StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Field, PROPERTY_STATUS, SaveStatus, Thumb, useSaver, type PropertyStatus } from "./property-form";
+import { useViewInAddress } from "@/platform/address-state";
 
 function propertyPath(propertyId: string): AppHref {
   return `/admin/properties/${propertyId}`;
@@ -25,8 +26,9 @@ function propertyPath(propertyId: string): AppHref {
 
 export function AdminPropertiesView() {
   const properties = useQuery(api.catalog.properties.adminList, {});
-  const [status, setStatus] = useState<PropertyStatus | "all">("all");
-  const [query, setQuery] = useState("");
+  // Kept in the address, so opening a villa and coming Back finds the same list (381).
+  const [status, setStatus] = useViewInAddress<PropertyStatus | "all">("status", "all", (value) => Object.hasOwn(PROPERTY_STATUS, value));
+  const [query, setQuery] = useViewInAddress<string>("q", "", (value) => value.length <= 80);
   const [creating, setCreating] = useState(false);
   const needle = query.trim().toLowerCase();
   const slugNeedle = needle.replace(/^\/?(?:rooms\/)?/, "");
@@ -45,6 +47,7 @@ export function AdminPropertiesView() {
           </p>
           <Input
             id="villa-search"
+            maxLength={80}
             type="search"
             aria-label="Search villa name or slug"
             placeholder="Search name or slug…"

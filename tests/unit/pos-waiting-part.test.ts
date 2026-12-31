@@ -19,6 +19,9 @@ import { withCommerceMessages } from "../support/commerce-intl";
 import { FixtureProvider } from "../support/convex-client";
 import { createPayDeskBackend } from "../support/paydesk-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /*
  * A payment part that waits for its answer, on the order sheet: closing and opening the sheet in the same tab comes
  * back to the same instruction, a reload never does, and "Add or change" records Not taken before the bill opens again.

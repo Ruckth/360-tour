@@ -22,6 +22,9 @@ import { HistoryValues } from "@/components/checkout/OrderHistory";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { Screen } from "@/components/display/DisplayScreens";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 type Fixture = Awaited<ReturnType<typeof createFixtureBackend>>;
 let root: Root;
 

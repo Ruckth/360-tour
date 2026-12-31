@@ -12,6 +12,9 @@ import { withCommerceMessages } from "../support/commerce-intl";
 import { FixtureProvider } from "../support/convex-client";
 import { createPayDeskBackend } from "../support/paydesk-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /* After a payment the button that took it is gone: the receipt's heading takes the focus and reads out total and change. */
 
 let root: Root;

@@ -91,10 +91,14 @@ export function useViewInAddress<Value extends string>(name: string, fallback: V
   const { params, write } = useAddress();
   const read = params.get(name);
   const inAddress = read !== null && valid(read) ? (read as Value) : fallback;
-  const [state, setState] = useState(() => ({ seen: inAddress, value: inAddress }));
-  if (state.seen !== inAddress) setState({ seen: inAddress, value: inAddress });
+  const [state, setState] = useState(() => ({ seen: inAddress, value: inAddress, sent: [] as Value[] }));
+  if (state.seen !== inAddress) {
+    // The address may still be catching up with typing: a value this page sent never replaces a newer one.
+    const at = state.sent.indexOf(inAddress);
+    setState(at < 0 ? { seen: inAddress, value: inAddress, sent: [] } : { ...state, seen: inAddress, sent: state.sent.slice(at + 1) });
+  }
   const set = useCallback((value: Value) => {
-    setState((now) => ({ ...now, value }));
+    setState((now) => ({ ...now, value, sent: [...now.sent, value] }));
     write({ [name]: value === fallback ? null : value });
   }, [name, fallback, write]);
   return [state.value, set] as const;

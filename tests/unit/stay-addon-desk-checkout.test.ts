@@ -18,6 +18,9 @@ import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-
 import { FixtureProvider } from "../support/convex-client";
 import { resolveCommerceSettings } from "../../convex/commerce/model";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 vi.mock("@/platform/localized-navigation", () => ({
   Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children),
 }));

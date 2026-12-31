@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/opens-in-place";
 import { cn } from "@/lib/utils";
 
 export type SegmentedTab<T extends string> = { value: T; label: ReactNode };
@@ -36,7 +37,8 @@ type Shared<T extends string> = {
 
 type TabListProps<T extends string> = Shared<T> & {
   as?: "tablist";
-  tabs: readonly SegmentedTab<T>[];
+  /** A tab with `href` is a real link to the same place (a new tab works); a plain press still calls `onValueChange`. */
+  tabs: readonly (SegmentedTab<T> & { href?: Href })[];
   onValueChange: (value: T) => void;
   id?: string;
   /** Id of one shared panel (e.g. a filtered list), when the tabs filter instead of switching panels. */
@@ -205,18 +207,31 @@ export function SegmentedTabs<T extends string>(props: TabListProps<T> | NavProp
       <div ref={setList} role="tablist" aria-label={label} onKeyDown={onKeyDown} onFocus={revealFocused} className={listClass}>
         {tabs.map((tab, index) => {
           const selected = tab.value === value;
-          return (
-            <button
+          const shared = {
+            role: "tab",
+            id: id ? `${id}-tab-${tab.value}` : undefined,
+            "aria-selected": selected,
+            "aria-controls": controls ?? (id ? `${id}-panel-${tab.value}` : undefined),
+            tabIndex: selected || (value === null && index === 0) ? 0 : -1,
+            className: tabClass(selected),
+          };
+          return tab.href ? (
+            <Link
+              {...shared}
               key={tab.value}
-              type="button"
-              role="tab"
-              id={id ? `${id}-tab-${tab.value}` : undefined}
-              aria-selected={selected}
-              aria-controls={controls ?? (id ? `${id}-panel-${tab.value}` : undefined)}
-              tabIndex={selected || (value === null && index === 0) ? 0 : -1}
-              onClick={() => onValueChange(tab.value)}
-              className={tabClass(selected)}
+              href={tab.href}
+              onClick={opensInPlace(() => onValueChange(tab.value))}
+              // A link answers Enter by itself; a tab answers Space too.
+              onKeyDown={(event) => {
+                if (event.key !== " ") return;
+                event.preventDefault();
+                event.currentTarget.click();
+              }}
             >
+              {tab.label}
+            </Link>
+          ) : (
+            <button {...shared} key={tab.value} type="button" onClick={() => onValueChange(tab.value)}>
               {tab.label}
             </button>
           );
