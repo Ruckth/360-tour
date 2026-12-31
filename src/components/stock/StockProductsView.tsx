@@ -38,6 +38,7 @@ import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 import { opensInPlace } from "@/platform/opens-in-place";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
@@ -52,6 +53,8 @@ export function StockProductsView() {
   const undoChange = useChangeUndo();
   const screen = useRef<HTMLDivElement>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchBox);
   const sheetClosing = useRef(false);
   const undoProductId = useRef<Id<"products"> | null>(null);
   const [expandedProduct, setExpandedProduct] = useState<Id<"products"> | null>(null);
@@ -346,6 +349,7 @@ export function StockProductsView() {
         <SearchBox
           value={search}
           onChange={setSearch}
+          inputRef={searchBox}
           label="Search products by name or SKU"
           placeholder="Search product name or SKU…"
         />

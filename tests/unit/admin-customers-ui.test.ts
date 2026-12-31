@@ -142,6 +142,7 @@ import { customerLens } from "convex/shared/customerLens";
 import { staffCapabilities } from "convex/shared/staffTypes";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import type { StaffAccessView } from "@/components/admin/admin-access";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 
 const phoneContact = { kind: "phone", last4: "4821" };
 /** A full lens as the server builds it for an owner, with service finance unless `finance` is false. */
@@ -730,7 +731,7 @@ describe("Customer stays", () => {
 
 describe("Customer quick view", () => {
   const rows = () => state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
-  const render = (qv?: string) => act(async () => root.render(commerceIntl(createElement(CustomersDirectory, { archived: false, qv }))));
+  const render = (qv?: string) => act(async () => root.render(commerceIntl(createElement(ConfirmProvider, null, createElement(CustomersDirectory, { archived: false, qv })))));
   const panel = () => document.querySelector<HTMLElement>('[data-testid="customer-quick-view"]');
   const click = (el: Element, init: MouseEventInit = {}) => {
     const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });

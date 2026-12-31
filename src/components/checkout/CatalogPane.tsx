@@ -22,6 +22,7 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
 import { tileKeys } from "./waiting-items";
 import { useAddress } from "@/platform/address-state";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
@@ -192,6 +193,7 @@ export function CatalogPane({
     write({ items: selectedTab === "frequent" ? null : selectedTab, q: search.slice(0, 80) || null });
   }, [write, address.params, selectedTab, search]);
   const searchField = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchField, true, { scanner: true });
   // Groups folded by hand, per tab ("services:Massage").
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // The tile whose duration picker is open; one at a time.

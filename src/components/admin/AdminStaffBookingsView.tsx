@@ -867,7 +867,7 @@ function StaffCalendar() {
             variant={bar ? "outline" : "default"}
             aria-label="New appointment"
             aria-keyshortcuts="N"
-            title="New appointment (N)"
+            title="New appointment · N"
             disabled={!data || activeServices.length === 0}
             onClick={startNew}
             onPointerEnter={wantHand}

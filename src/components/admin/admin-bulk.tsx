@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -146,7 +146,7 @@ export function EmptyState({ children, action, compact = false }: { children: Re
 }
 
 /** Search field for list toolbars; grows to fill the space left of the filters. */
-export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string }) {
+export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy, inputRef }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string; inputRef?: Ref<HTMLInputElement> }) {
   return (
     <div className={`relative min-w-[min(100%,14rem)] flex-1 ${className}`}>
       <Search
@@ -154,6 +154,7 @@ export function SearchBox({ value, onChange, label, placeholder = label, classNa
         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
+        ref={inputRef}
         type="search"
         value={value}
         maxLength={maxLength}
