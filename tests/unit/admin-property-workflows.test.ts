@@ -296,6 +296,19 @@ describe("A colleague saves while the villa form is open (218, 226)", () => {
     }]]);
   });
 
+  it("has no currency box; a villa stored in another currency says so and is corrected without converting", async () => {
+    await editor();
+    expect(host.querySelector("#pr-currency")).toBeNull();
+    expect(host.querySelector('[data-testid="villa-currency"]')).toBeNull();
+    state.propertyDetail!.property = makeProperty({ currency: "USD" });
+    await editor();
+    expect(host.querySelector('[data-testid="villa-currency"]')!.textContent).toContain("stored in USD, so Checkout leaves it out");
+    await act(async () => button("Change to ฿")!.click());
+    expect(field("pr-price").value).toBe("8500");
+    await submitDetails();
+    expect(state.mutations).toEqual([["catalog/properties:update", { propertyId: "prop-1", currency: "THB", expectedRevision: 0 }]]);
+  });
+
   it("sends nothing when nothing was changed", async () => {
     await editor();
     await submitDetails();

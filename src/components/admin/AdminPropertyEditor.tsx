@@ -11,6 +11,7 @@ import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaneHeader } from "@/components/ui/layout/pane-header";
@@ -446,13 +447,18 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         <Field label="Description" htmlFor="pr-description">
           <Textarea id="pr-description" {...text("description")} className="min-h-24" />
         </Field>
+        {draft.currency.trim().toUpperCase() !== "THB" ? (
+          <Alert variant="warning" data-testid="villa-currency">
+            <AlertDescription className="grid justify-items-start gap-2">
+              <p>This villa is stored in {draft.currency}, so Checkout leaves it out. To correct it, change it to ฿ and check every price: the numbers are not converted.</p>
+              <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => set("currency", "THB")}>Change to ฿</Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {!rangedPrice && <Field label="Price per night, incl. VAT and service charge" htmlFor="pr-price">
+          {!rangedPrice && <Field label={draft.currency.trim().toUpperCase() === "THB" ? "Price per night (฿), incl. VAT and service charge" : "Price per night, incl. VAT and service charge"} htmlFor="pr-price">
             <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={draft.price.fixed} onChange={event => set("price", { fixed: event.target.value, ranged: undefined })} required />
           </Field>}
-          <Field label="Currency" htmlFor="pr-currency">
-            <Input id="pr-currency" maxLength={3} {...text("currency")} required />
-          </Field>
           <Field label="Direct discount (%)" htmlFor="pr-discount">
             <Input id="pr-discount" type="number" step="0.01" min={0} max={100} {...text("directDiscountPercent")} required />
           </Field>

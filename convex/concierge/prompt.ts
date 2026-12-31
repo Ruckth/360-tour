@@ -224,7 +224,7 @@ ${live ? 'BUSINESS PROFILE (current resort policy):' : `BUSINESS PROFILE (demo d
 - Address: ${settings.address}
 - Contact: ${settings.contactEmail}, ${settings.contactPhone}
 - WhatsApp: ${settings.whatsapp}; LINE: ${settings.lineUrl || settings.lineId}
-- Currency: ${settings.currency}
+- Currency: THB (Thai baht). Dates and times are Bangkok time (${RESORT_TIME_ZONE}).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 ${policy.cancellationText ? `- Cancellation policy for new bookings: ${policy.cancellationText}\n` : ''}- Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.

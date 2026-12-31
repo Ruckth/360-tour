@@ -16,8 +16,6 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty } from "@/components/ui/combobox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { FieldLabel as Label } from "@/components/ui/label";
@@ -344,16 +342,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         </span>
         {field.type === "textarea" ? (
           <Textarea {...common} className={cn("min-h-24", error && "border-destructive")} />
-        ) : field.name === "currency" ? (
-          <Select value={common.value} onValueChange={(value) => common.onChange({ target: { value } })} disabled={state.saving || readOnly}>
-            <SelectTrigger id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} className="w-full font-normal"><SelectValue /></SelectTrigger>
-            <SelectContent>{Array.from(new Set([common.value, "THB", "USD", "EUR"].filter(Boolean))).map((currency) => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
-          </Select>
-        ) : field.name === "timezone" ? (
-          <Combobox items={Array.from(new Set([common.value, ...Intl.supportedValuesOf("timeZone")].filter(Boolean)))} value={common.value} onValueChange={(value) => { if (value) common.onChange({ target: { value } }); }} disabled={state.saving || readOnly}>
-            <ComboboxInput containerClassName="m-0" id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} />
-            <ComboboxContent><ComboboxEmpty className="p-3 text-sm text-muted-foreground">No time zones found.</ComboboxEmpty><ComboboxList>{(zone: string) => <ComboboxItem key={zone} value={zone} className="pointer-coarse:min-h-11">{zone}</ComboboxItem>}</ComboboxList></ComboboxContent>
-          </Combobox>
         ) : field.type === "time" ? (
           <TimePicker
             id={id}
@@ -403,7 +391,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const businessGroups = [
     { title: "Identity", description: "The name and welcome guests see", names: ["businessName", "tagline"] },
     { title: "Contact", description: "Where guests can reach your team", names: ["contactEmail", "contactPhone", "whatsapp", "lineId", "lineUrl"] },
-    { title: "Location & currency", description: "Your address, local currency and time", names: ["address", "currency", "timezone"] },
+    { title: "Location", description: "Your address. Prices are in ฿; dates and times are Bangkok time.", names: ["address"] },
     { title: "Check-in, check-out & policy", description: "Arrival times and cancellation terms", names: ["checkInTime", "checkOutTime", "cancellationPolicy"] },
   ];
   const bookingRuleGroups = [
