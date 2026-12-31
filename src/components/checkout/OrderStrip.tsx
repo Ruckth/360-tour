@@ -610,7 +610,7 @@ function useWaitingBills(currentId: OrderId | undefined, onOpen: (orderId: Order
           {bills.map((bill) => (
             <li key={bill.orderId}>
               <button type="button" onClick={() => onOpen(bill.orderId)} aria-current={bill.orderId === currentId ? "true" : undefined}
-                className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{bill.title}</span>
                   <span className="block text-sm font-medium tabular-nums">{waitingWords(bill)}</span>
