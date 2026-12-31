@@ -13,7 +13,7 @@ import type { FoundGuests } from "@/lib/admin/in-hand/hold";
  */
 
 type Appointment = Doc<"appointments"> & { revision?: number };
-type Person = { serviceId: Id<"services">; durationMin?: number; addOnIds?: Id<"serviceAddOns">[]; staffId?: Id<"staff"> } | { appointmentId: Id<"appointments">; staffId?: Id<"staff"> };
+type Person = { breakMin: number } | { serviceId: Id<"services">; durationMin?: number; addOnIds?: Id<"serviceAddOns">[]; staffId?: Id<"staff"> } | { appointmentId: Id<"appointments">; staffId?: Id<"staff"> };
 type BookPerson = { serviceId: Id<"services">; durationMin?: number; staffId?: Id<"staff">; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; notes?: string; payPlan?: Appointment["payPlan"]; customerId?: Id<"customers">; pressure?: string; rebookedFromId?: Id<"appointments"> };
 
 export type SpaDesk = {
@@ -40,6 +40,7 @@ export type SpaDesk = {
 
 export function spaDeskBackend(desk: SpaDesk) {
   const saves = new Map<string, { made?: Id<"appointments">[]; moved?: { id: Id<"appointments">; start: number; staffId: Id<"staff"> }[]; cancelled?: { id: Id<"appointments">; status: Appointment["status"] }[]; result: unknown; undone?: boolean }>();
+  const rests = new Map<string, SpaDesk["breaks"][number]>();
   const blocks = (one: Appointment) => one.status !== "cancelled" && one.status !== "no_show";
   const service = (id: string) => desk.services.find((one) => one._id === id)!;
   const byId = (id: string) => desk.appointments.find((one) => one._id === id)!;
@@ -47,6 +48,7 @@ export function spaDeskBackend(desk: SpaDesk) {
 
   function ask(people: readonly Person[]) {
     return people.map((person) => {
+      if ("breakMin" in person) return { occupyMs: person.breakMin * 60_000, can: desk.staff.filter((one) => one.status === "active").map((one) => one._id), usesBed: false, moving: undefined };
       if ("appointmentId" in person) {
         const one = byId(person.appointmentId), svc = service(one.serviceId);
         return { occupyMs: one.blockedUntil - one.start, can: [...new Set([...svc.staffIds, one.staffId])], usesBed: usesBed(svc), moving: one._id };
@@ -126,6 +128,17 @@ export function spaDeskBackend(desk: SpaDesk) {
       "services/guests:guestsToBook": ({ query, date }: { query: string; date: string }) => guestsToBook(query, date),
     },
     mutations: {
+      "services/roster:addBreak": ({ staffId, start, minutes }: { staffId: Id<"staff">; start: number; minutes: number }) => {
+        check([{ breakMin: minutes }], start, [staffId]);
+        const rest = { staffId, start, end: start + minutes * 60_000 };
+        desk.breaks.push(rest);
+        rests.set(`batch-${desk.breaks.length}`, rest);
+        return { batchId: `batch-${desk.breaks.length}` };
+      },
+      "services/roster:undo": ({ batchId }: { batchId: string }) => {
+        desk.breaks.splice(desk.breaks.indexOf(rests.get(batchId)!), 1);
+        return { ok: true, restored: 1, running: false };
+      },
       "services/commands/bookTogether:bookTogether": ({ key, start, people, joins = [] }: { key: string; start: number; people: BookPerson[]; joins?: Id<"appointments">[] }) => {
         const before = saves.get(key);
         if (before) return before.result;

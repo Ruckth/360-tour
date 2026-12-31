@@ -19,6 +19,8 @@ export const staffView = (saved: string | undefined, phone: boolean): StaffView 
 export const HOTEL_LIST_DAYS = 14;
 /** Days in the Spa list: one on a phone. `listSchedule` serves at most 14. */
 export const staffListDays = (phone: boolean) => (phone ? 1 : 7);
+/** The spa week starts today, so all of it is still ahead: the weekday the calendar counts its weeks from. */
+export const staffWeekStartsOn = (today: string) => new Date(`${today}T00:00:00Z`).getUTCDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** One day more on each side: a stay's last night and the morning it leaves. */
 export function hotelDays(view: HotelView) {
@@ -29,8 +31,7 @@ export function hotelDays(view: HotelView) {
 
 export function staffDays(view: StaffView, phone: boolean) {
   const today = resortTodayIso(), midnight = resortMidnight(today);
-  const from = view === "week" ? midnight - new Date(`${today}T00:00:00Z`).getUTCDay() * DAY_MS : midnight;
-  return { from, to: from + (view === "week" ? 7 : view === "agenda" ? staffListDays(phone) : 1) * DAY_MS };
+  return { from: midnight, to: midnight + (view === "week" ? 7 : view === "agenda" ? staffListDays(phone) : 1) * DAY_MS };
 }
 
 /**

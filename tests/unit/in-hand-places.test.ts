@@ -1,7 +1,7 @@
 import { openRanges, type Choosing, type FirstPlace, type Therapist } from "convex/shared/places";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
 import { describe, expect, it } from "vitest";
-import { firstOf, nearestPlace, placeAt, placesLeft, planDay, stepPlace, tilesOf, TIMES, whyNot, withWishes, type HandDay, type HandPerson, type TimeWish } from "@/lib/admin/in-hand/places";
+import { firstOf, nearestPlace, placeAt, placesLeft, planDay, startIn, stepPlace, stretchesOf, tilesByDay, tilesOf, TIMES, whyNever, whyNot, withWishes, type HandDay, type HandPerson, type TimeWish } from "@/lib/admin/in-hand/places";
 
 const DATE = "2026-11-12", MIN = 60_000, midnight = resortMidnight(DATE);
 const at = (time: string) => resortDateTime(DATE, time);
@@ -61,6 +61,32 @@ describe("the empty places", () => {
   });
 });
 
+describe("a week of days", () => {
+  it("cuts each day by itself, only once, and knows a day that hasn't arrived", () => {
+    const nok = therapist("Nok", 0, ["10:00", "14:00"]), day = plan([person(90, ["Nok"])], [nok]), on = tilesByDay(new Map([[DATE, day]]));
+    expect(on(DATE)).toEqual(tilesOf(day, []));
+    expect(on(DATE)).toBe(on(DATE));
+    expect(on("2026-11-13")).toEqual([]);
+  });
+});
+
+describe("a break", () => {
+  const nok = therapist("Nok", 2, ["10:05", "12:10"], ["15:00", "15:30"]), ploy = therapist("Ploy", 1, ["12:00", "12:20"]);
+  const day = plan([person(30, ["Nok", "Ploy"], 0)], [nok, ploy], { since: "09:00" }), drawn = stretchesOf(day);
+
+  it("draws each free stretch once, from its first quarter hour to the end of its last", () => {
+    expect(drawn.map((one) => `${one.staffId} ${hm(one.start)}-${hm(one.until)}, last ${hm(one.last!)}`)).toEqual(["Nok 10:15-12:00, last 11:30", "Nok 15:00-15:30, last 15:00"]);
+    expect(tilesByDay(new Map([[DATE, day]]), true)(DATE)).toEqual(drawn);
+  });
+
+  it("starts at the quarter hour that was pressed, and always at one that is open", () => {
+    expect(["09:00", "10:15", "10:29", "11:03", "11:40", "11:59", "13:00"].map((time) => hm(startIn(drawn[0], at(time))))).toEqual(["10:15", "10:15", "10:15", "11:00", "11:30", "11:30", "11:30"]);
+    for (const stretch of drawn) for (let press = stretch.start; press < stretch.until; press += 5 * MIN) expect(placeAt(day, { start: startIn(stretch, press), staffId: stretch.staffId })).not.toBeNull();
+    // An ordinary place has one start, wherever it is pressed.
+    expect(startIn({ start: at("10:00") }, at("10:50"))).toBe(at("10:00"));
+  });
+});
+
 describe("the closest place", () => {
   const nok = therapist("Nok", 2, ["10:00", "12:00"], ["15:00", "18:00"]), ploy = therapist("Ploy", 1, ["12:00", "14:00"]);
   const day = plan([person(60, ["Nok", "Ploy"])], [nok, ploy]);
@@ -113,6 +139,15 @@ describe("why a place doesn't fit", () => {
     expect(why("11:00", "Mali", { only: "Nok" })).toBe("This is for Nok only.");
     expect(why("11:00", "Dao")).toBe("Dao is off today.");
     expect(why("11:00", "Nok", { time: "after12" })).toBe("Outside the time the guest asked for.");
+  });
+
+  it("says it once for a whole day in the week, and nothing when only the hour is wrong", () => {
+    const day = plan(people, [nok, mali]), never = (id: string, more: Partial<typeof facts & { only: string }> = {}) => whyNever(day, id, id, { ...facts, ...more });
+    expect(never("Nok")).toBeNull();
+    expect(never("Mali")).toBe("Mali doesn’t do Thai massage.");
+    expect(never("Mali", { only: "Nok" })).toBe("This is for Nok only.");
+    expect(never("Dao")).toBe("Dao is off today.");
+    expect(never("Dao", { now: at("10:20") - 24 * 60 * MIN })).toBe("Dao is off that day.");
   });
 });
 

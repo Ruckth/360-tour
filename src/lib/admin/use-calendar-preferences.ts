@@ -19,7 +19,7 @@ export type CalendarPreferences = {
 
 const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = { colorBy: "status", density: "comfortable", columnOrder: [], hiddenColumns: [] };
 
-/** Hour height per zoom in the day, week and column views (read by the vendored time grids). */
+/** Hour height per zoom in the day, week and column views (read by the vendored time grids, and by the spa week for its rows). */
 export const DENSITY_CLASS: Record<CalendarDensity, string> = {
   compact: "[--ec-hour-height-override:2.75rem]",
   comfortable: "[--ec-hour-height-override:4rem]",

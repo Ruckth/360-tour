@@ -13,16 +13,24 @@ export const place = (page: Page, name: string) => page.locator("[data-empty-pla
 export const held = (page: Page) => page.locator("[data-held-place]");
 export const saves = (page: Page, name = "bookTogether") => page.evaluate((name) => window.desk.calls().filter((call) => call.name === name).map((call) => call.args as { key: string; start: number; people: { staffId: string; guestName: string; serviceId: string }[] }), name);
 export const booked = (page: Page) => page.evaluate(() => window.desk.appointments().filter((one) => one.status === "booked").length);
-export const DAY_VIEW = `view=staff&addOns&prefs=${encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view: "resource", updatedAt: 1 } }))}`;
+const viewed = (view: "resource" | "week" | "agenda") => `view=staff&addOns&prefs=${encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }))}`;
+export const DAY_VIEW = viewed("resource");
 
-export async function open(page: Page, size: keyof typeof DESK_VIEWPORTS, query = "") {
+export async function open(page: Page, size: keyof typeof DESK_VIEWPORTS, query = "", view: "resource" | "week" | "agenda" = "resource") {
   await page.setViewportSize(DESK_VIEWPORTS[size]);
-  await openDesk(page, `?${DAY_VIEW}${query}`);
+  await openDesk(page, `?${viewed(view)}${query}`);
 }
 export async function hold(page: Page, size: keyof typeof DESK_VIEWPORTS = "ipad", query = "") {
   await open(page, size, query);
   await page.getByRole("button", { name: "New appointment" }).first().click();
   await expect(main(page)).toContainText("10:00 with Ploy");
+}
+/** From New to the form with every field, for what the bar doesn't do. */
+export async function openForm(page: Page) {
+  await page.getByRole("button", { name: "New appointment" }).first().click();
+  await bar(page).getByRole("button", { name: "How it’s paid, pressure and note" }).click();
+  await page.getByRole("button", { name: "Another start time, or work already done…" }).click();
+  return page.getByRole("dialog", { name: "New appointment" });
 }
 export const search = (page: Page) => page.getByRole("searchbox", { name: "Name, phone or villa" });
 export const guests = (page: Page) => page.getByRole("dialog", { name: "Guest" });

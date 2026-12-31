@@ -218,12 +218,25 @@ test("the massage, its length and add-ons change the places, and what they cost"
 test.describe("with a finger", () => {
   test.use({ hasTouch: true, isMobile: true });
 
+  test("a short massage draws the day higher, so no place lies over another", async ({ page }) => {
+    await open(page, "phone", "&tabbar");
+    await page.evaluate((id) => window.desk.spa((spa) => { Object.assign(spa.services.find((one) => one._id === id)!, { durationMin: 30, bufferMin: 0 }); }), THAI);
+    await page.getByRole("button", { name: "New appointment" }).first().click();
+    await expect(place(page, "Mali, 10:00 to 10:30, free")).toBeVisible();
+    const boxes = await page.locator(`[data-ec-resource=${MALI}] [data-empty-place]`).evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]).sort((a, b) => a[0] - b[0]));
+    expect(boxes.length).toBeGreaterThan(5);
+    for (const [i, [top, bottom]] of boxes.entries()) {
+      expect(bottom - top).toBeGreaterThanOrEqual(43.5);
+      if (i) expect(top).toBeGreaterThanOrEqual(boxes[i - 1][1] - 1);
+    }
+  });
+
   test("on a phone the bar stands on the tab bar, everybody's places are in sight and nothing is too small", async ({ page }) => {
     await hold(page, "phone", "&tabbar");
     const measured = await page.evaluate(() => {
       const box = (el: Element) => el.getBoundingClientRect();
       const bar = document.querySelector("[data-testid=in-hand]")!, tabs = [...document.querySelectorAll("nav")].map(box).filter((nav) => nav.height > 0 && nav.bottom >= innerHeight - 1)[0];
-      const small = [...bar.querySelectorAll("button"), ...document.querySelectorAll("[data-empty-place], [data-testid=hand-days] button")].filter((el) => box(el).height < 43.5).map((el) => `${el.getAttribute("aria-label") ?? el.textContent} ${Math.round(box(el).height)}`);
+      const small = [...bar.querySelectorAll("button"), ...document.querySelectorAll("[data-empty-place], [data-testid=hand-days] button")].filter((el) => el.checkVisibility() && box(el).height < 43.5).map((el) => `${el.getAttribute("aria-label") ?? el.textContent} ${Math.round(box(el).height)}`);
       const columns = [...document.querySelectorAll("[data-slot=event-calendar-day-column][data-ec-resource]")].map((el) => Math.round(box(el).right));
       return { barBottom: Math.round(box(bar).bottom), tabsTop: Math.round(tabs.top), small, columns, width: innerWidth, page: document.documentElement.scrollWidth };
     });
@@ -260,6 +273,50 @@ test("the form with every field opens over the bar with what is held, and closin
   await expect(bar(page)).toHaveCount(0);
   expect((await page.evaluate(() => window.desk.calls())).find((call) => call.name === "createAppointment")?.args).toMatchObject({ guestName: "Maya Lin", serviceId: "fxsvc000005", bookingId: expect.stringContaining("fx") });
 });
+
+test("beds in use stand beside the hours only once their number is set, amber where it is over", async ({ page }) => {
+  const beds = page.locator("[data-beds]");
+  await open(page, "ipad");
+  await expect(page.locator("[data-slot=event-calendar-event]", { hasText: "Anna Schmidt" })).toBeVisible();
+  await expect(beds).toHaveCount(0);
+  await open(page, "ipad", "&beds=1");
+  // Ken 9:50 to 11:05, Anna 16:00 to 17:15.
+  await expect(beds).toHaveText(["1/11 of 1 bed in use", "1/11 of 1 bed in use", "1/11 of 1 bed in use", "1/11 of 1 bed in use", "1/11 of 1 bed in use"]);
+  const amber = () => beds.evaluateAll((all) => all.filter((one) => one.className.includes("amber")).length);
+  expect(await amber()).toBe(0);
+  await somebodyBooks(page, PLOY, at(16));
+  await expect(beds.filter({ hasText: "2 of 1 bed in use" })).toHaveCount(2);
+  expect(await amber()).toBe(2);
+});
+
+for (const size of ["ipad", "phone"] as const) {
+  test(`a break is put in an empty place, that day only, and Undo takes it out (${size})`, async ({ page }) => {
+    const rest = page.getByTestId("break-hand"), add = page.getByTestId("break-hand-main"), shown = page.locator("[data-slot=event-calendar-event]", { hasText: "Break" });
+    await hold(page, size, "&tabbar");
+    await choose(page, "maya", /^Maya Lin/);
+    await bar(page).getByRole("button", { name: "How it’s paid, pressure and note" }).click();
+    await page.getByRole("button", { name: "Add a break instead" }).click();
+    // It starts where the booking was, and what was chosen for the booking can be had back.
+    await expect(add).toContainText("Add break 10:00");
+    await expect(add).toContainText("Ploy");
+    await expect(page.getByText("Maya Lin isn’t booked.")).toBeVisible();
+    await expect(page.locator("[data-held-place]")).toContainText("Break");
+    // Everybody can have one, also who doesn't do this massage.
+    await rest.getByRole("button", { name: "Length: 30 min" }).click();
+    await page.getByRole("button", { name: "45 min" }).click();
+    // Each free stretch is one place, and the press says when.
+    await expect(place(page, "Dao, 10:00 to 20:00, free")).toBeVisible();
+    await tap(page, DAO, 13);
+    await expect(add).toContainText("Add break 13:00");
+    await add.click();
+    await expect(page.getByText("Dao has a break, 13:00 to 13:45")).toBeVisible();
+    await expect(rest).toHaveCount(0);
+    await expect(shown).toHaveCount(1);
+    expect(await page.evaluate(() => window.desk.calls().filter((call) => call.name === "addBreak").map((call) => call.args))).toEqual([{ staffId: DAO, start: at(13), minutes: 45 }]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(shown).toHaveCount(0);
+  });
+}
 
 test("with the keyboard: N, a name, and Enter to the end", async ({ page }) => {
   await open(page, "ipad");

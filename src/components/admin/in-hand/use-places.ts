@@ -3,13 +3,15 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionArgs } from "convex/server";
 import { addDaysIso } from "convex/shared/dates";
-import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
+import { resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { and, firstName } from "@/lib/admin/in-hand/hold";
-import { firstOf, nearestPlace, placeAt, placesLeft, planDay, stepPlace, tilesOf, whyNot, withWishes, type Place, type Taken, type TimeWish, type Wanted } from "@/lib/admin/in-hand/places";
+import { firstOf, nearestPlace, placeAt, placesLeft, planDay, startIn, stepPlace, tilesByDay, tilesOf, whyNever, whyNot, withWishes, type Place, type Taken, type TimeWish, type Wanted } from "@/lib/admin/in-hand/places";
 import type { ScheduleData } from "@/lib/schedule-changes";
+import { weekDays, weekFrom } from "@/lib/admin/in-hand/week";
+import { formatDate } from "@/shared/format/dates";
 import { focusMain } from "./Choice";
-import type { HandPiece, HandSceneStore } from "./scene";
+import type { HandPiece, HandSceneStore, HandTile } from "./scene";
 import { useQuarterHour, useStill } from "./use-still";
 
 type StaffId = Id<"staff">;
@@ -25,7 +27,7 @@ const same = (a: { start: number; staffIds: readonly string[] } | null | undefin
  * Where what is in the hand fits, and which place is chosen: for a new booking and for one that moves. It asks the
  * server, follows what others book meanwhile, and gives the calendar what to draw (scene.ts).
  */
-export function usePlaces({ people, turnarounds, wishes, massage, titles, own, first, date, onDate, schedule, store, saving, nameOf, onChoose }: {
+export function usePlaces({ people, turnarounds, wishes, massage, titles, own, first, stretches = false, date, onDate, schedule, store, saving, nameOf, onChoose }: {
   /** What `openPlaces` is asked, one for each person. */
   people: FunctionArgs<typeof api.services.places.openPlaces>["people"];
   /** The end of each person's time, when the room is made ready. In minutes. */
@@ -38,6 +40,8 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
   /** Where a booking that moves is now. */
   own?: Omit<HandPlace, "short">;
   first: Chosen | null;
+  /** A break: free stretches are drawn whole, and a day counts who has one. */
+  stretches?: boolean;
   /** The calendar's day. */
   date: string;
   onDate: (date: string) => void;
@@ -55,9 +59,9 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
   // The open day first and the rest of the week after it, so the first places wait for one day only. Another day of
   // the same week asks nothing.
   const day = date < today ? today : date;
-  const [week, setWeek] = useState(() => ({ from: weekOf(day, today), first: day }));
-  if (day < week.from || day > addDaysIso(week.from, 6)) setWeek({ from: weekOf(day, today), first: day });
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(week.from, i)), [week.from]);
+  const [week, setWeek] = useState(() => ({ from: weekFrom(day, today), first: day }));
+  if (day < week.from || day > addDaysIso(week.from, 6)) setWeek({ from: weekFrom(day, today), first: day });
+  const dates = useMemo(() => weekDays(week.from), [week.from]);
   // The question by its content, so typing a name asks nothing again.
   const question = JSON.stringify(people), asked = useMemo(() => JSON.parse(question) as typeof people, [question]);
   const firstDay = useQuery(api.services.places.openPlaces, { people: asked, dates: [week.first] });
@@ -120,7 +124,7 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
     // The place is gone from the calendar once it is held, so Enter goes on with the button.
     if (keyboard) requestAnimationFrame(focusMain);
   }, [choose, waiting]);
-  const one = people.length === 1 ? wishes[0] : undefined;
+  const wished = people.length === 1 ? wishes[0] : undefined;
   const tap = useCallback((staffId: StaffId, at: number) => {
     if (waiting || !plan) return;
     const exact = placeAt(plan, { start: at, staffId });
@@ -129,11 +133,11 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
       choose(exact, staffId);
       return;
     }
-    const why = whyNot(plan, { start: at, staffId }, nameOf(staffId), { taken, shifts: seen.schedule.shifts, service: massage, only: one && nameOf(one), now, time });
+    const why = whyNot(plan, { start: at, staffId }, nameOf(staffId), { taken, shifts: seen.schedule.shifts, service: massage, only: wished && nameOf(wished), now, time });
     const theirs = plan.open.get(staffId)?.length ? nearestPlace(plan, { start: at, staffId }, "therapist") : null;
     setNote(theirs ? `${why} Nearest: ${resortTime24(theirs.start)}.` : why);
     if (theirs) choose(theirs, staffId);
-  }, [choose, massage, nameOf, now, one, plan, seen.schedule.shifts, taken, time, waiting]);
+  }, [choose, massage, nameOf, now, wished, plan, seen.schedule.shifts, taken, time, waiting]);
 
   // What the calendar draws. While a new answer is on its way the old places stay, but can't be pressed.
   const drawn = useMemo(() => plan ? {
@@ -141,20 +145,43 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
     tiles: tilesOf(plan, [place?.start, own?.start].filter((start) => start !== undefined), place?.pieces),
     held: (place?.pieces ?? []).map((piece) => ({ ...piece, ...titles[piece.person], stays: same(place, own) })),
   } : null, [own, place, plan, titles]);
-  const shown = useRef<{ day: string; drawn: NonNullable<typeof drawn> } | null>(null);
+  // The other days, worked out when the week shows them.
+  const others = useMemo(() => tilesByDay(plans, stretches), [plans, stretches]);
+  const tilesOn = useCallback((one: string) => one === day && !stretches ? drawn?.tiles ?? [] : others(one), [day, drawn, others, stretches]);
+  const tapDay = useCallback((staffId: StaffId, one: string, time: number | null) => {
+    const plan = plans.get(one);
+    if (waiting || !plan) return;
+    const held = one === day ? place?.pieces.find((piece) => piece.staffId === staffId) : undefined;
+    // Without a point on the screen: the closest to the time in the hand.
+    const at = time ?? resortMidnight(one) + (place ? place.start - resortMidnight(day) : 0);
+    const away = ({ start, until }: { start: number; until: number }) => Math.max(0, start - at, at - until);
+    const near = tilesOn(one).filter((tile) => tile.staffId === staffId).reduce<HandTile | null>((best, tile) => best && away(best) <= away(tile) ? best : tile, null);
+    if (held && (!near || away(held) <= away(near))) return;
+    if (!near) {
+      const name = nameOf(staffId), never = whyNever(plan, staffId, name, { shifts: seen.schedule.shifts, service: massage, only: wished && nameOf(wished), now });
+      setNote(never ?? `No place with ${name} ${one === today ? "today" : `on ${formatDate(one, { style: "short", weekday: true })}`}.`);
+      return;
+    }
+    setNote("");
+    choose({ start: startIn(near, at), staffIds: [staffId] }, staffId);
+    if (one !== day) onDate(one);
+    if (time === null) requestAnimationFrame(focusMain);
+  }, [choose, day, massage, nameOf, now, onDate, place, plans, seen.schedule.shifts, tilesOn, today, waiting, wished]);
+  const shortest = plan ? Math.min(...plan.people.map((person) => person.occupyMs)) / 60_000 : 60;
+  const shown = useRef<{ day: string; week: string; drawn: NonNullable<typeof drawn>; tilesOn: typeof tilesOn } | null>(null);
   const moveWeek = useCallback((by: 1 | -1) => {
     const next = addDaysIso(week.from, 7 * by);
     goTo(by < 0 && addDaysIso(day, -7) < today ? today : next < today ? today : addDaysIso(day, 7 * by));
   }, [day, goTo, today, week.from]);
   const dayCounts = useMemo(() => dates.map((one) => {
     const known = plans.get(one);
-    return { date: one, left: one < today ? 0 : known ? placesLeft(known) : null, closed: known ? !known.day.rostered : false };
-  }), [dates, plans, today]);
+    return { date: one, left: one < today ? 0 : !known ? null : stretches ? [...known.open.values()].filter((ranges) => ranges.length).length : placesLeft(known), closed: known ? !known.day.rostered : false };
+  }), [dates, plans, stretches, today]);
   useLayoutEffect(() => {
-    if (drawn) shown.current = { day, drawn };
+    if (drawn) shown.current = { day, week: week.from, drawn, tilesOn };
     const { tiles, held } = shown.current?.day === day ? shown.current.drawn : { tiles: [], held: [] };
-    store.set({ date: day, waiting, tiles, held, dates: dayCounts, take, tap, go: goTo, week: moveWeek });
-  }, [day, dayCounts, drawn, goTo, moveWeek, store, take, tap, waiting]);
+    store.set({ date: day, waiting, tiles, held, dates: dayCounts, shortest, take, tap, tilesOn: shown.current?.week === week.from ? shown.current.tilesOn : tilesOn, tapDay, go: goTo, week: moveWeek });
+  }, [day, dayCounts, drawn, goTo, moveWeek, shortest, store, take, tap, tapDay, tilesOn, waiting, week.from]);
   useLayoutEffect(() => () => store.set(null), [store]);
   // A day that is over has no empty places: the calendar goes to today.
   useEffect(() => { if (date !== day) onDate(day); }, [date, day, onDate]);
@@ -171,12 +198,6 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, f
   };
 }
 export type Places = ReturnType<typeof usePlaces>;
-
-/** The seven days from today that `day` is in. */
-function weekOf(day: string, today: string) {
-  const ahead = Math.round((resortMidnight(day) - resortMidnight(today)) / DAY_MS);
-  return addDaysIso(today, Math.floor(ahead / 7) * 7);
-}
 
 /** What stands in each therapist's day, for the sentence about a place that doesn't fit. */
 function takenBy({ appointments, blocks }: Pick<ScheduleData, "appointments" | "blocks">): Taken[] {

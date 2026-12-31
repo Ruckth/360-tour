@@ -1,8 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
-import type { BedsShort } from "convex/shared/beds";
 import { useSyncExternalStore } from "react";
 import type { HandBooking, HandSnapshot } from "@/lib/admin/in-hand/hold";
-import type { Piece, Wanted } from "@/lib/admin/in-hand/places";
+import type { Piece, Tile, Wanted } from "@/lib/admin/in-hand/places";
 
 /*
  * What the calendar needs to know about a booking in the hand. The bar works it out (its code loads when it is
@@ -13,7 +12,7 @@ type StaffId = Id<"staff">;
 /** Starts a booking in the hand: New, a tapped time, one more for a guest who has a booking, or one given back by Undo. */
 export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: HandBooking; back?: HandSnapshot };
 
-export type HandTile = Piece<StaffId> & { short: BedsShort | null };
+export type HandTile = Tile<StaffId>;
 /** `stays`: a booking that moves, and is still where it was. */
 export type HandPiece = Piece<StaffId> & { title: string; what: string; stays: boolean };
 export type HandDate = { date: string; left: number | null; closed: boolean };
@@ -22,13 +21,20 @@ export type HandScene = {
   date: string;
   /** The answer for what is in the hand isn't here yet, or it is being saved: nothing can be pressed. */
   waiting: boolean;
+  /** The empty places of that day, one by one. */
   tiles: readonly HandTile[];
   held: readonly HandPiece[];
   dates: readonly HandDate[];
+  /** Minutes the shortest of them takes, so the day can be drawn high enough for a finger. */
+  shortest: number;
   /** An empty place was pressed. */
   take: (tile: HandTile, keyboard: boolean) => void;
   /** Anything else in a therapist's column was pressed: it says why it doesn't fit and goes to the closest place that does. */
   tap: (staffId: StaffId, start: number) => void;
+  /** The empty places of any day of this week as they are drawn: a break has whole free stretches. */
+  tilesOn: (date: string) => readonly HandTile[];
+  /** One therapist's day was pressed in the week, at this time (null: with the keyboard): it goes to the closest of its places. */
+  tapDay: (staffId: StaffId, date: string, time: number | null) => void;
   go: (date: string) => void;
   week: (by: 1 | -1) => void;
 };
@@ -51,6 +57,10 @@ export function createHandScene() {
 }
 export type HandSceneStore = ReturnType<typeof createHandScene>;
 export const useHandScene = (store: HandSceneStore) => useSyncExternalStore(store.subscribe, store.get, () => null);
+
+/** What is held stays in sight, wherever it goes. */
+export const showHeld = (box: Element | null) =>
+  box?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
 /** The therapist and the time under a press in the day view, on the quarter hour; null outside a therapist's column. */
 export function placeUnder(event: { target: EventTarget | null; clientY: number }): { staffId: StaffId; start: number } | null {

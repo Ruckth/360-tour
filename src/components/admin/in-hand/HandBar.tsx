@@ -57,6 +57,8 @@ export type HandBarProps = {
   /** Changes the massage of all of them. */
   onEverybody: (next: (person: HandMassage) => HandMassage) => void;
   onForm: () => void;
+  /** A break for a therapist takes the place of this booking. */
+  onBreak: () => void;
   onSave: () => void;
   onClose: () => void;
 };
@@ -66,7 +68,7 @@ export type HandBarProps = {
  * filled button that asks for whatever is still missing.
  */
 export function HandBar(props: HandBarProps) {
-  const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onSave, onClose } = props;
+  const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onBreak, onSave, onClose } = props;
   const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen } = places;
   const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null);
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
@@ -84,7 +86,7 @@ export function HandBar(props: HandBarProps) {
   const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
   const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
   const asks = booking.people.some((person) => asksWhenBooked(intakes.get(person.serviceId))), missing = unanswered(booking, intakes);
-  const cost = price ? [price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`, payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ") : undefined;
+  const cost = [day !== today && formatDate(day, { style: "short", weekday: true }), price && (price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`), payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ");
   const where = place && `${resortTime24(place.start)} with ${and(names)}`;
   const next: Main = saving ? { label: "Saving…", run: onSave, off: true }
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
@@ -168,7 +170,7 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         ) : null}
         <Choice label="How it’s paid, pressure and note" value={[several ? undefined : first.pressure, booking.notes.trim() && "Note"].filter(Boolean).join(", ")} icon={<MoreHorizontal aria-hidden className="size-4" />} quiet={!booking.payPlan && !booking.notes && !first.pressure} {...opens("more")} wide>
-          <MoreTray booking={booking} day={day} pressures={several ? [] : pressures(intakes.get(first.serviceId))} onBooking={onBooking} onPerson={onPerson} onForm={several ? undefined : () => { setTray(null); onForm(); }} />
+          <MoreTray booking={booking} day={day} pressures={several ? [] : pressures(intakes.get(first.serviceId))} onBooking={onBooking} onPerson={onPerson} onForm={several ? undefined : () => { setTray(null); onForm(); }} onBreak={() => { setTray(null); onBreak(); }} />
         </Choice>
         {again ? (
           <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-9 border-0 px-2 text-start font-normal whitespace-normal pointer-coarse:min-h-11" onClick={() => { onPerson(first.id, again); setTray(null); focusMain(); }}>
@@ -281,7 +283,10 @@ const COLOURS: { swatch: string; words: string }[] = [
   { swatch: "bg-muted", words: "Taken, or too short for this massage" },
 ];
 
-function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void }) {
+/** What the bar can do in place of this booking. */
+const INSTEAD = "min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring";
+
+function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBreak }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void; onBreak: () => void }) {
   const [first] = booking.people, left = sessionsLeft(booking.guest, first);
   const plans = (Object.keys(PAY_PLANS) as PayPlan[]).filter((plan) => planFor({ ...booking, payPlan: plan }, day));
   return (
@@ -307,7 +312,10 @@ function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm }: { bo
         <Label htmlFor="hand-note">Note for the therapist</Label>
         <Textarea id="hand-note" rows={2} maxLength={2000} value={booking.notes} onChange={(event) => onBooking({ ...booking, notes: event.target.value })} className="max-md:text-base" />
       </div>
-      {onForm ? <button type="button" onClick={onForm} className="min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Another start time, or work already done…</button> : null}
+      <div className="grid">
+        {onForm ? <button type="button" onClick={onForm} className={INSTEAD}>Another start time, or work already done…</button> : null}
+        <button type="button" onClick={onBreak} className={INSTEAD}>Add a break instead</button>
+      </div>
       <details className="px-2.5 text-sm">
         <summary className="min-h-9 cursor-pointer content-center text-muted-foreground pointer-coarse:min-h-11">What the colours mean</summary>
         <ul className="grid gap-2 pb-2">

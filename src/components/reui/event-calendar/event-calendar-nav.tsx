@@ -416,6 +416,8 @@ interface EventCalendarDatePickerProps extends Omit<
   tooltip?: ReactNode | null
   /** A "Today" button under the calendar, for toolbars without their own. */
   showToday?: boolean
+  /** The month's first column, when the week view starts on another day. */
+  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6
 }
 
 /** Views whose period reads better as a highlighted range. */
@@ -436,6 +438,7 @@ function EventCalendarDatePicker({
   tooltip = null,
   mode,
   showToday = false,
+  weekStartsOn,
   "aria-label": ariaLabel,
   ...props
 }: EventCalendarDatePickerProps) {
@@ -497,7 +500,7 @@ function EventCalendarDatePicker({
             defaultMonth={zoned}
             onDayClick={pick}
             locale={settings.locale}
-            weekStartsOn={settings.weekStartsOn}
+            weekStartsOn={weekStartsOn ?? settings.weekStartsOn}
           />
         ) : (
           <Calendar
@@ -506,7 +509,7 @@ function EventCalendarDatePicker({
             defaultMonth={zoned}
             onSelect={pick}
             locale={settings.locale}
-            weekStartsOn={settings.weekStartsOn}
+            weekStartsOn={weekStartsOn ?? settings.weekStartsOn}
           />
         )}
         {showToday ? (

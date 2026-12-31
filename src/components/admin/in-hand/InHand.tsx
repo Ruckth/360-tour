@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { and, bookArgs, firstName, guestName, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type Intake } from "@/lib/admin/in-hand/hold";
+import type { Wanted } from "@/lib/admin/in-hand/places";
 import { serviceOption } from "@/lib/service-options";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -19,14 +20,14 @@ type StaffId = Id<"staff">;
 type Service = Doc<"services">;
 
 /** Said on the calendar once it is saved, with what Undo gives back. `stays`: it says more than "saved", so it waits to be read. */
-export type HandSaved = { key: string; start: number; message: string; stays: boolean; back: HandSnapshot };
+export type HandSaved = { key: string; start: number; appointmentId: Id<"appointments">; message: string; stays: boolean; back: HandSnapshot };
 
 /** Somebody at the desk without a booking comes now, not later today. */
 const WALK_IN_MS = 60 * 60_000;
 const NO_ADD_ONS: Doc<"serviceAddOns">[] = [];
 
 /** A booking in the hand: it keeps what was chosen, asks where it fits (use-places.ts), and saves it. */
-export function InHand({ start, store, date, onDate, schedule, services, staff, mayChangeBeds, onClose, onForm, onSaved }: {
+export function InHand({ start, store, date, onDate, schedule, services, staff, mayChangeBeds, onClose, onForm, onBreak, onSaved }: {
   start: HandStart;
   store: HandSceneStore;
   /** The calendar's day. */
@@ -40,6 +41,8 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   onClose: (left: HandSnapshot | null) => void;
   /** The form with every field, over the bar: for a start off the quarter hour, or work already done. */
   onForm: (held: HandBooking) => void;
+  /** A break instead, where this booking was held. `left` as with `onClose`. */
+  onBreak: (left: HandSnapshot | null, at: Wanted<StaffId> | undefined) => void;
   onSaved: (saved: HandSaved) => void;
 }) {
   const addOns = useQuery(api.services.addOns.listAddOns, {}) ?? NO_ADD_ONS;
@@ -96,7 +99,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       const who = booking.people.length > 1 ? `${guest || "Walk-in"} and ${booking.people.length - 1} more are booked` : !guest || booking.guest?.kind === "walkin" ? "Walk-in is booked" : `${guest} is booked`;
       const day = resortTodayIso(place.start), when = day === today ? resortTime24(place.start) : `${formatDate(day, { style: "short", weekday: true })}, ${resortTime24(place.start)}`;
       const rules = [...new Set(saved.flatMap(({ rule }) => rule ? [RULE_TEXT[rule]] : []))], message = `${who}, ${when} with ${and(place.staffIds.map(nameOf))}`;
-      onSaved({ key, start: saved[0]?.start ?? place.start, message: rules.length ? `${message}. ${rules.join(" ")}` : message, stays: rules.length > 0, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
+      onSaved({ key, start: saved[0].start, appointmentId: saved[0].appointmentId, message: rules.length ? `${message}. ${rules.join(" ")}` : message, stays: rules.length > 0, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
     } catch (failure) {
       busy.current = false;
       setSaving(false);
@@ -104,6 +107,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
     }
   }
 
+  const left = () => typed ? { booking, date: day, wanted: wanted && { start: wanted.start, staffId: wanted.staffId } } : null;
   return (
     <HandBar
       booking={booking} services={services} serviceById={serviceById} addOns={addOns} addOnById={addOnById} intakes={intakes} staff={staff} places={places}
@@ -112,7 +116,8 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       onBooking={change} onPerson={changePerson} onEverybody={(next) => change((before) => ({ ...before, people: before.people.map(next) }))}
       onForm={() => onForm(booking)}
       onSave={() => void submit()}
-      onClose={() => onClose(typed ? { booking, date: day, wanted: wanted && { start: wanted.start, staffId: wanted.staffId } } : null)}
+      onBreak={() => onBreak(left(), place ? { start: place.start, staffId: place.staffIds[0] } : undefined)}
+      onClose={() => onClose(left())}
     />
   );
 }

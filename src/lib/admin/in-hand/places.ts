@@ -141,14 +141,13 @@ export function placesLeft<Id extends string>({ people, open, starts }: HandDayP
  * start (or the place a booking has now) lies in a stretch, they are cut around it, so its own time stays one of them.
  * `held` is drawn by itself and is not in the list.
  */
-export function tilesOf<Id extends string>(plan: HandDayPlan<Id>, anchors: readonly number[], held?: readonly Piece<Id>[]): (Piece<Id> & { short: BedsShort | null })[] {
-  type Tile = Piece<Id> & { short: BedsShort | null };
-  const tiles: Tile[] = [];
+export function tilesOf<Id extends string>(plan: HandDayPlan<Id>, anchors: readonly number[], held?: readonly Piece<Id>[]): Tile<Id>[] {
+  const tiles: Tile<Id>[] = [];
   for (const { id } of plan.day.therapists) {
     const mine = held?.find((piece) => piece.staffId === id);
-    const column: Tile[] = [];
+    const column: Tile<Id>[] = [];
     // For a group one free stretch can hold several ranges of starts, so a place is checked against the whole column.
-    const at = (start: number): Tile | null => {
+    const at = (start: number): Tile<Id> | null => {
       const place = placeAt(plan, { start, staffId: id }), piece = place?.pieces.find(({ staffId }) => staffId === id);
       const clear = piece && [...column, ...(mine ? [mine] : [])].every((other) => piece.until <= other.start || other.until <= piece.start);
       return clear ? { ...piece, short: place!.short } : null;
@@ -174,6 +173,26 @@ export function tilesOf<Id extends string>(plan: HandDayPlan<Id>, anchors: reado
   return tiles;
 }
 
+/** An empty place. With `last` it is a free stretch in one piece: any quarter hour up to then can be taken. */
+export type Tile<Id extends string = string> = Piece<Id> & { short: BedsShort | null; last?: number };
+
+/** For a break one start is as good as the next, so each free stretch is drawn once and the press says when. */
+export const stretchesOf = <Id extends string>({ day, open, people: [{ occupyMs }] }: HandDayPlan<Id>): Tile<Id>[] =>
+  day.therapists.flatMap(({ id }) => (open.get(id) ?? []).map(({ first, last }) => ({ person: 0, staffId: id, start: first, last, end: last + occupyMs, until: last + occupyMs, short: null })));
+
+/** The start in this empty place closest to where it was pressed. */
+export const startIn = ({ start, last = start }: Pick<Tile, "start" | "last">, at: number) => Math.min(last, Math.max(start, start + Math.floor((at - start) / START_STEP_MS) * START_STEP_MS));
+
+/** The empty places of each day by itself, each cut once, when a week asks for them. */
+export function tilesByDay<Id extends string>(plans: ReadonlyMap<string, HandDayPlan<Id>>, stretches = false) {
+  const cut = new Map<string, Tile<Id>[]>();
+  return (date: string) => {
+    const plan = plans.get(date), known = cut.get(date) ?? (plan ? stretches ? stretchesOf(plan) : tilesOf(plan, []) : []);
+    if (plan) cut.set(date, known);
+    return known;
+  };
+}
+
 /** What is on the calendar in a therapist's column, for the sentence about a place that doesn't fit. */
 export type Taken = { staffId: string; from: number; to: number; what: "booking" | "turnaround" | "break" | "time_off"; name: string };
 export type WhyFacts = {
@@ -192,13 +211,25 @@ const minutes = (ms: number) => {
   return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(" ") || "0 min";
 };
 
+const shiftsOf = ({ day }: Pick<HandDayPlan, "day">, staffId: string, shifts: WhyFacts["shifts"]) => {
+  const midnight = resortMidnight(day.date);
+  return shifts.filter((shift) => shift.staffId === staffId && shift.end > midnight && shift.start < midnight + DAY_MS).sort((a, b) => a.start - b.start);
+};
+
+/** Why this therapist takes none of them all day, or null when they could at some time. */
+export function whyNever<Id extends string>(plan: HandDayPlan<Id>, staffId: Id, name: string, { shifts, service, only, now }: Pick<WhyFacts, "shifts" | "service" | "only" | "now">): string | null {
+  const midnight = resortMidnight(plan.day.date), today = now >= midnight && now < midnight + DAY_MS;
+  if (!shiftsOf(plan, staffId, shifts).length) return `${name} is off ${today ? "today" : "that day"}.`;
+  if (plan.people.some(({ can }) => can.includes(staffId))) return null;
+  return only && only !== name ? `This is for ${only} only.` : `${name} doesn’t do ${service ?? "this"}.`;
+}
+
 /** Why these can't start here: the one reason somebody would say, never empty. */
-export function whyNot<Id extends string>(plan: HandDayPlan<Id>, { start, staffId }: { start: number; staffId: Id }, name: string, { taken, shifts, service, only, now, time }: WhyFacts): string {
-  const { day, people } = plan, midnight = resortMidnight(day.date), today = now >= midnight && now < midnight + DAY_MS;
-  const theirs = shifts.filter((shift) => shift.staffId === staffId && shift.end > midnight && shift.start < midnight + DAY_MS).sort((a, b) => a.start - b.start);
-  if (!theirs.length) return `${name} is off ${today ? "today" : "that day"}.`;
-  const lengths = people.filter(({ can }) => can.includes(staffId)).map(({ occupyMs }) => occupyMs);
-  if (!lengths.length) return only && only !== name ? `This is for ${only} only.` : `${name} doesn’t do ${service ?? "this"}.`;
+export function whyNot<Id extends string>(plan: HandDayPlan<Id>, { start, staffId }: { start: number; staffId: Id }, name: string, facts: WhyFacts): string {
+  const never = whyNever(plan, staffId, name, facts);
+  if (never) return never;
+  const { taken, shifts, now, time } = facts, { day, people } = plan, midnight = resortMidnight(day.date);
+  const theirs = shiftsOf(plan, staffId, shifts), lengths = people.filter(({ can }) => can.includes(staffId)).map(({ occupyMs }) => occupyMs);
   if (start < now) return "That time has passed.";
   const here = taken.filter((one) => one.staffId === staffId).sort((a, b) => a.from - b.from);
   const said = (one: Taken) => one.what === "booking" ? `${name} has ${one.name} ${resortTime24(one.from)} to ${resortTime24(one.to)}.`

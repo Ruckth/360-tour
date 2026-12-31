@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { census } from "./helpers/screen-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
 import { DESK_NOW, DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
+import { openForm } from "./helpers/in-hand";
 
 /*
  * P5 bookings and the round-2 desk pass: the desk journeys, counted on the desk fixture
@@ -394,9 +395,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("spa for a staying guest from the form: the guest from Guest name, typed once", async ({ page }) => {
       await openDesk(page, STAFF_LIST);
-      const t = new Taps(page);
-      await t.tap(page.getByRole("button", { name: "New appointment" }).first(), "New appointment");
-      const dialog = page.getByRole("dialog", { name: "New appointment" });
+      const dialog = await openForm(page), t = new Taps(page);
       await t.tap(dialog.getByRole("button", { name: /^Foot spa 45/ }), "Foot spa 45");
       const at15 = dialog.getByRole("button", { name: "15:00", exact: true });
       await t.tap(at15, "15:00");
@@ -410,7 +409,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await t.tap(dialog.getByRole("button", { name: "Book Foot spa 45 · 15:00" }), "Book");
       await expect.poll(async () => (await calls(page)).find((call) => call.name === "createAppointment")?.args)
         .toMatchObject({ bookingId: "fxbkg000005", guestName: "Lena Fischer", start: DESK_NOW.getTime() + 5 * 3_600_000 });
-      expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: 5, typed: 1, scrolls: 0 });
+      expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: 4, typed: 1, scrolls: 0 });
     });
 
     test("edit a stay's guest count: + instead of the keyboard, Save in view", async ({ page }) => {
@@ -466,8 +465,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("new appointment for later today: normal form, Auto staff, Guest name without a scroll, one sentence", async ({ page }) => {
       await openDesk(page, STAFF_LIST);
-      await page.getByRole("button", { name: "New appointment" }).click();
-      const dialog = page.getByRole("dialog", { name: "New appointment" });
+      const dialog = await openForm(page);
       await expect(dialog.getByRole("radiogroup", { name: "Staff" }).getByRole("radio", { name: /^Auto\b/ })).toBeChecked();
       await expect(dialog.locator("input[type=time]")).toHaveCount(0);
       await expect(dialog).not.toContainText("Past work");

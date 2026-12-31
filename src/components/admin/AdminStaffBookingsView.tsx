@@ -1,6 +1,6 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { STAFF_VIEWS, staffDays, staffListDays, staffView } from "./calendar-days";
+import { STAFF_VIEWS, staffDays, staffListDays, staffView, staffWeekStartsOn } from "./calendar-days";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
 import { closeAddressPanel } from "@/platform/address-panel";
@@ -9,11 +9,13 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes, wasUndone } from "convex/shared/appointmentWindow";
-import { Ban, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { format, isSameDay, isSameMonth, isSameYear, subMilliseconds } from "date-fns";
+import { Ban, BedDouble, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
-import { AdminCalendarHeader, AdminCalendarSearch } from "@/components/admin/AdminCalendarHeader";
+import { AdminCalendarHeader, AdminCalendarSearch, CalendarViewSelect, CalendarViewSwitch } from "@/components/admin/AdminCalendarHeader";
+import { HourWithBeds } from "./HourWithBeds";
 import type {
   CalendarEvent,
   CalendarView,
@@ -38,6 +40,7 @@ import { createHandScene, placeUnder, type HandStart } from "./in-hand/scene";
 import type { HandSnapshot } from "@/lib/admin/in-hand/hold";
 import { firstName, guestName } from "@/lib/admin/in-hand/hold";
 import { canMove } from "@/lib/admin/in-hand/opened";
+import { fiveOf, pageOf, SIDE_BY_SIDE, weekDays, weekFrom } from "@/lib/admin/in-hand/week";
 import { Toast, useToast } from "@/components/ui/toast";
 import { visitCost } from "convex/shared/serviceAddOns";
 import { addDaysIso } from "convex/shared/dates";
@@ -48,6 +51,7 @@ import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { OffscreenAppointmentCue } from "@/components/admin/OffscreenAppointmentCue";
 import { StaffRosterView } from "@/components/admin/StaffRosterView";
+import { StaffWeek, type WeekItem } from "@/components/admin/StaffWeek";
 import { StaffPayGate } from "@/components/admin/staff-pay/StaffPayGate";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
@@ -110,7 +114,13 @@ const BLOCK_COLOR = CALENDAR_TONE_COLORS.muted;
 /** listSchedule's limit. */
 const MAX_SCHEDULE_DAYS = 14;
 // Stable reference: the calendar rebuilds its settings when this object changes.
-const CALENDAR_I18N = { viewNames: { resource: "Day", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
+const CALENDAR_I18N = {
+  viewNames: { resource: "Day", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS,
+  functions: { formatTitle: (view: CalendarView, { date, activeRange: { start, end } }: { date: Date; activeRange: { start: Date; end: Date } }) => {
+    const last = subMilliseconds(end, 1), day = "d MMMM yyyy";
+    return view === "resource" || isSameDay(start, last) ? format(date, STAFF_CALENDAR_FORMATS.dayTitle) : `${format(start, isSameMonth(start, last) ? "d" : isSameYear(start, last) ? "d MMMM" : day)}–${format(last, day)}`;
+  } },
+};
 
 
 /** A set of ids remembered on this device (JSON in localStorage). */
@@ -137,9 +147,14 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
 const loadHand = () => import("@/components/admin/in-hand/chunk");
 const InHand = lazy(() => loadHand().then((module) => ({ default: module.InHand })));
 const MoveHand = lazy(() => loadHand().then((module) => ({ default: module.MoveHand })));
+const BreakHand = lazy(() => loadHand().then((module) => ({ default: module.BreakHand })));
 const OpenBooking = lazy(() => loadHand().then((module) => ({ default: module.OpenBooking })));
 const HandColumn = lazy(() => loadHand().then((module) => ({ default: module.HandColumn })));
 const HandDays = lazy(() => loadHand().then((module) => ({ default: module.HandDays })));
+const HandWeekHead = lazy(() => loadHand().then((module) => ({ default: module.HandWeekHead })));
+const HandWeekCell = lazy(() => loadHand().then((module) => ({ default: module.HandWeekCell })));
+const HandList = lazy(() => loadHand().then((module) => ({ default: module.HandList })));
+const HandCorner = lazy(() => loadHand().then((module) => ({ default: module.HandCorner })));
 /** What the bar on the calendar's bottom edge is for. `id` starts it anew. */
 type Bar = { id: number } & (
   /** A new booking in the hand. */
@@ -148,6 +163,8 @@ type Bar = { id: number } & (
   | { kind: "open"; appointmentId: Id<"appointments">; also: readonly Id<"appointments">[] }
   /** One that moves, with whoever came along; `only`: without them. */
   | { kind: "move"; people: readonly Appointment[]; only: boolean }
+  /** A break for a therapist, starting where the booking was that it takes the place of. */
+  | { kind: "break"; at?: { start: number; staffId?: Id<"staff"> } }
 );
 /** A second tap right after saving would land on whatever is under the button. */
 const AFTER_SAVE_MS = 320;
@@ -219,8 +236,7 @@ function StaffCalendar() {
   // Something in the hand: a new booking, or one that moves.
   const holding = bar !== null && bar.kind !== "open";
   const openedId = bar?.kind === "open" ? bar.appointmentId : undefined;
-  // The empty places are in the day's columns: the week and the list come back once nothing is held.
-  const view: CalendarView = scopedDay ? "agenda" : holding ? "resource" : staffView(prefs.view, phone);
+  const view: CalendarView = scopedDay ? "agenda" : staffView(prefs.view, phone);
   const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : staffDays(staffView(prefs.view, phone), phone));
   const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
   const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
@@ -243,6 +259,7 @@ function StaffCalendar() {
   const [editsFirst, setEditsFirst] = useState(false);
   const [justSaved, setJustSaved] = useState(false), toast = useToast();
   const undoSave = useMutation(api.services.commands.undoTogether.undoTogether);
+  const undoRoster = useMutation(api.services.roster.undo);
   const [error, setError] = useState("");
   const now = useNow();
 
@@ -287,6 +304,8 @@ function StaffCalendar() {
   const archived = days?.staff;
   const staff = useMemo(() => team && archived ? [...team, ...archived] : undefined, [team, archived]);
   const data = useMemo(() => days && staff && services ? { ...days, staff, services } : undefined, [days, staff, services]);
+
+  const beds = days?.beds;
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);
@@ -370,9 +389,21 @@ function StaffCalendar() {
   }, [data?.appointments, range]);
   const hiddenAppointmentCount = [...hiddenStaff].reduce((sum, id) => sum + (allCountByStaff.get(id) ?? 0), 0);
 
+  // More therapists than a phone has room for: five at a time while something is held, starting with whoever has it.
+  const heldBy = useSyncExternalStore(scene.subscribe, () => scene.get()?.held.map((piece) => `${piece.staffId} ${piece.start}`).join() ?? "", () => "");
+  const shortest = useSyncExternalStore(scene.subscribe, () => scene.get()?.shortest ?? 60, () => 60);
+  const paged = holding && phone && view === "resource" && visibleStaff.length > SIDE_BY_SIDE;
+  const [turn, setTurn] = useState({ heldBy: "", page: 0, kept: [] as string[] });
+  const five = paged ? fiveOf(visibleStaff.map((s) => s._id), turn.page, turn.kept) : [];
+  if (paged && heldBy && heldBy !== turn.heldBy) {
+    // A place that was pressed is in sight already: no column moves under the finger.
+    const held = heldBy.split(",").map((one) => one.split(" ")[0]), seen = held.every((id) => five.includes(id as Id<"staff">));
+    setTurn(seen ? { ...turn, heldBy } : { heldBy, page: pageOf(visibleStaff.map((s) => s._id), held[0]), kept: held });
+  }
+  const columns = five.join();
   const resources = useMemo<EventCalendarResource[]>(
-    () => visibleStaff.map((s) => ({ id: s._id, title: s.name, color: staffColors.get(s._id) })),
-    [visibleStaff, staffColors],
+    () => visibleStaff.filter((s) => !columns || columns.includes(s._id)).map((s) => ({ id: s._id, title: s.name, color: staffColors.get(s._id) })),
+    [visibleStaff, staffColors, columns],
   );
 
   const events = useMemo<CalendarEvent<EventData>[]>(() => {
@@ -471,6 +502,24 @@ function StaffCalendar() {
     return [...offEvents, ...blockEvents, ...turnaroundEvents, ...appointmentEvents];
   }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay, prefs.colorBy, serviceColors, staffColors, parties]);
 
+  const today = resortTodayIso(now), week = weekDays(weekFrom(resortTodayIso(date.getTime()), today));
+  const weekItems = useMemo((): WeekItem[] => view !== "week" || !data ? [] : [
+    ...events.flatMap((event): WeekItem[] => {
+      const start = event.start.getTime(), end = event.end.getTime(), staffId = event.resourceId ?? "", color = event.color ?? BLOCK_COLOR;
+      if (event.data?.kind === "appointment") {
+        const { appointment } = event.data, status = displayStatus(appointment);
+        return [{
+          id: appointment._id, staffId, start, end, until: end + appointment.blockedUntil - appointment.end, kind: "booking", color, time: staffTime(start),
+          name: appointment.guestName || "Unnamed guest", what: appointmentServiceLabel(serviceById.get(appointment.serviceId), appointment), says: `${staffTime(start)} ${event.title}, ${appointmentStatus(status).label}`,
+          quiet: ["completed", "no_show", "cancelled"].includes(appointment.status), struck: appointment.status === "cancelled", moves: !event.readOnly && !holding,
+        }];
+      }
+      const block = event.data?.kind === "block" ? event.data.block : null;
+      return block?.kind === "time_off" ? [{ id: block.timeOff._id, staffId, start, end, until: end, kind: "away", color, time: end - start < DAY_MS ? staffTime(start) : "", name: block.label, what: "", says: `${event.title}, from ${staffDate(block.timeOff.start, { weekday: true })}, ${staffTime(block.timeOff.start)}` }] : [];
+    }),
+    ...(phone || holding ? data.blocks.flatMap((block): WeekItem[] => block.kind === "break" ? [{ id: `break-${block.staffId}-${block.start}`, staffId: block.staffId, start: block.start, end: block.end, until: block.end, kind: "break", color: BLOCK_COLOR, time: staffTime(block.start), name: block.label, what: "", says: block.label }] : []) : []),
+  ].sort((a, b) => a.start - b.start), [view, data, events, serviceById, holding, phone]);
+
   const renderEvent = useCallback(
     ({ occurrence, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
       const eventData = occurrence.event.data;
@@ -503,7 +552,7 @@ function StaffCalendar() {
       // Short timed chips only have room for one row. Keep their identity visible.
       if (!appointment.guestName && currentView !== "agenda" && occurrence.event.end.getTime() - occurrence.event.start.getTime() < 45 * 60_000) {
         return (
-          <span data-appointment-chip data-opened={appointment._id === openedId || undefined} className="flex min-w-0 flex-1 items-center gap-1 text-xs leading-4 text-muted-foreground">
+          <span data-appointment-chip data-appointment={appointment._id} data-opened={appointment._id === openedId || undefined} className="flex min-w-0 flex-1 items-center gap-1 text-xs leading-4 text-muted-foreground">
             <StatusIcon aria-label={appointmentStatus(status).label} className="size-3 shrink-0" />
             <span className="truncate">Unnamed</span>
             <span className="shrink-0 font-mono text-xs" title={appointment.confirmationCode}>
@@ -513,7 +562,7 @@ function StaffCalendar() {
         );
       }
       if (currentView === "agenda") return (
-        <span data-opened={appointment._id === openedId || undefined} className={cn("flex w-full min-w-0 items-center justify-between gap-3", party && "ps-1.5")}>
+        <span data-appointment={appointment._id} data-opened={appointment._id === openedId || undefined} className={cn("flex w-full min-w-0 items-center justify-between gap-3", party && "ps-1.5")}>
           {party ? <PartySpine party={party} /> : null}
           <span className="grid min-w-0 gap-1 text-left">
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5"><span className={cn("text-[15px] font-medium", appointment.status === "cancelled" && "line-through")}>{appointment.guestName || "Unnamed guest"}</span>{party ? <PartyCount party={party} /> : null}</span>
@@ -526,7 +575,7 @@ function StaffCalendar() {
       // w-full: tall chips stack items-start, so without it the chip takes its text's width and runs
       // under the inline action instead of truncating inside the space the chip keeps for it.
       return (
-        <span data-appointment-chip data-opened={appointment._id === openedId || undefined} className={cn("flex h-full w-full min-w-0 flex-1 flex-col gap-0.5", party && "ps-1")}>
+        <span data-appointment-chip data-appointment={appointment._id} data-opened={appointment._id === openedId || undefined} className={cn("flex h-full w-full min-w-0 flex-1 flex-col gap-0.5", party && "ps-1")}>
           {party ? <PartySpine party={party} /> : null}
           <span className="flex min-w-0 items-center gap-1.5">
             <StatusIcon aria-label={appointmentStatus(status).label} className="size-3 shrink-0 @[12rem]:hidden" />
@@ -670,6 +719,8 @@ function StaffCalendar() {
     : undefined;
   const show = (next: DistributiveOmit<Bar, "id"> | null) => {
     setRevealed(null);
+    // Where it fits is shown on the whole calendar.
+    if (next && next.kind !== "open") setDismissedScope(scopedDay);
     setBar((before) => next && { ...next, id: (before?.id ?? 0) + 1 });
   };
   const goToDay = useCallback((next: string) => setDate(new Date(resortMidnight(next))), []);
@@ -678,8 +729,8 @@ function StaffCalendar() {
     show({ kind: "new", start });
     goToDay(start.date);
   };
-  const letGo = (left: HandSnapshot | null) => {
-    setBar(null);
+  /** What was in the hand and isn't booked can be had back. */
+  const tellLeft = (left: HandSnapshot | null) => {
     if (left) toast.show(`${guestName(left.booking.guest) || "The booking"} isn’t booked.`, { label: "Undo", run: () => take({ date: left.date, back: left }) });
   };
   const opened = openedId && data ? data.appointments.find((a) => a._id === openedId) ?? null : null;
@@ -704,12 +755,7 @@ function StaffCalendar() {
   };
   const startNew = () => {
     if (holding) return;
-    const first = resortTodayIso(Math.max(range.from, Date.now()));
-    if (view === "resource" && !scopedDay) take({ date: first });
-    else {
-      setBar(null);
-      setDraft({ date: first });
-    }
+    take({ date: resortTodayIso(Math.max(range.from, Date.now())) });
   };
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0 && mayBook);
   useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, startNew);
@@ -721,13 +767,42 @@ function StaffCalendar() {
   }, [justSaved]);
   // On a phone the bar covers part of the page, so the calendar takes the screen above it and goes back after.
   // The list is as long as the page and only gets room below it.
-  const card = useRef<HTMLDivElement>(null), fills = bar !== null && !(view === "agenda" && phone);
+  const pageList = view === "agenda" && phone && !holding;
+  const card = useRef<HTMLDivElement>(null), fills = bar !== null && !pageList;
   useEffect(() => {
     if (!fills || !window.matchMedia("(width < 48rem)").matches) return;
     const before = window.scrollY;
     card.current?.scrollIntoView({ block: "start" });
     return () => window.scrollTo({ top: before });
   }, [fills]);
+
+  // What was just saved, or the therapist whose day was opened from the week, is brought into sight once it is there.
+  const landing = useRef<string | null>(null);
+  useEffect(() => {
+    if (!landing.current || bar) return;
+    const there = document.querySelector<HTMLElement>(landing.current);
+    if (!there) return;
+    landing.current = null;
+    (chipOf(there) ?? there).scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  const lands = (appointmentId: string) => { landing.current = `[data-appointment="${appointmentId}"]`; };
+  const openDay = (day: string, staffId?: string) => {
+    if (openedId && staffId) {
+      show(null);
+      return;
+    }
+    if (openedId) show(null);
+    if (staffId) landing.current = `[data-slot=event-calendar-day-column][data-ec-resource="${staffId}"]`;
+    setView("resource");
+    goToDay(day);
+  };
+  const dropOn = (id: string, day: string, staffId: string) => {
+    const appointment = data?.appointments.find((a) => a._id === id);
+    if (!appointment || proposal || holding) return;
+    const start = appointment.start + resortMidnight(day) - resortMidnight(resortTodayIso(appointment.start));
+    const next = moveProposal(appointment, { start, staffId: staffId as Id<"staff"> });
+    if (next) propose({ kind: "reschedule", appointment, ghostId: id, ...next }, id, { start, end: start + appointment.end - appointment.start, staffId: next.staffId });
+  };
 
   const scheduleKey = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
@@ -744,6 +819,7 @@ function StaffCalendar() {
       </span>
       <span className="flex items-center gap-1.5"><Timer aria-hidden className="size-3 rounded-sm border border-dashed border-border bg-muted/60" />Turnaround</span>
       <span className="flex items-center gap-1.5"><span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" />Not working</span>
+      {beds && view === "resource" ? <span className="flex items-center gap-1.5"><BedDouble aria-hidden className="size-3" />Beds in use</span> : null}
       <span className="ms-auto hidden sm:inline pointer-coarse:hidden">
         Drag a booking or break to propose a change · Bangkok time
       </span>
@@ -832,7 +908,7 @@ function StaffCalendar() {
           <Button size="sm" variant="outline" onClick={() => setDismissedScope(scopedDay)}>Show full calendar</Button>
         </div>
       )}
-      <Card ref={card} data-bar={bar !== null || undefined} className="max-md:data-bar:mb-(--in-hand-bar) scroll-mt-(--admin-top) max-sm:-mx-4 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
+      <Card ref={card} data-bar={bar !== null || undefined} style={{ "--in-hand-hour": `min(6rem, ${(2.75 * 60) / shortest}rem)` } as CSSProperties} className="max-md:data-bar:mb-(--in-hand-bar) scroll-mt-(--admin-top) max-sm:-mx-4 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
@@ -841,7 +917,8 @@ function StaffCalendar() {
           onDateChange={(next) => { if (openedId) show(null); if (scopedDay && resortTodayIso(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
           views={[...STAFF_VIEWS]}
           // listSchedule serves at most 14 days; the list defaults to 30.
-          agendaDayCount={scopedDay ? 1 : staffListDays(phone)}
+          agendaDayCount={scopedDay || holding ? 1 : staffListDays(phone)}
+          weekStartsOn={staffWeekStartsOn(today)}
           resources={resources}
           timeZone={RESORT_TIME_ZONE}
           dayStartHour={6}
@@ -857,7 +934,11 @@ function StaffCalendar() {
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
           renderColumnOverlay={renderColumnOverlay}
-          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortTodayIso(range.from) })}>New appointment</Button></div>}
+          renderTimeGutterSlot={beds && (({ time }) => <HourWithBeds hour={time.getTime()} beds={beds} />)}
+          renderResourceCorner={!holding || !phone ? undefined : () => paged
+            ? <Suspense fallback={null}><HandCorner store={scene} shown={resources.map((one) => one.id)} others={visibleStaff.length - resources.length} onNext={() => setTurn({ ...turn, page: turn.page + 1, kept: [] })} /></Suspense>
+            : <CalendarViewSelect disabled={!layout.ready} icon={<CalendarDays aria-hidden className="size-4 shrink-0" />} className="h-full w-full justify-center rounded-none px-0" />}
+          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}{mayBook ? <Button disabled={!data || activeServices.length === 0} onClick={startNew}>New appointment</Button> : null}</div>}
           canDropEvent={canDropEvent}
           onEventClick={(occurrence, event) => {
             const eventData = occurrence.event.data;
@@ -941,11 +1022,18 @@ function StaffCalendar() {
           }}
           loading={data === undefined}
           // Only the phone list grows with the page; from tablet up the calendar fills a fixed-height card and scrolls inside it.
-          scrollMode={view === "agenda" && phone ? "page" : "contained"}
-          className={cn(DENSITY_CLASS[prefs.density], view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1",
+          scrollMode={pageList ? "page" : "contained"}
+          className={cn(DENSITY_CLASS[prefs.density], pageList ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1",
             fills && "max-md:h-[calc(100dvh-var(--admin-tab-bar,0px)-var(--in-hand-bar,14rem)-var(--strip,0px))] max-md:min-h-48")}
         >
-          {holding ? <Suspense fallback={header}><HandDays store={scene} before={header} /></Suspense> : header}
+          {!holding ? header : view === "week" ? <AdminCalendarHeader bare layoutLoading={!layout.ready} /> : (
+            <Suspense fallback={header}>
+              <HandDays store={scene} before={header}>
+                <div className="shrink-0 max-lg:hidden"><CalendarViewSwitch disabled={!layout.ready} /></div>
+                <div className="shrink-0 max-sm:hidden lg:hidden"><CalendarViewSelect disabled={!layout.ready} /></div>
+              </HandDays>
+            </Suspense>
+          )}
           <p role="status" className="border-b border-border px-4 py-2 text-sm text-muted-foreground empty:sr-only">
             {!scopedDay && search.trim() ? (
               <>
@@ -996,23 +1084,49 @@ function StaffCalendar() {
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : null}
-          <EventCalendarContent />
+          {view === "week" ? (
+            <StaffWeek
+              dates={week} today={today} staff={visibleStaff} items={weekItems} shifts={data?.shifts ?? []} bars={phone || holding} compact={prefs.density === "compact"} holding={holding} openedId={openedId}
+              onDay={openDay}
+              onItem={(id) => {
+                const block = data?.blocks.find((one) => one.kind === "time_off" && one.timeOff._id === id);
+                if (block?.kind === "time_off") setEditingTimeOff(block.timeOff);
+                else openBooking(id as Id<"appointments">);
+              }}
+              canDrop={(id, staffId) => serviceById.get(data?.appointments.find((a) => a._id === id)?.serviceId ?? "")?.staffIds.includes(staffId as Id<"staff">) ?? false}
+              onDrop={dropOn}
+              head={(day) => <Suspense fallback={null}><HandWeekHead store={scene} date={day} /></Suspense>}
+              cell={(person, day, hours) => <Suspense fallback={null}><HandWeekCell store={scene} person={person} date={day} hours={hours} /></Suspense>}
+            />
+          ) : holding && view === "agenda" ? (
+            <Suspense fallback={null}><HandList store={scene} staff={visibleStaff} today={today} views={<span className="-me-2 sm:hidden"><CalendarViewSelect disabled={!layout.ready} /></span>} /></Suspense>
+          ) : <EventCalendarContent />}
         </EventCalendar>
         {bar && data && (bar.kind !== "open" || opened) ? (
           <Suspense fallback={<div className="grid min-h-28 shrink-0 place-items-center border-t border-border max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:z-30 max-md:bg-card"><Spinner label="Opening" /></div>}>
             {bar.kind === "new" ? (
               <InHand
                 key={bar.id} start={bar.start} store={scene} schedule={data} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
-                date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={letGo}
+                date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={(left) => { setBar(null); tellLeft(left); }}
                 onForm={(held) => setDraft({ date: resortTodayIso(Math.max(range.from, Date.now())), staffId: held.people[0].staffId, held })}
-                onSaved={({ key, start, message, stays, back }) => {
+                onBreak={(left, at) => { show({ kind: "break", at }); tellLeft(left); }}
+                onSaved={({ key, start, appointmentId, message, stays, back }) => {
                   setBar(null);
+                  lands(appointmentId);
                   setJustSaved(true);
                   goToDay(resortTodayIso(start));
                   toast.show(message, { label: "Undo", run: async () => {
                     await undoSave({ key });
                     take({ date: back.date, back });
                   } }, stays ? "stays" : undefined);
+                }}
+              />
+            ) : bar.kind === "break" ? (
+              <BreakHand
+                key={bar.id} from={bar.at} store={scene} schedule={data} staff={team ?? []} date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={() => show(null)}
+                onSaved={({ batchId, message }) => {
+                  show(null);
+                  said(message, batchId ? () => undoRoster({ batchId }) : undefined);
                 }}
               />
             ) : bar.kind === "move" ? (
@@ -1022,9 +1136,11 @@ function StaffCalendar() {
                 onGone={(message) => { show(null); toast.show(message, undefined, "stays"); }}
                 onSaved={({ key, start, from, message }) => {
                   show(null);
+                  lands(bar.people[0]._id);
                   goToDay(resortTodayIso(start));
                   said(message, async () => {
                     await undoSave({ key });
+                    lands(bar.people[0]._id);
                     goToDay(resortTodayIso(from));
                   });
                 }}
@@ -1154,8 +1270,9 @@ function StaffCalendar() {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** The open booking on the calendar. */
-const openedChip = () => document.querySelector<HTMLElement>("[data-opened]")?.closest<HTMLElement>("[data-slot=event-calendar-event]") ?? null;
+/** The button of a booking on the calendar. */
+const chipOf = (part: Element | null) => part?.closest<HTMLElement>("[data-slot=event-calendar-event],[data-slot=week-booking]") ?? null;
+const openedChip = () => chipOf(document.querySelector("[data-opened]"));
 /** It stays in sight above the bar. The calendar gets its new height first. */
 const seeOpened = () => { requestAnimationFrame(() => openedChip()?.scrollIntoView({ block: "nearest", inline: "nearest" })); };
 
@@ -1163,10 +1280,11 @@ const seeOpened = () => { requestAnimationFrame(() => openedChip()?.scrollIntoVi
 const HOLDING_CLASSES = {
   event: "bg-[color-mix(in_oklab,var(--color-muted),var(--color-foreground)_9%)]! [&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color)",
   // A phone shares its width between the therapists, so everybody's empty places are in sight.
-  timeGrid: "max-md:min-w-0 max-md:[--ec-gutter-width:3rem] max-md:[--ec-resource-col-min:3.25rem]",
+  // A short massage is drawn high enough for a finger, with no place over the next one.
+  timeGrid: "pointer-coarse:[--ec-hour-height:max(var(--ec-hour-height-override),var(--in-hand-hour,0rem))]! max-md:min-w-0 max-md:[--ec-gutter-width:3rem] max-md:[--ec-resource-col-min:3.25rem]",
   allDaySection: "hidden",
   resourceHeader: "max-md:px-1.5",
-  dayColumn: "bg-muted/70 [&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!",
+  dayColumn: "bg-muted/70 max-md:[--ec-event-gutter:0.25rem] [&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!",
 };
 
 const partyWords = (party: Party | undefined) => (party ? ` · ${party.index} of ${party.size} ${party.samePhone ? "under this number" : "who came together"}` : "");

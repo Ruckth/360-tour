@@ -113,11 +113,15 @@ test.describe("desktop columns", () => {
     const saved = { staff: { calendar: "staff", view: "week", density: "compact", colorBy: "service", updatedAt: 1 } };
     await openDesk(page, `?view=staff&prefs=${encodeURIComponent(JSON.stringify(saved))}`);
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
-    const hourHeight = () => page.locator("[data-slot=event-calendar-time-grid]").first().evaluate((el) => getComputedStyle(el).getPropertyValue("--ec-hour-height").trim());
-    await expect.poll(hourHeight).toBe("2.75rem");
+    const rowHeight = () => page.locator("[data-week-cell]").first().evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize) * 10) / 10);
+    await expect.poll(rowHeight).toBeLessThan(5);
     await customise(page).click();
     await page.getByRole("button", { name: "Large", exact: true }).click();
-    await expect.poll(hourHeight).toBe("6rem");
+    await expect.poll(rowHeight).toBeGreaterThan(8);
+    // The day follows the same zoom.
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Day", exact: true }).click();
+    await expect.poll(() => page.locator("[data-slot=event-calendar-time-gutter] > div").first().evaluate((el) => el.getBoundingClientRect().height)).toBe(96);
     expect(await calls(page)).toContainEqual({ name: "updateCalendarPreferences", args: { calendar: "staff", density: "spacious" } });
   });
 

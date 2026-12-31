@@ -23,7 +23,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
-import { DAY_MS, resortDateTime, resortTodayIso, resortMidnight } from "convex/shared/time";
+import { DAY_MS, resortDateTime, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
+import { bedSteps } from "convex/shared/beds";
+import { blocksTime } from "convex/shared/schedule";
 import { visitOwed, visitUnmarked } from "convex/shared/visitOwed";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
@@ -189,11 +191,14 @@ const person = (n: number, name: string, role: string, color: string) => ({
   _id: fid<"staff">("staff", n) as Id<"staff">, _creationTime: 0, name, role, color, status: "active" as const, workingHours: [], breaks: [], createdAt: 0, updatedAt: 0,
 }) as Doc<"staff">;
 const staff = [person(1, "Nok", "Therapist", "#0f766e"), person(2, "Ploy", "Therapist", "#b45309"), person(3, "Mali", "Senior therapist", "#7c3aed"), person(4, "Dao", "Therapist", "#be123c")];
+// ?team=9: more therapists than a phone shows side by side.
+for (const [i, name] of ["Fern", "Lek", "Bua", "Nid", "Som"].entries()) if (Number(params.get("team") ?? 0) > staff.length) staff.push(person(i + 5, name, "Therapist", ["#0369a1", "#4d7c0f", "#a21caf", "#b91c1c", "#0e7490"][i]));
+const team = staff.map((_, i) => i + 1);
 const service = (n: number, name: string, category: string, durationMin: number, price: number, staffIds: number[]) => ({
   _id: fid<"services">("svc", n) as Id<"services">, _creationTime: 0, slug: `svc-${n}`, name, category, description: "", durationMin, bufferMin: 15, price: bahtToSatang(price), currency: "THB",
   staffIds: staffIds.map((i) => staff[i - 1]._id), status: "active" as const, createdAt: 0, updatedAt: 0,
 }) as Doc<"services">;
-const services = [service(1, "Thai massage 60", "Massage", 60, 1200, [1, 2, 3]), service(3, "Aroma oil massage 90", "Massage", 90, 1800, [2, 3]), service(5, "Hot stone 60", "Body", 60, 1500, [3, 4]), service(7, "Foot spa 45", "Feet & hands", 45, 600, [1, 2, 3, 4])];
+const services = [service(1, "Thai massage 60", "Massage", 60, 1200, team.filter((n) => n !== 4)), service(3, "Aroma oil massage 90", "Massage", 90, 1800, [2, 3]), service(5, "Hot stone 60", "Body", 60, 1500, [3, 4]), service(7, "Foot spa 45", "Feet & hands", 45, 600, team)];
 // ?layout (layout suite): a long service name and a long guest name on the appointment chips.
 if (layoutMode) services[0].name = "Traditional Thai Massage with Warm Herbal Compress 60";
 // ?archivedService=1: Hot stone 60 (Anna's booking today) has since been archived.
@@ -219,6 +224,13 @@ addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: now -
 if (scenario === "cancel") {
   addAppointment({ serviceId: services[1]._id, staffId: staff[1]._id, start: at(day(1), "15:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0021" });
   addAppointment({ serviceId: services[0]._id, staffId: staff[2]._id, start: at(day(2), "11:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0022" });
+}
+
+// ?busy: a full week, with breaks.
+if (params.has("busy")) for (let ahead = 0; ahead < 7; ahead++) for (const [i, one] of staff.entries()) for (const [slot, time] of ["10:30", "13:00", "15:15", "17:30"].entries()) {
+  if ((i * 7 + slot * 3 + ahead * 5) % 4 === 0 || (ahead === 0 && i < 4 && slot !== 1)) continue;
+  const kind = [0, 3, 0, 1][(i + slot + ahead) % 4], able = services[kind].staffIds.includes(one._id) ? kind : 3, name = ["Maya Lin", "Lena Fischer", "Hugo Martin", "Priya Nair", "Noah Berg", "Emma Wilson", "Chen Wei"][(i * 3 + slot + ahead * 2) % 7];
+  addAppointment({ serviceId: services[able]._id, staffId: one._id, start: at(day(ahead), time), guestName: name, guestPhone: `+66 81 000 ${1000 + i * 100 + slot * 10 + ahead}` });
 }
 
 const appointmentMoney = (a: Doc<"appointments">) => {
@@ -247,7 +259,7 @@ const lastMassage = (service: number, therapist: number, minutes: number, daysAg
 let placesHeld = params.has("holdPlaces"), saveHeld: (() => void)[] | null = null, answersLost = false;
 const spa: SpaDesk = {
   appointments: desk.appointments, staff, services, addOns: params.has("addOns") ? [addOn(1, "Herbal compress", 30, 400, [0, 1]), addOn(2, "Foot scrub", 0, 300, [0])] : [],
-  hours: { from: "09:00", to: "20:00" }, breaks: [],
+  hours: { from: "09:00", to: "20:00" }, breaks: params.has("busy") ? [0, 1, 2, 3, 4, 5, 6].flatMap((ahead) => [1, 2].map((n) => ({ staffId: staff[n]._id, start: at(day(ahead), "12:00"), end: at(day(ahead), "12:30") }))) : [],
   beds: { have: Number(params.get("beds") ?? 0), whenFull: (params.get("whenFull") ?? "warn") as SpaDesk["beds"]["whenFull"] },
   rule: (params.get("firstPlace") ?? "soonest") as SpaDesk["rule"],
   held: () => placesHeld,
@@ -258,6 +270,10 @@ const spa: SpaDesk = {
   ],
   rules: {}, tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
   add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
+};
+const breakBlock = ({ staffId, start, end }: SpaDesk["breaks"][number]) => {
+  const original = { start: resortTime24(start), end: resortTime24(end), label: "Break" };
+  return { staffId, start, end, label: "Break", kind: "break" as const, date: resortTodayIso(start), original, plan: { shifts: [{ start: "09:00", end: "20:00" }], breaks: [original] }, override: false };
 };
 const timesFor = (start: number, minutes: number) => ({ end: start + minutes * 60_000, blockedUntil: start + (minutes + 15) * 60_000, serviceDurationMin: minutes });
 const spaBackend = spaDeskBackend(spa);
@@ -377,8 +393,9 @@ registerFixtureFunctions({
         for (const p of staff) shifts.push({ staffId: p._id, start: Math.max(from, at(date, "09:00")), end: Math.min(to, at(date, "20:00")) });
       }
       return {
-        ...(lists === false ? { staff: [], services: [] } : { staff, services }), blocks: [], shifts: shifts.filter((s) => s.end > s.start),
+        ...(lists === false ? { staff: [], services: [] } : { staff, services }), blocks: spa.breaks.filter((rest) => rest.start < to && rest.end > from).map(breakBlock), shifts: shifts.filter((s) => s.end > s.start),
         appointments: desk.appointments.filter((a) => a.start < to && a.blockedUntil > from).sort((a, b) => a.start - b.start),
+        beds: spa.beds.have ? { have: spa.beds.have, inUse: bedSteps(desk.appointments.filter((a) => blocksTime(a) && a.start < to && a.blockedUntil > from).map((a) => [a.start, a.blockedUntil])) } : undefined,
       };
     },
     "services/admin:findOpenSlots": openSlots,

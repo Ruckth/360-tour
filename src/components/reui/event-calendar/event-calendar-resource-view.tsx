@@ -269,7 +269,9 @@ function EventCalendarResourceView({
               "w-(--ec-gutter-width,4.5rem) shrink-0 border-e",
               contained && PINNED_GUTTER
             )}
-          />
+          >
+            {viewConfig.renderResourceCorner?.()}
+          </div>
           <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns }}>
             {resources.map((resource) => (
               <div

@@ -1575,6 +1575,8 @@ interface EventCalendarViewConfig<TData = unknown> {
     boundsStartMin: number
   }) => ReactNode
   /** Agenda date gutter (day badge + weekday + collapse toggle). */
+  /** The corner above the hours in the resource view. */
+  renderResourceCorner?: () => ReactNode
   renderAgendaDayHeader?: (props: {
     day: Date
     collapsed: boolean
@@ -1702,6 +1704,7 @@ const VIEW_CONFIG_KEYS: Array<keyof EventCalendarViewConfig> = [
   "renderAgendaEventDetails",
   "renderResourceHeader",
   "renderColumnOverlay",
+  "renderResourceCorner",
   "renderAgendaDayHeader",
   "renderAgendaDaySummary",
   "dayCountPresets",
