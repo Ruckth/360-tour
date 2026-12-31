@@ -248,7 +248,7 @@ export const ERASURE_RULES = {
     ...byCustomer, parents: [['bookingId', 'bookings'], ['appointmentId', 'appointments']],
     // A corrected payer leaves the first one's name in the snapshot.
     contacts: ['customerSnapshot', 'amendedCustomer'].map(at => ({ name: `${at}.name`, phone: [`${at}.phone`], email: [`${at}.email`] })),
-    erase: ['voidReason', 'discardReason', 'affiliateSnapshot.deviceKey'],
+    erase: ['voidReason', 'discardReason', 'label', 'affiliateSnapshot.deviceKey'],
     handled: invites,
   },
 

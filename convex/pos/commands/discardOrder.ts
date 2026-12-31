@@ -117,3 +117,21 @@ export const keepBill = staffMutation({
 		return null;
 	}
 });
+
+const LABEL_LENGTH = 40;
+
+/** The short label on an open bill; an empty one takes it off. A longer one is refused rather than cut. */
+export const labelOrder = staffMutation({
+  capability: 'checkout',
+  args: { orderId: v.id('orders'), label: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { orderId, label }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order || !canAccessCheckoutOrderBranch(ctx.staff, order)) throw new ConvexError('Order not found');
+    if (order.status !== 'draft') throw new ConvexError('Only an open bill can be labelled.');
+    const text = label.trim();
+    if (text.length > LABEL_LENGTH) throw new ConvexError(`Keep the label to ${LABEL_LENGTH} characters.`);
+    await ctx.db.patch(orderId, { label: text || undefined });
+    return null;
+  },
+});

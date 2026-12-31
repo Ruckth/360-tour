@@ -637,7 +637,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
               type="button"
               onClick={() => onOpen(row._id)}
               aria-current={row._id === currentId ? "true" : undefined}
-              aria-label={`${row.title}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
+              aria-label={`${row.title}${billWords(row) ? `, ${billWords(row)}` : ""}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
               className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="min-w-0">
@@ -650,6 +650,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
                   {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
                   <span>{row.itemCount} {row.itemCount === 1 ? "item" : "items"}</span>
                 </span>
+                {billWords(row) ? <span className="block truncate text-xs">{billWords(row)}</span> : null}
                 <span className="block text-xs text-muted-foreground">Updated {orderTime(row.updatedAt)}</span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
@@ -765,6 +766,9 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
 
 const PAGE = 20;
 
+/** What tells one bill from another: the label somebody gave it, then its first two items. */
+const billWords = (row: { label?: string; items?: string[] }) => [row.label ? `“${row.label}”` : "", ...row.items ?? []].filter(Boolean).join(", ");
+
 function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
   const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
@@ -793,6 +797,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
                 <span className="min-w-0 truncate">{row.customerName ?? "No customer"}</span>
                 {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
               </span>
+              {billWords(row) ? <span className="block truncate text-foreground">{billWords(row)}</span> : null}
               <span className="block">
                 {row.itemCount} {row.itemCount === 1 ? "item" : "items"} · {filter === "paid" ? (row.paidAt ? `Paid ${orderTime(row.paidAt)}` : "Payment time unavailable") : `Updated ${orderTime(row.updatedAt)}`}{filter === "paid" && row.paidAt && row.updatedAt > row.paidAt ? ` · Updated ${orderTime(row.updatedAt)}` : ""}
                 {row.receiptNumber !== undefined ? ` · ${formatReceiptNumber(row.receiptNumber)}` : ""}

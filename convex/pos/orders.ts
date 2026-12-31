@@ -2,6 +2,7 @@ import { DAY_MS } from '../shared/time';
 import { blocksTime } from '../shared/schedule';
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
+import { maskVoucherCodes } from '../shared/voucherCode';
 import { seenOnArg } from '../shared/customerToday';
 import { keptProfile } from './private/customerIds';
 import { requireBranchAccess } from '../branches/model';
@@ -656,10 +657,11 @@ export const busyTherapists = staffQuery({
 const ROWS_AT_ONCE = 10;
 
 async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: number) {
-	const [sources, refundedAmountSatang, name] = await Promise.all([
+	const [sources, refundedAmountSatang, name, first] = await Promise.all([
 		sourceRows(ctx, order._id).then(lines => orderSourceRefs(ctx, order, lines)),
 		refunded ?? order.returnedTotal ?? orderRefundTotal(ctx, order._id),
 		customerName(ctx, order),
+		ctx.db.query('orderLines').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).take(2),
 	]);
 	const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
 	const paidAt = order.paymentEffectiveAt ?? order.paidAt;
@@ -670,6 +672,9 @@ async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: numb
 		title: orderTitle(order.orderNumber),
 		state: orderState(order),
 		itemCount: order.itemCount,
+		/** What is on it, to tell one bill from another: the first two rows. */
+		items: first.map((line) => maskVoucherCodes(line.name)),
+		label: order.label,
 		total: order.total,
 		...refundAmounts,
 		due: await remaining(ctx, order),

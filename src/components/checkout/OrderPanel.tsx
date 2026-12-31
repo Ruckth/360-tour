@@ -32,6 +32,8 @@ import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
+
+const BillLabel = lazy(() => import("./BillLabel"));
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { loadAttempts, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
 import { useConnected } from "@/shared/convex/use-connected";
@@ -138,7 +140,7 @@ export function OrderPanel({
   const [moreBelow, setMoreBelow] = useState(false);
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const [confirm, setConfirm] = useState<"clear" | "discard" | null>(null);
+  const [confirm, setConfirm] = useState<"clear" | "discard" | "label" | null>(null);
   const [expanded, setExpanded] = useCheckoutDraftState<string | null>(`${view?.order._id ?? "new"}:expanded`, null);
   const { discountNotice: pendingDiscount, setDiscountNotice } = useCheckoutDiscountNotice();
   const [reviewRestore, setReviewRestore] = useState(false);
@@ -274,6 +276,7 @@ export function OrderPanel({
             {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
+              {view?.order.label ? ` · “${view.order.label}”` : ""}
               {/* Beside the catalog the strip above already names the customer; the phone sheet covers the strip. */}
               {onClose && view?.customer ? ` · ${view.customer.name}` : ""}
               {busy ? <span role="status" className="ml-2 text-xs">Saving…</span> : null}
@@ -302,6 +305,7 @@ export function OrderPanel({
               className="size-9 rounded-xl"
               disabled={!orderId || !itemCount}
               items={[
+                { label: view?.order.label ? "Change label…" : "Label this bill…", hidden: view?.order.state !== "unpaid", onSelect: () => setConfirm("label") },
                 { label: "Clear order", onSelect: () => setConfirm("clear") },
                 // Cashiers' Orders list only open orders, so they couldn't restore one they discard.
                 { label: "Discard order…", destructive: true, hidden: !access.capabilities.orders, onSelect: () => { void confirmDiscard().then((discard) => { if (discard) setConfirm("discard"); }); } },
@@ -323,6 +327,9 @@ export function OrderPanel({
             </Dialog>
             <Dialog open={confirm === "discard"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
               {confirm === "discard" && view ? <DiscardOrderDialog view={view} onClose={() => setConfirm(null)} /> : null}
+            </Dialog>
+            <Dialog open={confirm === "label"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
+              {confirm === "label" && view ? <Suspense fallback={null}><BillLabel orderId={view.order._id} label={view.order.label} onClose={() => setConfirm(null)} /></Suspense> : null}
             </Dialog>
           </>
         )}

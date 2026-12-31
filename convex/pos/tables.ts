@@ -114,6 +114,8 @@ export const posTables = {
 		status: v.union(v.literal('draft'), v.literal('paid'), v.literal('void'), v.literal('discarded')),
 		/** Somebody chose to keep this bill, so leaving it never sets it aside (pos.leaveBill). */
 		kept: v.optional(v.boolean()),
+    /** A short name staff gave an open bill ("blue shirt"). Theirs alone: never on a receipt or in a message, and erased with the guest. */
+    label: v.optional(v.string()),
 		stockBranchId: v.optional(v.id('branches')),
 		/**
 		 * The selling branch of prepaid credit (Customers Phase 4c) on an order without a stock branch:
