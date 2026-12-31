@@ -624,6 +624,7 @@ export function AdminSessionDetail({
             {/* One row; with very large text the reply box takes its own line rather than squeeze. */}
             <div className="flex flex-wrap items-end gap-2">
               <ReplyInsertMenu
+                sessionId={session._id}
                 channel={session.channel}
                 disabled={loadingTranscript || !replyWindow}
                 finalFocus={replyInputRef}

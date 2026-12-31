@@ -51,6 +51,22 @@ test.describe("phone, real taps", () => {
     await fits(page, PHONE.width);
   });
 
+  test("Insert › Answer… › a fact goes after what was typed, ready to edit", async ({ page }) => {
+    await scenario(page, chat, { plays: false });
+    await box(page).fill("Hi Ploy! ");
+    await page.getByTestId("reply-insert").tap();
+    await page.getByRole("menuitem", { name: "Answer…" }).tap();
+    const picker = page.getByRole("dialog", { name: "Answer" });
+    await picker.getByRole("searchbox", { name: "Search approved facts" }).fill("warm");
+    await expect(picker.getByRole("button", { name: /Breakfast/ })).toHaveCount(0);
+    await fits(page, PHONE.width);
+    await picker.getByRole("button", { name: /Pool heating/ }).tap();
+    await expect(picker).toHaveCount(0);
+    await expect(box(page)).toHaveValue("Hi Ploy! The pool is heated from November to February.");
+    await expect(box(page)).toBeFocused();
+    expect(await sentCalls(page)).not.toContain("messaging/adminChat:sendReply");
+  });
+
   test("Insert › Tracked link… › /line-menu adds the link to the reply", async ({ page }) => {
     await scenario(page, chat, { plays: false });
     await page.getByTestId("reply-insert").tap();
