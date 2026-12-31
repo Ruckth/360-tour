@@ -278,6 +278,7 @@
       "acceptHint": "接受后即可继续。已发送到终端或钱箱的指令会显示为“检查上一笔付款”。",
       "acceptHandover": "接受付款",
       "notifyGuest": "发送预订付款确认邮件",
+      "notifyGuestBy": "通过 {app} 发送预订付款确认",
       "terminalReference": "终端参考号",
       "reloadToContinue": "重新加载此收银台以继续收款",
       "requoted": "订单开始后价格已变更。现按今日价格显示。",

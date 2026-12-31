@@ -278,6 +278,7 @@
       "acceptHint": "Acceptez-le pour continuer. Ce qui a déjà été envoyé au terminal ou au tiroir s'affiche comme Vérifier le paiement précédent.",
       "acceptHandover": "Accepter le paiement",
       "notifyGuest": "Envoyer l'e-mail de confirmation du paiement de la réservation",
+      "notifyGuestBy": "Envoyer la confirmation du paiement de la réservation par {app}",
       "terminalReference": "Référence terminal",
       "reloadToContinue": "Rechargez cette caisse pour reprendre les paiements",
       "requoted": "Les prix ont changé depuis le début de cette commande. Elle affiche maintenant les prix du jour.",

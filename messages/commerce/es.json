@@ -278,6 +278,7 @@
       "acceptHint": "Acéptalo para continuar. Lo ya enviado al terminal o al cajón aparece como Comprobar pago anterior.",
       "acceptHandover": "Aceptar el pago",
       "notifyGuest": "Enviar correo de confirmación del pago de la reserva",
+      "notifyGuestBy": "Enviar la confirmación del pago de la reserva por {app}",
       "terminalReference": "Referencia del datáfono",
       "reloadToContinue": "Recarga esta caja para volver a cobrar",
       "requoted": "Los precios cambiaron desde que se inició este pedido. Ahora muestra los precios de hoy.",

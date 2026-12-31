@@ -278,6 +278,7 @@
       "acceptHint": "Nehmen Sie sie an, um fortzufahren. Was bereits an Terminal oder Kasse gesendet wurde, erscheint als Vorherige Zahlung prüfen.",
       "acceptHandover": "Zahlung annehmen",
       "notifyGuest": "Zahlungsbestätigung der Buchung per E-Mail senden",
+      "notifyGuestBy": "Bestätigung der Buchungszahlung per {app} senden",
       "terminalReference": "Terminal-Referenz",
       "reloadToContinue": "Diese Kasse neu laden, um wieder Zahlungen anzunehmen",
       "requoted": "Die Preise haben sich seit Beginn dieser Bestellung geändert. Sie zeigt jetzt die aktuellen Preise.",

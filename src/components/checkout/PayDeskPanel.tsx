@@ -22,6 +22,7 @@ import { amountInput, cashNotes } from "./checkout-ui";
 import { useCheckoutActions, useOrderCouponRefusal } from "./checkout-actions";
 import { useCommerceCopy } from "./commerce-copy";
 import { collected, deskStep, externalTenderSlots, isLastPart, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate, equalParts } from "./pay-desk-rules";
+import { useBookingMessage } from "./use-booking-message";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 import { useScanIgnored } from "./cash-scan";
@@ -120,13 +121,15 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
   const roomKey = useRef<string | null>(null);
 
   const localEmail = emailChoice && emailChoice.revision === (attempt?.ownerRevision ?? 0) ? emailChoice.value : null;
-  const notifyGuest = localEmail ?? attempt?.notifyGuest ?? false;
+  // A choice made by hand stays with the payment; without one the box starts as Settings → Notifications says.
+  const message = useBookingMessage(view.sources.flatMap((source) => (source.kind === "booking" ? [source.id] : [])));
+  const notifyGuest = localEmail ?? attempt?.notifyGuest ?? message.on;
   /** The box as it is when a payment is sent: Retry repeats an earlier tap, and the choice may have changed since. */
   const notifyNow = useRef(notifyGuest);
   useEffect(() => { notifyNow.current = notifyGuest; });
   useEffect(() => {
     if (!attempt?.mine || localEmail === null) return;
-    if ((attempt.notifyGuest ?? false) === localEmail) return;
+    if (attempt.notifyGuest === localEmail) return;
     void actions.setEmailChoice({ attemptId: attempt.attemptId, ownerRevision: attempt.ownerRevision, notifyGuest: localEmail }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per attempt, owner revision and choice
   }, [attempt?.attemptId, attempt?.ownerRevision, attempt?.mine, attempt?.notifyGuest, localEmail]);
@@ -483,7 +486,7 @@ export default function PayDeskPanel({ mode: opened, view, vouchers = NO_VOUCHER
       {booking && !elsewhere ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" className="size-5" checked={notifyGuest} disabled={step?.kind === "settle" || (busy && moneyHeld) || !connected} onChange={(e) => setEmailChoice({ value: e.target.checked, revision: attempt?.ownerRevision ?? 0 })} />
-          {t("pay.notifyGuest")}
+          {message.app ? t("pay.notifyGuestBy", { app: message.app }) : t("pay.notifyGuest")}
         </label>
       ) : null}
       {roomFirst ? <DeskButton busy={busy} className="mt-auto" onClick={() => void payRoomFirst()}>{t("pay.payRoomFirst")}</DeskButton> : null}

@@ -278,6 +278,7 @@
       "acceptHint": "수락하면 계속할 수 있습니다. 단말기나 서랍으로 이미 보낸 내용은 이전 결제 확인으로 표시됩니다.",
       "acceptHandover": "결제 수락",
       "notifyGuest": "예약 결제 확인 이메일 보내기",
+      "notifyGuestBy": "{app}(으)로 예약 결제 확인 보내기",
       "terminalReference": "단말기 참조 번호",
       "reloadToContinue": "결제를 다시 받으려면 이 계산대를 새로 고침하세요",
       "requoted": "주문 시작 후 가격이 변경되었습니다. 지금은 오늘 가격으로 표시됩니다.",

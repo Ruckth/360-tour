@@ -130,7 +130,7 @@ export function attemptView(attempt: Attempt) {
     ...attemptOwnerView(attempt), reviewedRequest: attempt.reviewedRequest, legs: attempt.legs.map(leg => legView(attempt, leg)),
     parentAttemptId: attempt.parentAttemptId, refusal: attempt.refusal,
     giveBackLegs: (attempt.resolution?.giveBackLegs ?? []).map(leg => legView(attempt, leg)),
-    notifyGuest: attempt.notifyGuest ?? false,
+    ...(attempt.notifyGuest === undefined ? {} : { notifyGuest: attempt.notifyGuest }),
   };
 }
 

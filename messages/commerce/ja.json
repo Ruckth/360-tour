@@ -278,6 +278,7 @@
       "acceptHint": "受け取って続けてください。端末やドロアーに送信済みの指示は「前回の支払いを確認」として表示されます。",
       "acceptHandover": "支払いを受け取る",
       "notifyGuest": "予約の支払い確認メールを送信",
+      "notifyGuestBy": "予約の支払い確認を{app}で送信",
       "terminalReference": "端末の参照番号",
       "reloadToContinue": "このレジを再読み込みすると支払いを再開できます",
       "requoted": "注文開始後に価格が変わりました。本日の価格で表示しています。",

@@ -278,6 +278,7 @@
       "acceptHint": "Accept it to continue. Anything already sent to the terminal or drawer shows as Check previous payment.",
       "acceptHandover": "Accept the payment",
       "notifyGuest": "Send booking payment confirmation email",
+      "notifyGuestBy": "Send booking payment confirmation by {app}",
       "terminalReference": "Terminal reference",
       "reloadToContinue": "Reload this till to take payments again",
       "requoted": "Prices changed since this order was started. It shows today's prices now.",

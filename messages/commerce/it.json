@@ -278,6 +278,7 @@
       "acceptHint": "Accettalo per continuare. Ciò che è già stato inviato al terminale o al cassetto appare come Controlla il pagamento precedente.",
       "acceptHandover": "Accetta il pagamento",
       "notifyGuest": "Invia l'e-mail di conferma del pagamento della prenotazione",
+      "notifyGuestBy": "Invia la conferma del pagamento della prenotazione con {app}",
       "terminalReference": "Riferimento terminale",
       "reloadToContinue": "Ricarica questa cassa per accettare di nuovo pagamenti",
       "requoted": "I prezzi sono cambiati da quando è stato aperto l’ordine. Ora mostra i prezzi di oggi.",
