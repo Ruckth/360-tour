@@ -209,7 +209,7 @@ export async function paymentOperator(ctx: PaymentCtx, actor: StaffActor, till: 
   return {
     owner: actor.email, ownerToken: actor.tokenIdentifier, ownerTab: await sha256(tabKey),
     ownerDisplayName: identity?.name?.trim().slice(0, 160) || undefined,
-    tillId: till._id, tillLabel: paymentTillLabel(till),
+    tillId: till._id, tillLabel: await paymentTillLabel(ctx, till),
   };
 }
 

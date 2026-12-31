@@ -14,5 +14,6 @@ export function useBookingMessage(bookingIds: readonly string[]) {
   const read = useQueryStatus(api.notifications.admin.tillPaymentChoice,
     bookingIds.length ? { bookingIds: bookingIds as Id<"bookings">[], today } : "skip");
   const choice = bookingIds.length ? read.data : null;
-  return { on: choice?.on ?? false, app: choice?.apps[0] ? APPS[choice.apps[0]] : null };
+  const app = choice?.apps?.[0];
+  return { on: choice?.on ?? false, app: app ? APPS[app] : null };
 }

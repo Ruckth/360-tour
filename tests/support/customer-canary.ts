@@ -106,7 +106,7 @@ type AnyDb = { insert: (table: string, row: unknown) => Promise<string>; query: 
 const tableJson = (table: string) => (schema.tables as unknown as Record<string, { validator: { json: Json } }>)[table].validator.json;
 const TABLES = Object.keys(schema.tables);
 /** Tables never about a guest, whatever they point at: shared catalogues, staff, campaigns, and the stock with its suppliers. */
-const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|siteSettings|commerceSettings)$/;
+const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|tills|siteSettings|commerceSettings)$/;
 
 /** Every table that holds a customer, a stay, a visit, a bill or a chat of one, at any distance. */
 function tablesAboutCustomers(): ReadonlySet<string> {

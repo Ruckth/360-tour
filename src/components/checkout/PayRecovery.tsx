@@ -187,9 +187,9 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
       {tills?.thisTill ? <p className="text-xs text-muted-foreground">{t("pay.thisTill", { till: tills.thisTill })}</p> : null}
       {tills === undefined ? <Spinner /> : tills.tills.length ? (
         <div className="grid gap-2">
-          {tills.tills.map((till) => (
+          {tills.tills.map((till, index) => (
             <Button key={till.tillId} variant="outline" className="h-12 bg-transparent" disabled={busy || disabled} onClick={() => void handOver(till.tillId)}>
-              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} · ${till.tillId.slice(-8)}` : till.label })}
+              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} (${index + 1})` : till.label })}
             </Button>
           ))}
         </div>

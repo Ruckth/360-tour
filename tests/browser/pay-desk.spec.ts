@@ -314,7 +314,7 @@ test("another till's payment locks the order and shows who is taking it", async 
     await desk.runFixtureMutation("pos/commands/armPaymentLeg:armPaymentLeg", { attemptId: started.attempt.attemptId, ownerRevision: 0, ...own, legKey: "card-1" });
   }, orderId);
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
-  await expect(panel.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till [A-Z0-9]{8}/);
+  await expect(panel.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till \d+/);
   await expect(panel.getByRole("button", { name: "Card", exact: true })).toHaveCount(0);
   for (const w of Object.keys(WIDTHS) as Width[]) {
     await page.setViewportSize(WIDTHS[w]);
@@ -549,7 +549,7 @@ test("a duplicated tab sees the payment as another tab's, and only the first tab
   await second.addInitScript((entries) => { if (!sessionStorage.length) for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v); }, copied);
   await open(second, "landscape", "");
   const other = second.getByRole("complementary", { name: "Order", exact: true });
-  await expect(other.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till [A-Z0-9]{8}/);
+  await expect(other.getByTestId("payment-elsewhere")).toContainText(/Payment in progress on Till \d+/);
   await expect(other.getByText(/on the terminal/)).toHaveCount(0);
   await expect(other.getByTestId("check-previous")).toHaveCount(0);
   expect(await second.evaluate(() => sessionStorage.getItem("checkout.tabKey"))).not.toBe(copied["checkout.tabKey"]);
@@ -745,8 +745,10 @@ type OtherTill = { tillId: string; label: string; deviceKey: string; load: objec
 /** Another till (another browser): its own device key, made a till by its own first visit. */
 const otherTill = (page: Page) => page.evaluate(async () => {
   const deviceKey = "other-till-device-key-0001";
-  const { tillId } = await (window as unknown as { payDesk: Desk }).payDesk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
-  return { tillId, label: `Till ${tillId.slice(-8).toUpperCase()}`, deviceKey, load: { tillId, deviceKey } } satisfies OtherTill;
+  const desk = (window as unknown as { payDesk: Desk }).payDesk;
+  const { tillId } = await desk.runFixtureMutation("commerce/tills:acknowledge", { deviceKey }) as unknown as { tillId: string };
+  const till = (await desk.fixtureRows("tills")).find((row) => row._id === tillId)!;
+  return { tillId, label: `Till ${till.number}`, deviceKey, load: { tillId, deviceKey } } satisfies OtherTill;
 });
 
 /** The collecting attempt on this page's order, as stored. */
@@ -797,7 +799,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`PR 93 round 3
     await expect.poll(() => liveAttempt(page)).toMatchObject({ _id: attempt._id, tillId: tillA, ownerRevision: attempt.ownerRevision + 3 });
     const receiving = panel.getByTestId("payment-handed-here");
     await expect(receiving.getByText("Handed over to this till", { exact: true })).toBeVisible();
-    await expect(receiving.getByText(`Till ${tillA!.slice(-8).toUpperCase()}`, { exact: true })).toBeVisible();
+    await expect(receiving.getByText(`Till ${await page.evaluate(async (id) => (await (window as unknown as { payDesk: Desk }).payDesk.fixtureRows("tills")).find((row) => row._id === id)!.number, tillA)}`, { exact: true })).toBeVisible();
     await taps.tap(panel.getByRole("button", { name: "Accept the payment" }), "Accept the payment");
     await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿1,200 · \d\d:\d\d/);
     await expect(panel.getByText("on the terminal")).toHaveCount(0);

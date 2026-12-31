@@ -937,6 +937,10 @@ export const posTables = {
 	 */
 	tills: defineTable({
 		key: v.union(v.literal('default'), v.literal('payment'), v.literal('retired')),
+		/** What a manager calls it; without one it is "Till" and `number`. */
+		name: v.optional(v.string()),
+		/** The order in which it first opened Checkout: written once, worked out for tills from before. */
+		number: v.optional(v.number()),
 		paymentDeviceHash: v.optional(v.string()),
 		orderId: v.optional(v.id('orders')),
 		driverId: v.optional(v.string()),

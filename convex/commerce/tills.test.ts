@@ -43,7 +43,7 @@ it('makes one till per device, however often and by whomever Checkout opens ther
   expect(rows.map(row => row.paymentDeviceHash).sort()).toEqual([await sha256(FIRST), await sha256(SECOND)].sort());
   expect(JSON.stringify(rows)).not.toContain(FIRST);
   expect(await owner.query(list, {})).toEqual({
-    tills: [other, one].map(({ tillId }) => ({ tillId, label: `Till ${tillId.slice(-8).toUpperCase()}`, since: rows.find(row => row._id === tillId)!._creationTime })), more: false,
+    tills: [other, one].map(({ tillId }) => ({ tillId, label: `Till ${rows.find(row => row._id === tillId)!.number}`, since: rows.find(row => row._id === tillId)!._creationTime })), more: false,
   });
   await expect(cashier.mutation(acknowledge, { deviceKey: 'too-short' })).rejects.toMatchObject(refusal('TILL_NEEDS_RELOAD'));
 });

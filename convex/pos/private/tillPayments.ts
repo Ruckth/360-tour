@@ -61,13 +61,31 @@ export async function findDevicePaymentTill(ctx: QueryCtx, deviceKey: string) {
 
 export async function ensurePaymentTill(ctx: MutationCtx, deviceKey: string) {
   const till = await findDevicePaymentTill(ctx, deviceKey);
-  if (till) return till._id;
+  if (till) {
+    if (till.number === undefined) {
+      reserveWrites(ctx, 1);
+      await ctx.db.patch('tills', till._id, { number: await tillNumber(ctx, till) });
+    }
+    return till._id;
+  }
+  const [latest] = await readPaymentRows(ctx, () => ctx.db.query('tills').order('desc').take(1));
+  const number = latest ? await tillNumber(ctx, latest) + 1 : 1;
   reserveWrites(ctx, 1);
-  return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey) });
+  return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey), number });
 }
 
-export function paymentTillLabel(till: Pick<Doc<'tills'>, '_id'> & Partial<Pick<Doc<'tills'>, 'key'>>) {
-  return `${till.key === 'default' ? 'Default till' : 'Till'} ${till._id.slice(-8).toUpperCase()}`;
+/** Tills read to number one from before numbers were written: tills are never deleted, so its place holds. */
+const NUMBERED_TILLS = 500;
+
+export async function tillNumber(ctx: QueryCtx, till: Doc<'tills'>) {
+  if (till.number !== undefined) return till.number;
+  const earlier = await readPaymentRows(ctx, () => ctx.db.query('tills')
+    .withIndex('by_creation_time', q => q.lt('_creationTime', till._creationTime)).take(NUMBERED_TILLS));
+  return earlier.length + 1;
+}
+
+export async function paymentTillLabel(ctx: QueryCtx, till: Doc<'tills'>) {
+  return till.name ?? `${till.key === 'default' ? 'Default till' : 'Till'} ${await tillNumber(ctx, till)}`;
 }
 
 export async function retirePaymentTill(
