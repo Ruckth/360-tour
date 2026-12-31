@@ -5,13 +5,14 @@ import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { and, bookArgs, firstName, guestName, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type Intake } from "@/lib/admin/in-hand/hold";
+import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
+import { and, bookArgs, newBooking, placesAsk, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type Intake } from "@/lib/admin/in-hand/hold";
 import type { Wanted } from "@/lib/admin/in-hand/places";
-import { serviceOption } from "@/lib/service-options";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { HandBar } from "./HandBar";
-import { readLastLengths, readLastService, rememberMassage } from "./last-massage";
+import { firstMassage } from "./first";
+import { rememberMassage } from "./last-massage";
 import type { HandSceneStore, HandStart } from "./scene";
 import { usePlaces, type HandSchedule } from "./use-places";
 import { useSame } from "./use-still";
@@ -122,9 +123,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   );
 }
 
-/** Starts with the massage booked last on this device, as long as the therapist whose time was tapped does it. */
 function firstBooking(services: readonly Service[], staffId?: StaffId): HandBooking {
-  const fits = (service: Service) => !staffId || service.staffIds.includes(staffId), last = readLastService();
-  const service = services.find((one) => one._id === last && fits(one)) ?? services.find(fits) ?? services[0];
-  return newBooking(service, { durationMin: serviceOption(service, readLastLengths()[service._id]).durationMin });
+  const { service, durationMin } = firstMassage(services, staffId);
+  return newBooking(service, { durationMin });
 }

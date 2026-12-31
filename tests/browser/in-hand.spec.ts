@@ -318,6 +318,26 @@ for (const size of ["ipad", "phone"] as const) {
   });
 }
 
+test("a bar that didn't arrive says so, the calendar stays, and Try again fetches it", async ({ page }) => {
+  let blocked = true;
+  await page.route(/in-hand\/chunk/, (route) => blocked ? route.abort() : route.continue());
+  await open(page, "phone", "&tabbar");
+  await page.getByRole("button", { name: "New appointment" }).first().click();
+  const failed = page.getByRole("alert").filter({ hasText: "Couldn’t load this. Check your connection." });
+  await expect(failed).toBeVisible();
+  // The day is still there, and it can be put away.
+  await expect(page.locator("[data-slot=event-calendar-event]", { hasText: "Ken Tanaka" }).first()).toBeVisible();
+  await failed.getByRole("button", { name: "Close" }).click();
+  await expect(failed).toHaveCount(0);
+  await page.locator("[data-slot=event-calendar-event]", { hasText: "Ken Tanaka" }).first().click();
+  await expect(failed).toBeVisible();
+  blocked = false;
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("open-booking")).toContainText("Ken Tanaka");
+  await page.getByTestId("open-booking").getByRole("button", { name: "Move" }).click();
+  await expect(page.locator("[data-empty-place]").first()).toBeVisible();
+});
+
 test("with the keyboard: N, a name, and Enter to the end", async ({ page }) => {
   await open(page, "ipad");
   await page.keyboard.press("n");

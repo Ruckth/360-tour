@@ -1,8 +1,10 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { resortDateTime } from "convex/shared/time";
 import type { IntakeField } from "convex/shared/intakeRules";
-import { allSame, and, asLastTime, bookArgs, firstName, guestName, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
+import { firstMassage, firstQuestion } from "@/components/admin/in-hand/first";
+import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
+import { allSame, and, asLastTime, bookArgs, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
 
 const id = <T extends "services" | "staff" | "serviceAddOns" | "bookings">(text: string) => text as Id<T>;
 const service = (name: string, fields: Partial<Doc<"services">> = {}) => ({ _id: id<"services">(name), name, durationMin: 60, bufferMin: 15, price: 1200_00, currency: "THB", staffIds: [], status: "active", category: "Massage", ...fields }) as unknown as Doc<"services">;
@@ -140,5 +142,29 @@ describe("what is in the hand", () => {
     expect([and([]), and(["Nok"]), and(["Nok", "Ploy"]), and(["Nok", "Ploy", "Mali"])]).toEqual(["", "Nok", "Nok and Ploy", "Nok, Ploy and Mali"]);
     expect([guestName(null), guestName({ kind: "walkin" }), guestName({ kind: "new", name: " ", phone: "", email: "" })]).toEqual(["", "Walk-in", "New guest"]);
     expect(firstName("  Maya Lin")).toBe("Maya");
+  });
+});
+
+describe("the places asked for while the bar's code is on its way", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  const nok = id<"staff">("nok"), rub = service("rub", { staffIds: [nok] });
+  const remembered = (service: string, lengths: Record<string, number>) => vi.stubGlobal("window", { localStorage: { getItem: (key: string) => key.includes("Durations") ? JSON.stringify(lengths) : service } });
+
+  test("are the ones the bar asks for first, word for word, so they are asked once", () => {
+    vi.useFakeTimers({ now: noon("2026-11-12") });
+    for (const [last, lengths, staffId, expected] of [
+      ["", {}, undefined, { serviceId: "thai", durationMin: 60 }], ["thai", { thai: 90 }, undefined, { serviceId: "thai", durationMin: 90 }],
+      ["foot", {}, undefined, { serviceId: "foot" }], ["thai", {}, nok, { serviceId: "rub" }],
+    ] as const) {
+      remembered(last, lengths);
+      const offered = [thai, foot, rub], { service, durationMin } = firstMassage(offered, staffId);
+      const asked = firstQuestion(offered, { date: "2026-11-14", wanted: { start: noon("2026-11-14"), staffId } });
+      expect(asked).toEqual({ people: [expected], dates: ["2026-11-14"] });
+      expect(JSON.stringify(asked.people)).toBe(JSON.stringify(placesAsk(newBooking(service, { durationMin }), new Map(offered.map((one) => [one._id as string, one])))));
+    }
+  });
+  test("are never of a day that is over", () => {
+    vi.useFakeTimers({ now: noon("2026-11-12") });
+    expect(firstQuestion([foot], { date: "2026-11-10" }).dates).toEqual(["2026-11-12"]);
   });
 });

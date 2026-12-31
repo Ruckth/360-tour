@@ -3,16 +3,23 @@ import { bedsShortText } from "convex/shared/beds";
 import { resortMidnight, resortTime24 } from "convex/shared/time";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
-import { minuteBlockStyle } from "@/components/reui/event-calendar/event-calendar-time-grid";
 import { startIn } from "@/lib/admin/in-hand/places";
 import { cn } from "@/lib/utils";
 import { placeUnder, showHeld, useHandScene, type HandPiece, type HandSceneStore, type HandTile } from "./scene";
 
 /** The empty places and the held booking in one therapist's column of the day. */
-export function HandColumn({ store, staffId, name, date, from }: { store: HandSceneStore; staffId: Id<"staff">; name: string; date: string; from: number }) {
+export function HandColumn({ store, staffId, name, date, from, block }: {
+  store: HandSceneStore;
+  staffId: Id<"staff">;
+  name: string;
+  date: string;
+  from: number;
+  /** Where these minutes lie in the column. Given, so the calendar's code stays in one piece with the calendar. */
+  block: (start: number, end: number, from: number) => CSSProperties;
+}) {
   const scene = useHandScene(store);
   if (!scene || scene.date !== date) return null;
-  const midnight = resortMidnight(date), style = (start: number, until: number) => minuteBlockStyle((start - midnight) / 60_000, (until - midnight) / 60_000, from);
+  const midnight = resortMidnight(date), style = (start: number, until: number) => block((start - midnight) / 60_000, (until - midnight) / 60_000, from);
   return (
     <>
       {scene.tilesOn(date).filter((tile) => tile.staffId === staffId).map((tile) => (

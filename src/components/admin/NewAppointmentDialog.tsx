@@ -8,7 +8,8 @@ import { staffDateTime, staffDate } from "@/shared/format/dates";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "convex/server";
+import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -590,31 +591,6 @@ export function NewAppointmentDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** D20: the first open time on a later date for the chosen service, length and staff, within a bounded window. */
-export function NextOpenTime({ args, onChoose }: {
-  args: FunctionArgs<typeof api.services.admin.findNextOpenSlot>;
-  onChoose: (slot: { date: string; start: number }) => void;
-}) {
-  const next = useQuery(api.services.admin.findNextOpenSlot, args);
-  if (next === undefined) return <span role="status" className="w-full text-xs">Looking for the next open time…</span>;
-  if (!next.slot) {
-    return (
-      <span className="w-full text-xs">
-        No open times from {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })} for these choices. Change the date{args.appointmentId ? " or staff" : ", staff or length"}.
-      </span>
-    );
-  }
-  const slot = next.slot;
-  return (
-    <>
-      <span className="w-full text-xs">Search window {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })}.</span>
-      <Button type="button" size="sm" className="w-full sm:w-auto" onClick={() => onChoose(slot)}>
-        Next open: {staffDate(slot.start, { weekday: true })} · {resortTime24(slot.start)}
-      </Button>
-    </>
   );
 }
 

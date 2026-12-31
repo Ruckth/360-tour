@@ -7,7 +7,7 @@ import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
-import { NextOpenTime } from "@/components/admin/NewAppointmentDialog";
+import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { VisitNews } from "@/components/admin/guest-news";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";

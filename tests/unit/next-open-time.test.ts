@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from 'convex/_generated/dataModel';
-import { NextOpenTime } from '@/components/admin/NewAppointmentDialog';
+import { NextOpenTime } from '@/components/admin/NextOpenTime';
 
 const state = vi.hoisted(() => ({ result: undefined as unknown, args: [] as unknown[] }));
 vi.mock('convex/react', () => ({ useMutation: () => vi.fn(), useQuery: (_ref: unknown, args: unknown) => { state.args.push(args); return state.result; } }));

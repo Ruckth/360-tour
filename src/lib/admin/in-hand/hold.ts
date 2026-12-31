@@ -9,6 +9,7 @@ import { canBookAgain, serviceMinutes } from "convex/shared/appointmentWindow";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
 import { resortTodayIso } from "convex/shared/time";
+import { guestName, massageAsk } from "./calendar";
 import type { Place, Wanted } from "./places";
 
 /*
@@ -54,10 +55,6 @@ export type HandMassage = {
 /** `search`: typed to find the guest, and not chosen yet. */
 export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string };
 
-export const guestName = (guest: HandGuest | null) => !guest ? "" : guest.kind === "walkin" ? "Walk-in"
-  : guest.name.trim() || (guest.kind === "joins" ? `${guest.lead || "Guest"} +${guest.ids.length}` : guest.kind === "again" ? "Walk-in" : "New guest");
-/** "Maya", for a sentence about the guest. */
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 export function newBooking(service: Service, { durationMin, staffId }: { durationMin?: number; staffId?: Id<"staff"> } = {}): HandBooking {
@@ -85,11 +82,8 @@ export const withPerson = (booking: HandBooking, id: number, change: Partial<Han
 export const allSame = ({ people: [first, ...others] }: HandBooking, ...keys: ("serviceId" | "durationMin" | "addOnIds")[]) =>
   others.every((person) => keys.every((key) => String(person[key]) === String(first[key])));
 
-/** What `openPlaces` is asked. The wishes for a therapist stay here, so choosing one asks nothing. */
-export const placesAsk = (booking: HandBooking, services: ReadonlyMap<string, Service>) => booking.people.map(({ serviceId, durationMin, addOnIds }) => {
-  const service = services.get(serviceId);
-  return { serviceId, ...(service && hasDurations(service) ? { durationMin } : {}), ...(addOnIds.length ? { addOnIds } : {}) };
-});
+/** What `openPlaces` is asked. */
+export const placesAsk = (booking: HandBooking, services: ReadonlyMap<string, Service>) => booking.people.map((person) => massageAsk(services.get(person.serviceId), person));
 
 export type HandPrice = { from: number; to: number; currency: string };
 /** What they cost together. `to` is more than `from` for a price that is set at the visit. */

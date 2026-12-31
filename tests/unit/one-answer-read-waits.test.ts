@@ -13,6 +13,7 @@ import { resolveCommerceSettings } from "../../convex/commerce/validators";
 import { listOpenOrders, listOrders } from "../../convex/pos/orders";
 import schema from "../../convex/schema";
 import { listSchedule } from "../../convex/services/admin";
+import { openPlaces } from "../../convex/services/places";
 import { addDaysIso } from "../../convex/shared/dates";
 import { DAY_MS, resortDateTime, resortMidnight } from "../../convex/shared/time";
 import { insertFixture } from "../../convex/testing/completeFixture.test-support";
@@ -147,7 +148,7 @@ const today = { from: addDaysIso(TODAY, -7), to: addDaysIso(TODAY, 1), bookingsO
 const month = { from: "2027-03-01", to: "2027-04-12" };
 
 /** Answers in a row. */
-const LIMITS: Record<string, number> = { "Today's stays": 18, "the month calendar": 18, "a spa day": 5, "open bills": 9, "paid receipts": 9, "a month of losses": 16 };
+const LIMITS: Record<string, number> = { "Today's stays": 18, "the month calendar": 18, "a spa day": 5, "empty places for two": 11, "open bills": 9, "paid receipts": 9, "a month of losses": 16 };
 
 describe("the desk's biggest lists, with a full resort", () => {
   it("are not read one villa, therapist, bill or loss at a time", { timeout: 60_000 }, async () => {
@@ -166,6 +167,13 @@ describe("the desk's biggest lists, with a full resort", () => {
     await spa(house.t);
     const spaDay: { appointments: unknown[]; shifts: unknown[]; blocks: unknown[] } = await see("a spa day", house.t, listSchedule, { ...day, lists: false });
     expect([spaDay.appointments.length, spaDay.shifts.length, spaDay.blocks.length]).toEqual([3 * THERAPISTS, THERAPISTS, 2 * THERAPISTS]);
+    const serviceId = await house.t.run(async (ctx) => {
+      const service = (await ctx.db.query("services").first())!;
+      await ctx.db.patch(service._id, { staffIds: (await ctx.db.query("staff").collect()).map((person) => person._id) });
+      return service._id;
+    });
+    const places: { problem: string | null; days: { therapists: unknown[] }[] } = await see("empty places for two", house.t, openPlaces, { people: [{ serviceId }, { serviceId }], dates: [TODAY] });
+    expect([places.problem, places.days.map((open) => open.therapists.length)]).toEqual([null, [THERAPISTS]]);
     await bills(house.t, house.branchId, "draft");
     const open: { page: unknown[] } = await see("open bills", house.t, listOpenOrders, page);
     await bills(house.t, house.branchId, "paid");

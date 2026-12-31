@@ -1,7 +1,8 @@
 import type { Doc } from "convex/_generated/dataModel";
 import { resortDateTime } from "convex/shared/time";
 import { describe, expect, it } from "vitest";
-import { canMove, holdsMoney, moneyWords, nextStep } from "@/lib/admin/in-hand/opened";
+import { canMove } from "@/lib/admin/in-hand/calendar";
+import { holdsMoney, moneyWords, nextStep } from "@/lib/admin/in-hand/opened";
 
 const now = resortDateTime("2030-03-06", "12:00");
 const visit = (fields: Partial<Doc<"appointments">> = {}) => ({

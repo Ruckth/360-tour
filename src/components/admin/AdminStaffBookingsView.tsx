@@ -2,7 +2,7 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { STAFF_VIEWS, staffDays, staffListDays, staffView, staffWeekStartsOn } from "./calendar-days";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
@@ -14,6 +14,7 @@ import { Ban, BedDouble, CalendarDays, Check, CircleDollarSign, Clock, Coffee, F
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
+import { minuteBlockStyle } from "@/components/reui/event-calendar/event-calendar-time-grid";
 import { AdminCalendarHeader, AdminCalendarSearch, CalendarViewSelect, CalendarViewSwitch } from "@/components/admin/AdminCalendarHeader";
 import { HourWithBeds } from "./HourWithBeds";
 import type {
@@ -30,16 +31,18 @@ import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCap
 import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
 import { adminStaffTabPath, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { DisabledReason } from "@/components/admin/DisabledReason";
-import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import type { AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { lazySheet } from "@/components/admin/lazy-sheet";
 import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
 import { cameTogether, partiesOf, type Party, type PartyEntry } from "@/lib/admin/parties";
 import { usePhoneRules } from "./use-phone-rules";
 import { useMayBook } from "./SiteStayDetails";
 import { useStaffAccess } from "./staff-access";
+import { firstQuestion } from "./in-hand/first";
+import { wantHand, WhenHeld, WithHand } from "./in-hand/load";
 import { createHandScene, intoSight, placeUnder, type HandStart } from "./in-hand/scene";
+import { canMove, firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import type { HandSnapshot } from "@/lib/admin/in-hand/hold";
-import { firstName, guestName } from "@/lib/admin/in-hand/hold";
-import { canMove } from "@/lib/admin/in-hand/opened";
 import { fiveOf, pageOf, SIDE_BY_SIDE, weekDays, weekFrom } from "@/lib/admin/in-hand/week";
 import { Toast, useToast } from "@/components/ui/toast";
 import { visitCost } from "convex/shared/serviceAddOns";
@@ -143,18 +146,8 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
   return `${visible} of ${total} staff${hiddenAppointments ? ` · ${hiddenAppointments} hidden ${hiddenAppointments === 1 ? "appt" : "appts"}` : ""}`;
 }
 
-// A booking in the hand: the bar, the empty places and the week above them load when somebody starts one.
-const loadHand = () => import("@/components/admin/in-hand/chunk");
-const InHand = lazy(() => loadHand().then((module) => ({ default: module.InHand })));
-const MoveHand = lazy(() => loadHand().then((module) => ({ default: module.MoveHand })));
-const BreakHand = lazy(() => loadHand().then((module) => ({ default: module.BreakHand })));
-const OpenBooking = lazy(() => loadHand().then((module) => ({ default: module.OpenBooking })));
-const HandColumn = lazy(() => loadHand().then((module) => ({ default: module.HandColumn })));
-const HandDays = lazy(() => loadHand().then((module) => ({ default: module.HandDays })));
-const HandWeekHead = lazy(() => loadHand().then((module) => ({ default: module.HandWeekHead })));
-const HandWeekCell = lazy(() => loadHand().then((module) => ({ default: module.HandWeekCell })));
-const HandList = lazy(() => loadHand().then((module) => ({ default: module.HandList })));
-const HandCorner = lazy(() => loadHand().then((module) => ({ default: module.HandCorner })));
+// The form with every field: work already done, or a start the bar doesn't offer.
+const NewAppointmentDialog = lazySheet(() => import("@/components/admin/NewAppointmentDialog"), "NewAppointmentDialog", { title: "New appointment", className: "lg:max-w-4xl" });
 /** What the bar on the calendar's bottom edge is for. `id` starts it anew. */
 type Bar = { id: number } & (
   /** A new booking in the hand. */
@@ -255,7 +248,7 @@ function StaffCalendar() {
   const [offShift, setOffShift] = useState<{ staffId: Id<"staff">; start: number; end: number } | null>(null);
   const [draft, setDraft] = useState<AppointmentDraft | null>(null);
   const [editingTimeOff, setEditingTimeOff] = useState<Doc<"staffTimeOff"> | null>(null);
-  const [scene] = useState(createHandScene), mayBook = useMayBook();
+  const [scene] = useState(createHandScene), mayBook = useMayBook(), convex = useConvex();
   const [editsFirst, setEditsFirst] = useState(false);
   const [justSaved, setJustSaved] = useState(false), toast = useToast();
   const undoSave = useMutation(api.services.commands.undoTogether.undoTogether);
@@ -639,9 +632,9 @@ function StaffCalendar() {
 
   const renderColumnOverlay = useMemo(() => holding
     ? ({ resource, day, boundsStartMin }: { resource: EventCalendarResource; day: Date; boundsStartMin: number }) => (
-      <Suspense fallback={null}>
-        <HandColumn store={scene} staffId={resource.id as Id<"staff">} name={resource.title} date={resortTodayIso(day.getTime())} from={boundsStartMin} />
-      </Suspense>
+      <WhenHeld store={scene}>
+        {({ HandColumn }) => <HandColumn store={scene} staffId={resource.id as Id<"staff">} name={resource.title} date={resortTodayIso(day.getTime())} from={boundsStartMin} block={minuteBlockStyle} />}
+      </WhenHeld>
     ) : undefined, [holding, scene]);
 
   /** Drops the calendar can't turn into a proposal are refused before they land. */
@@ -724,8 +717,14 @@ function StaffCalendar() {
     setBar((before) => next && { ...next, id: (before?.id ?? 0) + 1 });
   };
   const goToDay = useCallback((next: string) => setDate(new Date(resortMidnight(next))), []);
+  /** The empty places are asked for together with the bar's code, not after it. */
+  const askAhead = (start: HandStart) => {
+    wantHand();
+    if (!start.booking && !start.back) convex.prewarmQuery({ query: api.services.places.openPlaces, args: firstQuestion(activeServices, start) });
+  };
   const take = (start: HandStart) => {
     toast.dismiss();
+    askAhead(start);
     show({ kind: "new", start });
     goToDay(start.date);
   };
@@ -753,9 +752,9 @@ function StaffCalendar() {
     setJustSaved(true);
     toast.show(message, undo && { label: "Undo", run: undo });
   };
+  const newStart = (): HandStart => ({ date: resortTodayIso(Math.max(range.from, Date.now())) });
   const startNew = () => {
-    if (holding) return;
-    take({ date: resortTodayIso(Math.max(range.from, Date.now())) });
+    if (!holding) take(newStart());
   };
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0 && mayBook);
   useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, startNew);
@@ -837,10 +836,9 @@ function StaffCalendar() {
             title="New appointment (N)"
             disabled={!data || activeServices.length === 0}
             onClick={startNew}
-            // Its code is on the way before the button is let go.
-            onPointerEnter={() => void loadHand()}
-            onPointerDown={() => void loadHand()}
-            onFocus={() => void loadHand()}
+            onPointerEnter={wantHand}
+            onPointerDown={() => { if (!holding) askAhead(newStart()); }}
+            onFocus={wantHand}
           >
             <PlusIcon aria-hidden className="size-4" />
             {/* Short below lg, so the tablet toolbar keeps the view switch and this button on one row. */}
@@ -936,7 +934,7 @@ function StaffCalendar() {
           renderColumnOverlay={renderColumnOverlay}
           renderTimeGutterSlot={beds && (({ time }) => <HourWithBeds hour={time.getTime()} beds={beds} />)}
           renderResourceCorner={!holding || !phone ? undefined : () => paged
-            ? <Suspense fallback={null}><HandCorner store={scene} shown={resources.map((one) => one.id)} others={visibleStaff.length - resources.length} onNext={() => setTurn({ ...turn, page: turn.page + 1, kept: [] })} /></Suspense>
+            ? <WhenHeld store={scene}>{({ HandCorner }) => <HandCorner store={scene} shown={resources.map((one) => one.id)} others={visibleStaff.length - resources.length} onNext={() => setTurn({ ...turn, page: turn.page + 1, kept: [] })} />}</WhenHeld>
             : <CalendarViewSelect disabled={!layout.ready} icon={<CalendarDays aria-hidden className="size-4 shrink-0" />} className="h-full w-full justify-center rounded-none px-0" />}
           renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}{mayBook ? <Button disabled={!data || activeServices.length === 0} onClick={startNew}>New appointment</Button> : null}</div>}
           canDropEvent={canDropEvent}
@@ -1029,12 +1027,14 @@ function StaffCalendar() {
             holding && "max-md:min-h-72")}
         >
           {!holding ? header : view === "week" ? <AdminCalendarHeader bare layoutLoading={!layout.ready} /> : (
-            <Suspense fallback={header}>
-              <HandDays store={scene} before={header}>
-                <div className="shrink-0 max-lg:hidden"><CalendarViewSwitch disabled={!layout.ready} /></div>
-                <div className="shrink-0 max-sm:hidden lg:hidden"><CalendarViewSelect disabled={!layout.ready} /></div>
-              </HandDays>
-            </Suspense>
+            <WhenHeld store={scene} before={header}>
+              {({ HandDays }) => (
+                <HandDays store={scene} before={header}>
+                  <div className="shrink-0 max-lg:hidden"><CalendarViewSwitch disabled={!layout.ready} /></div>
+                  <div className="shrink-0 max-sm:hidden lg:hidden"><CalendarViewSelect disabled={!layout.ready} /></div>
+                </HandDays>
+              )}
+            </WhenHeld>
           )}
           <p role="status" className="border-b border-border px-4 py-2 text-sm text-muted-foreground empty:sr-only">
             {!scopedDay && search.trim() ? (
@@ -1097,16 +1097,16 @@ function StaffCalendar() {
               }}
               canDrop={(id, staffId) => serviceById.get(data?.appointments.find((a) => a._id === id)?.serviceId ?? "")?.staffIds.includes(staffId as Id<"staff">) ?? false}
               onDrop={dropOn}
-              head={(day) => <Suspense fallback={null}><HandWeekHead store={scene} date={day} /></Suspense>}
-              cell={(person, day, hours) => <Suspense fallback={null}><HandWeekCell store={scene} person={person} date={day} hours={hours} /></Suspense>}
+              head={(day) => <WhenHeld store={scene}>{({ HandWeekHead }) => <HandWeekHead store={scene} date={day} />}</WhenHeld>}
+              cell={(person, day, hours) => <WhenHeld store={scene}>{({ HandWeekCell }) => <HandWeekCell store={scene} person={person} date={day} hours={hours} />}</WhenHeld>}
             />
           ) : holding && view === "agenda" ? (
-            <Suspense fallback={null}><HandList store={scene} staff={visibleStaff} today={today} views={<span className="-me-2 sm:hidden"><CalendarViewSelect disabled={!layout.ready} /></span>} /></Suspense>
+            <WhenHeld store={scene} before={<EventCalendarContent />}>{({ HandList }) => <HandList store={scene} staff={visibleStaff} today={today} views={<span className="-me-2 sm:hidden"><CalendarViewSelect disabled={!layout.ready} /></span>} />}</WhenHeld>
           ) : <EventCalendarContent />}
         </EventCalendar>
         {bar && data && (bar.kind !== "open" || opened) ? (
-          <Suspense fallback={<div className="grid min-h-28 shrink-0 place-items-center border-t border-border max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--admin-tab-bar,0px)] max-md:z-30 max-md:bg-card"><Spinner label="Opening" /></div>}>
-            {bar.kind === "new" ? (
+          <WithHand onClose={() => show(null)}>
+            {({ InHand, BreakHand, MoveHand, OpenBooking }) => bar.kind === "new" ? (
               <InHand
                 key={bar.id} start={bar.start} store={scene} schedule={data} services={activeServices} staff={team ?? []} mayChangeBeds={access.capabilities.settings}
                 date={resortTodayIso(date.getTime())} onDate={goToDay} onClose={(left) => { setBar(null); tellLeft(left); }}
@@ -1168,7 +1168,7 @@ function StaffCalendar() {
                 }}
               />
             ) : null}
-          </Suspense>
+          </WithHand>
         ) : null}
         {view !== "agenda" && bar === null && (<>
           <details className="shrink-0 border-t border-border px-4 py-1 text-xs text-muted-foreground open:pb-3 sm:hidden">

@@ -24,8 +24,6 @@ const FORWARD: Partial<Record<Appointment["status"], { to: Moves; label: string 
 export const DONE: Record<Moves | "no_show", string> = { arrived: "has arrived", in_service: "has started", completed: "is done", no_show: "didn’t come" };
 
 export const isOver = ({ status }: Pick<Appointment, "status">) => status === "cancelled" || status === "no_show";
-/** Whether it can go to another time or therapist from the calendar. An old one is put right on the full page. */
-export const canMove = (one: Pick<Appointment, "status" | "start">, now: number) => (one.status === "booked" || one.status === "arrived") && resortTodayIso(one.start) >= resortTodayIso(now);
 export const canCancel = ({ status }: Pick<Appointment, "status">) => status === "booked" || status === "arrived";
 /** Money or a session that is still with the resort. */
 export const holdsMoney = (one: Appointment) => one.coverage !== undefined || visitReceived(one).net > 0;
