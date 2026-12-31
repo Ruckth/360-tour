@@ -81,3 +81,20 @@ export function useRecordInAddress(name: string) {
     },
   };
 }
+
+/**
+ * One choice of a page's view (a tab, a filter, a week), kept in its address and left out while it is the
+ * default. It follows the address on Back and links. `valid` refuses what a typed address may say.
+ */
+export function useViewInAddress<Value extends string>(name: string, fallback: Value, valid: (value: string) => boolean) {
+  const { params, write } = useAddress();
+  const read = params.get(name);
+  const inAddress = read !== null && valid(read) ? (read as Value) : fallback;
+  const [state, setState] = useState(() => ({ seen: inAddress, value: inAddress }));
+  if (state.seen !== inAddress) setState({ seen: inAddress, value: inAddress });
+  const set = useCallback((value: Value) => {
+    setState((now) => ({ ...now, value }));
+    write({ [name]: value === fallback ? null : value });
+  }, [name, fallback, write]);
+  return [state.value, set] as const;
+}

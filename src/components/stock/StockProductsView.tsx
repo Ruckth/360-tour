@@ -33,13 +33,13 @@ import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
-import { usePageSearchParams, useRouter } from "@/platform/navigation";
+import { useAddress, useRecordInAddress } from "@/platform/address-state";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
-const PRODUCTS_PATH = "/admin/stock/products";
 
 export function StockProductsView() {
   const t = useTranslations("Commerce.stock.products");
@@ -57,9 +57,9 @@ export function StockProductsView() {
   const [pending, setPending] = useState(false);
   const { notice, show, clear } = useNotice();
 
-  // The search and tab are also kept in the URL, so Back and a refresh find them again.
-  const router = useRouter();
-  const params = usePageSearchParams();
+  // The search, tab and open product are also kept in the URL, so Back and a refresh find them again.
+  const address = useAddress();
+  const { params } = address;
   const [search, setTyped] = useState(() => params.get("q") ?? "");
   const debounced = useDebounced(search.trim(), 200);
   const [statusFilter, setTab] = useState<CatalogueStatus>(() => {
@@ -67,12 +67,7 @@ export function StockProductsView() {
     return tab === "archived" || tab === "draft" ? tab : "active";
   });
   function writePlace(q: string, tab: CatalogueStatus) {
-    const written = new URLSearchParams(params);
-    if (q) written.set("q", q);
-    else written.delete("q");
-    if (tab === "active") written.delete("tab");
-    else written.set("tab", tab);
-    router.replace(written.size ? `${PRODUCTS_PATH}?${written}` : PRODUCTS_PATH, { scroll: false, onlyWhileOn: PRODUCTS_PATH });
+    address.write({ q, tab: tab === "active" ? null : tab });
   }
   function setSearch(q: string) {
     setTyped(q);
@@ -83,7 +78,9 @@ export function StockProductsView() {
     selection.clear();
     writePlace(search, tab);
   }
-  const [editingProductId, setEditingProductId] = useState<Id<"products"> | "new" | null>(null);
+  const record = useRecordInAddress("product");
+  const [adding, setAdding] = useState(false);
+  const openedProductId = record.id as Id<"products"> | null;
   /** The list's order when a product was opened: Save and next follows it, wherever a save moves the rows. */
   const [order, setOrder] = useState<readonly string[]>([]);
   const [pasting, setPasting] = useState(false);
@@ -114,6 +111,21 @@ export function StockProductsView() {
 
   const restoreProduct = useMutation(api.commerce.stock.restoreProduct);
   const selection = useSelection(products.map((product) => product._id));
+  // The same read the editor makes. A link to a product that is gone, archived or not this person's to edit gets one sentence.
+  const opened = useQueryStatus(api.commerce.stock.getProduct,
+    branch && mayRead && openedProductId ? { branchId: branch.id, productId: openedProductId } : "skip");
+  const linkRefused = Boolean(openedProductId) && (opened.status === "error" || opened.data === null
+    || (record.byLink && Boolean(opened.data) && (!access?.canManageProducts || opened.data?.product.status === "archived")));
+  const editingProductId = adding ? "new" as const : linkRefused || (record.byLink && !opened.data) ? null : openedProductId;
+  // A linked draft is listed under Drafts.
+  const linkedStatus = record.byLink && opened.data && !linkRefused ? opened.data.product : null;
+  const [wentTo, setWentTo] = useState<{ id: Id<"products">; tab: CatalogueStatus }>();
+  if (linkedStatus && wentTo?.id !== linkedStatus._id) {
+    setWentTo({ id: linkedStatus._id, tab: linkedStatus.status });
+    setTab(linkedStatus.status);
+  }
+  const { write } = address;
+  useEffect(() => { if (wentTo) write({ tab: wentTo.tab === "active" ? null : wentTo.tab }); }, [wentTo, write]);
 
   const listed = products.map((product) => ({ layerId: product._id }));
   const extended = editingProductId && editingProductId !== "new" ? extendQueue(order, listed) : order;
@@ -150,12 +162,14 @@ export function StockProductsView() {
     sheetClosing.current = false;
     sheetOpener.current = opener;
     setOrder(products.map((product) => product._id));
-    setEditingProductId(id);
+    setAdding(id === "new");
+    if (id !== "new") record.open(id);
   }
 
   function closeEditor() {
     sheetClosing.current = true;
-    setEditingProductId(null);
+    if (adding) setAdding(false);
+    else record.close();
   }
 
   function rowMenu(product: ProductRow) {
@@ -291,6 +305,7 @@ export function StockProductsView() {
   return (
     <div ref={screen} className="grid gap-3 sm:gap-4">
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
+      {linkRefused ? <p role="status" className="text-sm text-muted-foreground">That product can’t be opened. It may have been removed.</p> : null}
       <Toast {...archiveToast} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -457,7 +472,7 @@ export function StockProductsView() {
           onCloseAutoFocus={restoreSheetFocus}
           onAdded={setSavedProductId}
           nextId={next ? next.layerId as Id<"products"> : undefined}
-          onNext={setEditingProductId}
+          onNext={record.open}
           onSaved={(productId) => {
             closeEditor();
             setSavedProductId(productId);

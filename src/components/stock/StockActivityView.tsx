@@ -17,12 +17,13 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
+import { isCalendarDate } from "convex/shared/dates";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
-import { closeAddressPanel } from "@/platform/address-panel";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { useAddress, useRecordInAddress, useViewInAddress } from "@/platform/address-state";
+import { useSearchParams } from "@/platform/navigation";
 import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
@@ -80,24 +81,30 @@ export function StockActivityView() {
   const t = useTranslations("Commerce.stock.activity");
   const { current: branch } = useAdminBranch();
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const record = useRecordInAddress("movementId");
   const initialVariantId = searchParams.get("variantId") as Id<"productVariants"> | null;
-  const linkedMovementId = searchParams.get("movementId") as Id<"stockMovements"> | null;
-  const initialView = searchParams.get("view") === "needs-review" ? "reports" : "movements";
+  const movementId = record.id as Id<"stockMovements"> | null;
   const returnTo = sanitizeStockReturnTo(searchParams.get("returnTo"));
 
-  const [selectedTab, setTab] = useState<"movements" | "reports">(initialView);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [rawSelectedVariant, setSelectedVariant] = useState<{ id: Id<"productVariants">; label: string } | null>(
+  // The tab and filters stay in the address. Never the typed staff name.
+  const [view, setView] = useViewInAddress<"" | "needs-review">("view", "", (value) => value === "needs-review");
+  const selectedTab = view ? "reports" : "movements";
+  const setTab = (next: "movements" | "reports") => setView(next === "reports" ? "needs-review" : "");
+  const [fromDate, setFromDate] = useViewInAddress<string>("from", "", isCalendarDate);
+  const [toDate, setToDate] = useViewInAddress<string>("to", "", isCalendarDate);
+  const [rawSelectedVariant, setRawVariant] = useState<{ id: Id<"productVariants">; label: string } | null>(
     initialVariantId ? { id: initialVariantId, label: "Selected item" } : null,
   );
-  const [kindFilter, setKindFilter] = useState<StockMovementKind | "all">("all");
+  const address = useAddress();
+  const setSelectedVariant = (next: { id: Id<"productVariants">; label: string } | null) => {
+    setRawVariant(next);
+    address.write({ variantId: next?.id });
+  };
+  const [kindFilter, setKindFilter] = useViewInAddress<StockMovementKind | "all">("type", "all", (value) => (ALL_MOVEMENT_KINDS as readonly string[]).includes(value));
   const [actorFilter, setActorFilter] = useState("");
-  const [reasonCodeFilter, setReasonCodeFilter] = useState("");
+  const [reasonCodeFilter, setReasonCodeFilter] = useViewInAddress<string>("reason", "", (value) => value in STOCK_ACTIVITY_REASONS);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reportStatus, setReportStatus] = useState<StockProblemStatus>("open");
-  const [selectedMovementId, setActiveMovementId] = useState<Id<"stockMovements"> | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [activeReportContext, setActiveReportContext] = useState<ProblemReportRow | null>(null);
 
@@ -106,8 +113,10 @@ export function StockActivityView() {
   const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
   const mayRead = useMayReadStock(branchId, access);
-  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
-  const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
+  // The same read the sheet makes. A link to a movement that is gone, or of another branch, gets one sentence.
+  const opened = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && movementId ? { branchId, movementId } : "skip");
+  const linkRefused = Boolean(movementId) && opened.status === "error";
+  const activeMovementId = linkRefused || (record.byLink && !opened.data) ? null : movementId;
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
 
@@ -225,7 +234,7 @@ export function StockActivityView() {
   function openMovement(id: Id<"stockMovements">, correct = false) {
     setActiveReportContext(null);
     setCorrecting(correct);
-    setActiveMovementId(id);
+    record.open(id);
   }
 
   function clearFilters() {
@@ -235,11 +244,6 @@ export function StockActivityView() {
     setSelectedVariant(null);
     setActorFilter("");
     setReasonCodeFilter("");
-    if (initialVariantId) {
-      const params = new URLSearchParams(searchParams.toString());
-      params.delete("variantId");
-      router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity");
-    }
   }
 
   const tabs = [
@@ -250,13 +254,12 @@ export function StockActivityView() {
   return (
     <div className="grid gap-5">
       <NoticeBar notice={notice} onClose={clear} />
-      {linkedMovementId ? linkedMovement === undefined ? (
-        <SkeletonRows label="Loading linked stock movement" rows={1} />
-      ) : linkedMovement instanceof Error || linkedMovement === null ? (
+      {record.byLink && movementId && opened.status === "pending" ? <SkeletonRows label="Loading linked stock movement" rows={1} /> : null}
+      {linkRefused ? (
         <Callout tone="warning" title="Movement unavailable">
           The linked movement is unavailable at {branch.name}. Check the selected branch or browse recent activity below.
         </Callout>
-      ) : null : null}
+      ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -476,7 +479,7 @@ export function StockActivityView() {
                         onClick={() => {
                           setCorrecting(false);
                           setActiveReportContext(report);
-                          setActiveMovementId(report.movementId);
+                          record.open(report.movementId);
                         }}
                       >
                         Review movement
@@ -522,15 +525,10 @@ export function StockActivityView() {
           reportContext={activeReportContext}
           returnTo={`/admin/stock/activity?${movementParams}`}
           onClose={() => {
-            setActiveMovementId(null);
             setCorrecting(false);
             setActiveReportContext(null);
-            if (linkedMovementId) {
-              const params = new URLSearchParams(searchParams.toString());
-              params.delete("movementId");
-              // The sheet asked before closing.
-              closeAddressPanel(router, params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { ignoreBlocker: true });
-            }
+            // The sheet asked before closing.
+            record.close();
           }}
           onSuccess={(message) => show(message, "success")}
         />

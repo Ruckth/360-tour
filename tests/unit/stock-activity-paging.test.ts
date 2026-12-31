@@ -27,7 +27,8 @@ vi.mock("@/components/admin/branch/branch-context", () => ({
 }));
 vi.mock("@/platform/navigation", () => {
   const params = new URLSearchParams();
-  return { useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/stock/activity" };
+  const router = { push: vi.fn(), replace: vi.fn(), latestLocation: () => ({ pathname: "/admin/stock/activity", search: "" }) };
+  return { useRouter: () => router, useSearchParams: () => params, usePageSearchParams: () => params, usePathname: () => "/admin/stock/activity", usePagePathname: () => "/admin/stock/activity" };
 });
 
 const modules = import.meta.glob("/convex/**/*.ts");
