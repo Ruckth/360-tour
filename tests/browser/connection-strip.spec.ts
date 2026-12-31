@@ -50,10 +50,11 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
       await expect(offlineLines(page).filter({ hasText: "No connection." })).toHaveCount(0);
       await expect(offlineLines(page), address).toHaveCount(1, { timeout: 8_000 });
       const own = !await strip(page).isVisible();
+      // One row, whole. A guest's own language may need two on a phone: its letters are the device's, some wider than others.
+      const rows = size === "phone" && address.includes("lang=") ? 2 : 1;
       if (!own) {
         wrong.push(...(await covered(page)).map((part) => `${address}: ${part}`));
-        // One row, whole.
-        expect(await strip(page).evaluate((node) => [node.getBoundingClientRect().height <= 24, node.scrollWidth <= node.clientWidth]), address).toEqual([true, true]);
+        expect(await strip(page).evaluate((node, most) => [node.getBoundingClientRect().height <= most, node.scrollWidth <= node.clientWidth], rows * 20 + 4), address).toEqual([true, true]);
       }
       const height = await tall();
       if (process.env.STRIP_SHOTS) await page.screenshot({ path: `${process.env.STRIP_SHOTS}/strip-${size}-${address.replace(/.*%2Fadmin%2F|\.html\?/g, "").replace(/\W+/g, "-")}.png` });
@@ -62,7 +63,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["tablet
       // The room was the line's and goes with it. Measured afterwards: on a first visit the letters' font still arrives
       // after the page is there and makes some pages 8 px taller by itself.
       const room = height - await tall();
-      expect([room >= 0, room <= 20], `${address}: ${room} px`).toEqual([true, true]);
+      expect([room >= 0, room <= rows * 20], `${address}: ${room} px`).toEqual([true, true]);
       expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--strip")), address).toBe("");
     }
     expect(wrong).toEqual([]);

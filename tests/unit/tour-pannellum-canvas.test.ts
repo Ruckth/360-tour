@@ -206,6 +206,53 @@ it("keeps the last room on screen while the next loads, then completes the trans
   expect(viewers).toHaveLength(1);
 });
 
+/** The library's picture of the outgoing room: see-through at once, and out of the page at its own limit. */
+async function openPoolOverOutgoingPicture(prepare = () => {}) {
+  await act(async () => last().finish());
+  await render({ currentRoomId: "pool", previousRoomId: "living", transitioning: true });
+  const picture = new Image();
+  picture.className = "pnlm-fade-img";
+  picture.src = "data:image/png;base64,";
+  picture.style.transition = "opacity 3s";
+  picture.style.opacity = "0";
+  last().container.append(picture);
+  vi.useFakeTimers();
+  prepare();
+  await act(async () => last().finish());
+  return picture;
+}
+
+it("fades the outgoing room for its full time from the first drawn frame, however late that is", async () => {
+  const frames: FrameRequestCallback[] = [];
+  const picture = await openPoolOverOutgoingPicture(() => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((draw) => frames.push(draw));
+  });
+  expect(status()).toEqual(["crossfade", "pool"]);
+  for (const wait of [500, 500]) {
+    await act(async () => vi.advanceTimersByTime(wait));
+    expect(picture.style.opacity).toBe("1");
+    expect(status()).toEqual(["crossfade", "pool"]);
+    await act(async () => frames.shift()!(0));
+  }
+  expect(picture.style.opacity).toBe("0");
+  expect(picture.style.transition).toContain("400ms");
+  await act(async () => vi.advanceTimersByTime(399));
+  expect(cb.onTransitionComplete).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(cb.onTransitionComplete).toHaveBeenCalledTimes(1);
+  expect(picture.style.display).toBe("none");
+  vi.mocked(window.requestAnimationFrame).mockRestore();
+});
+
+it("ends the fade when the library takes the outgoing picture away, not when it takes an older one", async () => {
+  const picture = await openPoolOverOutgoingPicture();
+  await act(async () => last().emit("scenechangefadedone"));
+  expect(cb.onTransitionComplete).not.toHaveBeenCalled();
+  picture.remove();
+  await act(async () => last().emit("scenechangefadedone"));
+  expect(cb.onTransitionComplete).toHaveBeenCalledTimes(1);
+});
+
 it("takes hidden arrows out of the page until the room is ready again", async () => {
   const arrows = () => host.querySelectorAll("[data-testid=tour-hotspot]").length;
   await act(async () => last().finish());

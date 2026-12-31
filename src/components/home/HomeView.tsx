@@ -41,7 +41,7 @@ const amenityIcons = {
 };
 
 /** The lowest nightly price, by the rule the villa list itself prices with; nothing when no villa has one. */
-export function lowestNight(villas: PublicVilla[], locale: Locale) {
+function lowestNight(villas: PublicVilla[], locale: Locale) {
   const prices = villas.flatMap((villa) => {
     const range = villa.rangedPrice && calculateStayRange(villa.rangedPrice, villa, 1);
     const amount = range ? range.minimumTotal : shownPrice(villa).price;

@@ -15,7 +15,7 @@ export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: Hand
 export type HandTile = Tile<StaffId>;
 /** `stays`: a booking that moves, and is still where it was. */
 export type HandPiece = Piece<StaffId> & { title: string; what: string; stays: boolean };
-export type HandDate = { date: string; left: number | null; closed: boolean };
+type HandDate = { date: string; left: number | null; closed: boolean };
 export type HandScene = {
   /** The day the places are for. */
   date: string;

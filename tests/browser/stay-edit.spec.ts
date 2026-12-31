@@ -4,6 +4,9 @@ import { expect, test, type Page } from "@playwright/test";
 const PHONE = { width: 390, height: 844 };
 const COMPUTER = { width: 1280, height: 900 };
 
+// The fixed clock below hands out the browser's own dates, not the resort's: without a zone the times are this computer's.
+test.use({ timezoneId: "Asia/Bangkok" });
+
 async function open(page: Page, stay: string, viewport = PHONE) {
   await page.setViewportSize(viewport);
   await page.clock.setFixedTime(new Date("2025-02-03T05:00:00Z"));

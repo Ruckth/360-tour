@@ -41,7 +41,7 @@ export const withWishes = <Id extends string>(people: readonly HandPerson<Id>[],
   people.map((person, i) => wishes[i] ? { ...person, can: person.can.filter((id) => id === wishes[i]) } : person);
 
 /** The day's open starts that are still ahead, inside the time asked for and fit for these people. In time order. */
-export function openStarts<Id extends string>(day: HandDay<Id>, time: TimeWish, since: number): number[] {
+function openStarts<Id extends string>(day: HandDay<Id>, time: TimeWish, since: number): number[] {
   const midnight = resortMidnight(day.date), { from, to } = TIMES[time];
   return startsIn(day.therapists.flatMap(({ open }) => open), since)
     .filter((start) => start >= midnight + from * HOUR && (to === 24 || start < midnight + to * HOUR));
