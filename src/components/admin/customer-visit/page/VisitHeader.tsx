@@ -17,6 +17,7 @@ import { DISCARD_CHANGES, UnsavedScope } from "@/hooks/use-unsaved-guard";
 import { staffTime } from "@/shared/format/dates";
 import { CameraPanel } from "../files/pieces/LazyCamera";
 import { lazyPart } from "../load/lazy-part";
+import { useAboutToday } from "../load/use-about-today";
 import LinkCustomer from "../list/LinkCustomer";
 import { StepFrameContext } from "../steps/frame";
 import HandOverButton from "../steps/hand-over/HandOverButton";
@@ -184,7 +185,7 @@ function SlimBar({ header, name, customerId }: { header: HTMLElement | null; nam
 }
 
 function SlimWarnings({ customerId }: { customerId: Id<"customers"> }) {
-  const list = useQuery(api.visits.warnings.list, { customerId, today: true });
+  const list = useAboutToday(api.visits.warnings.list, { customerId, today: true });
   if (!list?.warnings.length) return null;
   return <p className="line-clamp-2 text-xs font-medium text-red-800 [overflow-wrap:anywhere] dark:text-red-200">{list.warnings.map((warning) => warning.text).join(" · ")}</p>;
 }
@@ -235,7 +236,7 @@ function Warnings({ customerId, count, care, onOpen }: { customerId: Id<"custome
 
 function WarningChips({ customerId, count, onOpen }: { customerId: Id<"customers">; count: number; onOpen: () => void }) {
   // The same rule as the count, on the server: in effect today, strictest first.
-  const list = useQuery(api.visits.warnings.list, { customerId, today: true });
+  const list = useAboutToday(api.visits.warnings.list, { customerId, today: true });
   return (
     <button type="button" aria-label={count === 1 ? "1 warning" : `${count} warnings`} onClick={onOpen} className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {(list?.warnings ?? []).slice(0, 3).map((warning) => (

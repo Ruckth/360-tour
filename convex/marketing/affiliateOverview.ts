@@ -74,6 +74,7 @@ export const overview = marketingQuery({
       releasedIn('payable'), releasedIn('paid'),
       ctx.db.query('marketingAffiliates').take(AFFILIATE_LIMIT + 1),
       // Own rates as they stand now (the Top partners badge).
+      // eslint-disable-next-line convex-queries/no-clock -- money: the commission rates in force now
       programmeAt(ctx, Date.now()),
     ]);
     const windows = [sold, onHold, payable, tracked, released, releasedPaid];

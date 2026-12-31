@@ -355,6 +355,7 @@ export const settings = customerQuery({
   args: {},
   returns: settingsResult,
   handler: async ctx => {
+    // eslint-disable-next-line convex-queries/no-clock -- the year in the next tax paper's number, by the resort's calendar
     const opens = opensNobody(ctx.customerStaff), year = Number(resortTodayIso().slice(0, 4)), taxOn = taxPapersOn(), gaps = (await openGaps(ctx)).filter(gap => taxOn || gap.kind === 'copy');
     return Promise.all((await listBranchesForAccess(ctx, ctx.customerStaff)).filter(branch => branch.state !== 'archived').map(async (branch, index) => {
       const [set, next] = await Promise.all([branchPaper(ctx, branch._id), Promise.all(KINDS.map(async kind => {

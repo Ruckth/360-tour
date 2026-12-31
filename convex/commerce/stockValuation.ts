@@ -47,6 +47,7 @@ export const overview = staffQuery({
     const costing = settings.stockCosting;
     const started = costing?.startedAt !== undefined ? costing : undefined;
     const progress = started ? await readValuationBackfill(ctx) : null;
+    // eslint-disable-next-line convex-queries/no-clock -- money: the costing method in force now, and the one that starts later
     const now = Date.now();
     const changes = [...started?.changes ?? []].sort((a, b) => a.effectiveAt - b.effectiveAt);
     const pending = changes.find(change => change.effectiveAt > now);

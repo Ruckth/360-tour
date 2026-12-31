@@ -52,6 +52,7 @@ export const getForGuestPay = publicQuery({
 		if (!id || !args.accessToken.trim()) return null;
 		const appointment = await ctx.db.get(id);
 		if (!appointment || !appointment.accessToken || appointment.accessToken !== args.accessToken) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- payment: the hold and the Stripe checkout end at the server's time
 		const now = Date.now();
 		const depositPending = needsServiceDeposit(appointment) && !appointment.rangeFinal;
 		const holdExpires = depositPending ? appointmentHoldExpiresAt(appointment) : undefined;

@@ -59,6 +59,7 @@ export const list = marketingQuery({
   handler: async (ctx) => {
     const [rows, inForce, properties] = await Promise.all([
       ctx.db.query('partnerKitItems').withIndex('by_order').take(MAX_ITEMS),
+      // eslint-disable-next-line convex-queries/no-clock -- the programme settings in force now; opened now and then
       programmeAt(ctx, Date.now()),
       ctx.db.query('properties').withIndex('by_status', q => q.eq('status', 'active')).take(PROPERTY_READ),
     ]);

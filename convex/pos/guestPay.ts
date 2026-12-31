@@ -421,6 +421,7 @@ export const view = publicQuery({
   args: { token: v.string(), locale: v.optional(v.string()) },
   returns: guestPayViewResult,
   handler: async (ctx, args): Promise<Infer<typeof guestPayViewResult>> => {
+    // eslint-disable-next-line convex-queries/no-clock -- secret pay link expiry, and what can still be paid
     const now = Date.now();
     const resolved = await readGuestPayGrant(ctx, args.token, now);
     if (!resolved) return { state: 'unavailable' };

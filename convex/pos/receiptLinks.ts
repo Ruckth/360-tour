@@ -80,6 +80,7 @@ export const byToken = publicQuery({
 	args: { token: v.string() },
 	returns: receiptLinksByTokenResult,
 	handler: async (ctx, { token }): Promise<Infer<typeof receiptLinksByTokenResult>> => {
+		// eslint-disable-next-line convex-queries/no-clock -- secret receipt link expiry
 		const link = await readReceiptLink(ctx, token, Date.now());
 		if (link && !link.orderId) {
 			const paper = await linkedPaper(ctx, link);
@@ -118,6 +119,7 @@ export const paperByToken = publicQuery({
 	args: { token: v.string() },
 	returns: paperByTokenResult,
 	handler: async (ctx, { token }): Promise<Infer<typeof paperByTokenResult>> => {
+		// eslint-disable-next-line convex-queries/no-clock -- secret receipt link expiry
 		const paper = await linkedPaper(ctx, await readReceiptLink(ctx, token, Date.now()));
 		return paper ? guestContent(ctx, paper) : UNAVAILABLE;
 	}

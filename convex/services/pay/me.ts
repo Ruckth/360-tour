@@ -66,6 +66,7 @@ export const summary = authenticatedQuery({
   args: {},
   handler: async ctx => {
     const staff = await requireMe(ctx, ctx.identity);
+    // eslint-disable-next-line convex-queries/no-clock -- pay: this month so far, as of when it was opened
     const now = Date.now();
     const pay = await personPay(ctx, staff, now, { chart: false });
     const { programme, rows, today } = pay;
@@ -115,6 +116,7 @@ export const lines = authenticatedQuery({
   args: { saleType: saleTypeValidator },
   handler: async (ctx, { saleType }) => {
     const staff = await requireMe(ctx, ctx.identity);
+    // eslint-disable-next-line convex-queries/no-clock -- pay: this month's entries, as of when they were opened
     const month = resortTodayIso().slice(0, 7);
     const { rows, partial } = await personEntries(ctx, staff._id, month, saleType);
     const lines = [];

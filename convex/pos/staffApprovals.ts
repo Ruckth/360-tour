@@ -233,6 +233,7 @@ export const pendingPage = staffQuery({
     }
     const budget = readBudget(ctx);
     budget.range();
+    // eslint-disable-next-line convex-queries/no-clock -- approval expiry; the open list goes on from `expiresAt`
     const now = Date.now();
     const window = approvalPageWindow(cursor, endCursor, now);
     const result = await ctx.db.query('staffApprovalRequests')
@@ -263,6 +264,7 @@ export const queueStatus = staffQuery({
 /** Newest expired requests. Includes records whose scheduled expiry has not committed yet. */
 export const recentExpired = staffQuery({
   capability: 'approve', args: {}, handler: async (ctx) => {
+    // eslint-disable-next-line convex-queries/no-clock -- approval expiry: those that ended before the job marked them
     const now = Date.now();
     const budget = readBudget(ctx);
     const candidates = await Promise.all((['expired', 'pending'] as const).map(async status => {

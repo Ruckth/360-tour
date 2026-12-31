@@ -142,6 +142,7 @@ export const onOrder = staffQuery({
     const [settings, code, lines] = await Promise.all([
       readCommerceSettings(ctx), readOrderProjection(ctx, () => ctx.db.query('voucherCodes').first()), readOrderProjection(ctx, () => orderLines(ctx, order._id)),
     ]);
+    // eslint-disable-next-line convex-queries/no-clock -- voucher expiry: what this bill may use
     const now = Date.now();
     const vouchers = await Promise.all((order.enteredVouchers ?? []).map(async entry => {
       const voucher = await readOrderProjection(ctx, () => ctx.db.get(entry.voucherId));
@@ -199,6 +200,7 @@ export const detail = staffQuery({
     ]);
     const { customer, name } = await voucherReceiver(ctx, voucher);
     const guest = customer && await reachReader(ctx, ctx.staff).customer(customer._id) ? { customerId: customer._id, name: customer.name } : null;
+    // eslint-disable-next-line convex-queries/no-clock -- voucher expiry: what is still worth something
     const now = Date.now();
     const ended = voucherEnded(voucher, now);
     const lost = ended ? await lostValue(ctx, voucher) : { paid: 0, goodwill: 0 };
@@ -261,6 +263,7 @@ export const expiredUnused = staffQuery({
   args: {},
   returns: v.object({ thisMonth: month, lastMonth: month }),
   handler: async ctx => {
+    // eslint-disable-next-line convex-queries/no-clock -- report for this month and last, as of when it was opened
     const now = Date.now(), today = resortTodayIso(now);
     const first = `${today.slice(0, 7)}-01`, before = `${addDays(first, -1).slice(0, 7)}-01`;
     // Archived branches too: closing one takes nothing out of a month.

@@ -136,11 +136,13 @@ export const getExportToken = adminQuery({
 const EXPORT_ROW_LIMIT = 5000;
 
 export const getExport = internalQuery({
-  args: { token: v.string() },
+  /** `from`: the resort's day, which the export sends. Booking sites ask all day long, and one answer can then serve them until a booking changes. */
+  args: { token: v.string(), from: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const property = await ctx.db.query('properties').withIndex('by_icalExportToken', q => q.eq('icalExportToken', args.token)).unique();
     if (!property) return null;
-    const from = resortTodayIso();
+    // eslint-disable-next-line convex-queries/no-clock -- an export already running during a deploy sends no day
+    const from = args.from ?? resortTodayIso();
     const to = new Date(Date.parse(`${from}T00:00:00Z`) + 366 * DAY_MS).toISOString().slice(0, 10);
     const bookings: Array<{ id: Id<'bookings'>; start: string; end: string }> = [];
     const blocks: Array<{ id: Id<'availability'>; date: string }> = [];

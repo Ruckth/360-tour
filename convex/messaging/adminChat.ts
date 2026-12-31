@@ -680,6 +680,7 @@ export const listSessions = adminQuery({
 	handler: async (ctx, args) => {
 		await assertChatDesk(ctx);
 
+		// eslint-disable-next-line convex-queries/no-clock -- presence for a caller that sends no time; the chat list goes on by itself (withLivePresence)
 		const now = args.now ?? Date.now();
 		const status = args.status ?? 'active';
 		const adminStatus = args.adminStatus ?? 'all';
@@ -732,6 +733,7 @@ export const getSessionDetail = adminQuery({
 	handler: async (ctx, args) => {
 		await assertChatDesk(ctx);
 
+		// eslint-disable-next-line convex-queries/no-clock -- presence for a caller that sends no time; the open chat goes on by itself (withLivePresence)
 		const now = args.now ?? Date.now();
 		const session = await ctx.db.get(args.sessionId);
 		// Deep links may point at a deleted chat.
