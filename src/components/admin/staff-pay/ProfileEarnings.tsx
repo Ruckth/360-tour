@@ -11,9 +11,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatStrip } from "@/components/ui/stat";
 import { SALE_TYPE_ICON, SALE_TYPE_SEGMENTS } from "@/components/staff-pay/sale-types";
 import { metricText, monthToDateText } from "@/lib/staff-pay/format";
-import { formatDate } from "@/shared/format/dates";
 import Link from "@/platform/link";
-import { LIST, SALE_TYPE_META, baht, monthOnlyLabel, payLineKind, salaryText } from "./staff-pay-copy";
+import { LIST, SALE_TYPE_META, baht, monthOnlyLabel, payLineKind, payLineWhen, salaryText } from "./staff-pay-copy";
 
 type Profile = Extract<FunctionReturnType<typeof api.services.pay.profile.profile>, { found: true }>;
 type Challenge = Profile["month"]["challenge"][number];
@@ -139,13 +138,13 @@ function BillLines({ staffId, month, saleType }: { staffId: Id<"staff">; month: 
           <tbody>
             {result.lines.map((line) => (
               <tr key={line._id} className="border-t border-border">
-                <td className="py-1.5 pr-2 whitespace-nowrap">
+                <td className="py-1.5 pr-2">
                   {line.orderId ? (
                     <Link href={`/admin/receipt/${line.orderId}`} className="font-medium text-primary underline-offset-2 hover:underline">
                       {line.receiptNumber ? `#${line.receiptNumber}` : "Bill"}
                     </Link>
                   ) : <span className="font-medium">{line.confirmationCode ?? "Visit"}</span>}{" "}
-                  <span className="text-muted-foreground">{formatDate(line.day, { style: "short" })}</span>
+                  <span className="text-muted-foreground">{payLineWhen(line, saleType)}</span>
                 </td>
                 <td className="pr-2">{line.label}</td>
                 <td className="text-right">{line.base ? baht(line.base) : "—"}</td>

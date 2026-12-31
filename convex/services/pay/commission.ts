@@ -12,6 +12,7 @@ import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { commissionReason, validShares } from '../../shared/staffPay/commission';
 import { saleTypeOfLine } from '../../shared/staffPay/lines';
+import { lineDates } from '../../shared/staffPay/mine';
 import { rateProblem, rateValidator, saleTypeValidator } from '../../shared/staffPay/programme';
 import { DAY_MS, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
@@ -287,10 +288,11 @@ export const personLines = staffQuery({
     };
     const lines = await Promise.all(rows.map(async entry => {
       const order = entry.orderId ? await ctx.db.get(entry.orderId) : entry.appointmentId ? await billOf(entry.appointmentId) : null;
-      return { ...entry, day: resortTodayIso(entry.eventAt),
+      const visit = entry.appointmentId ? await ctx.db.get(entry.appointmentId) : null;
+      return { ...entry, day: resortTodayIso(entry.eventAt), ...lineDates({ ...entry, start: visit?.start }),
         orderId: entry.orderId ?? order?._id,
         receiptNumber: order?.receiptNumber,
-        confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined };
+        confirmationCode: visit?.confirmationCode };
     }));
     return { enabled: true as const, lines, partial };
   },

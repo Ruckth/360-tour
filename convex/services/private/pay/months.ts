@@ -204,24 +204,34 @@ const lineView = (line: PayLine) => ({
   createdAt: line.createdAt, actor: line.actor, ...(line.reason !== undefined ? { reason: line.reason } : {}),
 });
 
+/** One person's row in a closed or paid month, as stored when it closed. */
+const storedPerson = (ctx: QueryCtx, month: string, staffId: Id<'staff'>) => ctx.db.query('payMonthPeople')
+  .withIndex('by_month_and_staffId', q => q.eq('month', month).eq('staffId', staffId)).unique();
+
+/** Where one person's month stands: `row` is what was stored for them when it closed. Closed without a row: nothing was due. */
+export async function personMonthState(ctx: QueryCtx, month: string, staffId: Id<'staff'>) {
+  const closed = await payMonthRow(ctx, month);
+  if (!closed || closed.status === 'open') return { state: 'open' as const, row: null };
+  return { state: closed.status, row: await storedPerson(ctx, month, staffId), closedAt: closed.closedAt, paidAt: closed.paidAt };
+}
+
 /**
  * One person's pay for one month as Pay › Month shows it, for the profile and My pay. A closed or paid month reads the
  * row stored when it closed (none: they weren't paid in it). An open month is live from `commission` (their ledger
  * totals by sale type, which the caller has read), their plan rows and pay lines, with what closing would add for an
- * open past month. `lines`: their active pay lines in the month.
+ * open past month (also in `pending`). `lines`: their active pay lines in the month.
  */
 export async function personMonthPay(ctx: QueryCtx, staff: Doc<'staff'>, month: string, args: {
   now: number; rows: readonly PlanRow[]; commission: Record<SaleType, number>;
 }) {
-  const row = await payMonthRow(ctx, month);
-  const state = row?.status ?? 'open';
+  const { state, row: stored, closedAt, paidAt } = await personMonthState(ctx, month, staff._id);
   const lines = await monthPayLines(ctx, staff._id, month);
   if (state !== 'open') {
-    const stored = await ctx.db.query('payMonthPeople')
-      .withIndex('by_month_and_staffId', q => q.eq('month', month).eq('staffId', staff._id)).unique();
     return {
-      state, salary: stored?.salary ?? NO_SALARY, commissionTotal: stored?.commissionTotal ?? 0, bonus: stored?.bonus ?? 0,
-      topUp: stored?.topUp ?? 0, adjustments: stored?.adjustments ?? 0, total: stored?.total ?? 0, lines: lines.rows, partial: lines.partial,
+      state, closedAt, paidAt, salary: stored?.salary ?? NO_SALARY, commission: stored?.commission ?? emptyCommission(),
+      commissionTotal: stored?.commissionTotal ?? 0, bonus: stored?.bonus ?? 0, topUp: stored?.topUp ?? 0,
+      adjustments: stored?.adjustments ?? 0, total: stored?.total ?? 0, pending: { topUp: 0, bonuses: [] as PendingBonus[] },
+      lines: lines.rows, partial: lines.partial,
     };
   }
   const today = resortTodayIso(args.now);
@@ -230,8 +240,9 @@ export async function personMonthPay(ctx: QueryCtx, staff: Doc<'staff'>, month: 
   const figures = payFigures({ staff, rows: args.rows, month, projecting, commission: args.commission, lines: lines.rows,
     awarded: bonuses?.awards.get(staff._id) ?? [] });
   return {
-    state, salary: figures.salary, commissionTotal: figures.commissionTotal, bonus: figures.bonus, topUp: figures.topUp,
-    adjustments: figures.adjustments, total: figures.total, lines: lines.rows, partial: lines.partial,
+    state, closedAt, paidAt, salary: figures.salary, commission: figures.commission, commissionTotal: figures.commissionTotal,
+    bonus: figures.bonus, topUp: figures.topUp, adjustments: figures.adjustments, total: figures.total, pending: figures.pending,
+    lines: lines.rows, partial: lines.partial,
   };
 }
 

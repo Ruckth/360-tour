@@ -182,6 +182,16 @@ export function payLineKind({ kind, amount }: { kind: "bonus" | "top_up" | "adju
   return kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
 }
 
+/**
+ * When a commission line is from: its day, or both days when the treatment and its payment (or the prepaid session it
+ * used) fall in different months, and the month it corrects: "Treatment 30 Dec, paid 2 Jan", "10 Jan · from December".
+ */
+export function payLineWhen({ day, treated, counted, from }: { day: string; treated?: string; counted?: string; from?: string }, saleType: SaleType): string {
+  const short = (iso: string) => formatDate(iso, { style: "short" });
+  const both = treated && counted ? `Treatment ${short(treated)}, ${saleType === "session" ? "session used" : "paid"} ${short(counted)}` : "";
+  return [both && counted === day ? "" : short(day), both, from ? `from ${monthOnlyLabel(from)}` : ""].filter(Boolean).join(" · ");
+}
+
 /** Readable summary of one plan change row (scheduled or history). */
 export function planChangeSummary(change: PlanChange, programme: PayProgramme): string {
   const parts: string[] = [];

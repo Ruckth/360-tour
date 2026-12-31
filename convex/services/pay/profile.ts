@@ -35,7 +35,7 @@ export const profile = staffQuery({
     if (!staff) return { enabled: true as const, found: false as const };
     // eslint-disable-next-line convex-queries/no-clock -- pay: this month so far, as of when it was opened
     const now = Date.now();
-    const pay = await personPay(ctx, staff, now, { chart: true });
+    const pay = await personPay(ctx, staff, now);
     const hireDate = hireDateOf(staff);
     return {
       enabled: true as const,
