@@ -5,6 +5,8 @@ import { ConvexError } from 'convex/values';
 export const BASIS_POINTS = 10_000;
 /** Largest bill, discount, payment or cash received, in satang. */
 export const MAX_MONEY = 1_000_000_000;
+/** The largest amount a Thai QR (PromptPay) carries: ฿999,999.99. */
+export const MAX_THAI_QR = 99_999_999;
 
 /** Validate stored integer satang; error copy describes the baht amount staff enter. */
 export function assertMoney(amount: number, label = 'Amount', { allowZero = false } = {}) {

@@ -117,7 +117,7 @@ export const startPaymentAttempt = staffMutation({
       };
       reserveWrites(ctx, 2);
       const id = await ctx.db.insert('paymentAttempts', fields);
-      await ctx.db.patch(order._id, { activeAttemptId: id, ...(credited.creditBranchId !== order.creditBranchId ? { creditBranchId: credited.creditBranchId } : {}) });
+      await ctx.db.patch(order._id, { activeAttemptId: id, kept: true, ...(credited.creditBranchId !== order.creditBranchId ? { creditBranchId: credited.creditBranchId } : {}) });
       await markOrderChaseStale(ctx, order);
       return { status: 'ready' as const, attempt: attemptView({ ...fields, _id: id, _creationTime: now }), replayed: false };
     } catch (error) {

@@ -3,6 +3,9 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { useTranslations } from "use-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Message, PairingCode, Screen } from "./DisplayScreens";
+import { useAwake } from "./use-awake";
+import { MAX_THAI_QR } from "convex/shared/money";
+import type { DisplayOrderState } from "convex/shared/displayTypes";
 
 /**
  * The customer display's connection: pairing (link or code), the device token, heartbeats and the
@@ -191,6 +194,7 @@ function PairedDisplay() {
   }, [token, issueReceiptLink]);
   const kind = state?.state;
   const paired = kind !== undefined && kind !== "unpaired" && kind !== "pending";
+  useAwake(paired);
 
   // Revoked, unknown or expired: forget the token and show a fresh code. Re-checked after a failed claim.
   useEffect(() => {
@@ -235,7 +239,7 @@ function PairedDisplay() {
       </Connection>
     );
   }
-  return <Connection hideStale><Screen state={state} receiptLink={receiptLink} /></Connection>;
+  return <Connection hideStale>{(offline) => <Screen state={payable(state, offline)} receiptLink={receiptLink} />}</Connection>;
 }
 
 /**
@@ -283,7 +287,13 @@ function useOffline() {
   return { offline, stale };
 }
 
-function Connection({ children, hideStale = false }: { children: ReactNode; hideStale?: boolean }) {
+/** Without its PromptPay QR while offline: the till may have cancelled or changed that part, and a guest could still pay it. Nor above what a QR can carry. */
+function payable(state: DisplayOrderState, offline: boolean): DisplayOrderState {
+  if (state.state !== "order" || !state.promptPay || (!offline && state.promptPay.amount <= MAX_THAI_QR)) return state;
+  return { ...state, promptPay: undefined };
+}
+
+function Connection({ children, hideStale = false }: { children: ReactNode | ((offline: boolean) => ReactNode); hideStale?: boolean }) {
   const t = useTranslations("Display");
   const { offline, stale } = useOffline();
   if (offline && stale && hideStale) {
@@ -298,7 +308,7 @@ function Connection({ children, hideStale = false }: { children: ReactNode; hide
   }
   return (
     <>
-      {children ?? <Message>{t("connecting")}</Message>}
+      {typeof children === "function" ? children(offline) : children ?? <Message>{t("connecting")}</Message>}
       {offline ? (
         // A slim strip inside the screens' top padding, so it never covers the header (business name, order number).
         <div role="status" data-offline-line="" className="fixed inset-x-0 top-0 z-10 flex items-center justify-center gap-2.5 border-b border-amber-200 bg-amber-50/95 py-1.5 text-sm font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200">

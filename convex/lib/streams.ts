@@ -32,6 +32,9 @@ export const STREAM_INDEXES = {
   customerTagLinks: { by_tagId_and_addedAt: ['tagId', 'addedAt', '_creationTime'] },
   recordChanges: { by_appointmentId_and_at: ['appointmentId', 'at', '_creationTime'] },
   stockReorderPoints: { by_branchId_and_variantId: ['branchId', 'variantId', '_creationTime'] },
+  // Walked by creation time only.
+  sessionGrants: {},
+  vouchers: {},
 } as const satisfies { [Table in TableNames]?: { [Index in keyof DataModel[Table]['indexes']]?: Readonly<DataModel[Table]['indexes'][Index]> } };
 
 const tables = Object.fromEntries(Object.entries(STREAM_INDEXES).map(([table, indexes]) => [table, {

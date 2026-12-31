@@ -70,6 +70,8 @@ export function useOrderWrites(
   // Writes queued or running, so controls that must see the settled order (the coupon field) can wait.
   const [pending, setPending] = useState(0);
   const loading = Boolean(payer.loading);
+  // The bills this screen's own taps started: only they can be left unkept (pos.leaveBill).
+  const started = useRef(new Set<OrderId>());
 
   // The sale identity, derived during render from what is on screen.
   const [identity, setIdentity] = useState<Identity>({ id: 0, orderId, payerKey: payer.key, own: null });
@@ -129,6 +131,7 @@ export function useOrderWrites(
           const result = await task(mine.orderId ?? undefined, mine.orderId === null ? tapped : {});
           const created = result && typeof result === "object" && "orderId" in result ? (result.orderId as OrderId) : undefined;
           if (created && created !== mine.orderId) {
+            if (!mine.orderId) started.current.add(created);
             mine.orderId = created;
             if (sale.current === mine) {
               // This sale's own new order: the same sale, so its id stays when the screen moves to it.
@@ -175,5 +178,5 @@ export function useOrderWrites(
     [onOrderChange],
   );
 
-  return { run, switchTo, busy: pending > 0, saleId };
+  return { run, switchTo, busy: pending > 0, saleId, started };
 }

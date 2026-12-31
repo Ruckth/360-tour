@@ -293,7 +293,8 @@ function shownAt(el: Element, width: "phone" | "desktop") {
     if (width === "phone" && classes.includes("hidden")) return false;
     if (width === "desktop") {
       if (classes.includes("lg:hidden")) return false;
-      if (classes.includes("hidden") && !classes.some((c) => /^(sm|md|lg):(flex|block|grid|inline|inline-flex)$/.test(c))) return false;
+      if (classes.includes("till-side:hidden")) return false;
+      if (classes.includes("hidden") && !classes.some((c) => /^(sm|md|lg|till-side):(flex|block|grid|inline|inline-flex)$/.test(c))) return false;
     }
   }
   return true;

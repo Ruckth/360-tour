@@ -1,15 +1,19 @@
 import { Menu } from "@base-ui/react/menu";
 import { CalendarCheck, Landmark, LogOut, Wallet } from "lucide-react";
 import { SignOutButton } from "@clerk/tanstack-react-start";
+import { useState } from "react";
 import { releaseSession } from "@/lib/react/held-session";
 import Link from "@/platform/link";
 import { MY_SERVICES } from "@/components/admin/admin-access";
+import { useSignOutGate } from "@/components/admin/sign-out-payments";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useWaitingTransfers } from "@/components/admin/waiting-transfers";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
 import { Badge } from "@/components/ui/badge";
 
 const ITEM = "flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted";
+
+const press = (button: HTMLButtonElement | null) => button?.click();
 
 const initials = (email: string) =>
   email.split("@")[0].split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
@@ -23,7 +27,14 @@ export function CashierAccountMenu() {
   const access = useStaffAccess(), email = access.email ?? "Staff", { therapist } = access;
   const myPay = useMyPayAvailable();
   const transfers = useWaitingTransfers(true);
+  // Clerk's own button does the signing out: drawn, and pressed, once nothing stands in the way.
+  const [leaving, setLeaving] = useState(false);
+  const gate = useSignOutGate();
+  const leave = () => { releaseSession(); setLeaving(true); };
   return (
+    <>
+    {gate.dialog}
+    {leaving ? <SignOutButton redirectUrl="/admin"><button ref={press} type="button" hidden /></SignOutButton> : null}
     <Menu.Root>
       <Menu.Trigger aria-label={transfers?.count ? `Account menu, ${transfers.count} transfers to check` : "Account menu"} className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring">
         <span aria-hidden>{initials(email)}</span>
@@ -52,14 +63,13 @@ export function CashierAccountMenu() {
                 <Wallet aria-hidden className="size-4" /> My pay
               </Menu.Item>
             ) : null}
-            <SignOutButton redirectUrl="/admin">
-              <Menu.Item className={ITEM} onClick={releaseSession}>
-                <LogOut aria-hidden className="size-4" /> Sign out
-              </Menu.Item>
-            </SignOutButton>
+            <Menu.Item className={ITEM} onClick={() => void gate.guard(leave)}>
+              <LogOut aria-hidden className="size-4" /> Sign out
+            </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+    </>
   );
 }

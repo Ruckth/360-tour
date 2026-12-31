@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -12,17 +13,20 @@ import { COMMERCE_LIMITS, isCredit, isVoucherAmount, voucherBlock, VOUCHER_SALE 
 import { addDays } from '../shared/dates';
 import { refuse } from '../shared/refuse';
 import { resortMidnight, resortTodayIso } from '../shared/time';
+import { seenOnArg } from '../shared/customerToday';
 import { containsVoucherCode } from '../shared/voucherCode';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
 import { sellingBranch } from './private/deskBranch';
 import { assertCustomerCanLink } from './private/customerAccess';
+import { guestHolds } from './private/guestHolds';
 import { reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 import { orderAllows } from './private/orderStates';
 import { rewardsToSpend } from './private/referralCredit';
+import { soldPage } from './private/soldList';
 import { giftVoucher, lostValue, stoppedPastEnd, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
 import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
@@ -140,7 +144,8 @@ async function billRewards(ctx: QueryCtx, actor: StaffActor, order: Doc<'orders'
  */
 export const onOrder = staffQuery({
   capability: 'checkout',
-  args: { orderId: v.id('orders') },
+  // `seenOn`: the visits offered are today's, so a new day is a new question.
+  args: { orderId: v.id('orders'), ...seenOnArg },
   returns: v.union(v.null(), v.object({
     offered: v.boolean(), max: v.number(), block: v.union(v.null(), v.literal('roomStay'), v.literal('sellsVoucherValue')),
     vouchers: v.array(v.object({
@@ -149,6 +154,11 @@ export const onOrder = staffQuery({
     })),
     /** The bill's own guest's invite rewards that can pay here now, the soonest end first. Offered, never applied by itself. Absent: none. */
     rewards: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(), expiresAt: v.union(v.number(), v.null()) }))),
+    /** What the bill's guest already holds, for one quiet line under them. Absent: nothing, no guest, or not this person's to see. */
+    holds: v.optional(v.object({
+      packages: v.array(v.object({ name: v.string(), left: v.number(), visits: v.array(v.object({ appointmentId: v.id('appointments'), time: v.string() })) })),
+      vouchers: v.object({ count: v.number(), amount: v.number() }),
+    })),
   })),
   handler: async (ctx, { orderId }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
@@ -169,10 +179,12 @@ export const onOrder = staffQuery({
       };
     }));
     const rewards = await billRewards(ctx, ctx.staff, order, now);
+    const holds = orderAllows('pay', order.status) ? await guestHolds(ctx, ctx.staff, order, now) : undefined;
     return {
       offered: settings.saleSwitches.vouchers !== 'off' || code !== null, max: MAX_ENTERED, block: voucherBlock(lines, order.bookingId),
       vouchers: vouchers.filter(row => row !== null),
       ...(rewards.length ? { rewards } : {}),
+      ...(holds ? { holds } : {}),
     };
   },
 });
@@ -190,6 +202,17 @@ export const find = staffMutation({
 
 const EDITS = ['rename', 'extend', 'pause', 'resume', 'addGoodwill', 'removeGoodwill', 'reissue', 'disable', 'shorten'] as const;
 const route = v.union(v.literal('direct'), v.literal('approval'));
+
+/** The voucher page's list of what was sold (pos/private/soldList). */
+export const sold = staffQuery({
+  capability: 'operations',
+  args: { date: v.optional(v.string()), amount: v.optional(v.number()), name: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts, ...search }) => {
+    // eslint-disable-next-line convex-queries/no-clock -- expiry: what a sold one can still pay
+    const now = Date.now();
+    return soldPage(ctx, ctx.staff, search, paginationOpts, now);
+  },
+});
 
 /** The full code may be shown again: to a manager any day, to a cashier on the day the code was made. */
 const canOpenSlip = (actor: StaffActor, code: Doc<'voucherCodes'>, now: number) =>

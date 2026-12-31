@@ -33,6 +33,8 @@ function StartAdminReceiptRoute() {
         />,
       )}
       <Suspense fallback={null}><BillPapers orderId={orderId as OrderId} /></Suspense>
+      {/* Room for the phone's "New sale" bar, so it covers nothing. */}
+      <div aria-hidden className="h-20 shrink-0 sm:hidden print:hidden" />
       {timing.readout}
     </>
   );

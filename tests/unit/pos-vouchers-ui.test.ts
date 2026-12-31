@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { useQuery } from "convex/react";
+import { insertFixture } from "../../convex/testing/completeFixture.test-support";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { createElement, type ReactNode } from "react";
@@ -194,6 +195,42 @@ describe("a gift voucher at Checkout", () => {
     expect(onPaid).toHaveBeenCalledTimes(2);
     expect((await desk.payments()).filter((row) => row.orderId === next)).toMatchObject([{ method: "voucher", amount: 300_00 }]);
     expect((await vouchers()).find((row) => row._id === voucherId)).toMatchObject({ paidBalance: 700_00 });
+  }, LIMIT);
+
+  it("says under a named guest what they hold; a tap asks for the code or adds today's booking", async () => {
+    const { voucherId } = await sold("1000");
+    const next = await desk.order([{ name: "Tea", price: 300_00 }]);
+    const visitId = await desk.t.run(async (ctx) => {
+      const now = Date.now(), customerId = await ctx.db.insert("customers", { name: "Holder", createdBy: "test", createdAt: now, updatedAt: now });
+      await ctx.db.patch(voucherId, { customerId });
+      await ctx.db.patch(next, { customerId });
+      const sale = (await ctx.db.get(voucherId))!;
+      const serviceId = await ctx.db.insert("services", { slug: "thai", name: "Thai massage", description: "", category: "Spa", durationMin: 60, bufferMin: 0, price: 1_000_00, currency: "THB", staffIds: [], status: "active", createdAt: now, updatedAt: now });
+      const staffId = await ctx.db.insert("staff", { name: "Nok", role: "Therapist", color: "#000000", status: "active", workingHours: [], breaks: [], createdAt: now, updatedAt: now });
+      const packageId = await ctx.db.insert("packages", { name: "Five massages", status: "active", sort: 0, revision: 1 });
+      const packageVersionId = await ctx.db.insert("packageVersions", { packageId, version: 1, name: "Five massages", price: 5_000_00, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+      const orderId = next, lineId = (await ctx.db.query("orderLines").withIndex("by_orderId", (q) => q.eq("orderId", next)).first())!._id;
+      await ctx.db.insert("sessionGrants", {
+        ownerId: customerId, orderId, lineId, contentKey: "massage", branchId: sale.branchId, packageVersionId, total: 5, used: 0, paidUnits: 5, goodwillUnits: 0, returnedUnits: 0,
+        paidShare: 5_000_00, expiresAt: now + 86_400_000, issuedTerms: { expiresAt: now + 86_400_000, serviceIds: [serviceId], allowTransfer: true }, settingsRevision: sale.settingsRevision, terms: sale.terms, grantServiceIds: [], revision: 1,
+      });
+      return insertFixture(ctx, "appointments", { source: "admin", serviceId, staffId, attendeeId: customerId, guestName: "Holder", guestPhone: "", price: 1_000_00, currency: "THB", confirmationCode: "V-1", start: now + 3_600_000, end: now + 7_200_000, blockedUntil: now + 7_200_000, accessToken: "holder", status: "booked", paymentStatus: "unpaid", createdAt: now } as never);
+    });
+    await bill(next);
+    const line = () => document.querySelector('[data-testid="guest-holds"]')?.textContent;
+    for (let i = 0; i < 20 && !line(); i++) { await act(() => vi.dynamicImportSettled()); await settle(); }
+    expect(line()).toBe("HasFive massages (5 left)฿1,000 voucher");
+    expect(document.querySelector('[data-testid="voucher-code"]')).toBeNull();
+    await tap("฿1,000 voucher");
+    expect(document.querySelector('[data-testid="voucher-code"]')).toBeTruthy();
+    expect(rows()).toEqual([]);
+    await tap("Five massages (5 left)");
+    await tap("Use for today’s 13:00 booking");
+    const added = await desk.t.run(async (ctx) => (await ctx.db.query("orderLines").withIndex("by_orderId", (q) => q.eq("orderId", next)).collect()).find((row) => row.appointmentId === visitId));
+    expect(added).toBeTruthy();
+    // Nothing was applied by itself: no session is used and the voucher is untouched.
+    expect(added!.coverage).toBeUndefined();
+    expect((await vouchers())[0]).toMatchObject({ paidBalance: 1_000_00 });
   }, LIMIT);
 
   it("comes off again, and payment waits while its balance is still loading", async () => {

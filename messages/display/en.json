@@ -18,6 +18,7 @@
     "vatNotKnown": "Not known yet",
     "paidInAdvance": "Paid in advance",
     "toPay": "To pay",
+    "promptPayScan": "Scan to pay {amount} with PromptPay",
     "qtyTimes": "{qty} × {price}",
     "priceWas": "Was {price}",
     "lineDiscount": "{amount} off",

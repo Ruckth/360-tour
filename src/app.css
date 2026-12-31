@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
+/* Checkout with the order beside the catalogue: tablets upright and wider, but not a phone on its side. Keep in step with TILL_PHONE (CheckoutView). */
+@custom-variant till-side { @media (width >= 64rem), (width >= 48rem) and (height >= 32rem) { @slot; } }
+@custom-variant till-phone { @media (width < 48rem), (width < 64rem) and (height < 32rem) { @slot; } }
 
 /*
  * Auralis Cove Retreat — Luxury Resort Theme

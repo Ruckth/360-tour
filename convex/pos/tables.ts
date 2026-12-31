@@ -112,6 +112,10 @@ export const posTables = {
 	orders: defineTable({
 
 		status: v.union(v.literal('draft'), v.literal('paid'), v.literal('void'), v.literal('discarded')),
+		/** Somebody chose to keep this bill, or a payment was begun on it, so leaving it never sets it aside (pos.leaveBill). */
+		kept: v.optional(v.boolean()),
+    /** A short name staff gave an open bill ("blue shirt"). Theirs alone: never on a receipt or in a message, and erased with the guest. */
+    label: v.optional(v.string()),
 		stockBranchId: v.optional(v.id('branches')),
 		/**
 		 * The selling branch of prepaid credit (Customers Phase 4c) on an order without a stock branch:
@@ -933,6 +937,10 @@ export const posTables = {
 	 */
 	tills: defineTable({
 		key: v.union(v.literal('default'), v.literal('payment'), v.literal('retired')),
+		/** What a manager calls it; without one it is "Till" and `number`. */
+		name: v.optional(v.string()),
+		/** The order in which it first opened Checkout: written once, worked out for tills from before. */
+		number: v.optional(v.number()),
 		paymentDeviceHash: v.optional(v.string()),
 		orderId: v.optional(v.id('orders')),
 		driverId: v.optional(v.string()),

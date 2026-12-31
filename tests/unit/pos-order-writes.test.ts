@@ -107,6 +107,9 @@ describe("checkout order screen", () => {
     await settle();
     expect(shown.orderId).toBeNull();
     expect(document.querySelector('[data-testid="order-title"]')?.textContent).toBe("New order");
+    // Only items were tapped, so it wasn't kept (C04, 437): Keep it takes it back.
+    await act(async () => button("Keep it").click());
+    await settle();
 
     await act(async () => button("Orders").click());
     const list = byLabel("Unpaid orders");

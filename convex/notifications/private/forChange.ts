@@ -56,7 +56,7 @@ async function firstApps(ctx: QueryCtx, job: Job, person: Person, config: Notifi
 const asJob = (fields: Pick<Job, 'message' | 'subjectType' | 'subjectId' | 'version' | 'locale'>) => ({ ...fields, audience: 'guest' as const, tries: [] }) as unknown as Job;
 
 /** `contact`: what staff have typed and not saved yet. */
-export async function stayHears(ctx: QueryCtx, stay: Doc<'bookings'>, message: 'confirmed' | 'changed' | 'cancelled', contact: { email?: string; phone?: string } = {}, now = Date.now()) {
+export async function stayHears(ctx: QueryCtx, stay: Doc<'bookings'>, message: 'confirmed' | 'changed' | 'cancelled' | 'receipt', contact: { email?: string; phone?: string } = {}, now = Date.now()) {
 	const row = await settingsRow(ctx);
 	// Entered without telling the guest: the switch then sends the email of before, as `notifyStay` leaves it to.
 	if (!row?.on || stay.guestEmailsOff) return null;
