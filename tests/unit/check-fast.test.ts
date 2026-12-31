@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { checkFast, planChecks } from '../../scripts/check-fast.mjs';
-import { findUsers, pickTests, relatedTests } from '../../scripts/lib/related-tests.mjs';
+import { CALLER_GUARD, findUsers, GUARDS, pickTests, relatedTests } from '../../scripts/lib/related-tests.mjs';
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), '360-check-fast-')); });
@@ -57,7 +57,7 @@ it('checks the branch once, then nothing, then only the next edit', async () => 
   const second = await run();
   expect(second).toMatchObject({ passed: true, changed: undefined });
   expect(second.printed).toContain('nothing changed since the last green run');
-  expect(second.printed).toContain('Not run here');
+  expect(second.printed).toContain('Checked later');
 
   write('kept.ts', 'edited');
   expect((await run()).changed).toEqual(['kept.ts']);
@@ -165,6 +165,17 @@ it('follows relative, @/ and convex/ imports, late imports and re-exports, but n
   expect(reached(sources, 'tests/unit/type.test.ts')).toEqual({ 'tests/unit/type.test.ts': 0 });
 });
 
+it('reads a function full of comments at once', () => {
+  const notes = Array.from({ length: 40 }, (_, index) => `  // note ${index} / about the next step`).join('\n');
+  const started = performance.now();
+  expect(reached({ 'src/a.ts': '', 'tests/unit/a.test.ts': `export const run = () => {\n${notes}\n  return 1 / 2\n}\nimport '@/a';` }, 'src/a.ts')).toEqual({ 'tests/unit/a.test.ts': 1 });
+  expect(performance.now() - started).toBeLessThan(1_000);
+});
+
+it('names a guard that exists', () => {
+  expect(readFileSync(GUARDS, 'utf8')).toContain(`it('${CALLER_GUARD}`);
+});
+
 it("finds a backend test by the functions it names, not by the files it globs", () => {
   const sources = {
     'convex/visits/warnings.ts': "import { rule } from './private/rules';", 'convex/visits/private/rules.ts': '', 'convex/visits/other.ts': '',
@@ -196,6 +207,7 @@ it('skips only the checks a change cannot affect, and says when it cannot tell',
   expect(plan('docs/a.md')).toMatchObject(nothing);
   expect(plan('src/a.css')).toMatchObject({ ...nothing, unknown: ['src/a.css'] });
   expect(plan('src/a.ts')).toMatchObject({ types: true, lint: ['src/a.ts'], lintAll: false, callers: true, tests: { run: ['tests/unit/a.test.ts'] } });
+  expect(plan('bun.lock')).toMatchObject({ types: true, lintAll: true });
   expect(plan('src/deleted.ts')).toMatchObject({ types: true, lint: [], callers: true });
   expect(plan('eslint.config.mjs')).toMatchObject({ lintAll: true, lintCached: true });
   expect(plan('scripts/eslint-rule.mjs')).toMatchObject({ lintAll: true, lintCached: false });

@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { secondsOf } from '../.github/scripts/unit-shard.mjs';
-import { findUsers, GUARDS, isUnitTest, pickTests, relatedTests, SOURCE } from './lib/related-tests.mjs';
+import { CALLER_GUARD, findUsers, GUARDS, isUnitTest, pickTests, relatedTests, SOURCE } from './lib/related-tests.mjs';
 
 /** @typedef {{ changed: string[], files: string[], failed: string[] }} Selection `failed`: tests the last run saw fail. */
 /** @typedef {{ passed: boolean, ran?: string[], left?: string[], failed?: string[] }} Result test files; `left` went to CI. */
@@ -135,7 +135,7 @@ export async function checkFast(cwd, argv, runChecks) {
 /** @param {string[]} left */
 function sayWhatIsLeft(left) {
   if (left.length) console.log(`Left to CI: ${count(left.length, 'related test file')} past the time limit${left.length <= 3 ? ` (${left.join(', ')})` : ''}.`);
-  console.log('Not run here: typed oxlint on unchanged files and import cycles (pre-push); other tests, repository guards, knip, build and E2E (CI).');
+  console.log('Checked later: typed oxlint on the whole repository and import cycles (pre-push); other tests, repository guards, knip, build and E2E (CI).');
 }
 
 /** What each check has to look at. @param {Selection} selection @param {string} root */
@@ -147,7 +147,7 @@ export function planChecks({ changed, files, failed }, root) {
   const related = relatedTests(users, changed).filter(({ file }) => exists.has(file));
   const missing = failed.filter(file => !related.some(test => test.file === file)).map(file => ({ file, steps: 0, weight: 1 }));
   return {
-    types: changed.some(file => SOURCE.test(file) || file.endsWith('.json')),
+    types: changed.some(file => SOURCE.test(file) || file.endsWith('.json') || file === 'bun.lock'),
     lint: sources.filter(file => exists.has(file)),
     lintAll: changed.some(file => LINT_INPUTS.some(input => input.test(file))),
     lintCached: !changed.some(file => LINT_RULES.test(file)),
@@ -197,7 +197,7 @@ async function runSteps(root, selection) {
       if (plan.lintAll || plan.lint.length) await step(`typed oxlint: ${lint}`, process.execPath,
         ['scripts/heavy.mjs', bin('oxlint'), '--type-aware', '-A', 'all', '-D', 'typescript/no-floating-promises', ...plan.lintAll ? [] : ['--no-error-on-unmatched-pattern', ...plan.lint]],
         { HEAVY_DIR: path.join(homedir(), '.cache/agent-typecheck'), HEAVY_SLOTS: process.env.HEAVY_SLOTS ?? '2' });
-      if (plan.callers && !plan.tests.run.includes(GUARDS)) await step('every Convex function has a caller', bin('vitest'), ['run', GUARDS, '-t', 'gives every exported Convex function a non-test caller']);
+      if (plan.callers && !plan.tests.run.includes(GUARDS)) await step('every Convex function has a caller', bin('vitest'), ['run', GUARDS, '-t', CALLER_GUARD]);
     })(),
     (async () => {
       if (plan.lintAll || plan.lint.length) await step(`ESLint: ${lint}`, bin('eslint'), ['--max-warnings', '0', '--no-warn-ignored',

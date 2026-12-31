@@ -6,13 +6,17 @@ import path from 'node:path';
 
 export const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const TEST_CODE = /^tests\/|^convex\/testing\/|\.test(?:-support)?\.ts$/;
-const STATIC_IMPORT = /^[ \t]*(?:import|export)\s+(?!type\s)((?:[^"'`;]|\/\/.*)*?\bfrom\s*)?["']([^"']+)["']/gm;
+// Each part of the clause can match in one way only. With two ways through a comment, a few comment lines in an
+// exported function take minutes.
+const STATIC_IMPORT = /^[ \t]*(?:import|export)\s+(?!type\s)((?:[^"'`;/]|\/\/.*\n|\/(?!\/))*?\bfrom\s*)?["']([^"']+)["']/gm;
 const LATE_IMPORT = /\b(?:import|importActual|require|new URL)(?:<\w+>)?\(\s*["'`]([^"'`]+)["'`]/g;
 const API_PATH = /\b(?:api|internal)((?:\s*\.\s*\w+)+)/g;
 const FUNCTION_NAME = /["'`]([\w/-]+):\w+["'`]/g;
 
 /** Reads the whole repository and quotes many paths; check:fast runs the part that can fail from an ordinary edit. */
 export const GUARDS = 'tests/unit/architecture-guards.test.ts';
+/** That part. Vitest passes when no test has this name, so check-fast.test.ts looks for it. */
+export const CALLER_GUARD = 'gives every exported Convex function a non-test caller';
 
 /** The same tests vitest-projects.mjs finds. @param {string} file */
 export const isUnitTest = file => /^(?:tests\/unit|convex)\/.*\.test\.ts$/.test(file);
