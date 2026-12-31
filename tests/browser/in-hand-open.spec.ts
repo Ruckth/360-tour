@@ -340,6 +340,10 @@ test("the full page opens from More, ready to change when asked; a link still op
 test("who may not book sees no Add person and no Book again", async ({ page }) => {
   await open(page, "ipad", "&mayNotBook");
   await expect(page.getByRole("button", { name: "New appointment" })).toHaveCount(0);
+  // An empty time starts nothing, and no place is drawn.
+  await tap(page, DAO, 14);
+  await page.keyboard.press("n");
+  await expect(page.locator("[data-in-hand], [data-empty-place], [role=dialog]")).toHaveCount(0);
   await chip(page, "Anna Schmidt").click();
   await expect(act(page, "Move")).toBeVisible();
   await expect(act(page, "Add person")).toHaveCount(0);

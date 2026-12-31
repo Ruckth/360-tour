@@ -211,6 +211,8 @@ export const FLOWS: Flow[] = [
     run: async (counter, page) => {
       await openSection(counter, page, "Staff bookings");
       await counter.tap(page.getByRole("button", { name: "New appointment" }).first(), "New appointment");
+      await counter.tap(page.getByRole("button", { name: "How it’s paid, pressure and note" }), "More");
+      await counter.tap(page.getByRole("button", { name: "Another start time, or work already done…" }), "Another start time");
       await counter.tap(sheet(page).getByRole("button", { name: /^Thai massage/ }), "Thai massage");
       await counter.tap(sheet(page).getByRole("button", { name: "Date", exact: true }), "Date");
       await counter.tap(page.getByRole("button", { name: /next month/i }), "Next month");

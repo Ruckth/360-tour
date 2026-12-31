@@ -222,6 +222,8 @@ addAppointment({ _id: fid("appt", 1) as Id<"appointments">, serviceId: services[
 addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: now - 10 * 60_000, guestName: layoutMode ? LONG.name : "Ken Tanaka", guestPhone: "+81 90 1111 2222", bookingId: desk.stays[2]._id, code: "SVC-0007" });
 
 if (scenario === "cancel") {
+  // Ken's massage is paid with a session of his package.
+  desk.appointments.at(-1)!.coverage = { grantId: fid("grant", 1) as Id<"sessionGrants">, useId: fid("use", 1) as Id<"sessionUses"> };
   addAppointment({ serviceId: services[1]._id, staffId: staff[1]._id, start: at(day(1), "15:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0021" });
   addAppointment({ serviceId: services[0]._id, staffId: staff[2]._id, start: at(day(2), "11:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0022" });
 }

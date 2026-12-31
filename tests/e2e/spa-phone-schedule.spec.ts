@@ -129,11 +129,13 @@ test("D14/D21: on a phone, the calendar finds an appointment beyond the loaded d
   const results = page.getByRole("region", { name: "Appointments on all dates" });
   await expect(results).toContainText(`1 match for “${farWord}”`);
   await results.getByRole("button", { name: new RegExp(farGuest) }).click();
-  await expect(page.getByRole("dialog").filter({ hasText: farGuest })).toBeVisible();
+  // It opens on the calendar's bottom edge.
+  const opened = page.getByRole("region", { name: `Booking of ${farGuest}` });
+  await expect(opened).toBeVisible();
   await expect(page.getByText("Showing this appointment even though your filters or search would hide it.")).toBeVisible();
   await expectNoHorizontalPan(page);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog").filter({ hasText: farGuest })).toBeHidden();
+  await opened.getByRole("button", { name: "Close" }).click();
+  await expect(opened).toBeHidden();
 
   // D21: clear the status filter, hide one therapist, and open an empty week.
   await page.evaluate(() => window.localStorage.setItem("admin.staff.hiddenStatuses", "[]"));

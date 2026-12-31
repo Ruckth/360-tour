@@ -148,8 +148,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
     test("a massage paid with a package says so and can give the session back", async ({ page }) => {
       await openDesk(page, "?view=staff&scenario=cancel");
       await page.locator("[data-slot=event-calendar-event]", { hasText: "Ken Tanaka" }).first().click();
-      await page.getByRole("button", { name: /More (appointment|visit) actions/ }).click();
-      await page.getByRole("menuitem", { name: "Cancel appointment" }).click();
+      await page.getByTestId("open-booking").getByRole("button", { name: "More" }).click();
+      await page.getByRole("button", { name: /^Cancel/ }).last().click();
+      const why = page.getByRole("dialog", { name: "Cancel this booking" });
+      await expect(why).toContainText("It was paid with a session. Next: give it back.");
+      await page.waitForTimeout(400);
+      await why.getByRole("button", { name: "Guest changed plans" }).click();
       const dialog = page.getByRole("dialog", { name: /^Cancel Thai massage 60/ });
       await expect(dialog).toContainText("Paid with 1 session of Thai 5");
       await dialog.getByRole("radio", { name: "Give the session back" }).click();
