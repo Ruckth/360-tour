@@ -45,6 +45,11 @@ const today = {
     { ...stay("n5", "trip_com", 60, 61), what: "new" },
   ],
 } as unknown as Today;
+// `?asked`: guests staff added to another site's stay, which that site dropped or moved since.
+const asked = (!params.has("asked") ? [] : [
+  { bookingId: id<"bookings">("g1"), revision: 3, name: "Nora Sample", site: "airbnb", villa: "Sea Fern Villa", villaId: propertyId, start: day(5), end: day(8), ask: "gone", open: false, link },
+  { bookingId: id<"bookings">("g2"), revision: 1, name: "Ivo Sample", site: "booking_com", villa: "Tideglass Pool Residence", villaId: propertyId, start: day(12), end: day(15), ask: "moved", open: false, to: { start: day(13), end: day(16) }, becomes: { start: day(13), end: day(16) } },
+]) as unknown as Today["asked"];
 
 const source = (key: string, platform: string, extra: object) => ({ _id: id<"icalSources">(key), _creationTime: now, propertyId, platform, linkKey: platform, icalUrl: `https://calendar.example.test/${key}.ics`, ...extra });
 let sources: ReturnType<typeof source>[] = params.has("empty") ? [] : [
@@ -68,7 +73,7 @@ registerFixtureFunctions({
     "bookings/admin:listForAdmin": () => ({ complete: true, properties: [], blocks: [], dateBlocks: [], bookings: [] }),
     "services/admin:listSchedule": () => ({ appointments: [], services: [], staff: [], shifts: [], blocks: [] }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: 0, more: false }),
-    "bookings/calendar/siteStays:today": () => ({ clashes: [...today.clashes], left: [...today.left], silent: today.silent, news: [...today.news] }),
+    "bookings/calendar/siteStays:today": () => ({ clashes: [...today.clashes], left: [...today.left], silent: today.silent, news: [...today.news], asked: [...asked] }),
     "bookings/calendar/ical:listSources": () => [...sources],
     "bookings/calendar/ical:getExportToken": () => "sample-token",
     "bookings/calendar/ical:linkReads": () => params.has("empty") ? [] : [{ key: "", readAt: now - HOUR }, { key: "airbnb", readAt: now - HOUR / 2 }],
@@ -79,6 +84,7 @@ registerFixtureFunctions({
     "bookings/calendar/siteStays:guestStays": write("guestStays", drop(today.left)),
     "bookings/calendar/siteStays:seen": write("seen", drop(today.news)),
     "bookings/calendar/siteStays:setName": write("setName", ({ stayId, name }) => { Object.assign(today.news.find((item) => item.id === stayId)!, { guestName: name }); return null; }),
+    "bookings/calendar/siteGuests:answer": write("answer", ({ bookingId }) => { asked.splice(asked.findIndex((one) => one.bookingId === bookingId), 1); return null; }),
     "bookings/calendar/siteStays:openRemoved": write("openRemoved", ({ sourceId }) => { sources = sources.filter((one) => one._id !== sourceId); return null; }),
     "bookings/calendar/ical:addSource": write("addSource", ({ platform, icalUrl, linkKey }) => {
       sources = [...sources.filter((one) => one.platform !== platform), source(String(platform), String(platform), { icalUrl, linkKey, lastSyncedAt: Date.now() })];

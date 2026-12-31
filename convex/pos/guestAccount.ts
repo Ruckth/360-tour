@@ -1,3 +1,5 @@
+import { bookedThroughName } from '../shared/bookedThrough';
+import { paidOnSite } from '../shared/siteGuest';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { mergedStream } from 'convex-helpers/server/stream';
@@ -14,7 +16,7 @@ import { LOYALTY_CURRENCY } from '../shared/loyalty';
 import { appointmentMoney } from '../shared/appointmentMoney';
 import { wasUndone } from '../shared/appointmentWindow';
 import { roundMoney } from '../shared/orderMath';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { holdLapsed } from '../shared/stayHold';
 import { stayMoney } from '../shared/stayMoney';
 import { resortMidnight, resortTodayIso } from '../shared/time';
 import { cappedPage, requireCustomerSection } from './private/customerAccess';
@@ -87,10 +89,7 @@ type BookingStatus = Infer<typeof bookingStatus>;
 
 function stayStatus(booking: Doc<'bookings'>, day: string, now: number): BookingStatus {
 	if (booking.status === 'cancelled') return 'cancelled';
-	if (booking.status === 'pending') {
-		const expires = booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId;
-		return booking.checkOut < day || (expires && bookingHoldExpiresAt(booking) <= now) ? 'ended' : 'pending_payment';
-	}
+	if (booking.status === 'pending') return booking.checkOut < day || holdLapsed(booking, now) ? 'ended' : 'pending_payment';
 	const state = stayState(booking, day);
 	return state === 'completed' ? 'completed' : state === 'in_house' ? 'in_house' : 'upcoming';
 }
@@ -283,7 +282,7 @@ export const overview = authenticatedQuery({
 
 // ---------------------------------------------------------------- booking detail
 
-const moneyView = v.object({ currency: v.string(), total: v.number(), paid: v.number(), refunded: v.number(), owed: v.number() });
+const moneyView = v.object({ currency: v.string(), total: v.number(), paid: v.number(), refunded: v.number(), owed: v.number(), paidOn: v.optional(v.string()) });
 const bookingDetail = v.object({
 	row: bookingRow, nights: v.union(v.number(), v.null()), money: moneyView,
 	cancellationPolicy: v.union(v.string(), v.null()), points: v.array(pointsEntry), services: v.array(bookingRow), stayKey: v.union(v.string(), v.null()),
@@ -312,7 +311,7 @@ export const booking = authenticatedQuery({
 			for (const appointment of services) if (!wasUndone(appointment) && await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) own.push(serviceRow(appointment, now));
 			return {
 				row: await stayRow(stay, propertyNames(ctx), day, now), nights: stay.nights,
-				money: { currency: money.currency, total: money.total, paid: money.net, refunded: money.refunded, owed: money.owed },
+				money: { currency: money.currency, total: money.total, paid: money.net, refunded: money.refunded, owed: money.owed, ...(paidOnSite(stay) ? { paidOn: bookedThroughName(paidOnSite(stay)!) } : {}) },
 				cancellationPolicy: stayPolicy(stay),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_bookingId', q => q.eq('bookingId', stay._id)).take(LIST)),
 				services: own.sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0)), stayKey: null,

@@ -26,6 +26,8 @@ import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
 import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { HeardFrom } from '../../shared/heardFrom';
+import { agentNameOf, type BookedThrough } from '../../shared/bookedThrough';
+import type { SiteStayOf } from '../../shared/siteGuest';
 import { phoneLast4 } from '../../shared/phone';
 
 /** A supported site language, or nothing (pages then fall back to English). */
@@ -76,6 +78,11 @@ export type BookingInput = StayInput & {
 	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
 	/** Staff New booking only: how the guest said they heard of us (shared/heardFrom). */
 	heardFrom?: HeardFrom;
+	/** Staff only: where the booking was made (shared/bookedThrough), and by which agent. */
+	bookedThrough?: BookedThrough;
+	agentName?: string;
+	/** Staff only: a guest of another site, on nights that site's calendar already closed. The villa is paid there. */
+	siteStay?: SiteStayOf;
 };
 
 /** Server-only policy: callers must authenticate the admin before enabling any relaxation. */
@@ -234,9 +241,20 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 	return { property, nights, quote: calculateDirectQuote(property, nights) };
 }
 
+/**
+ * The nights another site sold to this guest: they cost nothing here. That site's calendar closes them already, which is
+ * no conflict; whoever creates the booking holds them right after (blockBookingDates), which checks everything else.
+ */
+async function siteStayQuote(ctx: MutationCtx, input: StayInput, policy: StayPolicy) {
+	const property = await loadProperty(ctx, input.propertySlug, policy), nights = assertStayDates(input.checkIn, input.checkOut, policy);
+	assertCapacity(property, input.guests, { staff: Boolean(policy.staffCapacity) });
+	await assertNoBookingOverlap(ctx, property._id, input.checkIn, input.checkOut);
+	return { property, nights, quote: calculateDirectQuote({ ...property, pricePerNight: 0 }, nights) };
+}
+
 export async function createBookingRecord(ctx: MutationCtx, input: BookingInput, policy: StayPolicy = {}) {
 	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input, policy);
-	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
+	const { property, nights, quote } = input.siteStay ? await siteStayQuote(ctx, input, policy) : await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
 	// An ordinary coupon, or (GUEST_INVITES_ENABLED) a guest's invite code naming the stays friend offer.
 	const resolved = code ? await resolveCouponCode(ctx, code, 'stay', { via: input.couponVia }) : null;
@@ -255,7 +273,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	if (offer?.couponStatus === 'applied' && offer.total === 0) {
 		throw new ConvexError({ code: 'coupon_unavailable', message: "This code covers the whole stay, so it can't be booked online. Please contact us.", problem: { code: 'nothing_eligible' } });
 	}
-	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, offer?.couponStatus === 'applied' ? code : undefined);
+	const rangeOffer = input.siteStay ? undefined : await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, offer?.couponStatus === 'applied' ? code : undefined);
 	const actor = input.actor ?? `system:${input.source}`;
 
 	const accessToken = crypto.randomUUID();
@@ -291,6 +309,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		...(marketingAttribution ? { marketingAttribution } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
 		...(input.source === 'admin' && input.heardFrom ? { heardFrom: input.heardFrom } : {}),
+		...(input.source === 'admin' && input.bookedThrough ? { bookedThrough: input.bookedThrough, agentName: agentNameOf(input.bookedThrough, input.agentName) } : {}),
+		...(input.siteStay ? { siteStay: input.siteStay } : {}),
 		checkIn: input.checkIn,
 		checkOut: input.checkOut,
 		guests: input.guests,

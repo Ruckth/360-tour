@@ -20,6 +20,8 @@ const HOUR = 3_600_000;
 const HEARD = 5;
 /** Longest a night may stay closed that nobody has: a doubted read waits 6 h, then each site must hear it and show it. */
 const FREE_AGAIN = 24;
+/** A site that drops its own guest opens the nights there at once. When the guest has a booking here, it hears that from us after a doubted read (6 h). */
+const DROPPED = 7;
 const SEEDS = 3;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-05T05:00:00Z') }); });
@@ -27,6 +29,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const nightsOf = (ranges: readonly Range[]) => ranges.flatMap(range => stayDates(range.start, range.end));
 const random = (seed: number) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+/** `id`: its reservation, which stays the same when the site moves it. */
+type SiteGuest = Range & { id?: string };
 type SiteName = 'airbnb' | 'booking_com' | 'agoda';
 
 /** `before`: the calendars and nights are as the version before this release stored them, and all sites read the first link. */
@@ -44,7 +48,9 @@ async function setup(before = false) {
 
 	/** `late`: hours until a site shows what it read. */
 	async function site(name: SiteName, joins: boolean, late: number) {
-		const url = `https://${name.replace('_', '-')}.example.com/calendar.ics`, guests: Range[] = [];
+		const url = `https://${name.replace('_', '-')}.example.com/calendar.ics`, guests: SiteGuest[] = [], toldOwn: string[] = [];
+		/** Its guests' nights when we last read its calendar. */
+		let seen = new Set<string>();
 		const read: { shown: number; told: Range[] }[] = [];
 		let told: Range[] = [];
 		const closed = () => new Set(nightsOf([...guests, ...told]));
@@ -55,13 +61,16 @@ async function setup(before = false) {
 			const rest = joins ? nightRuns(told.flatMap(free)) : told.flatMap(range => nightRuns(free(range)));
 			// Airbnb names its reservations.
 			calendars.set(url, name === 'airbnb'
-				? airbnb(...guests.map(stay => airbnbReserved(stay.start, stay.end, `G${stay.start}`)), ...rest.map(stay => airbnbClosed(stay.start, stay.end, `c${stay.start}${stay.end}`)))
+				? airbnb(...guests.map(stay => airbnbReserved(stay.start, stay.end, stay.id ?? `G${stay.start}`)), ...rest.map(stay => airbnbClosed(stay.start, stay.end, `c${stay.start}${stay.end}`)))
 				: bookingCom(...(joins ? nightRuns([...closed()]) : [...guests, ...rest]).map(stay => bookingClosed(stay.start, stay.end, `${stay.start}${stay.end}`))));
 		};
 		const readsUs = async () => {
 			const response = await handleIcalExport({ runQuery: t.query as never, runMutation: t.mutation as never }, new Request(`https://own.example/ical/export?token=${token}${firstLink.has(name) ? '' : `&for=${name}`}`));
 			const iso = (day: string) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
-			read.push({ shown: Date.now() + late * HOUR, told: [...(await response.text()).matchAll(/DTSTART;VALUE=DATE:(\d{8})\r\nDTEND;VALUE=DATE:(\d{8})/g)].map(match => ({ start: iso(match[1]), end: iso(match[2]) })) });
+			const now = { shown: Date.now() + late * HOUR, told: [...(await response.text()).matchAll(/DTSTART;VALUE=DATE:(\d{8})\r\nDTEND;VALUE=DATE:(\d{8})/g)].map(match => ({ start: iso(match[1]), end: iso(match[2]) })) };
+			read.push(now);
+			const heard = new Set(nightsOf(now.told));
+			toldOwn.push(...nightsOf(guests).filter(night => seen.has(night) && heard.has(night)));
 			publish();
 		};
 		publish();
@@ -73,7 +82,7 @@ async function setup(before = false) {
 				for (const read of await ctx.db.query('icalLinkReads').collect()) await ctx.db.delete(read._id);
 			}); });
 		} else await admin.mutation(api.bookings.calendar.ical.addSource, { propertyId, platform: name, icalUrl: url });
-		return { name, guests, closed, publish, readsUs };
+		return { name, guests, closed, publish, readsUs, toldOwn, wasRead: () => { seen = new Set(nightsOf(guests)); } };
 	}
 	const readAll = () => t.action(internal.bookings.calendar.ical.syncAll, {});
 	const website = async () => new Set([
@@ -91,37 +100,58 @@ async function setup(before = false) {
 			vi.setSystemTime(Date.now() + HOUR);
 			for (const one of sites) one.publish();
 			await readAll();
+			for (const one of sites) one.wasRead();
 			if (Math.floor(Date.now() / HOUR) % 3 === 0) for (const one of sites) await one.readsUs();
 			await each?.();
 		}
 	};
+	/** Staff add the guests of these sites whose stays have none yet, with the dates they read on the site. */
+	const addGuests = async (sites: readonly Awaited<ReturnType<typeof site>>[], picks: () => boolean) => {
+		let added = 0;
+		for (const stay of await t.run(ctx => ctx.db.query('icalStays').collect())) for (const guest of sites.find(one => one.name === stay.site)!.guests) {
+			const free = (await admin.query(api.bookings.calendar.siteStays.get, { stayId: stay._id }))?.free;
+			if (!free || guest.start < free.start || guest.end > free.end || (stay.site === 'airbnb' && guest.end !== free.end) || !picks()) continue;
+			await admin.mutation(api.bookings.calendar.siteGuests.addGuest, { stayId: stay._id, checkIn: guest.start, checkOut: guest.end, guestName: `Guest ${guest.start}`, guests: 2, idempotencyKey: `add ${stay._id} ${guest.start} ${Date.now()}` });
+			added++;
+		}
+		return added;
+	};
+	/** The guests staff added, as the bookings stand. */
+	const siteGuests = async () => (await t.run(ctx => ctx.db.query('bookings').collect())).filter(row => row.siteStay && row.status !== 'cancelled');
+	const answer = async (bookingId: Id<'bookings'>, said: 'move' | 'keep' | 'cancel', expectedRevision: number) => await admin.mutation(api.bookings.calendar.siteGuests.answer, { bookingId, answer: said, expectedRevision });
 	const release = async () => { for (const store of stored) await store(); };
-	return { site, readAll, website, book, cancel, admin, today, pass, release, firstLink };
+	return { site, readAll, website, book, cancel, admin, today, pass, release, firstLink, addGuests, siteGuests, answer };
 }
 
 it.each([
 	['all list guests apart', { booking: false, agoda: false }], ['one joins neighbours', { booking: true, agoda: false }], ['two join them', { booking: true, agoda: true }],
 	['a mix that shows news hours late', { booking: true, agoda: false, late: 5 }], ['a mix that sells the same nights twice', { booking: false, agoda: true, twice: true }],
-] as [string, { booking: boolean; agoda: boolean; late?: number; twice?: boolean }][])('no sold night is open anywhere, and none stays closed for nobody: %s', async (_name, { booking, agoda, late = 0, twice = false }) => {
+	['staff add the guests, all listed apart', { booking: false, agoda: false, add: true }], ['staff add the guests, two sites join neighbours', { booking: true, agoda: true, add: true }],
+	['staff add the guests, news comes hours late', { booking: true, agoda: false, late: 5, add: true }],
+] as [string, { booking: boolean; agoda: boolean; late?: number; twice?: boolean; add?: boolean }][])('no sold night is open anywhere, and none stays closed for nobody: %s', async (_name, { booking, agoda, late = 0, twice = false, add = false }) => {
 	const faults: string[] = [];
+	let guestsAdded = 0;
 	for (let seed = 1; seed <= SEEDS && !faults.length; seed++) {
 		vi.setSystemTime(new Date('2030-01-05T05:00:00Z'));
-		const next = random(seed * 7919), { site, website, book, cancel, admin, pass: play } = await setup();
+		const next = random(seed * 7919), { site, website, book, cancel, admin, pass: play, addGuests, siteGuests, answer, today } = await setup();
 		const sites = [await site('airbnb', true, late), await site('booking_com', booking, late), await site('agoda', agoda, late)];
 		const ours: { id: Id<'bookings'>; stay: Range }[] = [], story: string[] = [];
 		/** Two guests for one night: staff must solve that, and open it by hand if both leave. */
 		const double = new Set<string>();
 		/** Since when a night is sold, or free, without a break. */
+		const dropped = new Map<string, number>();
+		const drops = (name: string, guest: Range) => { if (add) for (const night of stayDates(guest.start, guest.end)) dropped.set(`${name} ${night}`, Date.now()); };
 		const soldFor = new Map<string, number>(), freeFor = new Map<string, number>();
 		const pass = (hours: number) => play(hours, sites, async () => {
 				if (faults.length) return;
-				const sold = new Set([...nightsOf(ours.map(item => item.stay)), ...sites.flatMap(one => nightsOf(one.guests))]);
+				const sold = new Set([...nightsOf(ours.map(item => item.stay)), ...sites.flatMap(one => nightsOf(one.guests)), ...(add ? (await siteGuests()).flatMap(row => stayDates(row.checkIn, row.checkOut)) : [])]);
+				for (const one of sites) if (!twice && one.toldOwn.length) faults.push(`seed ${seed}: ${one.name} was told its own ${one.toldOwn.join()} by us; ${story.join('; ')}`);
 				const here = await website();
 				for (const night of new Set([...sold, ...soldFor.keys(), ...freeFor.keys()])) {
 					const [now, not] = sold.has(night) ? [soldFor, freeFor] : [freeFor, soldFor];
 					not.delete(night);
 					now.set(night, (now.get(night) ?? 0) + 1);
-					const open = [...(here.has(night) ? [] : ['website']), ...sites.filter(one => !one.closed().has(night)).map(one => one.name)];
+					const open = [...(here.has(night) ? [] : ['website']), ...sites.filter(one => !one.closed().has(night) && !(sold.has(night) && Date.now() - (dropped.get(`${one.name} ${night}`) ?? 0) < (HEARD + late + DROPPED) * HOUR)).map(one => one.name)];
 					if (sold.has(night) && now.get(night)! >= HEARD + late && open.length) faults.push(`seed ${seed}: ${night} is sold but open on ${open}; ${story.join('; ')}`);
 					if (!sold.has(night) && !double.has(night) && now.get(night)! >= FREE_AGAIN + 2 * late && open.length < 4) faults.push(`seed ${seed}: nobody has ${night} but only ${open} open; ${story.join('; ')}`);
 				}
@@ -130,8 +160,20 @@ it.each([
 		for (let step = 0; step < 9 && !faults.length; step++) {
 			const from = Math.floor(next() * 14), stay = { start: addDays('2030-02-01', from), end: addDays('2030-02-01', from + 1 + Math.floor(next() * 4)) };
 			const taken = await website(), who = Math.floor(next() * 4), cancels = next() < 0.4, one = sites[who];
-			if (one && cancels && one.guests.length) { story.push(`${one.name} cancels ${one.guests.shift()!.start}`); one.publish(); }
-			else if (one && !stayDates(stay.start, stay.end).some(night => one.closed().has(night))) { one.guests.push(stay); one.publish(); story.push(`${one.name} ${stay.start}/${stay.end}`);
+			if (add) {
+				for (const item of (await today()).asked) {
+					const said = item.ask === 'moved' ? (next() < 0.6 ? 'move' : 'keep') : next() < 0.6 ? 'cancel' : 'keep';
+					// A booking of ours may be on the new dates by now; staff then keep the old ones.
+					await answer(item.bookingId, said, item.revision).catch(() => answer(item.bookingId, 'keep', item.revision));
+					story.push(`${item.name} ${item.ask}: ${said}`);
+				}
+				const added = await addGuests(sites, () => next() < 0.7);
+				if (added) { guestsAdded += added; story.push(`${added} added`); }
+			}
+			const moves = add && one?.guests.length && next() < 0.3 ? one.guests[0] : undefined;
+			if (one && moves && !one.closed().has(moves.end)) { story.push(`${one.name} moves ${moves.start}/${moves.end} a day on`); drops(one.name, moves); one.guests[0] = { ...moves, start: addDays(moves.start), end: addDays(moves.end) }; one.publish(); }
+			else if (one && cancels && one.guests.length) { const gone = one.guests.shift()!; drops(one.name, gone); story.push(`${one.name} cancels ${gone.start}`); one.publish(); }
+			else if (one && !stayDates(stay.start, stay.end).some(night => one.closed().has(night))) { one.guests.push(add ? { ...stay, id: `HM${seed}X${step}` } : stay); one.publish(); story.push(`${one.name} ${stay.start}/${stay.end}`);
 				const other = sites[(who + 1) % 3];
 				if (twice && next() < 0.4 && !stayDates(stay.start, stay.end).some(night => other.closed().has(night))) {
 					other.guests.push(stay); other.publish(); story.push(`${other.name} too`);
@@ -149,6 +191,7 @@ it.each([
 		}
 	}
 	expect(faults).toEqual([]);
+	if (add) expect(guestsAdded).toBeGreaterThan(5);
 }, 60_000);
 
 const FEB = (start: number, end: number): Range => ({ start: `2030-02-${start}`, end: `2030-02-${end}` });

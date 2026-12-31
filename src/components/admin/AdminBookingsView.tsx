@@ -6,7 +6,6 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from '../../lib/admin/booking-types';
-import { addDays } from "date-fns";
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -64,8 +63,10 @@ import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import type { BookingSheetAction } from "./BookingSheet";
 import { useBookingEditQuote } from "./useBookingEditQuote";
+import { MovingGuests, newsOfMove, useMovingGuests } from "./villa-move/MovingGuests";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import type { BlockTarget } from "./DateBlockDialog";
+import { useGuestAdded } from "./site-guests/use-guest-added";
 import {
   BookingCleanupDialog,
   BookingSheet,
@@ -100,7 +101,8 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
-import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelDays, hotelView } from "./calendar-days";
+import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelAsks, hotelDays, hotelView, villaNights } from "./calendar-days";
+import { VillaNights, VillaNightsKey } from "./villa-nights/VillaNights";
 import { HeldShort } from "./HeldForGuest";
 import { StayNightPrices } from "./StayNightPrices";
 import {
@@ -114,7 +116,10 @@ import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { around, RecordSteps } from "./RecordSteps";
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
-const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
+// Villas by nights is this calendar's own picture of the calendar's "days"; everywhere else it goes by its saved name, "resource".
+const CALENDAR_I18N = { viewNames: { days: () => "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
+const calendarView = (view: (typeof HOTEL_VIEWS)[number]): CalendarView => view === "resource" ? "days" : view;
+const savedView = (view: CalendarView) => view === "days" ? "resource" : view;
 const VIEW_NAMES: Record<(typeof HOTEL_VIEWS)[number], string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
@@ -155,14 +160,14 @@ function HotelBookings() {
   // View, colours, zoom and villa columns follow the signed-in person.
   const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
-  const setView = (next: CalendarView) => layout.update({ view: next });
+  const setView = (next: CalendarView) => layout.update({ view: savedView(next) });
   // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
   const phone = useIsMobile(640);
   const view = hotelView(prefs.view, phone);
   // The shown day: in the address, so Back, a refresh and a shared link keep it.
   const shownDay = useShownDate("hotel");
   const date = useMemo(() => new Date(`${shownDay.day}T12:00:00`), [shownDay.day]);
-  const [range, setRange] = useState(() => hotelDays(view, shownDay.day));
+  const [range, setRange] = useState<ReturnType<typeof hotelDays>>(() => hotelDays(view, phone, shownDay.day));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -203,6 +208,7 @@ function HotelBookings() {
   // Errors and "can't drag that" hints replace the drag hint for a few seconds; successes go to the toast.
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const toast = useToast();
+  const guestAdded = useGuestAdded(toast.show);
   const report = (next: { text: string; error?: boolean }) => (next.error ? setNotice(next) : toast.show(next.text));
   const [moving, setMoving] = useState<Move | null>(null);
   const [stayDialog, setStayDialog] = useState<Extract<QuickAction, { kind: "pay" | "cancel" }> | null>(null);
@@ -381,11 +387,12 @@ function HotelBookings() {
       <Card className="max-sm:-mx-3 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
-          view={view}
+          view={calendarView(view)}
           onViewChange={setView}
           date={date}
           onDateChange={(next) => shownDay.show(isoDate(next))}
-          views={[...HOTEL_VIEWS]}
+          views={HOTEL_VIEWS.map(calendarView)}
+          dayCount={villaNights(phone)}
           resources={resources}
           fixedWeeks={false}
           agendaDayCount={HOTEL_LIST_DAYS}
@@ -435,7 +442,7 @@ function HotelBookings() {
           interval={60}
           i18n={CALENDAR_I18N}
           interactions={{ drag: true, resize: true, selectSlot: true }}
-          canSelectSlot={(slot) => isoDate(slot.start) >= today}
+          canSelectSlot={(slot) => isoDate(slot.start) >= today && !(slot.resourceId && data && stayConflicts(data, slot.resourceId, isoDate(slot.start), isoDate(slot.end)))}
           onSelectSlot={(slot) => {
             const checkIn = isoDate(slot.start);
             if (checkIn < today) return;
@@ -448,7 +455,7 @@ function HotelBookings() {
               setQuick(null);
               return;
             }
-            // In the Villas view a click on a villa's all-day cell starts a one-night booking there.
+            // In the Villas view a click on an empty night starts a one-night booking there.
             const checkIn = isoDate(slot.date);
             if (slot.view === "month" && checkIn >= today) openNew(checkIn, addDaysIso(checkIn, 1));
             if (slot.view === "resource" && slot.allDay && slot.resourceId && checkIn >= today) {
@@ -495,9 +502,7 @@ function HotelBookings() {
               openDetails(eventData.booking._id);
             }
           }}
-          onRangeChange={({ range: visible }) =>
-            setRange({ from: isoDate(addDays(visible.start, -1)), to: isoDate(addDays(visible.end, 1)) })
-          }
+          onRangeChange={({ range: visible, view: shown }) => setRange(hotelAsks(hotelView(savedView(shown), phone), visible.start, visible.end))}
           classNames={{
             agendaItem: "max-sm:px-2 max-sm:py-1",
             monthCellFooter: "absolute left-0 top-1 justify-start pb-0",
@@ -512,6 +517,7 @@ function HotelBookings() {
             DENSITY_CLASS[prefs.density],
             view === "month" || (phone && view === "agenda")
               ? "[--ec-month-bar-h:2.375rem] w-full"
+              : view === "resource" ? "max-h-[max(24rem,calc(100dvh-13rem))] w-full"
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
@@ -584,13 +590,17 @@ function HotelBookings() {
               </AlertDescription>
             </Alert>
           ) : null}
-          <EventCalendarContent />
+          <EventCalendarContent>
+            {view === "resource" ? (
+              <VillaNights data={data} asked={range} events={events} villas={resources} today={today} phone={phone} parties={parties} />
+            ) : undefined}
+          </EventCalendarContent>
         </EventCalendar>
         <details className="border-t px-4 py-2 text-xs sm:hidden">
           <summary className="min-h-9 cursor-pointer content-center">Key</summary>
-          <HotelLegend villas={villaLegend} />
+          {view === "resource" ? <VillaNightsKey cancelled={showCancelled} /> : <HotelLegend villas={villaLegend} />}
         </details>
-        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block"><HotelLegend villas={villaLegend} /></div> : null}
+        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block">{view === "resource" ? <VillaNightsKey cancelled={showCancelled} /> : <HotelLegend villas={villaLegend} />}</div> : null}
         <span role="status" className={notice ? `block px-4 py-2 text-xs ${notice.error ? "text-destructive" : "text-muted-foreground"}` : "sr-only"}>
           {notice?.text}
         </span>
@@ -617,9 +627,9 @@ function HotelBookings() {
           closeBooking();
           openStaySpa(booking, booking.propertyName);
         }}
-        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom }) => {
+        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom, bookedThrough, agentName }) => {
           closeBooking();
-          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
+          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, bookedThrough: bookedThrough ?? undefined, agentName: agentName ?? undefined, another: true });
         }}
       /> : null}
       {quick ? (
@@ -666,7 +676,7 @@ function HotelBookings() {
         />
       ) : null}
       {properties && blockTarget ? (
-        <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
+        <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} onGuestAdded={guestAdded} />
       ) : null}
       {properties && calendarsOpen ? (
         <IcalSourcesDialog open onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
@@ -707,7 +717,7 @@ function HotelBookings() {
           onClose={() => setCreating(null)}
           onCreated={(id) => {
             setCreating(null);
-            openDetails(id);
+            openDetails(id, "created");
           }}
           onBlockInstead={(target) => {
             setCreating(null);
@@ -772,6 +782,7 @@ export function MoveBookingDialog({
       : null,
   );
   const price = bookingEditPrice({ current: booking, quote });
+  const moving = useMovingGuests(quote);
   const revisedRange = quote.status === "ready" ? quote.quote.rangeOffer : undefined;
   const expectedPrice = reviewedPrice(price);
   const newTotal = expectedPrice?.total ?? booking.total;
@@ -783,7 +794,7 @@ export function MoveBookingDialog({
   const customRefused = CUSTOM_PRICE_REFUSAL.test(error);
   const staleSave = /booking changed/i.test(error);
   const needsFreshQuote = MOVE_QUOTE_REFUSAL.test(error);
-  const ready = !needsFreshQuote && !staleSave && detail !== undefined && detail !== null && !customPrice && !changedMeanwhile && Boolean(property) && Boolean(expectedPrice);
+  const ready = !needsFreshQuote && !staleSave && detail !== undefined && detail !== null && !customPrice && !changedMeanwhile && Boolean(property) && Boolean(expectedPrice) && !moving.blocked;
 
   async function save() {
     if (!ready || !expectedPrice || saving) return;
@@ -802,9 +813,10 @@ export function MoveBookingDialog({
         guestEmail: booking.guestEmail,
         notifyGuest: notify,
         expectedPrice,
+        ...moving.args,
         ...(revisedRange ? { expectedRangeVersion: revisedRange.version } : {}),
       });
-      onMoved(`${booking.guestName}: moved to ${displayDate(checkIn)} → ${displayDate(checkOut)}.`);
+      onMoved(`${booking.guestName}: moved to ${propertyId !== booking.propertyId && property ? `${property.name}, ` : ""}${displayDate(checkIn)} → ${displayDate(checkOut)}.`);
     } catch (err) {
       setError(errorText(err, "Could not move the booking."));
       setSaving(false);
@@ -870,7 +882,8 @@ export function MoveBookingDialog({
               ) : null}
               </>}
             </div>
-            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" news={{ bookingId: booking._id, message: "changed" }} />
+            <MovingGuests id="move-guests" moving={moving} villa={property.name} disabled={saving} />
+            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action={newsOfMove(propertyId !== booking.propertyId, checkIn !== booking.checkIn || checkOut !== booking.checkOut)} news={{ bookingId: booking._id, message: "changed" }} />
           </div>
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

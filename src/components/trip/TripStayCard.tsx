@@ -79,9 +79,10 @@ function TripMoney({ view }: { view: TripStay }) {
   return (
     <div data-testid="trip-money" className="mt-5 border-t border-border pt-4 text-sm">
       <h3 className="font-semibold text-foreground">{t("paymentTitle")}</h3>
+      {money.paidOn ? <p className="mt-2 font-semibold text-foreground">{t("paidOnSite", { site: money.paidOn })}</p> : null}
       <dl className="mt-2 space-y-1">
-        {money.total !== null ? row(t("stayTotal"), money.total) : null}
-        {row(stayT("paid"), money.paid)}
+        {money.total !== null && !(money.paidOn && money.total === 0) ? row(t("stayTotal"), money.total) : null}
+        {money.paidOn && money.paid === 0 ? null : row(stayT("paid"), money.paid)}
         {money.refunded > 0 ? row(t("refunded"), money.refunded) : null}
         {money.refunded > 0 ? row(t("netPaid"), money.net) : null}
       </dl>
@@ -92,7 +93,7 @@ function TripMoney({ view }: { view: TripStay }) {
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{view.awaitingPayment ? t("awaitingPayment") : t("owedHelp")}</p>
         </div>
-      ) : stage !== "cancelled" && money.total !== null ? (
+      ) : stage !== "cancelled" && money.total !== null && !money.paidOn ? (
         <p className="mt-3 font-semibold text-foreground">{t("paidInFull")}</p>
       ) : null}
       {money.refundPending > 0 ? <p className="mt-2 text-foreground">{t("refundPending", { amount: show(money.refundPending) })}</p> : null}

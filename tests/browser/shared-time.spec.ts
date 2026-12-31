@@ -45,17 +45,14 @@ test('hotel calendar refuses a browser-local day that is already past at the res
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date('2030-01-10T17:00:00Z'));
     await page.goto('/tests/browser/index.html?mode=hotel-calendar&calendarView=resource');
-    const cell = page.locator('[data-slot="event-calendar-all-day-cell"][data-ec-resource="pool-id"]');
-    // Los Angeles is still Jan 10; the resort has crossed midnight into Jan 11, the day the calendar opens on.
-    await expect(cell).toHaveAttribute('data-ec-day', String(Date.parse('2030-01-11T08:00:00Z')));
-    await page.locator('[data-slot="event-calendar-nav-prev"]:visible').click();
-    await expect(cell).toHaveAttribute('data-ec-day', String(Date.parse('2030-01-10T08:00:00Z')));
-    await cell.click();
+    const night = (iso: string) => page.locator(`[data-ec-night][data-ec-resource="pool-id"][data-ec-day="${Date.parse(iso)}"]`);
+    // Los Angeles is still Jan 10; the resort has crossed midnight into Jan 11, the day the calendar opens on. Half the night before stands at its edge.
+    await expect(night('2030-01-10T08:00:00Z')).toHaveCount(1);
+    await expect(night('2030-01-10T08:00:00Z').getByRole('button')).toHaveCount(0);
+    await night('2030-01-10T08:00:00Z').click({ position: { x: 4, y: 4 } });
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    // The same real calendar accepts the resort's current day after navigation.
-    await page.locator('[data-slot="event-calendar-nav-next"]:visible').click();
-    await expect(cell).toHaveAttribute('data-ec-day', String(Date.parse('2030-01-11T08:00:00Z')));
-    await cell.click();
+    // The same real calendar accepts the resort's current day.
+    await night('2030-01-11T08:00:00Z').getByRole('button').click();
     await expect(page.getByRole('dialog', { name: 'New booking' })).toBeVisible();
   } finally {
     await context.close();

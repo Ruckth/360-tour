@@ -1,8 +1,14 @@
 import { v } from 'convex/values';
+import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
 import { adminMutation, requireApproval } from '../../auth/model';
 import { keepEntryCorrection } from '../../pos/model';
-import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
+import { getGuestPolicy } from '../../settings/model';
+import { assertBookingRevision, assertNoLiveCheckout, bookingRevision, cleanReason } from '../../shared/bookingMoney';
+import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { holdLapses, keepsNights } from '../../shared/stayHold';
+import { releaseBookingDates } from '../private/availabilityWrites';
 import { writeBooking } from '../private/money';
 import { stayMoney } from '../../shared/stayMoney';
 import { roundMoney } from '../../shared/orderMath';
@@ -42,8 +48,23 @@ export const cancelPayment = adminMutation({
 		}
 
 		const gross = roundMoney(money.gross - amount);
-		await writeBooking(ctx, booking, await stayPaymentReversalPatch(ctx, booking, gross),
+		const updated = await writeBooking(ctx, booking, await stayPaymentReversalPatch(ctx, booking, gross),
 			{ actor: admin.email, kind: 'payment_cancelled', reason, details: { amount, paymentId } });
+		if (booking.status === 'pending') await withoutDeposit(ctx, booking, updated);
 		if (entry) await keepEntryCorrection(ctx, entry, admin.email, reason);
 	}
 });
+
+/**
+ * The only money on a stay that isn't confirmed was entered by mistake: it stands as it did before. One staff entered
+ * gives its nights back; an online one waits for the guest's payment again, for as long as a new booking does, so that
+ * the right amount can be recorded without the stay going meanwhile.
+ */
+async function withoutDeposit(ctx: MutationCtx, before: Doc<'bookings'>, now: Doc<'bookings'>) {
+	if (keepsNights(before) && !keepsNights(now)) return await releaseBookingDates(ctx, now);
+	if (holdLapses(before) || !holdLapses(now)) return;
+	const until = Date.now() + (await getGuestPolicy(ctx)).newStayHoldMinutes * 60_000;
+	if (bookingHoldExpiresAt(now) >= until) return;
+	await ctx.db.patch(now._id, { unpaidHoldExpiresAt: until });
+	await ctx.scheduler.runAt(until, internal.bookings.maintenance.expireBookingHold, { bookingId: now._id, expectedRevision: bookingRevision(now) });
+}

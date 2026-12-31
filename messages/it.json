@@ -1357,6 +1357,7 @@
     "netPaid": "Pagato al netto dei rimborsi",
     "toPay": "Da pagare",
     "paidInFull": "Pagato per intero",
+    "paidOnSite": "La villa è pagata su {site}",
     "awaitingPayment": "La tua prenotazione è in attesa di pagamento. Usa il link di pagamento della prenotazione o chiedici aiuto.",
     "owedHelp": "Paga alla reception, o chiedici come pagare prima dell'arrivo.",
     "refundPending": "Rimborso di {amount} in corso",

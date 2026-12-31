@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { StayingGuests } from "@/components/admin/intake/StayingGuests";
+import { registerRows, StayingGuests } from "@/components/admin/intake/StayingGuests";
 
 const mocks = vi.hoisted(() => ({ open: vi.fn(), confirm: vi.fn(), reveal: vi.fn(), roster: vi.fn() }));
 const roster = { canAdd: true, canEdit: true, scannerDocuments: [], guests: [
@@ -189,4 +189,14 @@ it("offers scanning for new registrations while keeping saved registration corre
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("keeps an empty row for every guest still missing, numbered as they will be, and none when nobody can be added", () => {
+  const guest = (number: number) => ({ id: `g${number}` as Id<"stayingGuests">, number, revision: 0, status: "pending" as const, maskedDocument: null });
+  const rows = (numbers: number[], expected: number, canAdd = true) => registerRows({ guests: numbers.map(guest), expected, canAdd }).map(row => row.number + (row.guest ? "" : " empty"));
+  expect(rows([], 2)).toEqual(["1 empty", "2 empty"]);
+  // Guest 2 was removed: that number is free again.
+  expect(rows([1, 3], 4)).toEqual(["1", "2 empty", "3", "4 empty"]);
+  expect(rows([1, 2, 3], 2)).toEqual(["1", "2", "3"]);
+  expect(rows([1], 4, false)).toEqual(["1"]);
 });

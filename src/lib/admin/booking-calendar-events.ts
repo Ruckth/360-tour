@@ -27,7 +27,7 @@ type ListData = FunctionReturnType<typeof api.bookings.admin.listForAdmin>;
 export type HotelEventData =
   | { kind: "booking"; booking: AdminBooking }
   | { kind: "hostBlock"; block: DateBlock }
-  | { kind: "otaBlock"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays">; name?: string };
+  | { kind: "otaBlock"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays">; name?: string; closed?: true };
 
 /** `yyyy-MM-dd` for a Date in the browser's local zone — the calendar works in local days. */
 export function isoDate(date: Date) {
@@ -43,7 +43,8 @@ function allDay(start: string, end: string) {
   };
 }
 
-type ImportedNight = { propertyId: string; source: string; stay?: Id<"icalStays">; name?: string };
+/** `closed`: the site says itself that it is no guest. */
+type ImportedNight = { propertyId: string; source: string; stay?: Id<"icalStays">; name?: string; closed?: true };
 
 /** Collapses per-night OTA block rows into contiguous ranges per villa and source; two stays in a row stay two. */
 export function blockRanges(blocks: Array<ImportedNight & { date: string }>) {

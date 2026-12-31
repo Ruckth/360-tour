@@ -45,6 +45,10 @@ interface DayCellRect {
   rect: DOMRect
   /** Set on the resource view's all-day cells, so bars can move between resources. */
   resourceId?: string
+  /** `data-ec-night`: the cell is the night that begins on its day, so a bar ending on it leaves the day after. */
+  night?: boolean
+  /** Inside the scroller, so it moves under the pointer while that scrolls. */
+  scrolls?: boolean
 }
 
 interface Surface {
@@ -156,6 +160,8 @@ function collectSurface(
 
   const columns: TimeColumnRect[] = []
   const cells: DayCellRect[] = []
+  const viewport =
+    root?.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]") ?? null
   if (root) {
     for (const el of root.querySelectorAll<HTMLElement>("[data-ec-day]")) {
       const day = new Date(Number(el.dataset.ecDay))
@@ -172,12 +178,12 @@ function collectSurface(
           day,
           rect: el.getBoundingClientRect(),
           resourceId: el.dataset.ecResource,
+          night: el.dataset.ecNight !== undefined,
+          scrolls: viewport?.contains(el),
         })
       }
     }
   }
-  const viewport =
-    root?.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]") ?? null
   const viewportStartScrollTop = viewport?.scrollTop ?? 0
   const content = root?.matches("[data-slot=event-calendar-resource-view]")
     ? root.closest<HTMLElement>("[data-slot=event-calendar-content]")
@@ -228,13 +234,16 @@ function findCell(
   y: number
 ): DayCellRect | undefined {
   const adjustedX = x + surface.scrollLeft - surface.viewportStartScrollLeft
-  return surface.cells.find(
-    (cell) =>
+  const scrolledY = y + surface.scrollTop - surface.viewportStartScrollTop
+  return surface.cells.find((cell) => {
+    const adjustedY = cell.scrolls ? scrolledY : y
+    return (
       adjustedX >= cell.rect.left &&
       adjustedX < cell.rect.right &&
-      y >= cell.rect.top &&
-      y < cell.rect.bottom
-  )
+      adjustedY >= cell.rect.top &&
+      adjustedY < cell.rect.bottom
+    )
+  })
 }
 
 function pointerMinutes(
@@ -511,7 +520,15 @@ function beginGesture<TData>(config: BeginGestureConfig<TData>) {
         const target = cell ? zonedStartOfDay(cell.day, timeZone) : anchor
         const start = anchor <= target ? anchor : target
         const end = addDays(anchor <= target ? target : anchor, 1)
-        return { start, end, allDay: true, dayGranular: true }
+        // Nights belong to the resource the drag began on, whichever row the pointer is over now.
+        const first = findCell(surface, startX, startY)
+        return {
+          start,
+          end,
+          allDay: true,
+          dayGranular: true,
+          ...(first?.night ? { resourceId: first.resourceId } : {}),
+        }
       }
       const col = findColumn(surface, startX)
       if (!col) return null
@@ -602,7 +619,9 @@ function beginGesture<TData>(config: BeginGestureConfig<TData>) {
           zonedStartOfDay(occurrence.end, timeZone).getTime()
       const end = occurrence.allDay
         ? addDays(targetDay, 1)
-        : new Date(addDays(targetDay, time > 0 ? 0 : 1).getTime() + time)
+        : new Date(
+            addDays(targetDay, time > 0 && !cell.night ? 0 : 1).getTime() + time
+          )
       if (end <= occurrence.start) return null
       return {
         start: occurrence.start,

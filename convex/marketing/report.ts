@@ -5,7 +5,9 @@ import { marketingMutation, marketingQuery, publicMutation } from '../auth/model
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
 import { couponRefusalProblemValidator, couponRefusalSurfaceValidator, reportBasisValidator, reportDataValidator, type CouponRefusalSummary, type ReportSpend } from '../shared/marketingReport';
 import { normalizeCouponCode } from '../shared/offers';
-import { readRangeWithinBudget } from '../lib/readBudget';
+import { ReadBudgetExceeded, readRangeWithinBudget } from '../lib/readBudget';
+import { staysByWay } from '../bookings/model';
+import { bookedThroughValidator } from '../shared/bookedThrough';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
@@ -57,6 +59,28 @@ export const dayMoney = marketingQuery({
     if (!filled(await readState(ctx), 'marketing')) return null;
     const health = await reportHealth(ctx, 'marketing', false);
     return { ...await dayMoneyOf(ctx, day, receipts ? { personal: canReadMarketingPersonalData(ctx.marketing) } : undefined), notCounted: health.updating + health.late.length };
+  }
+});
+
+const wayRow = v.object({ through: v.union(bookedThroughValidator, v.null()), agent: v.optional(v.string()), stays: v.number(), nights: v.number(), received: v.number() });
+
+/**
+ * Nights and money by "Booked through": the stays that arrive in these dates (both included). Null when there are more
+ * than one read takes. Someone who isn't shown names sees the agents as one.
+ */
+export const bookedThrough = marketingQuery({
+  permission: 'sales',
+  args: { from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')) },
+  returns: v.union(v.null(), v.object({ rows: v.array(wayRow), otherMoney: v.number() })),
+  handler: async (ctx, args) => {
+    assertValidIsoDate(args.from, 'From');
+    assertValidIsoDate(args.to, 'To');
+    try {
+      return await staysByWay(ctx, args, { agents: canReadMarketingPersonalData(ctx.marketing) });
+    } catch (error) {
+      if (error instanceof ReadBudgetExceeded) return null;
+      throw error;
+    }
   }
 });
 

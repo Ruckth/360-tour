@@ -7,6 +7,7 @@ import { BOOKING_RULE_RANGES, bookingHoldExpiresAt } from '../shared/siteSetting
 import { getEffectiveSettings } from '../settings/model';
 import { resortDateTime, resortLocalParts } from '../shared/time';
 import { guestPolicyFrom } from '../shared/guestPolicy';
+import { holdLapses } from '../shared/stayHold';
 import { expireHold } from './private/maintenance';
 import { readEnv } from '../lib/env';
 import { engineOn } from '../notifications/model';
@@ -17,15 +18,8 @@ export const expireBookingHold = internalMutation({
   handler: async (ctx, args) => {
     if (maintenancePaused()) return 0;
     const booking = await ctx.db.get(args.bookingId);
-    if (
-      !booking ||
-      (booking.source === 'admin' && !booking.rangeOffer) ||
-      booking.status !== 'pending' ||
-      booking.paymentStatus === 'paid' ||
-      // Closing the guest's transfer check runs expiry again, once.
-      booking.activeTransferCheckId
-    )
-      return;
+    // Closing the guest's transfer check runs expiry again, once; taking back its only payment does too.
+    if (!booking || !holdLapses(booking)) return;
     // Staff edits bump the revision but must not disable expiry. Always re-read the
     // current status and deadline, so old timers also respect extended checkouts.
     const expiresAt = bookingHoldExpiresAt(booking);

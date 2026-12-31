@@ -59,7 +59,7 @@ export function AdminCalendarHeader({
   const { i18n, timeZone } = useEventCalendarSettings();
   const oneRow = useIsMobile(640) && compact;
   const [first, last] = [activeRange.start, new Date(activeRange.end.getTime() - 1)].map((day) => toZoned(day, timeZone));
-  const shortTitle = view === "week"
+  const shortTitle = view === "week" || view === "days"
     ? `${format(first, first.getMonth() === last.getMonth() ? "d" : "d MMM")}–${format(last, "d MMM")}`
     : format(toZoned(date, timeZone), compact ? "MMM yyyy" : "d MMM");
   const picker = (

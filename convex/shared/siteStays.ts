@@ -16,7 +16,7 @@ const CATCH_UP_MS = 60 * 60_000;
 /** A slow one needs up to this long; until then a night it still lists, or only now shows, may just be old news. */
 const SLOW_SITE_MS = 12 * 60 * 60_000;
 /** Longer closed ranges are a season, not a guest, unless the site calls them a reservation. */
-const LONGEST_STAY = 90;
+export const LONGEST_STAY = 90;
 
 export type Range = { start: string; end: string };
 /**

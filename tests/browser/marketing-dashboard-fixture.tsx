@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
 import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { dashboardReport, FIXTURE_AS_OF, FIXTURE_FROM, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
+import { BookedThroughNightsView } from "@/components/admin/marketing/dashboard/BookedThroughNights";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { HeardFrom } from "convex/shared/heardFrom";
 import "@/app.css";
@@ -15,6 +16,7 @@ import "@/app.css";
  *     | compare (each figure's change against the 30 days before) | compare-finance (the same on the Finance view)
  *     | compare-today (dates that run to today: the change compares both periods through yesterday)
  *     | notes (three notes folded into one line) | notes-open (the same, opened)
+ *     | booked-through (nights and money by where each stay was booked) | booked-through-none | booked-through-many (too many stays for one table)
  *   scenario=…   the same as case=
  *   breakdown=campaign&campaign=c-fb-nov | breakdown=link&link=l-a1 | breakdown=source&source=facebook…
  *                the dashboard opened from another page's link: the breakdown already drilled, the
@@ -63,6 +65,12 @@ function reportFor(request: ReportRequest): ReportData {
   }
   return { ...base, from: request.range.from, to: request.range.to };
 }
+
+/** Out of order on purpose: the table puts the most nights first and "Not noted" last. */
+const BOOKED_THROUGH = scenario === "booked-through-many" ? null : { otherMoney: scenario === "booked-through" ? 1 : 0, rows: scenario !== "booked-through" ? [] : [
+  { through: null, stays: 9, nights: 41, received: 12_300_000 }, { through: "airbnb" as const, stays: 4, nights: 13, received: 0 }, { through: "agent" as const, agent: "Sun Trips", stays: 2, nights: 6, received: 5_400_000 },
+  { through: "agent" as const, stays: 1, nights: 2, received: 1_800_000 }, { through: "direct" as const, stays: 12, nights: 38, received: 45_600_000 }, { through: "line" as const, stays: 3, nights: 7, received: 6_150_050 },
+] };
 
 function record(key: string, value: unknown) {
   const list = JSON.parse(document.body.dataset[key] ?? "[]");
@@ -117,6 +125,7 @@ function Fixture() {
         onOpenStay={(id) => record("stays", id)}
         onSaveSpend={async (draft) => record("spend", draft)}
         now={FIXTURE_AS_OF}
+        bookedThrough={scenario.startsWith("booked-through") ? () => <BookedThroughNightsView answer={BOOKED_THROUGH} /> : undefined}
       />
     </main>
   );

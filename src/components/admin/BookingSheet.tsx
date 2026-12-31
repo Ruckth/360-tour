@@ -56,10 +56,13 @@ import { WhatsappYesRow } from "./WhatsappYesRow";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSource";
 import { hasTrackedLink } from "convex/shared/heardFrom";
+import { agreedWith, throughText, type Through } from "./booked-through/booked-through";
+import { BookedThroughField } from "./booked-through/BookedThroughField";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { useBookingEditQuote } from "./useBookingEditQuote";
+import { MovingGuests, useMovingGuests } from "./villa-move/MovingGuests";
 import { canLeaveEarly, LeavingEarlyDialog } from "./LeavingEarlyDialog";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
@@ -108,7 +111,8 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export type BookingSheetAction = "pay" | "cancel";
+/** `created`: Create booking opened it. */
+export type BookingSheetAction = "pay" | "cancel" | "created";
 
 export function BookingSheet({
   bookingId,
@@ -437,6 +441,7 @@ function BookingDetails({
       <BookingFinancials
         booking={booking}
         initialAction={paymentShortcut}
+        justBooked={initialAction === "created"}
         villaName={villaName}
         beforeTakePayment={discardNotes}
         orders={
@@ -503,6 +508,7 @@ function BookingDetails({
         <Detail label="Source">
           {sourceLabel(booking.source)}
           <BookingMarketingSource attribution={booking.marketingAttribution} resultsLink={staffAccess.capabilities.marketing} />
+          {booking.source === "admin" ? <span className="mt-1.5 block"><span className="text-[13px] text-muted-foreground">Booked through</span> <span className="font-medium wrap-anywhere">{throughText(booking.bookedThrough, booking.agentName)}</span></span> : null}
           {hasTrackedLink(booking) ? null : <BookingHeardFrom bookingId={booking._id} heardFrom={booking.heardFrom} />}
         </Detail>
         <Detail label="Created">
@@ -634,7 +640,12 @@ export function EditBookingDialog({
   const [nightChoice, setNightChoice] = useState<NightChoice>("change");
   /** The added or removed nights' price as typed, for that many nights: other dates ask again. */
   const [typedNights, setTypedNights] = useState<{ nights: number; text: string } | null>(null);
-  const [customReason, setCustomReason] = useState(booking.priceOverride?.reason ?? "");
+  const [typedReason, setCustomReason] = useState(booking.priceOverride?.reason ?? "");
+  const [firstThrough] = useState<Through>({ through: booking.bookedThrough ?? null, agent: booking.agentName ?? "" });
+  const [through, setThrough] = useState(firstThrough);
+  const throughChanged = through.through !== firstThrough.through || through.agent.trim() !== firstThrough.agent;
+  // A price agreed with an agent says so by itself.
+  const customReason = typedReason.trim() ? typedReason : agreedWith(through);
   const [villaReason, setVillaReason] = useState("");
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
   // What the guest is written to today; only a change is saved.
@@ -643,7 +654,7 @@ export function EditBookingDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const dirty = languageChanged || propertyId !== original.propertyId || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || typedTotal !== null || typedNights !== null || nightChoice !== "change" || customReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
+  const dirty = languageChanged || throughChanged || propertyId !== original.propertyId || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || typedTotal !== null || typedNights !== null || nightChoice !== "change" || typedReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -672,6 +683,7 @@ export function EditBookingDialog({
         }
       : null,
   );
+  const moving = useMovingGuests(quote);
   const villaPrice = quote.status === "ready" && quote.quote.currency === booking.currency ? quote.quote.total : booking.total;
   const customTotal = typedTotal ?? amountText(original.priceOverride?.total ?? villaPrice);
   const baseAmount = parseAmount(customTotal);
@@ -706,7 +718,7 @@ export function EditBookingDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!availability.canSubmit || saving || customProblem || priceBlocked || (archivedVilla && !villaReason.trim())) return;
+    if (!availability.canSubmit || saving || customProblem || priceBlocked || moving.blocked || (archivedVilla && !villaReason.trim())) return;
     setSaving(true);
     setError("");
     try {
@@ -722,7 +734,9 @@ export function EditBookingDialog({
         guestEmail: guestEmail.trim() || undefined,
         notifyGuest: notify,
         expectedPrice,
+        ...moving.args,
         ...(languageChanged ? { guestLocale: language } : {}),
+        ...(throughChanged ? { bookedThrough: through.through, agentName: through.agent } : {}),
         ...(quote.status === "ready" && quote.quote.rangeOffer ? { expectedRangeVersion: quote.quote.rangeOffer.version } : {}),
         ...(priceChanged ? { priceOverride: custom ? { total: customAmount!, reason: customReason } : null } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason } : {}),
@@ -811,6 +825,7 @@ export function EditBookingDialog({
           </div>
           </>}
           <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
+          {booking.source === "admin" ? <BookedThroughField id="eb-through" value={through} onChange={setThrough} disabled={saving} /> : null}
 
           {!booking.rangeOffer && (approve || booking.priceOverride) && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
@@ -833,7 +848,7 @@ export function EditBookingDialog({
                 </div>}
                 <div className="grid gap-2">
                   <Label htmlFor="eb-custom-reason">Reason (required)</Label>
-                  <Input id="eb-custom-reason" maxLength={500} value={customReason} onChange={(e) => setCustomReason(e.target.value)} placeholder="Negotiated rate, long-stay discount…" />
+                  <Input id="eb-custom-reason" maxLength={500} value={typedReason} onChange={(e) => setCustomReason(e.target.value)} placeholder={agreedWith(through) || "Negotiated rate, long-stay discount…"} />
                 </div>
               </>
             ) : booking.priceOverride ? (
@@ -841,7 +856,9 @@ export function EditBookingDialog({
             ) : null}
           </div>}
 
+          {property ? <MovingGuests id="eb-move-guests" moving={moving} villa={property.name} disabled={saving} /> : null}
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+            {property && propertyId !== booking.propertyId ? <p className="mb-1 font-medium">{booking.propertyName} → {property.name}</p> : null}
             {quote.status === "ready" && (quote.quote.rangeOffer || (booking.rangeOffer && !booking.rangeFinal)) ? (
               <StayRangeSummary offer={quote.quote.rangeOffer ?? booking.rangeOffer!} />
             ) : price.kind === "changed" ? (
@@ -895,7 +912,7 @@ export function EditBookingDialog({
           </fieldset>
           </div>
           <DialogFooter className="-mx-6 shrink-0 border-t border-border bg-card px-6 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
-            <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || (archivedVilla && !villaReason.trim())}>
+            <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || moving.blocked || (archivedVilla && !villaReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               Save changes
             </Button>

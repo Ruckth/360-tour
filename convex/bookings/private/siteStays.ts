@@ -1,16 +1,18 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget } from '../../lib/readBudget';
-import { addDays } from '../../shared/dates';
+import { addDays, stayDates } from '../../shared/dates';
 import type { FeedStay, SkippedEvent } from '../../shared/ical';
 import { blocksNewBookings } from '../../shared/overlap';
 import { refuse } from '../../shared/refuse';
-import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { isItsNight, isItsStay } from '../../shared/siteGuest';
+import { holdLapsed } from '../../shared/stayHold';
 import {
 	compareStays, firstEcho, fromToday, guestNights, hasBegun, hearing, heldNights, isReservation, likelyOurs, linkKeyOf, mayBeGuest, nextEcho, nightRuns, NIGHTS_AHEAD, nightsAhead,
 	SECOND_READ_MS, toldNow, worthTelling, type Echo, type Range
 } from '../../shared/siteStays';
 import { resortTodayIso } from '../../shared/time';
+import { adoptGuests, askAboutGuests } from './siteGuests';
 import { scanOverlappingBookings, scanOverlappingDateBlocks } from './stayOverlap';
 
 /** Ranges one calendar may list from today on; more is not one villa's calendar. */
@@ -47,17 +49,15 @@ export const comingNights = async (ctx: ReadCtx, sourceId: Id<'icalSources'>) =>
 const linkRead = (ctx: ReadCtx, propertyId: Id<'properties'>, key: string) => ctx.db.query('icalLinkReads')
 	.withIndex('by_propertyId_and_key', q => q.eq('propertyId', propertyId).eq('key', key)).unique();
 
-/** Whether a stay not confirmed yet closes the other sites: a desk stay always, an online one while its hold runs. */
-function pendingHolds(booking: Doc<'bookings'>, now: number) {
-	if (booking.status !== 'pending') return false;
-	return (booking.source === 'admin' && !booking.rangeOffer) || Boolean(booking.activeTransferCheckId) || bookingHoldExpiresAt(booking) > now + HOLD_WORTH_TELLING_MS;
-}
+/** Whether a stay not confirmed yet closes the other sites: a desk stay and one with money on it always, an online one while its hold runs. */
+const pendingHolds = (booking: Doc<'bookings'>, now: number) => booking.status === 'pending' && !holdLapsed(booking, now + HOLD_WORTH_TELLING_MS);
 
 /**
  * Everything one of our links lists, for a good year ahead: our stays and date blocks, and the nights the other sites
  * sold. `key` names the site it is for, whose own nights are left out. The first link ('') was made for no site in
- * particular, so it lists only ours. Nights that are only ours coming back are told to nobody. Refuses rather than
- * answer in part.
+ * particular, so it lists only ours. Nights that are only ours coming back are told to nobody. A guest staff added to
+ * another site's stay (`siteStay`) changes nothing here: that site's calendar tells those nights, and never to itself.
+ * What it does not have of them is ours to tell, to everybody. Refuses rather than answer in part.
  */
 export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, key: string, from: string, now: number) {
 	const to = addDays(from, NIGHTS_AHEAD), budget = readBudget(ctx);
@@ -65,18 +65,23 @@ export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'pr
 	const count = (doc: unknown) => {
 		if (++read > EXPORT_ROW_LIMIT || !budget.document(doc)) refuse('refused', 'Too many records to export this calendar');
 	};
-	const bookings: ({ id: Id<'bookings'> } & Range)[] = [], blocks: { id: Id<'availability'>; date: string; block?: Id<'dateBlocks'> }[] = [];
+	const bookings: ({ id: Id<'bookings'>; /** Not the whole stay. */ part?: true } & Range)[] = [], siteGuests: Doc<'bookings'>[] = [], blocks: { id: Id<'availability'>; date: string; block?: Id<'dateBlocks'> }[] = [];
 	for await (const booking of ctx.db.query('bookings').withIndex('by_property_checkOut', q => q.eq('propertyId', propertyId).gte('checkOut', from))) {
 		count(booking);
-		if ((blocksNewBookings(booking) || pendingHolds(booking, now)) && booking.checkIn < to) bookings.push({ id: booking._id, start: booking.checkIn, end: booking.checkOut });
+		if (!(blocksNewBookings(booking) || pendingHolds(booking, now)) || booking.checkIn >= to) continue;
+		if (booking.siteStay && !booking.siteStay.kept) siteGuests.push(booking);
+		else bookings.push({ id: booking._id, start: booking.checkIn, end: booking.checkOut });
 	}
 	const own = new Set(key ? (await sourcesFor(ctx, propertyId, key)).map(source => source._id) : []);
 	const sold = new Map<Id<'icalSources'>, { sure: string[]; perhaps: string[] }>(), ownPerhaps = new Set<string>();
+	/** Nights each site has a guest of its own for, as far as we know. */
+	const guestsThere: Pick<Doc<'availability'>, 'icalSourceId' | 'date'>[] = [];
 	const perhaps = (row: Doc<'availability'>) => row.echo === 'again' || row.echo === 'unsure';
 	for await (const row of ctx.db.query('availability').withIndex('by_property_date', q => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
 		count(row);
 		if (row.status === 'available') continue;
 		if (row.source === 'manual') blocks.push({ id: row._id, date: row.date, ...(row.dateBlockId ? { block: row.dateBlockId } : {}) });
+		if (row.icalSourceId && row.echo !== 'sure') guestsThere.push(row);
 		if (!key || !row.icalSourceId) continue;
 		if (own.has(row.icalSourceId)) { if (perhaps(row)) ownPerhaps.add(row.date); continue; }
 		if (row.echo === 'sure') continue;
@@ -84,7 +89,14 @@ export async function nightsToTell(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'pr
 		nights[perhaps(row) ? 'perhaps' : 'sure'].push(row.date);
 		sold.set(row.icalSourceId, nights);
 	}
-	const taken = [...bookings, ...blocks.map(({ date }) => ({ start: date, end: addDays(date) }))];
+	const known = new Set([...sold.values()].flatMap(({ sure }) => sure));
+	for (const booking of siteGuests) {
+		const its = new Set(guestsThere.filter(row => isItsNight(booking.siteStay, row) && (!key || own.has(row.icalSourceId!))).map(row => row.date));
+		const nights = stayDates(booking.checkIn > from ? booking.checkIn : from, booking.checkOut < to ? booking.checkOut : to), left = nights.filter(night => !known.has(night) && !its.has(night));
+		if (left.length === nights.length) bookings.push({ id: booking._id, start: booking.checkIn, end: booking.checkOut });
+		else bookings.push(...nightRuns(left).map(range => ({ id: booking._id, part: true as const, ...range })));
+	}
+	const taken = [...bookings, ...siteGuests.map(booking => ({ start: booking.checkIn, end: booking.checkOut })), ...blocks.map(({ date }) => ({ start: date, end: addDays(date) }))];
 	const imports = [...sold].flatMap(([id, { sure, perhaps }]) => [
 		...nightRuns(sure).map(range => ({ id, ...range })),
 		// Two sites that each may have sold it, or only have it from us: telling them of each other would keep both closed for ever.
@@ -142,6 +154,8 @@ export type Taken = { start: string; end: string } & (
 
 /** One side of an overlap with its dates: a yes to one pair says nothing about other guests, or other dates. */
 export const pairKey = (side: Taken) => `${side.kind === 'booking' ? side.booking._id : side.kind === 'block' ? side.block._id : side.stay._id} ${side.start} ${side.end}`;
+/** Overlaps staff said yes to that are kept with one stay. */
+export const MOST_ACCEPTED = 50;
 const ownKey = (stay: SiteStay) => `${stay._id} ${stay.start} ${stay.end}`;
 
 /** What else holds nights of [from, to) in a villa: our stays, date blocks and other calendars' guests. */
@@ -150,11 +164,14 @@ async function takenBeside(ctx: ReadCtx, propertyId: Id<'properties'>, sourceId:
 	const { bookings } = await scanOverlappingBookings(ctx, propertyId, from, to);
 	const { blocks } = await scanOverlappingDateBlocks(ctx, propertyId, from, to);
 	const stays = await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', propertyId).gt('end', from)).take(2 * MAX_FEED_STAYS);
+	const holding = bookings.filter(booking => blocksNewBookings(booking) || pendingHolds(booking, now));
+	// A guest staff added to a stay is one guest: the nights of both are the booking's.
+	const itsOwn = (stay: SiteStay, night: string) => holding.some(booking => isItsStay(booking.siteStay, stay) && booking.checkIn <= night && night < booking.checkOut);
 	return [
-		...bookings.filter(booking => blocksNewBookings(booking) || pendingHolds(booking, now)).map(booking => ({ kind: 'booking' as const, booking, start: booking.checkIn, end: booking.checkOut })),
+		...holding.map(booking => ({ kind: 'booking' as const, booking, start: booking.checkIn, end: booking.checkOut })),
 		...blocks.map(block => ({ kind: 'block' as const, block, start: block.start, end: block.end })),
 		...stays.filter(stay => stay.sourceId !== sourceId && !stay.goneAt && stay.start < to)
-			.map(stay => ({ kind: 'site' as const, stay, start: stay.start, end: stay.end, nights: new Set(guestNights(stay.site, stay, today, now)) })),
+			.map(stay => ({ kind: 'site' as const, stay, start: stay.start, end: stay.end, nights: new Set(guestNights(stay.site, stay, today, now).filter(night => !itsOwn(stay, night))) })),
 	];
 }
 
@@ -168,10 +185,18 @@ async function overlapsOf(ctx: ReadCtx, source: { _id: Id<'icalSources'>; proper
 	if (!all.length) return found;
 	const beside = await takenBeside(ctx, source.propertyId, source._id, all[0], addDays(all[all.length - 1]), now);
 	for (const [stay, own] of nights) {
-		const others = beside.filter(other => own.some(night => shares(other, night)) && !accepted(stay, other));
+		const others = beside.filter(other => own.some(night => shares(other, night)) && !(other.kind === 'booking' && isItsStay(other.booking.siteStay, stay)) && !accepted(stay, other));
 		if (others.length) found.set(stay, others);
 	}
 	return found;
+}
+
+/** A guest was added to a stay: what staff said was fine beside that stay is fine beside the booking too. */
+export async function acceptedForGuest(ctx: MutationCtx, stay: SiteStay, booking: Doc<'bookings'>) {
+	const side = { kind: 'site' as const, stay, start: stay.start, end: stay.end, nights: new Set<string>() };
+	for (const other of await takenBeside(ctx, stay.propertyId, stay.sourceId, booking.checkIn, booking.checkOut, Date.now())) {
+		if (other.kind === 'site' && accepted(other.stay, side)) await ctx.db.patch(other.stay._id, { accepted: [...other.stay.accepted ?? [], pairKey({ kind: 'booking', booking, start: booking.checkIn, end: booking.checkOut })].slice(-MOST_ACCEPTED) });
+	}
 }
 
 /** The other sides of one stay's overlap, as Today shows them. */
@@ -190,11 +215,11 @@ export async function markOverlaps(ctx: MutationCtx, source: Source, stays: read
 }
 
 /** A stay of ours is confirmed: guests of other sites on its nights are on Today at once. */
-export async function markOverlapsOf(ctx: MutationCtx, booking: Pick<Doc<'bookings'>, 'propertyId' | 'checkIn' | 'checkOut'>) {
+export async function markOverlapsOf(ctx: MutationCtx, booking: Pick<Doc<'bookings'>, 'propertyId' | 'checkIn' | 'checkOut' | 'siteStay'>) {
 	const today = resortTodayIso(), now = Date.now(), from = fromToday({ start: booking.checkIn, end: booking.checkOut }, today).start;
 	const stays = await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', booking.propertyId).gt('end', from)).take(2 * MAX_FEED_STAYS);
 	for (const stay of stays) {
-		if (stay.goneAt || stay.clash || stay.start >= booking.checkOut) continue;
+		if (stay.goneAt || stay.clash || stay.start >= booking.checkOut || isItsStay(booking.siteStay, stay)) continue;
 		// Today works out who is on the other side, and leaves out what staff accepted.
 		if (guestNights(stay.site, stay, today, now).some(night => from <= night && night < booking.checkOut)) await ctx.db.patch(stay._id, { clash: true });
 	}
@@ -233,6 +258,7 @@ export async function settle(ctx: MutationCtx, source: Source, now: number) {
 		if (JSON.stringify(stay.ours) !== JSON.stringify(ours)) await ctx.db.patch(stay._id, { ours, ...(sold && !stay.news ? { news: 'new' as const, newsAt: now } : {}) });
 		looked.push({ ...stay, ours });
 	}
+	await askAboutGuests(ctx, source, looked, now);
 	const conflicts = await markOverlaps(ctx, source, looked, now);
 
 	for (const row of rows) {
@@ -270,6 +296,7 @@ export async function applyRead(ctx: MutationCtx, source: Source, read: { stays:
 	const feed = read.stays.filter(stay => stay.end > today);
 	if (feed.length > MAX_FEED_STAYS) refuse('refused', TOO_MANY_STAYS);
 	const baseline = source.appliedAt === undefined, quiet = baseline || source.lastSyncedAt === undefined;
+	if (baseline) await adoptGuests(ctx, source, today);
 	const rows = new Map((await comingRows(ctx, source._id, today)).map(row => [row.date, row]));
 	if (baseline && rows.size && (await ctx.db.get(source.propertyId))?.icalExportToken) {
 		// Closed before we kept whose night it is, on nights of ours: the site may have them from our first link.

@@ -9,7 +9,7 @@ import { firstPage } from "@/shared/convex/first-page";
 import type { AskEarly } from "@/shared/convex/kept-queries";
 import { adminAccessRedirect, canOpenCustomers, canOpenResortDesk, type StaffAccessView } from "../admin-access";
 import { CHATS_PAGE, FILTER_DEFAULTS } from "../admin-chat-filters";
-import { hotelDays, hotelView, staffDays, staffView, todayBookingArgs } from "../calendar-days";
+import { dateLeftOn, hotelDays, hotelView, staffDays, staffView, todayBookingArgs } from "../calendar-days";
 import { answered } from "../customer-visit/load/ask-ahead";
 import { askProfile } from "../customers/ask-profile";
 import { CUSTOMERS_PAGE } from "../customers/customer-filters";
@@ -73,11 +73,18 @@ function askToday(ask: AskEarly, { access, branchId }: Who, idle: boolean) {
   if (capabilities.marketing) ask(api.marketing.touchpoints.todayLine, { today });
 }
 
-function askHotel(ask: AskEarly, { branchId, userId, phone }: Who) {
+/** The day its calendar opens on: the resort's, not the device's, or the one it was left on. */
+function openingDay(calendar: "hotel" | "spa", { access }: Who) {
+  const today = resortTodayIso();
+  return dateLeftOn(calendar, access.email ?? "", today) ?? today;
+}
+
+function askHotel(ask: AskEarly, who: Who) {
+  const { branchId, userId, phone } = who;
   ask(api.settings.calendarPreferences.get, { calendar: "hotel" });
   // With one villa chosen on this device, its calendar waits to hear that the villa is still there.
   if (chosenVilla(branchId) !== "all") ask(api.bookings.admin.listCalendarProperties, {});
-  else ask(api.bookings.admin.listForAdmin, hotelDays(hotelView(rememberedView(userId, "hotel"), phone)));
+  else ask(api.bookings.admin.listForAdmin, hotelDays(hotelView(rememberedView(userId, "hotel"), phone), phone, openingDay("hotel", who)));
   ask(api.bookings.admin.listForAdmin, todayBookingArgs(resortTodayIso()));
   ask(api.bookings.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
   ask(api.bookings.payments.stripe.hostedPaymentIssues, {});
@@ -88,9 +95,10 @@ function chosenVilla(branchId: string | undefined) {
   try { return localStorage.getItem(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa") ?? "all"; } catch { return "all"; }
 }
 
-function askSpa(ask: AskEarly, { userId, phone }: Who) {
+function askSpa(ask: AskEarly, who: Who) {
+  const { userId, phone } = who;
   ask(api.settings.calendarPreferences.get, { calendar: "staff" });
-  ask(api.services.admin.listSchedule, { ...staffDays(staffView(rememberedView(userId, "staff"), phone), phone), lists: false });
+  ask(api.services.admin.listSchedule, { ...staffDays(staffView(rememberedView(userId, "staff"), phone), phone, openingDay("spa", who)), lists: false });
   ask(api.services.admin.listStaff, {});
   ask(api.services.admin.listServices, { includeArchived: true });
   ask(api.services.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
