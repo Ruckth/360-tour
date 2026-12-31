@@ -136,6 +136,23 @@ describe('staff roster', () => {
 		await expect(admin.query(api.services.roster.getWeek, { weekStart: MON })).rejects.toThrow('Too many records to check safely');
 	});
 
+	it('says how much of each shift is booked: not breaks, time off, or a visit that was called off', async () => {
+		const { admin, staffIds: [mali, nok], book } = await setup();
+		await book(mali, TUE, '10:00');
+		const { appointmentId } = await book(mali, TUE, '14:00');
+		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId, expectedRevision: 0 });
+		await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId: mali, start: localDateTimeUtc(addDays(MON, 2), '00:00'), end: localDateTimeUtc(addDays(MON, 3), '00:00'), label: 'Leave' });
+		const { time } = await admin.query(api.services.roster.getWeek, { weekStart: MON });
+		const hours = (ms: number) => ms / 3_600_000;
+		const of = (id: string) => time.find((one) => one.staffId === id)!;
+		// Seven hours a day, and none on the day off.
+		expect([hours(of(mali).shiftMs), hours(of(mali).bookedMs), of(mali).outsideMs]).toEqual([42, 1, 0]);
+		expect([hours(of(nok).shiftMs), of(nok).bookedMs]).toEqual([49, 0]);
+		const at = (from: string, to: string) => [localDateTimeUtc(TUE, from), localDateTimeUtc(TUE, to)];
+		expect(of(mali).free.filter(([start]) => start >= localDateTimeUtc(TUE, '00:00') && start < localDateTimeUtc(addDays(TUE, 1), '00:00')))
+			.toEqual([at('09:00', '10:00'), at('11:00', '12:00'), at('13:00', '17:00')]);
+	});
+
 	it('refuses changes that would orphan appointments and lists them', async () => {
 		const { admin, staffIds, book, rows, cell } = await setup();
 		const { appointmentId } = await book(staffIds[0], TUE, '10:00');

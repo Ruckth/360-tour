@@ -44,6 +44,14 @@ function guestRows(ctx: QueryCtx, booking: Doc<'bookings'>) {
     .eq('bookingId', booking._id).eq('propertyId', booking.propertyId));
 }
 
+/** The first number no guest on the register has: what the next row on the screen already says. */
+function freeNumber(rows: Doc<'stayingGuests'>[]) {
+  const taken = new Set(rows.flatMap(row => row.status === 'removed' ? [] : [row.number]));
+  let number = 1;
+  while (taken.has(number)) number += 1;
+  return number;
+}
+
 function registrationFor(ctx: QueryCtx, occupantId: Id<'stayingGuests'>) {
   return ctx.db.query('occupantRegistrations').withIndex('by_occupantId', q => q.eq('occupantId', occupantId)).unique();
 }
@@ -82,6 +90,8 @@ export const roster = deskCustomerQuery({
   args: target,
   returns: v.union(v.null(), v.object({
     canAdd: v.boolean(), canEdit: v.boolean(), scannerDocuments: v.array(v.string()),
+    /** Guests the booking is for. */
+    expected: v.number(),
     guests: v.array(v.object({
       id: v.id('stayingGuests'), number: v.number(), revision: v.number(),
       status: v.union(v.literal('pending'), v.literal('registered'), v.literal('expired')),
@@ -100,7 +110,7 @@ export const roster = deskCustomerQuery({
     if (!profile.enabled && guests.length === 0) return null;
     const canEdit = profile.enabled && canEditRegistration(booking);
     return {
-      guests, canEdit,
+      guests, canEdit, expected: booking.guests,
       canAdd: canEdit && booking.status === 'confirmed' && guests.length < MAX_ACTIVE_OCCUPANTS && rows.length < MAX_ROSTER_ROWS,
       scannerDocuments: canEdit && profile.scanner.enabled ? profile.scanner.documents : [],
     };
@@ -110,7 +120,7 @@ export const roster = deskCustomerQuery({
 export const addGuest = deskCustomerMutation({
   capability: 'guestRegistration',
   permission: 'ids',
-  args: { ...target, requestId: v.string() },
+  args: { ...target, requestId: v.string(), /** The empty row that was tapped. */ number: v.optional(v.number()) },
   returns: v.id('stayingGuests'),
   handler: async (ctx, args) => {
     validRequestId(args.requestId);
@@ -124,8 +134,11 @@ export const addGuest = deskCustomerMutation({
     if (rows.length >= MAX_ROSTER_ROWS || rows.filter(row => row.status !== 'removed').length >= MAX_ACTIVE_OCCUPANTS) {
       throw new ConvexError('This booking has reached the staying guest limit.');
     }
+    const number = args.number ?? freeNumber(rows);
+    if (!Number.isInteger(number) || number < 1 || number > MAX_ROSTER_ROWS) throw new ConvexError('Invalid registration request. Reopen the guest form and try again.');
+    if (rows.some(row => row.status !== 'removed' && row.number === number)) throw new ConvexError(`Guest ${number} was just added at another desk.`);
     const guest = {
-      bookingId: booking._id, propertyId: booking.propertyId, number: (rows[rows.length - 1]?.number ?? 0) + 1,
+      bookingId: booking._id, propertyId: booking.propertyId, number,
       revision: 0, status: 'pending' as const, hasDocumentNumber: false, addRequestId: args.requestId,
     };
     const id = await ctx.db.insert('stayingGuests', guest);

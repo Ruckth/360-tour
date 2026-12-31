@@ -381,6 +381,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   await quantity.fill('');
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(sheet).toBeHidden();
+  // A closed sheet then takes its own step out of the browser's history, which would stop another page from loading.
+  await expect.poll(() => page.evaluate(() => (window.history.state as { __panelStep?: { depth: number } } | null)?.__panelStep?.depth ?? 0)).toBe(0);
 
   await page.goto(`${hub}?tab=receipts`);
   await page.getByRole('searchbox', { name: 'Receipt or delivery reference' }).fill(deliveryReference);

@@ -166,6 +166,7 @@ const ROWS = table(`
   services/admin:listServices                               $     -     -     $
   services/admin:unclosedVisits                             N     -     -     N
   services/admin:searchAppointments                         N     -     -     N
+  services/guests:guestContact                              C     -     -     -
   services/guests:guestsToBook                              NE    -     -     -     N
   services/intake:appointmentDetails                        WG    -     -     -
   services/pay/plans:forStaff                               $     -     -     -
@@ -263,6 +264,7 @@ const HERE_ROWS = `
   pos/taxDocuments:list                                     NC$   NC$   NC$   NC$   NC$   NC$
   services/admin:listAppointmentHistoryPage                 -     CW    -     -     -     -
   services/admin:listSchedule                               -     CW    -     -     -     -
+  services/guests:guestContact                              -     C     -     -     -     -
   services/guests:guestsToBook                              -     E     -     -     -     -
   services/intake:appointmentDetails                        -     -     WG    W     -     -
   settings/recordHistory:list                               -     CW    -     -     -     -

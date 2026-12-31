@@ -1,6 +1,7 @@
 import { appointmentRevision, wasUndone } from '../shared/appointmentWindow';
 import { OVERDUE_DEPARTURE_DAYS, visitStays } from '../shared/stayCancel';
-import { checkoutExpiresAt, unpaidHoldUntil } from '../shared/siteSettings';
+import { checkoutExpiresAt } from '../shared/siteSettings';
+import { unpaidHoldUntil } from '../shared/stayHold';
 import { planStayFinal } from './private/rangeFinal';
 import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from './private/stayAppointments';
@@ -22,12 +23,17 @@ import { inGroups, readBudget, whileRoom } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { memberPrices, stayDue } from './private/stayDue';
 import { rangedPriceValidator } from '../shared/rangedPrice';
+import { movingGuests } from './private/guestRegister';
 import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { isOurs, MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
+import { nightsSoldIn } from './private/soldNights';
+import { mayBeGuest } from '../shared/siteStays';
 import { archivedVillaBlocker, archivedVillaPolicy, isShorterStay, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, SEARCH_SCAN_LIMIT, toAdminBooking, type AdminBooking } from './private/stays';
 import { staysCovering } from './private/stayFinder';
+import { isItsNight } from '../shared/siteGuest';
+import { agentNames } from './private/bookedThrough';
 import { refuse } from '../shared/refuse';
 import { lateArrivalDay, resortTodayIso } from '../shared/time';
 import { realPictures } from '../shared/pictures';
@@ -90,7 +96,8 @@ async function rowsUpTo<T>(ctx: QueryCtx, range: AsyncIterable<T>, limit: number
 	return { rows, whole: true };
 }
 
-type CalendarBlock = { propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string };
+/** `closed`: the site itself says these nights are only closed there, no guest. */
+type CalendarBlock = { propertyId: Id<'properties'>; date: string; source: string; stay?: Id<'icalStays'>; name?: string; closed?: true };
 /** Villas read side by side. */
 const VILLAS_AT_ONCE = 10;
 
@@ -128,7 +135,9 @@ async function calendarVilla(
 	];
 	const imported = nights.rows.filter(row => row.status !== 'available' && !row.bookingId && !row.dateBlockId
 		// Our own stay or block, closed there because we told that site: it is on the calendar already.
-		&& !(isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end)));
+		&& !(isOurs(row) && ours.some(range => range.start <= row.date && row.date < range.end))
+		// The stay of a guest staff added is that booking.
+		&& !overlap.bookings.some(booking => booking.status !== 'cancelled' && booking.checkIn <= row.date && row.date < booking.checkOut && isItsNight(booking.siteStay, row)));
 	// Which stay each night belongs to, so two guests in a row are two bars with their own names.
 	const stays = imported.some(row => row.icalSourceId) && budget.range()
 		? (await ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', propertyId).gt('end', from)).take(500))
@@ -136,7 +145,7 @@ async function calendarVilla(
 		: [];
 	const blocks = imported.map((row): CalendarBlock => {
 		const stay = stays.find(item => item.sourceId === row.icalSourceId && item.start <= row.date && row.date < item.end);
-		return { propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}) } : {}) };
+		return { propertyId: row.propertyId, date: row.date, source: row.source, ...(stay ? { stay: stay._id, ...(stay.guestName ? { name: stay.guestName } : {}), ...(mayBeGuest(stay.site, stay) ? {} : { closed: true as const }) } : {}) };
 	});
 	return { bookings: overlap.bookings, blocks, dateBlocks: hostBlocks.blocks, complete: overlap.complete && hostBlocks.complete && nights.whole };
 }
@@ -152,7 +161,9 @@ export const listForAdmin = adminQuery({
 	right: 'bookings',
 	args: {
 		from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')),
-		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()), ...seenOnArg
+		bookingsOnly: v.optional(v.boolean()), includeRecordedStays: v.optional(v.boolean()),
+		/** Days that passed (the same ones last year), to say per villa how many of their nights were sold. */
+		before: v.optional(v.object({ from: v.string(), to: v.string() })), ...seenOnArg
 	},
 	handler: async (ctx, args) => {
 		if (!(await canAccessResortDesk(ctx, 'bookings'))) {
@@ -161,7 +172,11 @@ export const listForAdmin = adminQuery({
 		assertValidIsoDate(args.from, 'From date');
 		assertValidIsoDate(args.to, 'To date');
 		if (args.to <= args.from) refuse('refused', 'To date must be after from date');
-		const days = nightsBetween(args.from, args.to);
+		const { before } = args, days = Math.max(nightsBetween(args.from, args.to), before ? nightsBetween(before.from, before.to) : 0);
+		if (before) {
+			assertValidIsoDate(before.from, 'From date');
+			assertValidIsoDate(before.to, 'To date');
+		}
 		if (days > MAX_CALENDAR_DAYS) refuse('refused', `Show at most ${MAX_CALENDAR_DAYS} days at a time`);
 
 		const budget = readBudget(ctx);
@@ -233,12 +248,16 @@ export const listForAdmin = adminQuery({
 			// One whose money can't be worked out is left out, never listed as owing nothing.
 			rows.push(...(await withMoney(owing.slice(0, MAX_UNRECORDED_OWING))).filter(row => row.villaDue + row.spaDue + row.extrasDue > 0));
 		}
+		// Last, with what is left: without it only last year is not said.
+		const whole = complete && !budget.exhausted;
+		const sold = before ? await inGroups(villaIds.map(propertyId => async () => ({ propertyId, nights: await nightsSoldIn(ctx, propertyId, before) })), atOnce) : [];
 		return {
 			properties,
 			bookings: rows,
 			blocks,
+			...(before ? { before: sold.flatMap(({ propertyId, nights }) => nights ? [{ propertyId, ...nights }] : []) } : {}),
 			dateBlocks: dateBlocks.map(({ _id, propertyId, start, end, reason }) => ({ _id, propertyId, start, end, reason })),
-			complete: complete && !budget.exhausted
+			complete: whole
 		};
 	}
 });
@@ -290,6 +309,8 @@ export const getForAdmin = adminQuery({
 			marketingAttribution: booking.marketingAttribution ?? null,
 			/** What the guest told staff about how they heard of us; null when not recorded. */
 			heardFrom: booking.heardFrom ?? null,
+			/** Where the booking was made, and by which agent; null when not noted. */
+			bookedThrough: booking.bookedThrough ?? null, agentName: booking.agentName ?? null,
 			propertyName: property?.name ?? 'Unknown villa',
 			propertyStatus: property?.status ?? 'archived',
 			reopenVillaBlocker: archivedVillaBlocker(property, booking.checkIn),
@@ -436,6 +457,14 @@ export const searchAttachableStays = adminQuery({
 	}
 });
 
+/** The agents named on earlier bookings, offered while one is typed in "Booked through". */
+export const listAgents = adminQuery({
+	right: 'bookings',
+	args: {},
+	returns: v.array(v.string()),
+	handler: async (ctx) => onlyToday(ctx.operationsAccess) ? [] : await agentNames(ctx)
+});
+
 /**
  * Previous guests whose phone or email matches what the host is typing in the new-booking form.
  * Exact phone and email matches come from indexes (any age); partial ones from the most recent bookings.
@@ -541,7 +570,8 @@ export const quoteBookingEdit = adminQuery({
 				rateNow: calculateDirectQuote(property, 1).directTotal,
 			} } : {}),
 			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {}),
-			...(slept !== undefined ? { leaving: { slept } } : {})
+			...(slept !== undefined ? { leaving: { slept } } : {}),
+			...(property._id !== booking.propertyId ? { movingGuests: await movingGuests(ctx, ctx.operationsAccess, booking, property._id) } : {})
 		};
 	}
 });

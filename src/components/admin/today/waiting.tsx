@@ -17,6 +17,7 @@ import { chasePath } from "../customers/customer-chase";
 import { sourceLabel } from "../labels";
 import { couponsEndingText, referralsText } from "../share/marketing-words";
 import { useStaffAccess } from "../staff-access";
+import { AskedAbout, askedText } from "../site-guests/AskedAbout";
 import { ClashRow, LeftRow, leftGroups, News } from "../TodaySiteCalendars";
 import { jobsOf, StockJobText } from "../TodayStockLine";
 import type { todayGroups } from "../TodayStrip";
@@ -147,6 +148,9 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
       key: `clash-${clash.id}`, at: resortMidnight(clash.start), urgent: true,
       text: `${clash.villa}: two stays on the same nights`, note: stayRange(clash), detail: () => <ul><ClashRow clash={clash} /></ul>,
     });
+  }
+  for (const asked of sites.data?.asked ?? []) {
+    jobs.push({ key: `asked-${asked.bookingId}`, at: resortMidnight(asked.start), urgent: true, text: askedText(asked), note: `${asked.villa}, ${stayRange(asked)}`, detail: () => <AskedAbout asked={asked} /> });
   }
   for (const [key, stays] of leftGroups(sites.data?.left ?? [])) {
     jobs.push({

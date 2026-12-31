@@ -1,3 +1,4 @@
+import { paidOnText } from "./site-guests/paid-on";
 import { satangToBaht } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";
@@ -37,6 +38,9 @@ import { formatMoney } from "@/shared/format";
 import { REFUND_REASONS } from "./refund-summary";
 import { PaidBar } from "./PaidBar";
 import { ReasonField } from "@/components/ui/reason-field";
+import { ConfirmAfterDeposit, type Deposited } from "./deposit/ConfirmAfterDeposit";
+import { readDeposit } from "./deposit/deposit-amount";
+import { PaymentAmount } from "./deposit/PaymentAmount";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import {
   DESK_PAYMENT_METHODS,
@@ -81,6 +85,7 @@ type Dialog =
 export function BookingFinancials({
   booking,
   initialAction,
+  justBooked,
   beforeTakePayment,
   orders,
   villaName,
@@ -88,6 +93,8 @@ export function BookingFinancials({
 }: {
   booking: BookingDetail;
   initialAction?: "pay";
+  /** Opened by Create booking: whether the guest paid already is asked in those words. */
+  justBooked?: boolean;
   beforeTakePayment?: () => Promise<boolean>;
   orders?: ReactNode;
   villaName?: (id: string) => string;
@@ -102,13 +109,14 @@ export function BookingFinancials({
   );
   if (data === undefined) return <><Skeleton className="h-20 w-full" aria-label="Loading payments" />{children}{history()}</>;
   if (data === null) return <>{children}{history()}</>;
-  return <LoadedBookingFinancials booking={booking} data={data} initialAction={initialAction} history={history} beforeTakePayment={beforeTakePayment}>{children}</LoadedBookingFinancials>;
+  return <LoadedBookingFinancials booking={booking} data={data} initialAction={initialAction} justBooked={justBooked} history={history} beforeTakePayment={beforeTakePayment}>{children}</LoadedBookingFinancials>;
 }
 
 function LoadedBookingFinancials({
   booking,
   data,
   initialAction,
+  justBooked = false,
   beforeTakePayment,
   history,
   children,
@@ -116,6 +124,7 @@ function LoadedBookingFinancials({
   booking: BookingDetail;
   data: Financials;
   initialAction?: "pay";
+  justBooked?: boolean;
   beforeTakePayment?: () => Promise<boolean>;
   history: (records: ReactNode) => ReactNode;
   children?: ReactNode;
@@ -143,6 +152,7 @@ function LoadedBookingFinancials({
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
+  const siteText = paidOnText(booking);
   const headline = cancelled
     ? { label: money.net > 0 ? booking.rangeCancelRefundTarget ? "Refund still due" : "Kept" : "Settled", amount: money.net }
     : pendingRange
@@ -151,7 +161,10 @@ function LoadedBookingFinancials({
       ? { label: "Balance due", amount: due }
       : money.credit > 0
         ? { label: "Credit", amount: money.credit }
-        : { label: "Paid in full", amount: money.net };
+        // Another site's guest: the villa was paid there, so no amount of ours stands beside it.
+        : siteText && money.net <= 0 ? { label: siteText, amount: null } : { label: "Paid in full", amount: money.net };
+  /** Extras or a spa visit of theirs are owed here like anybody's. */
+  const siteNote = siteText && headline.amount !== null && !cancelled ? `The villa is p${siteText.slice(1)}` : null;
   const recordCount = data.payments.length + data.refunds.length;
 
   async function takePayment() {
@@ -206,7 +219,7 @@ function LoadedBookingFinancials({
       ) : null}
       <div className="grid gap-1 font-sans tabular-nums text-muted-foreground">
         <h4 className="admin-eyebrow pt-2">Price</h4>
-        {pendingRange && booking.reviewableRange ? <StayRangeSummary offer={booking.reviewableRange} /> : <>
+        {siteText && booking.total === 0 ? <p>{siteText}. It costs nothing here.</p> : pendingRange && booking.reviewableRange ? <StayRangeSummary offer={booking.reviewableRange} /> : <>
         {booking.nightPrices ? booking.nightPrices.map((group, index) => (
           <p key={index}>{formatMoney(Math.round(group.subtotal / group.nights), booking.currency)} × {group.nights} {group.nights === 1 ? "night" : "nights"} = {formatMoney(group.subtotal, booking.currency)}</p>
         )) : <p>{formatMoney(booking.nights > 0 ? Math.round(booking.subtotal / booking.nights) : 0, booking.currency)} × {booking.nights} {booking.nights === 1 ? "night" : "nights"} = {formatMoney(booking.subtotal, booking.currency)}</p>}
@@ -228,8 +241,10 @@ function LoadedBookingFinancials({
     <>
       <Card role="region" aria-labelledby="booking-payments" className="grid gap-4 p-4 shadow-none">
         <div data-sentence-budget="ignore">
+          {headline.amount === null ? <h3 id="booking-payments" className="text-xl font-semibold">{headline.label}</h3> : <>
           <h3 id="booking-payments" className="text-xs font-medium text-muted-foreground">{headline.label}</h3>
-          <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p>
+          <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p></>}
+          {siteNote ? <p className="text-[13px] text-muted-foreground">{siteNote}</p> : null}
           {parts ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{parts}</p> : null}
           {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
           {booking.extrasApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
@@ -238,7 +253,7 @@ function LoadedBookingFinancials({
         </div>
         {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}
         {booking.paymentStatus === "failed" ? <p className="text-sm text-destructive">Payment failed.</p> : null}
-        <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap max-sm:[&>span]:w-full">
+        <div className="grid grid-cols-1 items-center gap-2 empty:hidden sm:not-empty:flex sm:flex-wrap max-sm:[&>span]:w-full">
           {checkoutDue(booking) > 0 ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <Button className="w-full sm:w-auto" disabled={booking.checkoutLive || opening} onClick={() => void takePayment()}>
@@ -251,7 +266,7 @@ function LoadedBookingFinancials({
           {canPay ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <span className="inline-flex w-full items-center justify-center gap-1 sm:w-auto"><Button variant="ghost" className="min-h-11 flex-none" disabled={booking.checkoutLive} onClick={() => setDialog({ kind: "pay" })}>
-                Record external payment…
+                {justBooked && data.payments.length === 0 ? "Paid now" : "Record external payment…"}
               </Button><InfoTip className="size-11 after:inset-0" label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
             </DisabledReason>
           ) : null}
@@ -355,7 +370,7 @@ function LinkStripeRefundDialog({ booking, refund, onClose }: { booking: Booking
     title="Link Stripe refund evidence"
     dirty={chargeId !== "" || refundId !== ""}
     description="Use the charge and refund IDs from Stripe for this recorded refund. Linking prevents the same returned money being counted twice; it does not send a refund."
-    rows={[{ label: "Recorded refund", before: formatMoney(refund.amount, refund.currency), after: formatMoney(refund.amount, refund.currency) }]}
+    rows={[{ label: "Recorded refund", before: formatMoney(refund.amount, refund.currency), after: formatMoney(refund.amount, refund.currency), keep: true }]}
     confirmLabel={submitted ? "Retry linking" : "Link refund"}
     keepLabel={null}
     confirmDisabled={!/^ch_[A-Za-z0-9]+$/.test(chargeId.trim()) || !/^re_[A-Za-z0-9]+$/.test(refundId.trim())}
@@ -433,50 +448,68 @@ function FinalPriceLine({ bookingId, rate, minimum, maximum, currency }: { booki
   );
 }
 
-/** Records money the guest already paid at the desk; one attempt key and the reviewed revision per open. */
+/** Records money the guest already paid at the desk, all they owe or a deposit; one attempt key and the reviewed revision per open. */
 export function RecordPaymentDialog({ booking, owed, onClose }: { booking: BookingDetail; owed: number; onClose: (done?: string) => void }) {
   const recordPayment = useMutation(api.bookings.commands.recordPayment.recordPayment);
-  const [reviewed] = useState(() => ({ revision: booking.revision, owed, key: newAttemptKey("pay"), offer: !booking.rangeFinal ? booking.reviewableRange : undefined }));
+  const [reviewed] = useState(() => ({
+    revision: booking.revision, owed, total: booking.total, net: booking.money.net, pending: booking.status === "pending", key: newAttemptKey("pay"), offer: !booking.rangeFinal ? booking.reviewableRange : undefined,
+    // A price-range stay has a deposit rule of its own, and one marked refunded is paid in full or reopened first.
+    parts: !booking.rangeOffer && (booking.paymentStatus === "pending" || booking.paymentStatus === "paid"),
+  }));
   const [disclosed, setDisclosed] = useState(false);
+  const [everything] = useState(() => String(satangToBaht(owed)));
+  const [amountText, setAmountText] = useState(everything);
+  const { amount, problem } = reviewed.parts ? readDeposit(amountText, reviewed.owed, booking.currency) : { amount: reviewed.owed, problem: null };
+  const taken = amount ?? reviewed.owed, left = reviewed.owed - taken;
   const [method, setMethod] = useState<DeskPaymentMethod>("cash");
   const [note, setNote] = useState("");
   const when = useEffectiveTime();
   const firstConfirmation = !booking.confirmationEmailed;
-  const done = useDone(onClose, "Payment recorded.");
+  /** A deposit doesn't confirm a stay, and the guest hears from us once it is. */
+  const staysPending = reviewed.pending && left > 0;
+  const [deposited, setDeposited] = useState<Deposited | null>(null);
+  const done = useDone(onClose, left > 0 ? `${formatMoney(taken, booking.currency)} recorded, ${formatMoney(left, booking.currency)} left.` : "Payment recorded.");
   const [notify, setNotify] = useState(booking.notifyByDefault);
   const [openingNotify] = useState(notify);
 
+  if (deposited) return <ConfirmAfterDeposit booking={{ _id: booking._id, currency: booking.currency, emailed: booking.notifyByDefault && Boolean(booking.guestEmail) }} deposited={deposited} onClose={onClose} />;
   return (
     <ChangeConfirmDialog
       title="Record a payment taken elsewhere"
-      dirty={method !== "cash" || when.edited || note !== "" || notify !== openingNotify}
-      description={`Record ${formatMoney(reviewed.owed, booking.currency)} the guest already paid.`}
+      dirty={amountText !== everything || method !== "cash" || when.edited || note !== "" || notify !== openingNotify}
+      description={`Record ${formatMoney(taken, booking.currency)} the guest already paid.`}
       rows={[
-        { label: "Paid", before: formatMoney(booking.money.net, booking.currency), after: formatMoney(booking.money.net + reviewed.owed, booking.currency) },
-        { label: "Balance due", before: formatMoney(reviewed.owed, booking.currency), after: formatMoney(0, booking.currency) },
+        { label: "Paid", before: formatMoney(reviewed.net, booking.currency), after: amount === null ? "—" : formatMoney(reviewed.net + taken, booking.currency) },
+        { label: "Balance due", before: formatMoney(reviewed.owed, booking.currency), after: amount === null ? "—" : formatMoney(left, booking.currency) },
       ]}
-      confirmLabel={`Record ${formatMoney(reviewed.owed, booking.currency)}`}
+      footnote={staysPending ? <p>The booking stays pending and its dates are kept. Nothing is sent to the guest yet.</p> : null}
+      confirmLabel={amount === null ? "Record payment" : `Record ${formatMoney(taken, booking.currency)}`}
       keepLabel={null}
-      confirmDisabled={when.at === null || Boolean(reviewed.offer && !disclosed)}
+      confirmDisabled={amount === null || when.at === null || Boolean(reviewed.offer && !disclosed)}
       onConfirm={async () => {
-        await recordPayment({
-          bookingId: booking._id, expectedRevision: reviewed.revision, expectedAmount: reviewed.owed, method,
+        const saved = await recordPayment({
+          bookingId: booking._id, expectedRevision: reviewed.revision, expectedAmount: reviewed.owed, ...(left > 0 ? { amount: taken } : {}), method,
           effectiveAt: when.at!, note: note.trim() || undefined, idempotencyKey: reviewed.key,
-          ...(firstConfirmation ? { notifyGuest: notify } : {}),
+          ...(firstConfirmation && !staysPending ? { notifyGuest: notify } : {}),
           ...(reviewed.offer ? { rangeReview: { version: reviewed.offer.version, locale: "en" } } : {}),
         });
+        if (staysPending) {
+          setDeposited({ amount: taken, left, revision: saved.revision! });
+          return false;
+        }
         done.saved();
       }}
       onClose={done.close}
     >
       {reviewed.offer ? <div className="grid gap-2"><StayRangeSummary offer={reviewed.offer} /><label className="flex gap-2 text-sm"><input type="checkbox" checked={disclosed} onChange={event => setDisclosed(event.target.checked)} /> The guest reviewed this offer before paying.</label></div> : null}
+      {reviewed.parts ? <PaymentAmount value={amountText} onChange={setAmountText} total={reviewed.total} owed={reviewed.owed} amount={amount} problem={problem} currency={booking.currency} /> : null}
       <MethodPicker label="Paid by" methods={DESK_PAYMENT_METHODS} value={method} onChange={setMethod} />
       <ReceivedAtField id="pay-when" label="Received on" value={when} />
       <div className="grid gap-2">
         <Label htmlFor="pay-note">Note (optional)</Label>
         <Input id="pay-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Slip number, who took it…" />
       </div>
-      {firstConfirmation ? (
+      {firstConfirmation && !staysPending ? (
         <NotifyGuestField id="pay-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" news={{ bookingId: booking._id, message: "confirmed" }} />
       ) : null}
     </ChangeConfirmDialog>

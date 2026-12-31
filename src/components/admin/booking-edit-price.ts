@@ -15,6 +15,8 @@ export type BookingEditQuote = {
   nights?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["nights"];
   /** A price-range stay whose guest leaves early: the nights slept at its final rate, null while it has none. */
   leaving?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["leaving"];
+  /** Another villa: the guests on the register who go along, in counts only; null when there are none. */
+  movingGuests?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["movingGuests"];
 };
 
 /** The live quote: loading, a refusal, or the answer. */

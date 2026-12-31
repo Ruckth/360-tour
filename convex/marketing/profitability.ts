@@ -1,7 +1,7 @@
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { ConvexError, v, type Infer } from 'convex/values';
-import { marketingMutation, marketingQuery, type QueryCtx } from '../auth/model';
+import { marketingMutation, marketingQuery, type MutationCtx, type QueryCtx } from '../auth/model';
 import { ReadBudgetExceeded, readBudget, readRangeWithinBudget } from '../lib/readBudget';
 import { profitReportResult } from './profitValidators';
 import { latestMonth, readServiceFinanceFacts } from './private/serviceFinanceFacts';
@@ -94,6 +94,50 @@ export const financeInputs = marketingQuery({
     };
   },
 });
+type CostEntry = {
+  serviceId: Id<'services'>; from: string; expected: Id<'serviceCostSchedules'> | null; expectedNextFrom?: string | null; reason?: string;
+  staff: number; materials: number; tools: number;
+};
+const costsAt = (ctx: QueryCtx, serviceId: Id<'services'>, from: string) => ctx.db
+  .query('serviceCostSchedules')
+  .withIndex('by_serviceId_and_from', (q) => q.eq('serviceId', serviceId).lte('from', from))
+  .order('desc')
+  .first();
+const costsAfter = async (ctx: QueryCtx, serviceId: Id<'services'>, from: string) => (await ctx.db
+  .query('serviceCostSchedules')
+  .withIndex('by_serviceId_and_from', (q) => q.eq('serviceId', serviceId).gt('from', from))
+  .first())?.from ?? null;
+
+/** Records one service's standard costs from a day, refused when what staff reviewed is no longer there. */
+async function recordSchedule(ctx: MutationCtx & { marketing: { email: string } }, entry: CostEntry) {
+  const { serviceId, from, expected, expectedNextFrom, staff, materials, tools, reason } = entry;
+  if (!isIsoDate(from) || !(await ctx.db.get(serviceId)))
+    throw new ConvexError('Select a service and valid effective date.');
+  for (const value of [staff, materials, tools]) assertMoney(value, 'Cost', { allowZero: true });
+  const current = await costsAt(ctx, serviceId, from);
+  if (
+    current?.from === from &&
+    current.staff === staff &&
+    current.tools === tools &&
+    current.materials === materials
+  )
+    return { id: current._id, written: false };
+  if ((current?._id ?? null) !== expected)
+    throw new ConvexError('The cost schedule changed. Review the current values and save again.');
+  if (expectedNextFrom !== undefined && (await costsAfter(ctx, serviceId, from)) !== expectedNextFrom)
+    throw new ConvexError('The next effective date changed. Review the schedule and save again.');
+  const id = await ctx.db.insert('serviceCostSchedules', {
+    serviceId,
+    from,
+    reason: financeReason(reason, !!current),
+    staff,
+    materials,
+    tools,
+    actor: ctx.marketing.email,
+    recordedAt: Date.now(),
+  });
+  return { id, written: true };
+}
 export const recordCosts = marketingMutation({
   permission: 'serviceFinance',
   args: {
@@ -104,40 +148,62 @@ export const recordCosts = marketingMutation({
     reason: v.optional(v.string()),
     ...costs,
   },
-  handler: async (ctx, { serviceId, from, expected, expectedNextFrom, staff, materials, tools, reason }) => {
-    if (!isIsoDate(from) || !(await ctx.db.get(serviceId)))
-      throw new ConvexError('Select a service and valid effective date.');
-    for (const value of [staff, materials, tools]) assertMoney(value, 'Cost', { allowZero: true });
-    const current = await ctx.db
-      .query('serviceCostSchedules')
-      .withIndex('by_serviceId_and_from', (q) => q.eq('serviceId', serviceId).lte('from', from))
-      .order('desc')
-      .first();
-    if (
-      current?.from === from &&
-      current.staff === staff &&
-      current.tools === tools &&
-      current.materials === materials
-    )
-      return current._id;
-    if ((current?._id ?? null) !== expected)
-      throw new ConvexError('The cost schedule changed. Review the current values and save again.');
-    if (expectedNextFrom !== undefined) {
-      const next = await ctx.db.query('serviceCostSchedules')
-        .withIndex('by_serviceId_and_from', (q) => q.eq('serviceId', serviceId).gt('from', from)).first();
-      if ((next?.from ?? null) !== expectedNextFrom)
-        throw new ConvexError('The next effective date changed. Review the schedule and save again.');
+  handler: async (ctx, entry) => (await recordSchedule(ctx, entry)).id,
+});
+
+/** What every active service costs on a day, to choose which ones take another's costs. */
+export const costsToCopyOver = marketingQuery({
+  permission: 'serviceFinance',
+  args: { from: v.string() },
+  handler: async (ctx, { from }) => {
+    if (!isIsoDate(from)) throw new ConvexError('Choose a valid effective date.');
+    const services = await readRangeWithinBudget(ctx, ctx.db.query('services').withIndex('by_status', (q) => q.eq('status', 'active')));
+    return Promise.all(services.map(async (service) => {
+      const [now, nextFrom] = await Promise.all([costsAt(ctx, service._id, from), costsAfter(ctx, service._id, from)]);
+      return {
+        id: service._id,
+        name: service.name,
+        schedule: now ? { _id: now._id, staff: now.staff, materials: now.materials, tools: now.tools } : null,
+        nextFrom,
+      };
+    }));
+  },
+});
+
+/** Gives the chosen services one service's costs from a day: every one of them or none. */
+export const copyCosts = marketingMutation({
+  permission: 'serviceFinance',
+  args: {
+    sourceId: v.id('services'),
+    from: v.string(),
+    expected: v.id('serviceCostSchedules'),
+    reason: v.optional(v.string()),
+    targets: v.array(v.object({
+      serviceId: v.id('services'),
+      expected: v.union(v.null(), v.id('serviceCostSchedules')),
+      expectedNextFrom: v.union(v.null(), v.string()),
+    })),
+  },
+  handler: async (ctx, { sourceId, from, expected, reason, targets }) => {
+    if (!isIsoDate(from)) throw new ConvexError('Choose a valid effective date.');
+    if (!targets.length || targets.length > 200) throw new ConvexError('Choose 1 to 200 services.');
+    if (new Set(targets.map((target) => target.serviceId)).size !== targets.length || targets.some((target) => target.serviceId === sourceId))
+      throw new ConvexError('Choose each other service once.');
+    const source = await costsAt(ctx, sourceId, from);
+    if (source?._id !== expected)
+      throw new ConvexError('The costs you are copying changed. Review the current values and copy again.');
+    const { staff, materials, tools } = source;
+    let copied = 0;
+    for (const target of targets) {
+      try {
+        if ((await recordSchedule(ctx, { ...target, from, reason, staff, materials, tools })).written) copied++;
+      } catch (error) {
+        if (!(error instanceof ConvexError) || typeof error.data !== 'string') throw error;
+        const service = await ctx.db.get(target.serviceId);
+        throw new ConvexError(`${service?.name ?? 'A service'}: ${error.data} Nothing was copied.`);
+      }
     }
-    return ctx.db.insert('serviceCostSchedules', {
-      serviceId,
-      from,
-      reason: financeReason(reason, !!current),
-      staff,
-      materials,
-      tools,
-      actor: ctx.marketing.email,
-      recordedAt: Date.now(),
-    });
+    return { copied };
   },
 });
 export const recordMonth = marketingMutation({

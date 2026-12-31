@@ -10,6 +10,7 @@ import { writeBooking } from '../private/money';
 import { recordStayRefunds } from '../private/stayCorrections';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
 import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
+import { moveStayingGuests } from '../private/guestRegister';
 import { assertNotOnOpenOrder, onlyToday, reachReader, requireMoveWithinReach } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
@@ -19,6 +20,8 @@ import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
 import { messageLanguage } from '../../shared/guestProfileOptions';
 import { phoneChanged } from '../../shared/notifications/details';
+import { keepsNights } from '../../shared/stayHold';
+import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -46,9 +49,14 @@ export const editBooking = adminMutation({
 		expectedRangeVersion: v.optional(v.string()),
 		expectedPrice: v.optional(v.object({ total: v.number(), currency: v.string() })),
 		notifyGuest: v.optional(v.boolean()),
+		/** To another villa: the guests on the register go along with the stay. Left out, a stay with registered guests keeps its villa. */
+		moveGuests: v.optional(v.boolean()),
 		archivedVillaReason: v.optional(v.string()),
 		/** The language to write to the guest in; left out, the stored one stays. */
 		guestLocale: v.optional(messageLanguage),
+		/** Where the booking was made (shared/bookedThrough), null for "Not noted"; left out, what is stored stays. */
+		bookedThrough: v.optional(v.union(bookedThroughValidator, v.null())),
+		agentName: v.optional(v.string()),
 		/** A guest leaving early: what was paid over the new price and goes back now, one row for each payment. */
 		refunds: v.optional(v.array(v.object(refundInput))),
 		/** A guest in the villa who leaves before the booked day. The reason is kept in the history, and for an archived villa. */
@@ -76,7 +84,7 @@ export const editBooking = adminMutation({
 		const guest = cleanGuestDetails(contact ? args : { ...args, guestPhone: booking.guestPhone, guestEmail: booking.guestEmail }, { phoneOptional: true });
 		const property = await ctx.db.get(args.propertyId);
 		if (!property) refuse('not_found', 'Property not found');
-		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {
+		if (args.propertyId !== booking.propertyId && !args.moveGuests && await bookingHasStayingGuests(ctx, booking)) {
 			refuse('refused', 'Remove the staying guests before moving this booking to another villa.');
 		}
 		const stayChanged =
@@ -109,8 +117,7 @@ export const editBooking = adminMutation({
 		}
 		if (couponQuote) await repriceCouponBooking(ctx, couponQuote);
 
-		const holdsDates = booking.status === 'confirmed' || booking.status === 'completed'
-			|| (booking.status === 'pending' && (booking.source !== 'admin' || Boolean(booking.rangeOffer)));
+		const holdsDates = keepsNights(booking);
 		const heldNights = new Set(holdsDates && args.propertyId === booking.propertyId ? stayDates(booking.checkIn, booking.checkOut) : []);
 		await releaseBookingDates(ctx, booking);
 		// Holding validates too (overlaps and blocks), so it replaces the separate check.
@@ -129,6 +136,7 @@ export const editBooking = adminMutation({
 			...guest,
 			...guestLookupFields(guest),
 			...(args.guestLocale ? { guestLocale: args.guestLocale } : {}),
+			...(args.bookedThrough !== undefined ? { bookedThrough: args.bookedThrough ?? undefined, agentName: agentNameOf(args.bookedThrough, args.agentName) } : {}),
 			// A WhatsApp yes is for one number.
 			...(booking.whatsappUpdates && phoneChanged(booking.guestPhone, guest.guestPhone) ? { whatsappUpdates: undefined } : {}),
 			...pricing,
@@ -142,6 +150,7 @@ export const editBooking = adminMutation({
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
+		if (args.propertyId !== booking.propertyId) await moveStayingGuests(ctx, booking, args.propertyId, ctx.operationsAccess);
 		if (args.refunds?.length) await recordStayRefunds(ctx, edited, await requestStripeRows(ctx, edited, args.refunds, notify), admin.email, notify);
 		if (leaving?.visits?.length) await cancelStayVisits(ctx, booking, leaving.visits, { actor: admin.email, reason: leftWhy, tellGuest: notify });
 

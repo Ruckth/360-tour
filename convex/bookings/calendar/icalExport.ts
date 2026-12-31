@@ -23,7 +23,7 @@ export async function handleIcalExport(ctx: Pick<ActionCtx, 'runQuery' | 'runMut
   catch (error) { console.error('Calendar link read was not recorded', error); }
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Spin and Stay//Booking Calendar//EN', 'CALSCALE:GREGORIAN',
-    ...data.bookings.flatMap(booking => event(`booking-${booking.id}`, booking.start, booking.end, 'Reserved')),
+    ...data.bookings.flatMap(booking => event(`booking-${booking.id}${booking.part ? `-${booking.start}` : ''}`, booking.start, booking.end, 'Reserved')),
     ...data.blocks.flatMap(block => event(`block-${block.id}`, block.date, addDays(block.date), 'Unavailable')),
     ...data.imports.flatMap(stay => event(`import-${stay.id}-${stay.start}`, stay.start, stay.end, 'Unavailable')),
     'END:VCALENDAR',

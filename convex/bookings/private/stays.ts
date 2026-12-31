@@ -12,12 +12,13 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertStayPrice, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN, type BookingPatch } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
+import { nightsBetween } from '../../shared/dates';
 import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
 import { deletePlaceholderOrders, keepStayPayment, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
 import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote, keepBookedNights, spreadDiscount, type NightPrice } from '../../shared/pricing';
-import { unpaidHoldUntil } from '../../shared/siteSettings';
+import { unpaidHoldUntil } from '../../shared/stayHold';
 import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { quoteCouponBooking } from '../../marketing/model';
 import { assertMoney, satangToBaht } from '../../shared/money';
@@ -27,6 +28,7 @@ import { appendBookingHistory, bookingSnapshot, writeBooking } from './money';
 import { assertNoBookingOverlap } from './stayOverlap';
 import { appendRecordHistory } from '../../audit/model';
 import { notifyStay, removeNotifications } from '../../notifications/model';
+import { paidOnSite } from '../../shared/siteGuest';
 import { withoutGuestContact } from '../../shared/customerPermissions';
 
 function assertNotCancelled(booking: Doc<'bookings'>): void {
@@ -73,6 +75,8 @@ export type StayPaymentInput = {
 	 * Refused above the balance. A part payment keeps the stay's payment status (pending stays pending).
 	 */
 	amount?: number;
+	/** A deposit taken at the desk doesn't confirm a stay by itself: only paying everything it owes does. Its nights are kept either way. */
+	partLeavesStatus?: boolean;
 };
 
 /**
@@ -115,6 +119,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		}
 	}
 	const full = !unpriced && amount === due;
+	const status = input.partLeavesStatus && amount < due ? booking.status : 'confirmed';
 	// Validates (no overlapping confirmed booking, no other hold or block) and holds the nights in
 	// this transaction; a conflict throws before anything is marked paid.
 	await blockBookingDates(ctx, booking, bookingId);
@@ -135,10 +140,11 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 	});
 	const bookingIdText = bookingId as string;
 	// The guest started an online payment themselves, so it is always confirmed to them.
-	const notify = input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
+	// Of a stay that isn't confirmed yet they hear once it is: that message says what was paid and what is left.
+	const notify = status === 'pending' ? false : input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
 	const updated = await writeBooking(ctx, booking, {
 		paymentStatus: full ? 'paid' : booking.paymentStatus,
-		status: 'confirmed',
+		status,
 		// The first payment's business date; a later balance payment keeps it. A part payment leaves it.
 		paidAt: !full ? booking.paidAt : booking.paymentStatus === 'paid' ? (booking.paidAt ?? effectiveAt) : effectiveAt,
 		// Paid in full: a deposit taken earlier is part of the total, not on top of it.
@@ -209,6 +215,8 @@ function bookingRow(booking: Doc<'bookings'>) {
 		amountRefunded: booking.amountRefunded,
 		...(booking.providerRefundWaived !== undefined ? { providerRefundWaived: booking.providerRefundWaived } : {}),
 		source: booking.source ?? 'web',
+		/** The site this guest booked and pays the villa on. */
+		...(paidOnSite(booking) ? { paidOn: paidOnSite(booking) } : {}),
 		chatSessionId: booking.chatSessionId,
 		confirmationCode: booking.confirmationCode,
 		createdAt: booking.createdAt,
@@ -354,6 +362,18 @@ export async function planBookingEditPricing(
 		};
 		return { pricing, priceReason: 'Revised stay dates require a new guest review', couponQuote: null, nightGroups: undefined, addedNights: 0, slept: undefined };
 	}
+	// The villa is paid on another site: other dates or another villa cost nothing here for as many nights as it had. More
+	// nights than that are sold by us, as for anybody.
+	const paidThere = paidOnSite(booking) ? nightsBetween(booking.siteStay!.start, booking.siteStay!.end) : 0;
+	if (paidThere && priceOverride === null && booking.priceOverride) {
+		const quote = calculateDirectQuote(property, nights - paidThere);
+		const nightGroups: NightPrice[] | undefined = nights > paidThere
+			? [{ nights: paidThere, subtotal: 0, discount: 0 }, { nights: nights - paidThere, subtotal: quote.subtotal, discount: quote.discountAmount }] : undefined;
+		return { pricing: { subtotal: quote.subtotal, discountAmount: quote.discountAmount, total: quote.directTotal, currency: quote.currency, priceOverride: undefined, nightPrices: nightGroups }, priceReason: 'Back to what the site was paid', couponQuote: null, nightGroups, addedNights: 0, slept: undefined };
+	}
+	if (paidThere && priceOverride === undefined && !booking.priceOverride && booking.total === 0 && nights <= Math.max(paidThere, booking.nights)) {
+		return { pricing: {}, priceReason: undefined, couponQuote: null, nightGroups: undefined, addedNights: 0, slept: undefined };
+	}
 	if (property.rangedPrice && priceOverride === null && booking.priceOverride) {
 		throw new ConvexError('This villa now has ranged pricing. Create a new booking to use the villa rate.');
 	}
@@ -368,7 +388,7 @@ export async function planBookingEditPricing(
 		if (stayChanged && existing) {
 			refuse('refused', 'This booking has a custom price. Enter the price for the new stay, or go back to the villa rate.');
 		}
-		if (stayChanged && property._id === booking.propertyId && (shorter || property.currency === booking.currency)) {
+		if (stayChanged && (property._id === booking.propertyId || paidThere) && (shorter || property.currency === booking.currency)) {
 			const kept = keepBookedNights(booking, property, nights);
 			nightGroups = kept.groups;
 			addedNights = kept.added;

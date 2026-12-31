@@ -49,7 +49,8 @@ test("a booking in the week opens in the bar, and dragged to another day it keep
   await expect(opened).toHaveCount(0);
   await line(page, "Anna Schmidt").dragTo(cell(page, DAO, 14));
   const ask = page.getByRole("dialog", { name: /^Reschedule Anna Schmidt/ });
-  await expect(ask).toContainText("16:00 – 17:00");
+  // The same time of day is chosen. It doesn't change, so "Before and after" doesn't list it.
+  await expect(ask.getByRole("button", { name: /^16:00/ })).toHaveAttribute("aria-pressed", "true");
   await expect(ask.getByRole("radio", { name: /^Dao/ })).toBeChecked();
   await expect(ask).toContainText("Sat 14 Nov");
   await ask.getByRole("button", { name: "16:30", exact: true }).click();

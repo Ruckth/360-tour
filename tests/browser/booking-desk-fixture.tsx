@@ -2,6 +2,7 @@ import { bahtToSatang } from "convex/shared/money";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { HeardFrom } from "convex/shared/heardFrom";
+import type { BookedThrough } from "convex/shared/bookedThrough";
 import type { MarketingAttribution } from "convex/shared/marketingAttribution";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "use-intl";
@@ -30,6 +31,7 @@ import { visitOwed, visitUnmarked } from "convex/shared/visitOwed";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import { guestRegister } from "./guest-register-fixture";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import { spaDeskBackend, type SpaDesk } from "./spa-desk-backend";
@@ -106,14 +108,17 @@ type Stay = {
   _id: Id<"bookings">; propertyId: Id<"properties">; guestName: string; guestPhone: string; guestEmail?: string;
   checkIn: string; checkOut: string; guests: number; total: number; status: "pending" | "confirmed" | "cancelled" | "completed";
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
-  heardFrom?: HeardFrom; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in" | "checked_out"; stillComingOn?: string;
+  heardFrom?: HeardFrom; bookedThrough?: BookedThrough; agentName?: string; paidOn?: string; attribution?: MarketingAttribution; heldUntil?: number; stayStatus?: "checked_in" | "checked_out"; stillComingOn?: string;
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
   _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
   revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
 });
 const deposit = (id: string, amount: number, method: string, daysAgo: number): Payment => ({ _id: id, amount: bahtToSatang(amount), method, origin: method === "stripe" ? "online" : "manual", effectiveAt: now - daysAgo * DAY_MS });
-let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, joins: false, guestName: undefined as string | undefined };
+let otherSite = { id: "fxsite000001", site: "airbnb", start: day(5), end: day(8), title: "Reserved", link: "https://www.airbnb.com/hosting/reservations/details/HMSAMPLE01", left: false, opened: false, joins: params.has("siteJoins"), guestName: undefined as string | undefined };
+/** The guests staff gave the other site's stay (`?siteGuest`: one from the start): each has some of its nights. */
+const siteGuests = () => desk.stays.filter((s) => s.paidOn && s.status !== "cancelled");
+const siteNightsLeft = () => [5, 6, 7].filter((n) => !siteGuests().some((s) => s.checkIn <= day(n) && day(n) < s.checkOut));
 const desk = {
   stays: [
     // Same ids as the checkout fixture backend: Anna's stay and its Hot stone appointment.
@@ -144,6 +149,23 @@ if (scenario === "cancel") {
   desk.stays.push(stay(7, { propertyId: properties[0]._id, guestName: "Noah Weber", guestPhone: "+49 160 555 0102", checkIn: day(-1), checkOut: day(3), guests: 2, total: 4800000, status: "confirmed", confirmationCode: "CONF-2026-NOAH", paid: [deposit("pay-noah", 12000, "transfer", 8)] }));
 }
 
+if (params.has("siteGuest")) desk.stays.push({ ...stay(50, { propertyId: properties[1]._id, guestName: "Nora Sample", guestPhone: "", checkIn: day(5), checkOut: day(8), guests: 2, total: 0, status: "confirmed", confirmationCode: "CONF-2026-NORA", bookedThrough: "airbnb", paidOn: "airbnb" }), source: "admin" });
+
+// ?nights: villas by nights with everything a night can have: a stay held for a guest who is paying, another site's guest
+// and nights it only closed, an owner's block, and (?lastYear) stays a year ago. ?villas=40 fills a long list.
+if (params.has("nights")) desk.stays.push(
+  stay(20, { propertyId: properties[0]._id, guestName: "Emma Wilson", guestPhone: "+44 20 5555 0120", checkIn: today, checkOut: day(1), guests: 2, total: 1200000, status: "confirmed", confirmationCode: "CONF-2026-EMMA", paid: [deposit("pay-emma", 12000, "card", 4)] }),
+  stay(21, { propertyId: properties[0]._id, guestName: "Chen Wei", guestPhone: "+65 5555 0121", checkIn: day(8), checkOut: day(11), guests: 2, total: 3600000, status: "confirmed", confirmationCode: "CONF-2026-CHEN", paid: [deposit("pay-chen", 18000, "transfer", 2)] }),
+  stay(22, { propertyId: properties[0]._id, guestName: "Priya Nair", guestPhone: "+91 55555 00122", checkIn: day(11), checkOut: day(19), guests: 4, total: 9600000, status: "pending", heldUntil: now + 43 * 60_000, confirmationCode: "CONF-2026-PRIYA" }),
+  stay(23, { propertyId: properties[2]._id, guestName: "Hugo Martin", guestPhone: "+33 5 55 55 01 23", checkIn: day(4), checkOut: day(7), guests: 2, total: 1470000, status: "cancelled", confirmationCode: "CONF-2026-HUGO" }),
+);
+for (let n = properties.length + 1; n <= Number(params.get("villas") ?? 0); n++) {
+  properties.push(villa(n, `Hillside Villa ${n}`, 6000));
+  desk.stays.push(stay(100 + n, { propertyId: properties[n - 1]._id, guestName: `Guest ${n}`, guestPhone: `+66 81 555 ${2000 + n}`, checkIn: day(n % 9), checkOut: day((n % 9) + 1 + (n % 4)), guests: 2, total: 1200000, status: "confirmed", confirmationCode: `CONF-2026-V${n}` }));
+}
+const nightBlocks = params.has("nights") ? [{ _id: fid<"dateBlocks">("block", 1) as Id<"dateBlocks">, propertyId: properties[2]._id, start: day(8), end: day(10), reason: "New pool pump" }] : [];
+const closedNights = params.has("nights") ? [10, 11].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: "fxsite000002", closed: true as const })) : [];
+
 const paidOf = (s: Stay) => s.payments.reduce((sum, p) => sum + p.amount, 0);
 const money = (s: Stay) => {
   const net = paidOf(s);
@@ -164,13 +186,13 @@ const toAdmin = (s: Stay): AdminBooking => ({
   promotion: undefined, currency: "THB", status: s.status, paymentStatus: paymentStatus(s), paymentMethod: undefined,
   amountPaid: paidOf(s), amountRefunded: 0, source: s.source, chatSessionId: undefined,
   confirmationCode: s.confirmationCode, createdAt: now - 30 * DAY_MS, revision: s.revision,
-  stayStatus: s.stayStatus, stillComingOn: s.stillComingOn,
+  stayStatus: s.stayStatus, stillComingOn: s.stillComingOn, ...(s.paidOn ? { paidOn: s.paidOn as AdminBooking["paidOn"] } : {}),
 });
 const find = (id: string) => desk.stays.find((s) => s._id === id);
 const detail = (s: Stay) => ({
   ...toAdmin(s), extras: [], dueComplete: true, spaComplete: true, spaBooked: sumOf(spaRows(s).filter((a) => a.status === "booked")),
   stillBooked: spaRows(s).filter((a) => a.status === "booked").map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, due: a.price, counted: true })),
-  unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null,
+  unmarked: desk.appointments.filter((a) => a.bookingId === s._id && visitUnmarked(a, todayRange.end)).map((a) => ({ _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, revision: a.revision ?? 0 })), nightPrices: undefined, redemption: null, marketingAttribution: s.attribution ?? null, heardFrom: s.heardFrom ?? null, bookedThrough: s.bookedThrough ?? null, agentName: s.agentName ?? null,
   propertyName: properties.find((p) => p._id === s.propertyId)!.name, propertyStatus: "active" as const,
   subtotal: s.total, discountAmount: 0, priceOverride: null, paidAt: s.payments[0]?.effectiveAt, refundedAt: undefined,
   hasStripePayment: s.payments.some((p) => p.method === "stripe"), checkoutLive: false, adminNotes: undefined, accessToken: undefined,
@@ -333,21 +355,38 @@ function fresh(s: Stay, expectedRevision: number) {
   s.revision += 1;
 }
 
+// ?register=2: Maya's stay is for four guests, two of them registered, and this desk may register them; not with &closed.
+const maya = desk.stays[1];
+if (params.has("register")) {
+  access.capabilities.guestRegistration = true;
+  maya.guests = 4;
+}
+const register = params.has("register") ? guestRegister(maya, Number(params.get("register")), write, params.has("closed")) : null;
+
 registerFixtureFunctions({
   queries: {
     ...spaBackend.queries,
+    ...register?.queries,
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00" }),
     "bookings/admin:listCalendarProperties": () => properties,
-    "bookings/admin:listForAdmin": ({ from, to, propertyId }: { from: string; to: string; propertyId?: string }) => propertyId === heldVilla ? undefined : ({
-      properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: [], complete: true,
-      blocks: !params.has("otherSites") || otherSite.opened ? [] : [5, 6, 7].map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })),
+    "bookings/admin:listForAdmin": ({ from, to, propertyId, before }: { from: string; to: string; propertyId?: string; before?: { from: string; to: string } }) => propertyId === heldVilla ? undefined : ({
+      properties: properties.filter((property) => !propertyId || property._id === propertyId), dateBlocks: nightBlocks, complete: true,
+      ...(before ? { before: params.has("lastYear") ? properties.slice(0, 3).map((property, index) => ({ propertyId: property._id, sold: 9 - index * 3, sellable: 14 - index, blocked: index })) : [] } : {}),
+      blocks: [...!params.has("otherSites") || otherSite.opened ? [] : siteNightsLeft().map((n) => ({ propertyId: properties[1]._id, date: day(n), source: "airbnb", stay: otherSite.id, name: otherSite.guestName })), ...closedNights],
       // `?extras`: Ken arrives today with breakfast to pay and a pick-up already paid.
       bookings: desk.stays.filter((s) => s.checkIn < to && s.checkOut > from && (!propertyId || s.propertyId === propertyId)).map(toAdmin).map((row) => !params.has("extras") || row.guestName !== "Ken Tanaka" ? row : { ...row, extrasDue: 140000, extras: [
         { lineId: "breakfast" as Id<"orderLines">, orderId: "bill-12" as Id<"orders">, order: "Order #12", name: "Breakfast", qty: 4, amount: 140000, paid: false, note: "One guest has a nut allergy", detail: undefined, date: undefined, time: undefined, flight: undefined },
         { lineId: "pickup" as Id<"orderLines">, orderId: "bill-11" as Id<"orders">, order: "Order #11", name: "Airport pick-up", qty: 1, amount: 90000, paid: true, detail: undefined, date: row.checkIn, time: "14:30", flight: "XY 208", note: undefined },
       ] }),
     }),
-    "bookings/calendar/siteStays:get": () => otherSite,
+    "bookings/calendar/siteStays:get": () => {
+      const left = siteNightsLeft(), guests = siteGuests();
+      return {
+        ...otherSite, guests: guests.map((s) => ({ bookingId: s._id, name: s.guestName, start: s.checkIn, end: s.checkOut })), free: left.length ? { start: day(left[0]), end: day(left.at(-1)! + 1) } : null,
+        villaId: properties[1]._id, villa: properties[1].name, maxGuests: 6,
+      };
+    },
+    "bookings/admin:listAgents": () => ["Able Tours", "Sun Trips"],
     "bookings/admin:stayAppointments": ({ bookingId }: { bookingId: string }) => ({
       appointments: desk.appointments.filter((a) => a.bookingId === bookingId).sort((a, b) => a.start - b.start).map((a) => ({
         _id: a._id, serviceName: a.serviceNameSnapshot ?? "Spa", start: a.start, price: a.price,
@@ -363,10 +402,10 @@ registerFixtureFunctions({
     },
     "bookings/admin:datesHeldUntil": () => null,
     "bookings/admin:quoteStayFinal": () => null,
-    "bookings/admin:quoteBookingEdit": ({ bookingId, checkIn, checkOut }: { bookingId: string; checkIn: string; checkOut: string }) => {
-      const s = find(bookingId)!;
-      const total = Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut)) * nightsBetweenIso(checkIn, checkOut);
-      return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true };
+    "bookings/admin:quoteBookingEdit": ({ bookingId, propertySlug, checkIn, checkOut }: { bookingId: string; propertySlug: string; checkIn: string; checkOut: string }) => {
+      const s = find(bookingId)!, to = properties.find((property) => property.slug === propertySlug)!, moves = to._id !== s.propertyId;
+      const total = (moves ? to.pricePerNight : Math.round(s.total / nightsBetweenIso(s.checkIn, s.checkOut))) * nightsBetweenIso(checkIn, checkOut);
+      return { subtotal: total, discountAmount: 0, total, currency: "THB", promotion: null, couponRemoved: false, repriced: true, ...(moves ? { movingGuests: s === maya ? register?.moving() ?? null : null } : {}) };
     },
     "bookings/admin:bookingFinancials": ({ bookingId }: { bookingId: string }) => {
       const s = find(bookingId);
@@ -428,11 +467,46 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    ...register?.mutations,
     ...spaMutations,
     "bookings/calendar/siteStays:openStays": (args: { stayIds: string[] }) => {
       write("openStays", args);
       otherSite = { ...otherSite, opened: true };
       return { opened: 1 };
+    },
+    "bookings/calendar/siteGuests:addGuest": (args: { stayId: string; checkIn: string; checkOut: string; guestName: string; guests: number; guestPhone?: string; guestEmail?: string }) => {
+      write("addGuest", args);
+      if (params.has("addGuestFails") && desk.calls.filter((call) => call.name === "addGuest").length === 1) throw new Error("These nights were booked meanwhile. Look at the calendar.");
+      const added = stay(60 + desk.stays.length, { propertyId: properties[1]._id, guestName: args.guestName, guestPhone: args.guestPhone ?? "", guestEmail: args.guestEmail, checkIn: args.checkIn, checkOut: args.checkOut, guests: args.guests, total: 0, status: "confirmed", confirmationCode: "CONF-2026-SITE", bookedThrough: "airbnb", paidOn: "airbnb" });
+      added.source = "admin";
+      desk.stays.push(added);
+      return { bookingId: added._id, revision: added.revision };
+    },
+    "bookings/calendar/siteGuests:undoGuest": (args: { bookingId: string; expectedRevision: number }) => {
+      write("undoGuest", args);
+      desk.stays = desk.stays.filter((s) => s._id !== args.bookingId);
+      return null;
+    },
+    "bookings/commands/createBooking:createBooking": (args: { propertySlug: string; guestName: string; guestPhone: string; guestEmail?: string; checkIn: string; checkOut: string; guests: number; confirmed?: boolean; priceOverride?: { total: number }; bookedThrough?: BookedThrough; agentName?: string; heardFrom?: HeardFrom }) => {
+      write("createBooking", args);
+      const property = properties.find((p) => p.slug === args.propertySlug)!;
+      const made = stay(80 + desk.stays.length, {
+        propertyId: property._id, guestName: args.guestName, guestPhone: args.guestPhone, guestEmail: args.guestEmail, checkIn: args.checkIn, checkOut: args.checkOut, guests: args.guests,
+        total: args.priceOverride?.total ?? property.pricePerNight * nightsBetweenIso(args.checkIn, args.checkOut), status: args.confirmed ? "confirmed" : "pending", confirmationCode: "CONF-2026-NEW",
+        bookedThrough: args.bookedThrough, agentName: args.agentName, heardFrom: args.heardFrom,
+      });
+      made.source = "admin";
+      desk.stays.push(made);
+      return made._id;
+    },
+    "bookings/commands/editBooking:editBooking": (args: { bookingId: string; expectedRevision: number; guestName: string; guests: number; propertyId?: Id<"properties">; moveGuests?: boolean; bookedThrough?: BookedThrough | null; agentName?: string }) => {
+      write("editBooking", args);
+      const s = find(args.bookingId)!;
+      const moves = args.propertyId !== undefined && args.propertyId !== s.propertyId;
+      if (moves && s === maya && register?.moving() && !args.moveGuests) throw new Error("Remove the staying guests before moving this booking to another villa.");
+      fresh(s, args.expectedRevision);
+      Object.assign(s, { guestName: args.guestName, guests: args.guests }, moves ? { propertyId: args.propertyId } : {}, args.bookedThrough === undefined ? {} : { bookedThrough: args.bookedThrough ?? undefined, agentName: args.agentName });
+      return null;
     },
     "bookings/calendar/siteStays:setName": (args: { stayId: string; name: string }) => {
       write("setName", args);
@@ -464,13 +538,15 @@ registerFixtureFunctions({
       }
       return { orderId, added, skipped };
     },
-    "bookings/commands/recordPayment:recordPayment": (args: { bookingId: string; expectedRevision: number; expectedAmount: number; method: string; effectiveAt: number; idempotencyKey: string }) => {
+    "bookings/commands/recordPayment:recordPayment": (args: { bookingId: string; expectedRevision: number; expectedAmount: number; amount?: number; method: string; effectiveAt: number; idempotencyKey: string }) => {
       write("recordPayment", args);
       const s = find(args.bookingId)!;
       if (money(s).owed !== args.expectedAmount) throw new Error("The balance changed. Review it again.");
       fresh(s, args.expectedRevision);
-      s.payments.push({ _id: `pay-${args.idempotencyKey}`, amount: args.expectedAmount, method: args.method, origin: "manual", effectiveAt: args.effectiveAt });
-      return null;
+      s.payments.push({ _id: `pay-${args.idempotencyKey}`, amount: args.amount ?? args.expectedAmount, method: args.method, origin: "manual", effectiveAt: args.effectiveAt });
+      // A deposit leaves the status as it is; paid in full, the stay is confirmed.
+      if (!money(s).owed) s.status = "confirmed";
+      return { paymentId: s.payments.at(-1)!._id, replayed: false, revision: s.revision };
     },
     "bookings/commands/cancelStay:cancelStay": (args: { bookingId: string; expectedRevision: number }) => {
       write("cancelStay", args);
@@ -496,6 +572,7 @@ registerFixtureFunctions({
     "bookings/commands/updateBooking:updateBooking": (args: { bookingId: string; action: "confirm" | "cancel"; expectedRevision: number }) => {
       write("updateBooking", args);
       const s = find(args.bookingId)!;
+      if (args.action === "confirm" && params.has("confirmFails")) throw new Error("This booking changed. Look at it again.");
       fresh(s, args.expectedRevision);
       s.status = args.action === "confirm" ? "confirmed" : "cancelled";
       return null;
@@ -666,6 +743,8 @@ async function openScenario() {
     // Looked up afresh each time: a frame of the same name stands in until the form's code is there.
     typeInto(await until(() => dialogNamed("New booking")?.querySelector<HTMLInputElement>("#nb-name")), "Somchai Prasert");
     const dialog = await until(() => dialogNamed("New booking"));
+    // On a phone it is under "More".
+    if (innerWidth < 640) dialog.querySelector<HTMLButtonElement>("[aria-controls=nb-more]")!.click();
     (await until(() => button("Phone", dialog))).click();
     dialog.querySelector("[data-testid=heard-from-chips]")?.scrollIntoView({ block: "center" });
   } else if (scenario === "stay-heard-from") await openStay("Ken Tanaka");

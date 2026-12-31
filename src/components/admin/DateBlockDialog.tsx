@@ -23,22 +23,26 @@ import { resortTodayIso } from 'convex/shared/time';
 import { errorText } from "@/shared/format/errors";
 import { displayDate, isoNights, type AdminProperty, type DateBlock } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";
-import { SiteStayDetails } from "./SiteStayDetails";
+import type { GuestAdded } from "./site-guests/use-guest-added";
+import { ImportedStay } from "./site-guests/ImportedStay";
 
 export type BlockTarget =
   | { kind: "new"; propertyId?: string; start?: string; end?: string }
   | { kind: "host"; block: DateBlock }
   | { kind: "ota"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays"> };
 
-/** Add / edit / remove a host date block. Nights of another site open with what that site says, and a name staff can add. */
+/** Add / edit / remove a host date block. Nights of another site open with what that site says, and a guest staff can add. */
 export function DateBlockDialog({
   target,
   properties,
   onClose,
+  onGuestAdded,
 }: {
   target: BlockTarget;
   properties: AdminProperty[];
   onClose: () => void;
+  /** A guest was added to another site's stay: it is a booking now. */
+  onGuestAdded?: (added: GuestAdded) => void;
 }) {
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? "Villa";
 
@@ -58,7 +62,7 @@ export function DateBlockDialog({
               ? "This older block has no editable record."
               : `Closed on ${source}, so closed here too. Change the dates on ${source}.`}
           </p>
-          {target.stay ? <SiteStayDetails stayId={target.stay} site={source} /> : null}
+          {target.stay ? <ImportedStay stayId={target.stay} site={source} onAdded={(added) => { onClose(); onGuestAdded?.(added); }} /> : null}
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               Close

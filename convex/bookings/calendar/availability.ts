@@ -5,7 +5,7 @@ import { type QueryCtx, adminQuery, internalQuery, publicQuery } from '../../aut
 import { assertStayDates } from '../private/bookingWrites';
 import { MAX_STAY_NIGHTS, nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
-import { findBlockingNight, findOverlappingBookings, isOurs, MAX_ROWS_PER_NIGHT, toldFor } from '../private/stayOverlap';
+import { findBlockingNight, findOverlappingBookings, itselfElsewhere, MAX_ROWS_PER_NIGHT } from '../private/stayOverlap';
 import { blocksNewBookings } from '../../shared/overlap';
 import { assertValidIsoDate } from '../../shared/validation';
 import { refuse } from '../../shared/refuse';
@@ -99,10 +99,10 @@ export const getAdminBlockedDates = adminQuery({
 	handler: async (ctx, args) => {
 		const days = rangeDays(args.startDate, args.endDate);
 		const dates = new Set<string>();
-		const told = toldFor(args.excludeBookingId ? await ctx.db.get(args.excludeBookingId) : null);
+		const itself = itselfElsewhere(args.excludeBookingId ? await ctx.db.get(args.excludeBookingId) : null);
 		for await (const row of availabilityRows(ctx, args.propertyId, args.startDate, args.endDate, days)) {
 			// The stay being edited keeps its own nights, also where another site closed them because of it.
-			if (row.status !== 'available' && (!args.excludeBookingId || row.bookingId !== args.excludeBookingId) && !(isOurs(row) && told.has(row.date))) {
+			if (row.status !== 'available' && (!args.excludeBookingId || row.bookingId !== args.excludeBookingId) && !itself(row)) {
 				dates.add(row.date);
 			}
 		}

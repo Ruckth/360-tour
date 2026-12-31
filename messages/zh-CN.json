@@ -1357,6 +1357,7 @@
     "netPaid": "扣除退款后已付",
     "toPay": "待付",
     "paidInFull": "已全额付清",
+    "paidOnSite": "别墅费用已在 {site} 支付",
     "awaitingPayment": "您的预订正在等待付款。请使用预订时收到的付款链接，或联系我们获取帮助。",
     "owedHelp": "可在前台付款，或在抵达前向我们咨询付款方式。",
     "refundPending": "{amount} 退款处理中",

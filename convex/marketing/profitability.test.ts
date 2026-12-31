@@ -1039,3 +1039,37 @@ it('offers the last confirmed month to copy and lists the months with unclassifi
   await user.mutation(finance.recordMonth, { ...month, campaignIds: [kept, added] });
   expect((await query({ from: '2026-11-01', to: '2026-11-30' })).unmappedMonths).toEqual([]);
 });
+it('copies one service’s costs to the chosen ones, all of them or none', async () => {
+  const { t, user, ids } = await setup();
+  const [second, third] = await t.run(async (ctx) => {
+    const fields = Object.fromEntries(Object.entries((await ctx.db.get(ids.serviceId))!).filter(([key]) => !key.startsWith('_'))) as Omit<Doc<'services'>, '_id' | '_creationTime'>;
+    return [
+      await ctx.db.insert('services', { ...fields, slug: 'second', name: 'Second' }),
+      await ctx.db.insert('services', { ...fields, slug: 'third', name: 'Third' }),
+    ];
+  });
+  const from = '2026-11-01';
+  const source = await user.mutation(finance.recordCosts, { serviceId: ids.serviceId, from, expected: null, staff: 100, materials: 20, tools: 3 });
+  const own = await user.mutation(finance.recordCosts, { serviceId: second, from, expected: null, staff: 1, materials: 1, tools: 1 });
+  const offered = await user.query(finance.costsToCopyOver, { from });
+  expect(offered.map(({ name, schedule }) => [name, schedule?.staff ?? null])).toEqual([['Service A', 100], ['Second', 1], ['Third', null]]);
+  const rows = () => t.run((ctx) => ctx.db.query('serviceCostSchedules').collect());
+  const copy = (targets: { serviceId: Id<'services'>; expected: Id<'serviceCostSchedules'> | null }[], reason = 'Copied from Service A') =>
+    user.mutation(finance.copyCosts, { sourceId: ids.serviceId, from, expected: source, reason, targets: targets.map((target) => ({ ...target, expectedNextFrom: null })) });
+  // Second changed after it was looked at, so Third gets nothing either.
+  await expect(copy([{ serviceId: third, expected: null }, { serviceId: second, expected: null }]))
+    .rejects.toThrow('Second: The cost schedule changed. Review the current values and save again. Nothing was copied.');
+  await expect(copy([{ serviceId: third, expected: null }, { serviceId: second, expected: own }], ' ')).rejects.toThrow('Second: Enter a short reason');
+  await expect(copy([{ serviceId: ids.serviceId, expected: source }])).rejects.toThrow('each other service once');
+  expect(await rows()).toHaveLength(2);
+  await expect(copy([{ serviceId: third, expected: null }, { serviceId: second, expected: own }])).resolves.toEqual({ copied: 2 });
+  for (const serviceId of [second, third]) {
+    expect((await user.query(finance.financeInputs, { month: '2026-11', from, serviceId })).schedule)
+      .toMatchObject({ staff: 100, materials: 20, tools: 3, from, actor: email, reason: 'Copied from Service A' });
+  }
+  // Sent again after a lost answer: nothing more is written.
+  await expect(copy([{ serviceId: third, expected: null }, { serviceId: second, expected: own }])).resolves.toEqual({ copied: 0 });
+  expect(await rows()).toHaveLength(4);
+  await user.mutation(finance.recordCosts, { serviceId: ids.serviceId, from, expected: source, reason: 'Recount', staff: 200, materials: 20, tools: 3 });
+  await expect(copy([{ serviceId: third, expected: null }])).rejects.toThrow('The costs you are copying changed');
+});

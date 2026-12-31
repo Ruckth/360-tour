@@ -417,6 +417,25 @@ for (const saved of ["(202) 555-0123", "07700 900123", "081-234-5678 ext 2", "+6
 }
 
 
+test("phone: a picked guest stays in view when their email opens More, and a tap on More still brings it up", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/browser/index.html?saved-guest");
+  const name = page.getByLabel("Guest name", { exact: true }), more = page.getByRole("button", { name: /^More/ });
+  await name.fill("Ma");
+  await page.getByRole("button", { name: /Maya Sample/ }).click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByLabel("Email (optional)")).toHaveValue("maya@example.com");
+  // Longer than the panel takes to open and scroll.
+  await page.waitForTimeout(600);
+  await expect(name).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Not them" })).toBeInViewport();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(name).not.toBeInViewport();
+  await expect(more).toBeInViewport();
+});
+
 test("public calendar keeps past blocked dates plainly disabled", async ({ page }) => {
   await page.goto("/tests/browser/index.html?mode=public-calendar");
   await page.getByTestId("booking-check-in").click();

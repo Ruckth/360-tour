@@ -4,7 +4,7 @@ import { readCommerceSettings } from '../../commerce/model';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { PosCouponProblem } from '../../shared/posCoupons';
-import { assertNoBookingOverlap, isOurs, nightRows, NIGHT_ROWS_ERROR, OVERLAP_INCOMPLETE_ERROR, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, toldFor } from '../../bookings/model';
+import { assertNoBookingOverlap, itselfElsewhere, nightRows, NIGHT_ROWS_ERROR, OVERLAP_INCOMPLETE_ERROR, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from '../../bookings/model';
 import { stayDates } from '../../shared/dates';
 import { orderTotals } from '../../shared/orderMath';
 import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
@@ -143,13 +143,13 @@ async function checkStayNights(ctx: PaymentCtx, stay: Doc<'bookings'>, limit?: n
   const { propertyId, checkIn, checkOut } = stay;
   try {
     await assertNoBookingOverlap(ctx, propertyId, checkIn, checkOut, stay._id);
-    const told = toldFor(stay);
+    const itself = itselfElsewhere(stay);
     for (const date of stayDates(checkIn, checkOut)) {
       const rows = await nightRows(ctx, propertyId, date);
       if (limit !== undefined && readBudget(ctx).documents > limit) paymentError('pay_room_first', 'Pay the room first.');
       const own = rows.some(row => row.bookingId === stay._id);
       for (const row of rows) {
-        if (row.bookingId === stay._id || row.status === 'available' || (isOurs(row) && told.has(date))) continue;
+        if (row.bookingId === stay._id || row.status === 'available' || itself(row)) continue;
         if (row.bookingId) throw new Error(STAY_TAKEN_ERROR);
         if (!row.icalSourceId || !own) throw new Error(STAY_BLOCKED_ERROR);
       }
