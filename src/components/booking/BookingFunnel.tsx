@@ -54,6 +54,7 @@ import {
   type BookingProperty,
 } from "@/lib/booking/booking";
 import { isGuest, keepDraft, readDraft } from "@/lib/booking/booking-draft";
+import { PaySteps } from "@/components/booking/PaySteps";
 import { dropDraft } from "@/lib/booking/drop-draft";
 import { dropNextVilla, keepNextVilla, readNextVilla } from "@/lib/booking/next-villa";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
@@ -661,7 +662,7 @@ function LiveBookingFunnel({
   return (
     <div ref={rootRef} className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <div className="mb-4 md:mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text">
           {t("directBooking")}
         </p>
         <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">
@@ -760,6 +761,7 @@ function LiveBookingFunnel({
                 checkIn={checkIn}
                 checkOut={checkOut}
                 onChangeStay={() => goTo("select")}
+                steps={policy && (range?.dueNow ?? price.total) > 0 ? <PaySteps holdMinutes={policy.newStayHoldMinutes} amount={couponCopy.format.money(range?.dueNow ?? price.total)} /> : null}
                 price={
                   range ? <StayRangeSummary offer={{ ...range, cancellationPolicy: terms?.cancellationPolicy }} /> : <PriceLines
                     currency={property.currency}

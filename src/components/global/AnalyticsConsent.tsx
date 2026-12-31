@@ -46,7 +46,7 @@ export function AnalyticsConsentChoice({
   }
   return <div
     className={cn(
-      "rounded-xl border border-border bg-card p-3 text-sm text-card-foreground sm:p-4",
+      "rounded-xl border border-border bg-card px-3 py-2 text-xs text-card-foreground sm:p-4 sm:text-sm",
       !inline && "fixed inset-x-4 z-50 mx-auto max-h-[calc(100dvh-var(--guest-bottom-clearance,1rem)-2rem)] max-w-lg overflow-y-auto shadow-xl",
       className,
     )}
@@ -54,11 +54,12 @@ export function AnalyticsConsentChoice({
     role={inline ? "region" : "dialog"}
     aria-label={t('label')}
   >
-    <p className="leading-relaxed">{t('message')}</p>
-    <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-      <Link className="me-auto inline-flex min-h-11 items-center text-muted-foreground underline underline-offset-2 hover:text-foreground" href={localizeHref('/privacy', locale)}>{t('details')}</Link>
-      <Button size="sm" variant="outline" onClick={() => choose('no')}>{t('decline')}</Button>
-      <Button size="sm" onClick={() => choose('yes')}>{t('accept')}</Button>
+    <p className="leading-snug sm:leading-relaxed">{t('message')}</p>
+    {/* One row: the two answers look the same, and neither outranks the page's own button. */}
+    <div className="mt-1 flex items-center gap-2 sm:mt-3">
+      <Link className="me-auto inline-flex min-h-11 min-w-0 items-center text-muted-foreground underline underline-offset-2 hover:text-foreground" href={localizeHref('/privacy', locale)}>{t('details')}</Link>
+      <Button size="sm" variant="outline" className="min-h-11 shrink-0 sm:min-h-9" onClick={() => choose('no')}>{t('decline')}</Button>
+      <Button size="sm" variant="outline" className="min-h-11 shrink-0 sm:min-h-9" onClick={() => choose('yes')}>{t('accept')}</Button>
     </div>
   </div>;
 }

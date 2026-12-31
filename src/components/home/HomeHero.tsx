@@ -57,7 +57,10 @@ function unloadVideo(video: HTMLVideoElement | null) {
   video.load();
 }
 
-export function HomeHero() {
+export function HomeHero({ fromPrice }: {
+  /** The lowest nightly price of the villas, written out; nothing when none is known. */
+  fromPrice?: string;
+}) {
   const t = useTranslations("Home");
   const a11y = useTranslations("A11y");
   const activeLocale = useLocale();
@@ -200,7 +203,7 @@ export function HomeHero() {
       <div className="absolute inset-0 z-[2] bg-gradient-to-b from-black/25 via-transparent to-black/50" />
       <div className="hero-grain pointer-events-none absolute inset-0 z-[3] opacity-[0.035] dark:opacity-[0.06]" />
 
-      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
         <Link
           href={localizeHref("/#villas", locale)}
           className="hero-card-reveal pointer-events-auto group flex items-center gap-3 bg-navy/80 px-4 py-2.5 shadow-lg backdrop-blur-sm transition-all hover:bg-navy/90 dark:bg-gold/80 dark:hover:bg-gold/90 sm:gap-4 sm:px-5 sm:py-3 md:gap-5 md:px-6 lg:gap-6 lg:px-8 lg:py-3.5"
@@ -221,6 +224,7 @@ export function HomeHero() {
             <ArrowRight className="h-3 w-3 text-white/50 transition-transform group-hover:translate-x-0.5 dark:text-navy/50" />
           </div>
         </Link>
+        {fromPrice ? <p data-testid="hero-from-price" className="rounded-full bg-navy/80 px-3 py-1 text-xs font-medium text-white tabular-nums">{t("fromPrice", { price: fromPrice })}</p> : null}
       </div>
 
       {/* A friend's invite, over the photo. */}

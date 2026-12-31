@@ -38,7 +38,8 @@
     "readyTitle": "Готовы открыть для себя {resortName}?",
     "contactUs": "Связаться с нами",
     "viewVillas": "Смотреть виллы",
-    "openInMaps": "Открыть в Google Картах"
+    "openInMaps": "Открыть в Google Картах",
+    "fromPrice": "От {price} за ночь"
   },
   "Experiences": {
     "eyebrow": "Впечатления",
@@ -133,7 +134,6 @@
     "directRate": "Прямой тариф",
     "bookDirect": "Бронировать напрямую",
     "explore360First": "Сначала 360°",
-    "directBenefits": "Преимущества прямого бронирования",
     "unavailableTitle": "Сведения о вилле временно недоступны",
     "unavailableDetail": "Сейчас не удалось связаться с каталогом вилл. Пожалуйста, попробуйте чуть позже.",
     "loadErrorTitle": "Что-то пошло не так",
@@ -189,8 +189,6 @@
     "email": "Email",
     "phone": "Телефон / WhatsApp",
     "required": "Обязательно",
-    "guestDetailsIntro": "Укажите контакты, которые хозяин должен использовать для этой брони.",
-    "fullNameHint": "Используйте то же имя, что и при заезде. Например: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Введите минимум 2 символа.",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "Возможно, вы имели в виду {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Введите действительный номер телефона или WhatsApp для выбранной страны или укажите код страны с +.",
-    "livePaymentNote": "Далее мы удержим ваши даты и покажем сумму к оплате перед платежом.",
     "payLinkReady": "Бронирование сохранено, даты удержаны. Перейдите к оплате, чтобы завершить.",
     "datesBlocked": "Даты заблокированы",
     "notAvailable": "{propertyName} недоступна на часть этого периода. Выберите другую виллу или даты.",
@@ -288,7 +285,11 @@
     "needMoreRoom": "Нужно больше места? Забронируйте вторую виллу после этой.",
     "needMoreRoomTaken": "Нужно больше места? Другие виллы на эти ночи заняты.",
     "bookAnotherVilla": "Забронировать ещё виллу на эти даты",
-    "anotherVillaTaken": "Другие виллы на эти ночи заняты."
+    "anotherVillaTaken": "Другие виллы на эти ночи заняты.",
+    "stepHeld": "Даты держим {duration}",
+    "stepPay": "Оплатите {amount}",
+    "stepConfirmed": "Подтверждаем после проверки оплаты",
+    "nextSteps": "Что дальше"
   },
   "Coupon": {
     "haveCode": "Есть промокод?",

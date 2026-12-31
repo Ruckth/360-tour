@@ -168,7 +168,7 @@ export function SiteHeader() {
             size="icon"
             onClick={() => setMobileMenuOpen((value) => !value)}
             className={cn(
-              "h-9 w-9 rounded-full hover:bg-transparent",
+              "size-11 rounded-full hover:bg-transparent",
               solid ? "text-foreground" : "text-white",
             )}
             aria-label={a11y("toggleMenu")}

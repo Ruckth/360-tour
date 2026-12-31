@@ -5,7 +5,7 @@ import {
   Mail,
   Pencil,
   Phone,
-  Shield,
+  
   User,
   Users,
 } from "lucide-react";
@@ -149,7 +149,6 @@ export function GuestDetailsPanel({
       id: "booking-guest-name",
       icon: User,
       label: t("fullName"),
-      helper: t("fullNameHint"),
       placeholder: t("fullNameExample"),
       error: t("fullNameError"),
       value: guestName,
@@ -166,7 +165,6 @@ export function GuestDetailsPanel({
       id: "booking-guest-email",
       icon: Mail,
       label: t("email"),
-      helper: "",
       placeholder: t("emailExample"),
       error: t("emailError"),
       value: guestEmail,
@@ -188,15 +186,11 @@ export function GuestDetailsPanel({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-semibold text-foreground">{t("guestDetails")}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{t("guestDetailsIntro")}</p>
-      </div>
+      <h2 className="text-xl font-semibold text-foreground">{t("guestDetails")}</h2>
       {fields.map((field) => {
         const Icon = field.icon;
         const hasValue = field.value.trim().length > 0;
         const showError = (showErrors || Boolean(touchedFields[field.id])) && !field.isValid(field.value);
-        const helperId = `${field.id}-hint`;
         const errorId = `${field.id}-error`;
         return (
           <div key={field.id} className="space-y-2">
@@ -223,7 +217,7 @@ export function GuestDetailsPanel({
                 required
                 aria-required="true"
                 aria-invalid={showError}
-                aria-describedby={showError ? `${field.helper ? `${helperId} ` : ""}${errorId}` : field.helper ? helperId : undefined}
+                aria-describedby={showError ? errorId : undefined}
                 placeholder={field.placeholder}
                 onBlur={() => {
                   setTypingEmail(false);
@@ -248,11 +242,6 @@ export function GuestDetailsPanel({
                 />
               ) : null}
             </div>
-            {field.helper ? (
-              <p id={helperId} className="text-xs leading-5 text-muted-foreground">
-                {field.helper}
-              </p>
-            ) : null}
             {showError ? (
               <p id={errorId} className="text-xs font-medium leading-5 text-destructive">
                 {field.error}
@@ -326,7 +315,7 @@ export function GuestDetailsPanel({
               required
               aria-required="true"
               aria-invalid={showPhoneError}
-              aria-describedby={showPhoneError ? `booking-guest-phone-hint ${phoneErrorId}` : "booking-guest-phone-hint"}
+              aria-describedby={showPhoneError ? `booking-guest-phone-hint ${phoneErrorId}` : phoneE164 ? "booking-guest-phone-hint" : undefined}
               placeholder={phoneExample}
               onBlur={() => setTouchedFields((current) => ({ ...current, "booking-guest-phone": true }))}
               onChange={(event) => {
@@ -349,10 +338,12 @@ export function GuestDetailsPanel({
             ) : null}
           </div>
         </div>
-        <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
-          {/* Once valid, the hint shows the number exactly as it will be booked. */}
-          {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
-        </p>
+        {/* Once valid, the number exactly as it will be booked; how to write it only after it went wrong. */}
+        {phoneE164 || showPhoneError ? (
+          <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
+            {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
+          </p>
+        ) : null}
         {showPhoneError ? (
           <p id={phoneErrorId} className="text-xs font-medium leading-5 text-destructive">
             {t("phoneError")}
@@ -374,7 +365,10 @@ export function ReviewPanel({
   onChangeStay,
   price,
   coupon,
+  steps,
 }: {
+  /** What follows Pay, under the price. */
+  steps?: ReactNode;
   property: BookingProperty;
   guests: number;
   nights: number;
@@ -435,10 +429,7 @@ export function ReviewPanel({
       </div>
       {price ? <div aria-live="polite" className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
       {coupon}
-      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-        <Shield className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
-        {t("livePaymentNote")}
-      </p>
+      {steps}
     </section>
   );
 }

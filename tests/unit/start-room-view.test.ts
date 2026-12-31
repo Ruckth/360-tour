@@ -195,7 +195,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     expect(html).toContain(enMessages.GoogleReviews.newTab);
   });
 
-  it("shows Good to know between the direct-booking benefits and the Google link only while guestPolicyPanels is on (WIRE-2 M1)", async () => {
+  it("shows Good to know between the villa facts and the Google link only while guestPolicyPanels is on (WIRE-2 M1)", async () => {
     const { RoomDetailClient } = await import("@/components/rooms/RoomDetailClient");
     const render = () => renderToStaticMarkup(React.createElement(RoomDetailClient, { property: sampleVilla }));
     const guestPolicy = { checkInLocal: "15:00", checkOutLocal: "11:00", cancellationText: "Free cancellation up to 7 days before arrival.", newStayHoldMinutes: 45, policyRevision: 1 };
@@ -210,8 +210,8 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     expect(html).toContain(guestPolicy.cancellationText);
     expect(html).toContain("Up to 4 guests");
     const at = (text: string) => html.indexOf(text);
-    expect(at(enMessages.Villa.directBenefits)).toBeGreaterThan(-1);
-    expect(at(enMessages.Villa.directBenefits)).toBeLessThan(at('data-testid="good-to-know"'));
+    expect(at(sampleVilla.description)).toBeGreaterThan(-1);
+    expect(at(sampleVilla.description)).toBeLessThan(at('data-testid="good-to-know"'));
     expect(at('data-testid="good-to-know"')).toBeLessThan(at("https://maps.app.goo.gl/abc123"));
   });
 

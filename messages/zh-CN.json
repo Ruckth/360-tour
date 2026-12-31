@@ -38,7 +38,8 @@
     "readyTitle": "准备体验 {resortName} 吗？",
     "contactUs": "联系我们",
     "viewVillas": "查看别墅",
-    "openInMaps": "在 Google 地图中打开"
+    "openInMaps": "在 Google 地图中打开",
+    "fromPrice": "每晚 {price} 起"
   },
   "Experiences": {
     "eyebrow": "体验",
@@ -133,7 +134,6 @@
     "directRate": "直接预订价",
     "bookDirect": "直接预订",
     "explore360First": "先看 360°",
-    "directBenefits": "直接预订礼遇",
     "unavailableTitle": "暂时无法加载别墅详情",
     "unavailableDetail": "目前无法连接别墅目录，请稍后重试。",
     "loadErrorTitle": "出现问题",
@@ -189,8 +189,6 @@
     "email": "电子邮箱",
     "phone": "电话 / WhatsApp",
     "required": "必填",
-    "guestDetailsIntro": "请输入房东用于此预订联系您的信息。",
-    "fullNameHint": "请使用入住时会使用的姓名。例如：Maya Chen。",
     "fullNameExample": "Maya Chen",
     "fullNameError": "请输入至少 2 个字符。",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "您是指 {domain} 吗？",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "请输入所选国家的有效电话或 WhatsApp 号码，或加上 + 和国家代码。",
-    "livePaymentNote": "接下来，我们会为您保留日期，并在付款前显示应付金额。",
     "payLinkReady": "您的预订已保存，日期已为您保留。请继续付款以完成预订。",
     "datesBlocked": "日期不可订",
     "notAvailable": "{propertyName} 在此入住时段的部分日期不可订。请选择其他别墅或日期。",
@@ -288,7 +285,11 @@
     "needMoreRoom": "需要更多空间？完成本次预订后可再订一栋别墅。",
     "needMoreRoomTaken": "需要更多空间？这几晚其他别墅已订满。",
     "bookAnotherVilla": "为这些日期再订一栋别墅",
-    "anotherVillaTaken": "这几晚其他别墅已订满。"
+    "anotherVillaTaken": "这几晚其他别墅已订满。",
+    "stepHeld": "日期保留{duration}",
+    "stepPay": "支付 {amount}",
+    "stepConfirmed": "付款核实后确认",
+    "nextSteps": "接下来"
   },
   "Coupon": {
     "haveCode": "有优惠码吗？",

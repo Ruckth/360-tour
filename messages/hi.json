@@ -38,7 +38,8 @@
     "readyTitle": "{resortName} का अनुभव करने के लिए तैयार हैं?",
     "contactUs": "संपर्क करें",
     "viewVillas": "विला देखें",
-    "openInMaps": "Google मैप्स में खोलें"
+    "openInMaps": "Google मैप्स में खोलें",
+    "fromPrice": "{price} प्रति रात से"
   },
   "Experiences": {
     "eyebrow": "अनुभव",
@@ -133,7 +134,6 @@
     "directRate": "डायरेक्ट रेट",
     "bookDirect": "सीधे बुक करें",
     "explore360First": "पहले 360° देखें",
-    "directBenefits": "सीधी बुकिंग के लाभ",
     "unavailableTitle": "विला का विवरण अस्थायी रूप से उपलब्ध नहीं है",
     "unavailableDetail": "हम अभी विला सूची से जुड़ नहीं सके। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
     "loadErrorTitle": "कुछ गलत हो गया",
@@ -189,8 +189,6 @@
     "email": "ईमेल",
     "phone": "फोन / WhatsApp",
     "required": "ज़रूरी",
-    "guestDetailsIntro": "इस आरक्षण के लिए होस्ट जिस संपर्क जानकारी का उपयोग करे, वह दर्ज करें।",
-    "fullNameHint": "वही नाम डालें जो आप चेक-इन पर उपयोग करेंगे। उदाहरण: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "कम से कम 2 अक्षर दर्ज करें।",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "क्या आपका मतलब {domain} था?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "चुने गए देश के लिए मान्य फ़ोन या WhatsApp नंबर दर्ज करें, या + के साथ देश कोड जोड़ें।",
-    "livePaymentNote": "आगे, हम आपकी तारीखें होल्ड करेंगे और भुगतान से पहले देय राशि दिखाएंगे।",
     "payLinkReady": "आपकी बुकिंग सहेज ली गई है और तारीखें होल्ड हैं। पूरा करने के लिए भुगतान पर जाएँ।",
     "datesBlocked": "तारीखें ब्लॉक हैं",
     "notAvailable": "{propertyName} इस ठहराव के कुछ हिस्से में उपलब्ध नहीं है। कृपया दूसरा विला या तारीखें चुनें।",
@@ -288,7 +285,11 @@
     "needMoreRoom": "और जगह चाहिए? इस बुकिंग के बाद दूसरा विला जोड़ें।",
     "needMoreRoomTaken": "और जगह चाहिए? इन रातों के लिए बाकी विला बुक हैं।",
     "bookAnotherVilla": "इन्हीं तारीखों के लिए एक और विला बुक करें",
-    "anotherVillaTaken": "इन रातों के लिए बाकी विला बुक हैं।"
+    "anotherVillaTaken": "इन रातों के लिए बाकी विला बुक हैं।",
+    "stepHeld": "तारीखें {duration} तक रोकी जाती हैं",
+    "stepPay": "{amount} का भुगतान",
+    "stepConfirmed": "भुगतान जाँचते ही पुष्टि",
+    "nextSteps": "आगे क्या होगा"
   },
   "Coupon": {
     "haveCode": "क्या आपके पास कोड है?",

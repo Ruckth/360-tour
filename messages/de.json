@@ -38,7 +38,8 @@
     "readyTitle": "Bereit für {resortName}?",
     "contactUs": "Kontakt aufnehmen",
     "viewVillas": "Villen ansehen",
-    "openInMaps": "In Google Maps öffnen"
+    "openInMaps": "In Google Maps öffnen",
+    "fromPrice": "Ab {price} pro Nacht"
   },
   "Experiences": {
     "eyebrow": "Erlebnisse",
@@ -133,7 +134,6 @@
     "directRate": "Direktpreis",
     "bookDirect": "Direkt buchen",
     "explore360First": "Zuerst 360° ansehen",
-    "directBenefits": "Vorteile der Direktbuchung",
     "unavailableTitle": "Villadetails sind vorübergehend nicht verfügbar",
     "unavailableDetail": "Der Villenkatalog ist derzeit nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",
     "loadErrorTitle": "Etwas ist schiefgelaufen",
@@ -189,8 +189,6 @@
     "email": "E-Mail",
     "phone": "Telefon / WhatsApp",
     "required": "Pflichtfeld",
-    "guestDetailsIntro": "Geben Sie die Kontaktdaten ein, die der Host für diese Reservierung verwenden soll.",
-    "fullNameHint": "Verwenden Sie denselben Namen wie beim Check-in. Beispiel: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Geben Sie mindestens 2 Zeichen ein.",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "Meinten Sie {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Geben Sie eine gültige Telefon- oder WhatsApp-Nummer für das gewählte Land ein oder fügen Sie die Ländervorwahl mit + hinzu.",
-    "livePaymentNote": "Als Nächstes reservieren wir Ihre Daten und zeigen den fälligen Betrag, bevor Sie bezahlen.",
     "payLinkReady": "Ihre Buchung ist gespeichert und Ihre Daten sind reserviert. Fahren Sie mit der Zahlung fort, um abzuschließen.",
     "datesBlocked": "Daten gesperrt",
     "notAvailable": "{propertyName} ist für einen Teil dieses Aufenthalts nicht verfügbar. Bitte wählen Sie eine andere Villa oder andere Daten.",
@@ -288,7 +285,11 @@
     "needMoreRoom": "Mehr Platz nötig? Buchen Sie danach eine zweite Villa.",
     "needMoreRoomTaken": "Mehr Platz nötig? Die anderen Villen sind in diesen Nächten belegt.",
     "bookAnotherVilla": "Weitere Villa für diese Daten buchen",
-    "anotherVillaTaken": "Die anderen Villen sind in diesen Nächten belegt."
+    "anotherVillaTaken": "Die anderen Villen sind in diesen Nächten belegt.",
+    "stepHeld": "Daten {duration} reserviert",
+    "stepPay": "{amount} bezahlen",
+    "stepConfirmed": "Bestätigt nach Zahlungsprüfung",
+    "nextSteps": "So geht es weiter"
   },
   "Coupon": {
     "haveCode": "Haben Sie einen Code?",

@@ -38,7 +38,8 @@
     "readyTitle": "Ready to Experience {resortName}?",
     "contactUs": "Contact Us",
     "viewVillas": "View Villas",
-    "openInMaps": "Open in Google Maps"
+    "openInMaps": "Open in Google Maps",
+    "fromPrice": "From {price} a night"
   },
   "Experiences": {
     "eyebrow": "Experiences",
@@ -133,7 +134,6 @@
     "directRate": "Direct Rate",
     "bookDirect": "Book Direct",
     "explore360First": "Explore 360 First",
-    "directBenefits": "Direct booking benefits",
     "unavailableTitle": "Villa details are temporarily unavailable",
     "unavailableDetail": "We could not reach the villa catalog right now. Please try again in a moment.",
     "loadErrorTitle": "Something went wrong",
@@ -189,8 +189,6 @@
     "email": "Email",
     "phone": "Phone / WhatsApp",
     "required": "Required",
-    "guestDetailsIntro": "Please enter the contact details the host should use for this reservation.",
-    "fullNameHint": "Use the same name you will use at check-in. Example: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Enter at least 2 characters.",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "Did you mean {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Enter a valid phone or WhatsApp number for the selected country, or include its + country code.",
-    "livePaymentNote": "Next, we hold your dates and show the amount due before you pay.",
     "payLinkReady": "Your booking is saved and your dates are held. Continue to payment to finish.",
     "datesBlocked": "Dates blocked",
     "notAvailable": "{propertyName} is not available for part of this stay. Please choose another villa or date range.",
@@ -288,7 +285,11 @@
     "needMoreRoom": "Need more room? Add a second villa after this booking.",
     "needMoreRoomTaken": "Need more room? The other villas are taken on these nights.",
     "bookAnotherVilla": "Book another villa for these dates",
-    "anotherVillaTaken": "The other villas are taken on these nights."
+    "anotherVillaTaken": "The other villas are taken on these nights.",
+    "stepHeld": "Dates held for {duration}",
+    "stepPay": "Pay {amount}",
+    "stepConfirmed": "Confirmed once payment is verified",
+    "nextSteps": "What happens next"
   },
   "Coupon": {
     "haveCode": "Have a code?",

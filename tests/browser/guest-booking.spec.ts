@@ -74,7 +74,8 @@ for (const viewport of viewports) {
       await expect(pay).toBeEnabled();
       await expect(page.getByTestId("booking-review-property")).toHaveText("Tideglass Pool Residence");
       await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
-      await expect(page.getByText(en.Booking.livePaymentNote)).toBeAttached();
+      // What follows Pay, in order, with the resort's own hold length and the amount due.
+      await expect(page.getByTestId("booking-pay-steps").getByRole("listitem")).toHaveText([/Dates held for \d+ (minutes|hours)$/, /Pay ฿14,450$/, new RegExp(`${en.Booking.stepConfirmed}$`)]);
 
       await fillContact(page);
       await expect(page.getByTestId("booking-phone-hint")).toHaveText(en.Booking.phoneConfirm.replace("{phone}", "+66 81 234 5678"));

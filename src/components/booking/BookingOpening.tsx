@@ -35,7 +35,7 @@ export function BookingOpening({ villas, selected, named, onSelect, place }: {
   return (
     <div ref={root} className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <div className="mb-4 md:mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">{t("directBooking")}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text">{t("directBooking")}</p>
         <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">{t("reserveTitle")}</h1>
       </div>
       <p role="status" className="sr-only">{t("loadingInventory")}</p>

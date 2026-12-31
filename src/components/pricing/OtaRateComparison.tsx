@@ -68,7 +68,7 @@ export function OtaRateComparison({
       className={cn("rounded-xl border border-gold/25 bg-gold/5 p-4", className)}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-gold">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-text">
           {t("compareTitle")}
         </h3>
         <p className="text-xs text-muted-foreground">
@@ -100,7 +100,7 @@ export function OtaRateComparison({
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {row.savings > 0 ? (
-                <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold">
+                <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold-text">
                   {t("save", { amount: money(row.savings) })}
                 </span>
               ) : null}

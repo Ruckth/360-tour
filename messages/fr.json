@@ -38,7 +38,8 @@
     "readyTitle": "Prêt à découvrir {resortName} ?",
     "contactUs": "Nous contacter",
     "viewVillas": "Voir les villas",
-    "openInMaps": "Ouvrir dans Google Maps"
+    "openInMaps": "Ouvrir dans Google Maps",
+    "fromPrice": "À partir de {price} la nuit"
   },
   "Experiences": {
     "eyebrow": "Expériences",
@@ -133,7 +134,6 @@
     "directRate": "Tarif direct",
     "bookDirect": "Réserver en direct",
     "explore360First": "Voir le 360° d’abord",
-    "directBenefits": "Avantages de la réservation directe",
     "unavailableTitle": "Les détails de la villa sont temporairement indisponibles",
     "unavailableDetail": "Nous ne parvenons pas à joindre le catalogue des villas pour le moment. Veuillez réessayer dans un instant.",
     "loadErrorTitle": "Une erreur est survenue",
@@ -189,8 +189,6 @@
     "email": "E-mail",
     "phone": "Téléphone / WhatsApp",
     "required": "Obligatoire",
-    "guestDetailsIntro": "Indiquez les coordonnées que l’hôte doit utiliser pour cette réservation.",
-    "fullNameHint": "Utilisez le même nom que pour l’arrivée. Exemple : Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Saisissez au moins 2 caractères.",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "Vouliez-vous dire {domain} ?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Saisissez un numéro de téléphone ou WhatsApp valide pour le pays choisi, ou ajoutez son indicatif avec +.",
-    "livePaymentNote": "Ensuite, nous bloquons vos dates et affichons le montant dû avant le paiement.",
     "payLinkReady": "Votre réservation est enregistrée et vos dates sont bloquées. Passez au paiement pour terminer.",
     "datesBlocked": "Dates bloquées",
     "notAvailable": "{propertyName} n’est pas disponible sur une partie de ce séjour. Choisissez une autre villa ou d’autres dates.",
@@ -288,7 +285,11 @@
     "needMoreRoom": "Besoin de plus de place ? Ajoutez une seconde villa après cette réservation.",
     "needMoreRoomTaken": "Besoin de plus de place ? Les autres villas sont prises ces nuits-là.",
     "bookAnotherVilla": "Réserver une autre villa à ces dates",
-    "anotherVillaTaken": "Les autres villas sont prises ces nuits-là."
+    "anotherVillaTaken": "Les autres villas sont prises ces nuits-là.",
+    "stepHeld": "Dates bloquées {duration}",
+    "stepPay": "Payez {amount}",
+    "stepConfirmed": "Confirmée après vérification du paiement",
+    "nextSteps": "La suite"
   },
   "Coupon": {
     "haveCode": "Vous avez un code ?",

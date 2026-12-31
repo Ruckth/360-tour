@@ -38,7 +38,8 @@
     "readyTitle": "พร้อมสัมผัส {resortName} แล้วหรือยัง?",
     "contactUs": "ติดต่อเรา",
     "viewVillas": "ดูวิลล่า",
-    "openInMaps": "เปิดใน Google Maps"
+    "openInMaps": "เปิดใน Google Maps",
+    "fromPrice": "เริ่มต้น {price} ต่อคืน"
   },
   "Experiences": {
     "eyebrow": "ประสบการณ์",
@@ -133,7 +134,6 @@
     "directRate": "ราคาจองตรง",
     "bookDirect": "จองตรง",
     "explore360First": "ชม 360° ก่อน",
-    "directBenefits": "สิทธิประโยชน์จองตรง",
     "unavailableTitle": "ยังโหลดข้อมูลวิลล่าไม่ได้ชั่วคราว",
     "unavailableDetail": "ไม่สามารถเชื่อมต่อรายการวิลล่าได้ในขณะนี้ กรุณาลองอีกครั้งในอีกสักครู่",
     "loadErrorTitle": "เกิดข้อผิดพลาด",
@@ -189,8 +189,6 @@
     "email": "อีเมล",
     "phone": "โทรศัพท์ / WhatsApp",
     "required": "จำเป็น",
-    "guestDetailsIntro": "กรอกช่องทางติดต่อที่ต้องการให้เจ้าของที่พักใช้สำหรับการจองนี้",
-    "fullNameHint": "ใช้ชื่อเดียวกับที่จะใช้ตอนเช็กอิน เช่น Maya Chen",
     "fullNameExample": "Maya Chen",
     "fullNameError": "กรอกอย่างน้อย 2 ตัวอักษร",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "หมายถึง {domain} ใช่ไหม",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "กรอกหมายเลขโทรศัพท์หรือ WhatsApp ที่ถูกต้องของประเทศที่เลือก หรือใส่ + และรหัสประเทศ",
-    "livePaymentNote": "ขั้นต่อไป ระบบจะกันวันที่ไว้ให้และแสดงยอดที่ต้องชำระก่อนคุณจ่ายเงิน",
     "payLinkReady": "บันทึกการจองแล้วและกันวันที่ไว้ให้แล้ว ไปชำระเงินเพื่อจองให้เสร็จ",
     "datesBlocked": "วันที่ไม่ว่าง",
     "notAvailable": "{propertyName} ไม่ว่างบางช่วงของการเข้าพักนี้ โปรดเลือกวิลล่าหรือวันที่อื่น",
@@ -288,7 +285,11 @@
     "needMoreRoom": "ต้องการที่พักเพิ่ม? จองวิลล่าหลังที่สองต่อได้หลังการจองนี้",
     "needMoreRoomTaken": "ต้องการที่พักเพิ่ม? วิลล่าอื่นไม่ว่างในคืนเหล่านี้",
     "bookAnotherVilla": "จองวิลล่าอีกหลังในวันเดียวกัน",
-    "anotherVillaTaken": "วิลล่าอื่นไม่ว่างในคืนเหล่านี้"
+    "anotherVillaTaken": "วิลล่าอื่นไม่ว่างในคืนเหล่านี้",
+    "stepHeld": "กันวันไว้ให้ {duration}",
+    "stepPay": "ชำระ {amount}",
+    "stepConfirmed": "ยืนยันเมื่อตรวจสอบการชำระแล้ว",
+    "nextSteps": "ขั้นตอนต่อไป"
   },
   "Coupon": {
     "haveCode": "มีโค้ดส่วนลดไหม?",

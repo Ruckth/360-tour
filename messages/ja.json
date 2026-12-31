@@ -38,7 +38,8 @@
     "readyTitle": "{resortName} を体験する準備はできましたか？",
     "contactUs": "お問い合わせ",
     "viewVillas": "ヴィラを見る",
-    "openInMaps": "Google マップで開く"
+    "openInMaps": "Google マップで開く",
+    "fromPrice": "1泊{price}から"
   },
   "Experiences": {
     "eyebrow": "体験",
@@ -133,7 +134,6 @@
     "directRate": "直接予約料金",
     "bookDirect": "直接予約",
     "explore360First": "先に 360°を見る",
-    "directBenefits": "直接予約の特典",
     "unavailableTitle": "ヴィラの詳細を一時的に読み込めません",
     "unavailableDetail": "現在ヴィラカタログに接続できません。しばらくしてからもう一度お試しください。",
     "loadErrorTitle": "エラーが発生しました",
@@ -189,8 +189,6 @@
     "email": "メール",
     "phone": "電話 / WhatsApp",
     "required": "必須",
-    "guestDetailsIntro": "この予約でホストが連絡に使う情報を入力してください。",
-    "fullNameHint": "チェックイン時に使う名前を入力してください。例: Maya Chen。",
     "fullNameExample": "Maya Chen",
     "fullNameError": "2文字以上で入力してください。",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "{domain} ではありませんか？",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "選択した国の有効な電話番号またはWhatsApp番号を入力するか、+と国番号を付けてください。",
-    "livePaymentNote": "次に日程を仮押さえし、お支払い前にお支払い金額を表示します。",
     "payLinkReady": "予約は保存され、日程は仮押さえ済みです。お支払いに進んで完了してください。",
     "datesBlocked": "予約不可の日程",
     "notAvailable": "{propertyName} はこの滞在期間の一部で利用できません。別のヴィラまたは日程を選択してください。",
@@ -288,7 +285,11 @@
     "needMoreRoom": "もっと広さが必要ですか？この予約の後に2棟目を追加できます。",
     "needMoreRoomTaken": "もっと広さが必要ですか？他のヴィラはこの日程では満室です。",
     "bookAnotherVilla": "同じ日程で別のヴィラを予約",
-    "anotherVillaTaken": "他のヴィラはこの日程では満室です。"
+    "anotherVillaTaken": "他のヴィラはこの日程では満室です。",
+    "stepHeld": "日程を{duration}確保",
+    "stepPay": "{amount}を支払う",
+    "stepConfirmed": "入金確認後に予約確定",
+    "nextSteps": "この後の流れ"
   },
   "Coupon": {
     "haveCode": "コードをお持ちですか？",

@@ -51,7 +51,7 @@ export function PriceComparison({
     <aside className="rounded-2xl border border-border bg-card p-5 shadow-lg">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-text">
             {t("directRate")}
           </p>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
@@ -68,7 +68,7 @@ export function PriceComparison({
           <p className="text-sm text-muted-foreground">{t("perNightWords")}</p>
         </div>
         {discountPercent > 0 ? (
-          <div className="shrink-0 rounded-full bg-gold/10 px-3 py-1 text-xs font-semibold text-gold">
+          <div className="shrink-0 rounded-full bg-gold/10 px-3 py-1 text-xs font-semibold text-gold-text">
             {pricingT("directDiscount", { percent: discountPercent / 100 })}
           </div>
         ) : null}

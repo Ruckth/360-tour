@@ -1,4 +1,7 @@
 import { useConvex } from "convex/react";
+import { shownPrice } from "convex/shared/pricing";
+import { calculateStayRange } from "convex/shared/stayRange";
+import { formatMoney } from "@/shared/format";
 import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
 import { useStayDates } from "@/lib/booking/stay-dates";
 import { useTranslations } from "use-intl";
@@ -33,6 +36,17 @@ const amenityIcons = {
   heart: Heart,
   anchor: Anchor,
 };
+
+/** The lowest nightly price, by the rule the villa list itself prices with; nothing when no villa has one. */
+export function lowestNight(villas: PublicVilla[], locale: Locale) {
+  const prices = villas.flatMap((villa) => {
+    const range = villa.rangedPrice && calculateStayRange(villa.rangedPrice, villa, 1);
+    const amount = range ? range.minimumTotal : shownPrice(villa).price;
+    return amount > 0 ? [{ amount, currency: villa.currency }] : [];
+  }).filter((item, _, all) => item.currency === all[0].currency);
+  if (!prices.length) return undefined;
+  return formatMoney(Math.min(...prices.map((item) => item.amount)), prices[0].currency, { locale });
+}
 
 /** Stats computed from live villas. Guest reviews live on Google, so no rating is shown here. */
 export function resortHighlights(villas: PublicVilla[], labels: { villaTypes: string; directSavings: string }) {
@@ -93,13 +107,13 @@ export function HomeView({
 
   return (
     <>
-      <HomeHero />
+      <HomeHero fromPrice={lowestNight(villas, locale)} />
       <HomeQuickBooking />
 
       <section id="about" className="pb-20 pt-8 md:pb-28 md:pt-12">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mx-auto max-w-3xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("welcome")}
             </p>
             <h1 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
@@ -127,7 +141,7 @@ export function HomeView({
       <section id="villas" className="bg-muted/40 py-20 md:py-28">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mb-12 text-center md:mb-16">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("accommodations")}
             </p>
             <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
@@ -144,7 +158,7 @@ export function HomeView({
       <section id="amenities" className="py-20 md:py-28">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mx-auto mb-12 max-w-3xl text-center md:mb-16">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("experience")}
             </p>
             <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
@@ -181,7 +195,7 @@ export function HomeView({
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="grid items-center gap-10 md:grid-cols-2 md:gap-16">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
                 {t("location")}
               </p>
               <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl">

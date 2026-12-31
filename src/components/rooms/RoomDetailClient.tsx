@@ -15,7 +15,6 @@ import { staySearch } from "@/lib/booking/stay-link";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { RoomTourViewer } from "@/components/rooms/RoomTourViewer";
-import { DirectBookingBenefits } from "@/components/pricing/DirectBookingBenefits";
 import { PriceComparison } from "@/components/pricing/PriceComparison";
 import { VillaGoogleReviews } from "@/components/social/GoogleReviewLink";
 import { localizeHref } from "@/i18n/routing";
@@ -283,7 +282,6 @@ export function RoomDetailClient({ property, renderer = "pannellum" }: {
               </div>
             </section>
 
-            <DirectBookingBenefits />
 
             {/* Live check-in times, cancellation and ways to pay; hidden while `guestPolicyPanels` is off. */}
             <GoodToKnow maxGuests={property.maxGuests} className="mt-8" />

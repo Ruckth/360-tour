@@ -38,7 +38,8 @@
     "readyTitle": "Pronto a vivere {resortName}?",
     "contactUs": "Contattaci",
     "viewVillas": "Vedi le ville",
-    "openInMaps": "Apri in Google Maps"
+    "openInMaps": "Apri in Google Maps",
+    "fromPrice": "Da {price} a notte"
   },
   "Experiences": {
     "eyebrow": "Esperienze",
@@ -133,7 +134,6 @@
     "directRate": "Tariffa diretta",
     "bookDirect": "Prenota diretto",
     "explore360First": "Prima esplora 360°",
-    "directBenefits": "Vantaggi della prenotazione diretta",
     "unavailableTitle": "I dettagli della villa sono temporaneamente non disponibili",
     "unavailableDetail": "Non riusciamo a raggiungere il catalogo delle ville in questo momento. Riprova tra poco.",
     "loadErrorTitle": "Qualcosa è andato storto",
@@ -189,8 +189,6 @@
     "email": "Email",
     "phone": "Telefono / WhatsApp",
     "required": "Obbligatorio",
-    "guestDetailsIntro": "Inserisci i contatti che l’host dovrà usare per questa prenotazione.",
-    "fullNameHint": "Usa lo stesso nome che userai al check-in. Esempio: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Inserisci almeno 2 caratteri.",
     "emailExample": "maya@example.com",
@@ -198,7 +196,6 @@
     "emailSlip": "Intendeva {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Inserisci un numero di telefono o WhatsApp valido per il paese scelto, oppure aggiungi il prefisso con +.",
-    "livePaymentNote": "Poi blocchiamo le tue date e mostriamo l'importo dovuto prima del pagamento.",
     "payLinkReady": "La prenotazione è salvata e le date sono bloccate. Procedi al pagamento per completare.",
     "datesBlocked": "Date bloccate",
     "notAvailable": "{propertyName} non è disponibile per parte di questo soggiorno. Scegli un’altra villa o altre date.",
@@ -288,7 +285,11 @@
     "needMoreRoom": "Serve più spazio? Aggiungi una seconda villa dopo questa prenotazione.",
     "needMoreRoomTaken": "Serve più spazio? Le altre ville sono occupate in queste notti.",
     "bookAnotherVilla": "Prenota un’altra villa per queste date",
-    "anotherVillaTaken": "Le altre ville sono occupate in queste notti."
+    "anotherVillaTaken": "Le altre ville sono occupate in queste notti.",
+    "stepHeld": "Date bloccate per {duration}",
+    "stepPay": "Paga {amount}",
+    "stepConfirmed": "Confermata dopo la verifica del pagamento",
+    "nextSteps": "Cosa succede dopo"
   },
   "Coupon": {
     "haveCode": "Hai un codice?",
