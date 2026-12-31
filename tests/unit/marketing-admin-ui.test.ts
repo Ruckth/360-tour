@@ -402,6 +402,32 @@ describe("change history in the marketing editors", () => {
     expect(share?.textContent).toContain("QR card");
   });
 
+  it("keeps a link row to its name, figures, Copy and QR; the rest opens in the row, empty fields nowhere (88)", async () => {
+    await render(createElement(LinksView, {
+      links: [{ ...link, placement: "Page button", opens: 1260 }], campaigns: [{ ...campaign, source: "facebook", medium: "social" }], coupons: [], properties: [],
+      origin: "https://book.example", brand: "Auralis", today: "2026-11-08", campaignsHref: unsafeHref("/c"),
+      actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
+    }));
+    const list = () => document.querySelector("#marketing-links-list")!.textContent!;
+    for (const shown of ["Facebook page", "1,260"]) expect(list()).toContain(shown);
+    for (const gone of ["Coupon", "Entry", "None", "Page button", "facebook · social"]) expect(list()).not.toContain(gone);
+    const details = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Details for /f1"]')];
+    await click(details[0]);
+    expect(details[0]!.getAttribute("aria-expanded")).toBe("true");
+    for (const shown of ["Campaign", "facebook · social", "Entry", "Placement", "Page button"]) expect(list()).toContain(shown);
+    expect(list()).not.toContain("Coupon");
+  });
+
+  it("says one thing when there are no links, with the create button (344)", async () => {
+    await render(createElement(LinksView, {
+      links: [], campaigns: [campaign], coupons: [], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", campaignsHref: unsafeHref("/c"),
+      actions: { saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn() },
+    }));
+    expect(document.body.textContent).toContain("Make your first short link");
+    expect(button("New link")).toBeDefined();
+    expect(document.body.textContent).not.toContain("Give each place");
+  });
+
   it("shows a saved coupon's history, not a new one's", async () => {
     await render(couponEditor({ isNew: true }));
     expect(slot()).toBeUndefined();

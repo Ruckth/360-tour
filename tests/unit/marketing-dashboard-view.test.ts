@@ -300,6 +300,42 @@ describe("dashboard view", () => {
     expect(shortcut.textContent).toBe("Attribution · First touch");
   });
 
+  it("on a phone shows the total, then the channels as ranked bars that open in place, then the chart (87)", () => {
+    const width = window.innerWidth;
+    window.happyDOM.setViewport({ width: 390 });
+    try {
+      render(ready());
+      const bars = document.querySelector('[data-testid="channel-bars"]')!;
+      const chart = [...document.querySelectorAll("h2")].find((h) => h.textContent === "Net collected by source")!;
+      const tile = [...document.querySelectorAll("span")].find((span) => span.textContent === "Tracked visits")!;
+      const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const hero = [...document.querySelectorAll("p")].find((p) => p.textContent === "Business total" || p.textContent?.startsWith("Tracked net")) ?? document.querySelector('[data-slot="stat"]')!;
+      expect([before(hero, bars), before(bars, chart), before(chart, tile)]).toEqual([true, true, true]);
+      const rows = [...bars.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+      const model = buildBreakdown(prepareReport(dashboardReport(), { property: "all", touch: "last" }), "source", [], { key: "net", dir: "desc" });
+      expect(rows.map((row) => row.querySelector("[data-slot=channel]")!.textContent)).toEqual(model.rows.map((row) => row.name));
+      expect(bars.textContent).not.toContain("Collected");
+      click(rows[0]!);
+      expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
+      expect(bars.textContent).toContain("Collected");
+      expect(bars.textContent).toContain("Booked rate");
+    } finally {
+      window.happyDOM.setViewport({ width });
+    }
+    act(() => root.render(null));
+    render(ready());
+    expect(document.querySelector('[data-testid="channel-bars"]')).toBeNull();
+  });
+
+  it("states the attribution rule in one place (350)", () => {
+    render(ready());
+    click(buttons("Attribution · Last touch")[0]!);
+    expect(text()).toContain("so never add them together");
+    expect(buttons("About attribution")).toHaveLength(0);
+    click(buttons("Metric definitions")[0]!);
+    expect(text()).not.toContain("Last touch and first touch");
+  });
+
   it("asks for a new read when the basis changes", () => {
     render(ready());
     const finance = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "FinanceCash dates")!;

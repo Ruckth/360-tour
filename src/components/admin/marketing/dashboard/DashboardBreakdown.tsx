@@ -2,7 +2,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Card } from "@/components/ui/card";
 
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import { StatusBadge } from "../../StatusBadge";
@@ -10,6 +10,8 @@ import type { Tone } from "../../status-tones";
 import { useMarketingAccess } from "../MarketingAccess";
 import { formatMoney } from "@/shared/format";
 import {
+  buildBreakdown,
+  DEFAULT_SORT,
   formatPercent,
   formatRoas,
   stepName,
@@ -187,6 +189,52 @@ function Divider({ view, noRate, colSpan }: { view: BreakdownView; noRate: boole
     </tr>
   ) : (
     <li className="px-4 py-2 text-xs text-muted-foreground [background:color-mix(in_oklab,var(--muted)_30%,var(--card))] md:col-span-2">{text}</li>
+  );
+}
+
+/**
+ * On a phone: the channels ranked by net, right under the total. A tap on one opens its figures in place (87); drilling
+ * into its campaigns stays in the breakdown below.
+ */
+export function ChannelBars({ p, onAddSpend }: { p: Prepared; onAddSpend: (campaignIds: string[]) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const b = buildBreakdown(p, "source", [], DEFAULT_SORT);
+  if (!b.rows.length) return null;
+  const figures = columns(b, p.cash).filter((column) => column.key !== "name" && column.key !== "net");
+  const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);
+  const most = Math.max(1, ...b.rows.map((row) => row.net));
+  return (
+    <section aria-labelledby="channel-bars-title" data-testid="channel-bars" className="grid min-w-0 gap-1">
+      <h2 id="channel-bars-title" className="text-base font-semibold text-foreground">Channels by net</h2>
+      <ul className="divide-y divide-border">
+        {b.rows.map((row) => (
+          <li key={row.key}>
+            <button type="button" aria-expanded={open === row.key} onClick={() => setOpen(open === row.key ? null : row.key)}
+              className="grid min-h-11 w-full gap-1.5 rounded-md py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="flex items-baseline justify-between gap-3 text-sm">
+                <span data-slot="channel" className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{row.name}</span>
+                <span className="money shrink-0 font-semibold text-foreground">{formatMoney(row.net)}</span>
+              </span>
+              <span aria-hidden className="block h-2 rounded-full bg-muted">
+                <span className="block h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, (row.net / most) * 100)}%` }} />
+              </span>
+            </button>
+            {open === row.key ? (
+              <dl className="grid grid-cols-3 gap-x-3 gap-y-2 pb-3 text-xs">
+                {figures.map((column) => (
+                  <div key={column.key} className="min-w-0">
+                    <dt className="text-muted-foreground">{column.label}</dt>
+                    <dd className="wrap-anywhere font-medium font-sans tabular-nums text-foreground">
+                      <Cell row={row} col={column.key} onAddSpend={onAddSpend} eligible={eligible} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

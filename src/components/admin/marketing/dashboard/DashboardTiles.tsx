@@ -196,7 +196,7 @@ function comparedLine(compared: ComparedWith) {
   return compared.throughYesterday ? `Change to yesterday: ${formatDateRange(compared.latest.from, compared.latest.to)} vs ${previous}` : `Change vs ${previous}`;
 }
 
-export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, definitionsAction, campaignsHref }: {
+export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, definitionsAction, campaignsHref, afterTotal }: {
   p: Prepared;
   totals: BusinessTotals;
   /** Each figure's change against the previous period, once that read is in. */
@@ -206,6 +206,8 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
   onAddSpend: (campaignIds: string[]) => void;
   definitionsAction: ReactNode;
   campaignsHref: Href;
+  /** On a phone: what stands between the total and the other figures. */
+  afterTotal?: ReactNode;
 }) {
   const { tracked, unknown, staff, messaging, all } = totals;
   const isPhone = useIsMobile(640);
@@ -310,6 +312,7 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
             </>}
           </div>
         </Stat>
+        {afterTotal ? <div className="col-span-2 grid min-w-0 gap-4">{afterTotal}</div> : null}
         <div
           data-slot="secondary-metrics"
           className="col-span-2 grid grid-cols-1 max-sm:divide-y max-sm:divide-border max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:py-0.5 max-sm:text-card-foreground max-sm:shadow-sm sm:grid-cols-2 sm:gap-4 md:col-span-3 lg:grid-cols-3 sm:[&>*:last-child:nth-child(odd)]:col-span-2"
