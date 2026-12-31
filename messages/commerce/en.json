@@ -1930,7 +1930,8 @@
           "label": "Valuation sections",
           "value": "Value",
           "margins": "Margins",
-          "losses": "Losses"
+          "losses": "Losses",
+          "used": "Used in treatments"
         },
         "title": "Valuation",
         "loading": "Loading stock valuation",
@@ -2221,6 +2222,17 @@
           "correction": "Correction",
           "opening_stock": "Opening stock"
         }
+      },
+      "used": {
+        "about": "About stock used in treatments",
+        "intro": "What the items treatments used up cost, by the company's method. A corrected visit gives its items back.",
+        "loading": "Loading stock used in treatments",
+        "notStarted": "What treatments use appears once valuation has started.",
+        "total": "Used in {date}",
+        "items": "Value by item",
+        "noCost": "Not in the total, because no cost is recorded: {items}.",
+        "empty": "No stock was used in treatments in {date}.",
+        "more": "{count, plural, one {# more item is} other {# more items are}} in the total."
       },
       "compare": {
         "tab": "All branches",

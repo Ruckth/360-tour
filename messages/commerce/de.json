@@ -1930,7 +1930,8 @@
           "label": "Bereiche der Bewertung",
           "value": "Wert",
           "margins": "Margen",
-          "losses": "Verluste"
+          "losses": "Verluste",
+          "used": "In Behandlungen verbraucht"
         },
         "title": "Bewertung",
         "loading": "Bestandsbewertung wird geladen",
@@ -2221,6 +2222,17 @@
           "correction": "Korrektur",
           "opening_stock": "Anfangsbestand"
         }
+      },
+      "used": {
+        "about": "Über den Verbrauch in Behandlungen",
+        "intro": "Was die in Behandlungen verbrauchten Artikel nach der Methode des Unternehmens gekostet haben. Ein korrigierter Besuch gibt seine Artikel zurück.",
+        "loading": "Verbrauch in Behandlungen wird geladen",
+        "notStarted": "Der Verbrauch in Behandlungen erscheint, sobald die Bewertung gestartet ist.",
+        "total": "Verbraucht im {date}",
+        "items": "Wert je Artikel",
+        "noCost": "Nicht in der Summe, weil keine Kosten erfasst sind: {items}.",
+        "empty": "Im {date} wurde in Behandlungen kein Bestand verbraucht.",
+        "more": "{count, plural, one {# weiterer Artikel ist} other {# weitere Artikel sind}} in der Summe."
       },
       "compare": {
         "tab": "Alle Filialen",

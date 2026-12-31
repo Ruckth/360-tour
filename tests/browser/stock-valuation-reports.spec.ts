@@ -52,3 +52,16 @@ test("the margins table gives the item column what the money columns leave", asy
   // The flag sits under the item, not in a column of its own.
   await expect(page.getByRole("row", { name: /Lemongrass/ }).getByRole("cell").first()).toContainText("Estimated");
 });
+
+for (const width of [390, 820, 1440]) {
+  test(`used in treatments at ${width} px writes every amount in full, and none for an item without a cost`, async ({ page }) => {
+    for (const theme of ["dark", "light"]) {
+      await open(page, width, `?view=used&theme=${theme}`);
+      expect(await overflow(page)).toEqual({ page: 0, cells: [], outside: [] });
+      const rows = page.getByRole("list", { name: "Value by item" }).getByRole("listitem");
+      await expect(rows).toContainText([/฿99,999,999\.99/, /฿982,719\.00.*Estimated/, /฿400,000\.00/, /No cost/]);
+      await expect(rows.last()).not.toContainText("฿");
+      if (process.env.VALUATION_SHOTS) await page.screenshot({ path: `${process.env.VALUATION_SHOTS}/used-${width}-${theme}.png`, fullPage: true });
+    }
+  });
+}

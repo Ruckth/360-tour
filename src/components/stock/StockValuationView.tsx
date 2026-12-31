@@ -26,6 +26,7 @@ import { formatPackQuantity, formatStockCost, formatUnits, formatValuationUnitCo
 import { parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useFullDate, useStockWords, type StockWords } from "./stock-words";
 import { LOSS_MONTHS_SHOWN, StockLossesView } from "./StockLossesView";
+import { StockUsedView } from "./StockUsedView";
 import { PERIODS, StockMarginsView, type Period } from "./StockMarginsView";
 import { ValuationFigures } from "./ValuationFigures";
 import { ValuationMonthEnd } from "./ValuationMonthEnd";
@@ -41,7 +42,7 @@ type Overview = Extract<FunctionReturnType<typeof api.commerce.stockValuation.ov
 type ItemRow = FunctionReturnType<typeof api.commerce.stockValuation.listItems>["page"][number];
 type Flag = "all" | "needsCost" | "belowZero" | "idle";
 type View = "items" | "needsCost";
-type Section = "value" | "margins" | "losses";
+type Section = "value" | "margins" | "losses" | "used";
 
 const SEARCH_MAX = 100;
 const VALUATION_PATH = "/admin/stock/valuation";
@@ -61,7 +62,7 @@ function useValuationPlace(): [Place, (next: Partial<Place>) => void] {
   const month = params.get("month");
   const flag = params.get("show");
   const place: Place = {
-    section: section === "margins" || section === "losses" ? section : "value",
+    section: section === "margins" || section === "losses" || section === "used" ? section : "value",
     view: params.get("view") === "needs-cost" ? "needsCost" : "items",
     allBranches: params.get("scope") === "all",
     period: PERIODS.find((value) => value === params.get("period")) ?? "thisMonth",
@@ -220,12 +221,13 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
           label={t("sections.label")}
           value={section}
           onValueChange={(value) => go({ section: value })}
-          tabs={[{ value: "value" as const, label: t("sections.value") }, { value: "margins" as const, label: t("sections.margins") }, { value: "losses" as const, label: t("sections.losses") }]}
+          tabs={[{ value: "value" as const, label: t("sections.value") }, { value: "margins" as const, label: t("sections.margins") }, { value: "losses" as const, label: t("sections.losses") }, { value: "used" as const, label: t("sections.used") }]}
         />
         {section === "margins" ? (
           <StockMarginsView scope={scope} period={period} onPeriodChange={(value) => go({ period: value })} onShowNeedsCost={showNeedsCost} isOwner={overview.isOwner} notify={notify} />
         ) : null}
         {section === "losses" ? <StockLossesView scope={scope} month={month} onShowNeedsCost={showNeedsCost} /> : null}
+        {section === "used" ? <StockUsedView scope={scope} month={month} onShowNeedsCost={showNeedsCost} /> : null}
         {section === "value" ? (
           <div {...tabPanelProps("valuation-section", "value")} className="grid gap-4">
             <SegmentedTabs
