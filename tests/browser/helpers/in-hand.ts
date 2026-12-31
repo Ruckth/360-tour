@@ -48,6 +48,8 @@ export async function tap(page: Page, staffId: string, hour: number) {
     return el.getBoundingClientRect().top + offset;
   }, hour);
   const box = (await column.boundingBox())!;
+  // For 0.3 s after a booking was pressed the calendar takes no press beside it (event-calendar-dnd.tsx). A robot is that fast.
+  await page.waitForTimeout(300);
   await page.mouse.click(box.x + box.width / 2, y + 4);
 }
 /** Somebody at another desk books this. */

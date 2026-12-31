@@ -775,8 +775,9 @@ function StaffCalendar() {
   useEffect(() => {
     if (!fills || !window.matchMedia("(width < 48rem)").matches) return;
     const before = window.scrollY;
-    card.current?.scrollIntoView({ block: "start" });
-    return () => window.scrollTo({ top: before });
+    // At once: a page that still glides moves what the next tap is meant for.
+    card.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    return () => window.scrollTo({ top: before, behavior: "instant" });
   }, [fills]);
 
   // What was just saved, or the therapist whose day was opened from the week, is brought into sight once it is there.

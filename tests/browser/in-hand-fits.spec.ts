@@ -105,3 +105,19 @@ test("on a phone the line without a connection takes its room from the calendar,
   expect(after.held.y + after.held.height).toBeLessThanOrEqual(after.bar.y);
   await expect(main(page)).toBeInViewport({ ratio: 1 });
 });
+
+test("on a phone the calendar takes the screen at once: nothing glides under the next tap", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = new Set<number>();
+    const look = () => {
+      const days = document.querySelector("[data-testid=hand-days]");
+      if (days) seen.add(Math.round(days.getBoundingClientRect().y));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+    Object.assign(window, { seenAt: () => [...seen] });
+  });
+  await hold(page, "phone", "&tabbar");
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { seenAt: () => number[] }).seenAt())).toHaveLength(1);
+});

@@ -320,7 +320,8 @@ for (const size of ["ipad", "phone"] as const) {
 
 test("a bar that didn't arrive says so, the calendar stays, and Try again fetches it", async ({ page }) => {
   let blocked = true;
-  await page.route(/in-hand\/chunk/, (route) => blocked ? route.abort() : route.continue());
+  // Its name in the source, and once it is built.
+  await page.route(/in-hand\/chunk|\/assets\/chunk-/, (route) => blocked ? route.abort() : route.continue());
   await open(page, "phone", "&tabbar");
   await page.getByRole("button", { name: "New appointment" }).first().click();
   const failed = page.getByRole("alert").filter({ hasText: "Couldn’t load this. Check your connection." });
