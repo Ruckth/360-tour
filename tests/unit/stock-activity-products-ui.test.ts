@@ -32,7 +32,7 @@ const mock = vi.hoisted(() => ({
   waiting: { waiting: false, heldDelivery: false, requested: false, counting: false, unchecked: false },
   drafts: { unissued: false, unchecked: false },
   params: new URLSearchParams(),
-  replace: vi.fn(), path: "/admin/stock/activity",
+  replace: vi.fn(),
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
 }));
 
