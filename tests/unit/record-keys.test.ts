@@ -96,6 +96,7 @@ it("leaves a modified press on a row link to the browser (469), and names a tab 
   press(event({}));
   expect(open).toHaveBeenCalledOnce();
   expect(firstName("Mali Sukjai")).toBe("Mali");
+  expect(["Khun Mali Sukjai", "Mr. Smith", "Khun"].map(firstName)).toEqual(["Khun Mali", "Mr. Smith", "Khun"]);
   expect(firstName("+66812345678")).toBeNull();
   expect(firstName("guest@example.com")).toBeNull();
 });

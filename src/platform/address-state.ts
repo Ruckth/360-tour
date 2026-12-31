@@ -7,7 +7,7 @@ import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearch
 export type AddressPatch = Record<string, string | null | undefined>;
 
 /** A record's id in an address. Anything else there is ignored; the server still decides who may see the record. */
-export const recordId = (value: string | null | undefined) => (value && /^[\w-]{1,64}$/.test(value) ? value : null);
+const recordId = (value: string | null | undefined) => (value && /^[\w-]{1,64}$/.test(value) ? value : null);
 
 function patched(search: string, patch: AddressPatch) {
   const params = new URLSearchParams(search);

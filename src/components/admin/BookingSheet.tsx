@@ -163,6 +163,8 @@ export function BookingSheet({
       <SheetContent
         showCloseButton={false}
         onCloseAutoFocus={onCloseAutoFocus}
+        // On the panel, not its first button: that is the arrow to another guest's stay, one Enter away.
+        onOpenAutoFocus={(event) => { event.preventDefault(); if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }); }}
         className="w-full max-w-full overflow-y-auto bg-background p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-w-[30rem] sm:p-5"
       >
         {booking === undefined || booking === null ? <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close" className="absolute right-3 top-3"><X aria-hidden className="size-4" /></Button></SheetClose> : null}

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { shortName } from "@/lib/short-name";
 
 // The records open on this page, newest last: the newest one names the tab (465).
 const records: { name: string }[] = [];
@@ -32,7 +33,7 @@ export function useTabTitle(record: string | null | undefined) {
 
 /** A guest's first name for a tab, or null when what we hold is a phone number, an email or an account id. */
 export function firstName(name: string | null | undefined) {
-  const first = name?.trim().split(/\s+/)[0];
+  const first = name && shortName(name);
   return first && first.length <= 30 && !/[\d@+_]/.test(first) ? first : null;
 }
 

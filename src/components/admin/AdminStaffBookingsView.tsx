@@ -222,9 +222,9 @@ function StaffCalendar() {
   const [dismissedScope, setDismissedScope] = useState<string>();
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
-  // A guest's name may be typed here: kept for this tab only, never in the address.
-  const [search, setTyped] = useState(() => readKept("search:spa", owner) ?? "");
-  const setSearch = (next: string) => { setTyped(next); keep("search:spa", owner, next); };
+  // A guest's name may be typed here: kept for this tab and this day only, never in the address.
+  const [search, setTyped] = useState(() => readKept("search:spa", owner, resortTodayIso()) ?? "");
+  const setSearch = (next: string) => { setTyped(next); keep("search:spa", owner, next, resortTodayIso()); };
   // The view, colours, zoom and staff columns follow the signed-in person (useCalendarPreferences).
   const layout = useCalendarPreferences("staff");
   const prefs = layout.preferences;

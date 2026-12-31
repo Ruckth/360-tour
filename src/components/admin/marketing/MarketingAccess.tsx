@@ -6,6 +6,7 @@ import { makeFunctionReference } from "convex/server";
 import { Component, createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { releaseSession } from "@/lib/react/held-session";
 import { errorText } from "@/shared/format/errors";
 
 export type MarketingRole = "admin" | "manager" | "marketer" | "finance" | "viewer";
@@ -77,7 +78,7 @@ export function MarketingInvitation({ email, role }: { email: string | null; rol
       setClaiming(true); setError(null);
       try { await claim({}); } catch (cause) { setError(errorText(cause, "Couldn’t activate the invitation. Try again.")); } finally { setClaiming(false); }
     }}>{claiming ? "Activating…" : "Activate Marketing access"}</Button>
-    <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
+    <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>
   </AccessState>;
 }
 
@@ -97,7 +98,7 @@ function AccessGate({ children }: { children: ReactNode }) {
   if (!auth.isAuthenticated || !access?.email) return <AccessState title="Sign in to Marketing"><p>Use the account invited to Marketing.</p><SignInButton mode="modal"><Button>Sign in</Button></SignInButton></AccessState>;
   if (access.capabilities.view) return <MarketingAccessProvider value={access}>{children}</MarketingAccessProvider>;
   if (access.pendingInvitation) return <MarketingInvitation email={access.email} role={access.pendingInvitation.role} />;
-  return <AccessState title="Marketing isn’t open to you"><p>Ask the owner to give {access.email} Marketing access in Settings → Team.</p><SignOutButton redirectUrl="/admin"><Button variant="outline">Sign out to switch accounts</Button></SignOutButton></AccessState>;
+  return <AccessState title="Marketing isn’t open to you"><p>Ask the owner to give {access.email} Marketing access in Settings → Team.</p><SignOutButton redirectUrl="/admin"><Button variant="outline" onClick={releaseSession}>Sign out to switch accounts</Button></SignOutButton></AccessState>;
 }
 
 /** No page queries mount until Convex authentication and the Marketing grant are both ready. */

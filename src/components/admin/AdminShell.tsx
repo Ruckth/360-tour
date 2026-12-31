@@ -23,7 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useHandOver } from "@/components/admin/customer-visit/steps/hand-over/lock";
-import { useHoldSession, useSignedOut } from "@/lib/react/held-session";
+import { releaseSession, useHoldSession, useSignedOut } from "@/lib/react/held-session";
 import { KeptQueriesProvider } from "@/shared/convex/kept-queries";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -110,7 +110,7 @@ function AdminAccessGate({ userEmail, children }: { userEmail?: string; children
       <GateCard title="Sign-in didn’t finish">
         <p>Check your connection and try again. If it keeps happening, sign out and in again.</p>
         <Button className="w-full" onClick={() => window.location.reload()}>Try again</Button>
-        <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
+        <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>
       </GateCard>
     );
   }
@@ -193,7 +193,7 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
       >
         {claiming ? "Activating…" : "Activate access"}
       </Button>
-      <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
+      <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>
     </GateCard>
   );
 }
