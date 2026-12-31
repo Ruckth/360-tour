@@ -112,7 +112,7 @@ it("renders owner rows as read-only with deployment-admin copy and an Owners & r
   await render();
   const ownerRow = row(owner.email);
   expect(ownerRow.querySelector('[data-testid="team-roles"]')!.textContent).toBe("Owner · Company");
-  expect(ownerRow.textContent).toContain("Managed by the deployment admin");
+  expect(ownerRow.textContent).toContain("Managed outside this screen");
   // Nothing changes an owner here; linking their LINE is not a role.
   expect(buttonsIn(ownerRow)).toEqual(["Link LINE for Narin"]);
   expect(ownerRow.querySelector("select")).toBeNull();
@@ -122,8 +122,7 @@ it("renders owner rows as read-only with deployment-admin copy and an Owners & r
   expect(recoverySection.textContent).toContain("2 company owners");
   expect(recoverySection.textContent).toContain(owner.email);
   expect(recoverySection.textContent).toContain(secondOwner.email);
-  expect(recoverySection.textContent).toContain("Recovery is a command for the deployment admin");
-  expect(recoverySection.textContent).toContain("no screen here");
+  expect(recoverySection.textContent).not.toContain("command");
   expect(recoverySection.querySelectorAll("button")).toHaveLength(0);
 });
 

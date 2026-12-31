@@ -181,16 +181,16 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
     );
-    expect(host.textContent).toContain("Effective default recipient: reception@example.com");
+    expect(host.textContent).toContain("Sent to the default address: reception@example.com");
 
     // Typing an explicit override hides the blank-fallback note.
     const input = host.querySelector<HTMLInputElement>("#settings-email-ownerNotificationEmail")!;
     await setInput(input, "custom@example.com");
-    expect(host.textContent).not.toContain("Effective default recipient:");
+    expect(host.textContent).not.toContain("Sent to the default address:");
 
     // Clearing restores the effective recipient without saving.
     await setInput(input, "");
-    expect(host.textContent).toContain("Effective default recipient: reception@example.com");
+    expect(host.textContent).toContain("Sent to the default address: reception@example.com");
     expect(state.update).not.toHaveBeenCalled();
 
     // Missing env config shows source guidance.
@@ -198,7 +198,7 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
     );
-    expect(host.textContent).toContain("No default notification address is configured");
+    expect(host.textContent).toContain("Off: no default address is set up. Enter an address above.");
     expect(host.textContent).not.toContain("reception@example.com");
 
     // Read-only manager never sees recipient PII, only source guidance.

@@ -7,7 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { roleDesk, type DeskSwitch, type DeskSwitches } from "convex/shared/customerPermissions";
 import type { CashierRules } from "convex/shared/staffTypes";
-import { Check, Info, RotateCw, UserPlus } from "lucide-react";
+import { Check, RotateCw, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
@@ -214,17 +214,13 @@ function OwnersRecoveryPanel({ owners }: { owners: Person[] | undefined }) {
               <li key={owner.email} data-testid="owner-recovery-row" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="min-w-0 break-words text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{personLabel(owner.email)}</p>
-                  <p className="min-w-0 break-words text-[13px] text-muted-foreground">{owner.email} · Managed by the deployment admin</p>
+                  <p className="min-w-0 break-words text-[13px] text-muted-foreground">{owner.email} · Managed outside this screen</p>
                 </div>
                 <StatusBadge tone={owner.staffGrant?.claimed ? "success" : "warning"} label={owner.staffGrant?.claimed ? "Company owner" : "Pending claim"} />
               </li>
             ))}
           </ul>
         )}
-        <p className="flex min-w-0 gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px] leading-5 text-muted-foreground">
-          <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0 break-words">Recovery is a command for the deployment admin. It grants owner access from the server and has no screen here.</span>
-        </p>
       </div>
     </Section>
   );
@@ -811,7 +807,7 @@ function PersonRow({
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <p className="min-w-0 break-words text-[13px] text-muted-foreground">
               {person.email}
-              {owner ? " · Managed by the deployment admin" : ""}
+              {owner ? " · Managed outside this screen" : ""}
             </p>
             {states.map((state) => {
               const tone = state?.includes("Invite expired") ? TONES.danger : TONES.warning;

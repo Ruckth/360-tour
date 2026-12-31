@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -289,10 +290,10 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const emailFallbackContext =
     section === "email" && !values.ownerNotificationEmail.trim()
       ? !readOnly && settings.defaultOwnerNotificationEmail
-        ? `Effective default recipient: ${settings.defaultOwnerNotificationEmail} (from server configuration).`
+        ? `Sent to the default address: ${settings.defaultOwnerNotificationEmail}`
         : !readOnly && settings.defaultOwnerNotificationConfigured === false
-          ? "No default notification address is configured in server settings (OWNER_NOTIFICATION_EMAIL). Enter an address above or check Channels → Backend services."
-          : "Default recipient is managed in server configuration (OWNER_NOTIFICATION_EMAIL in Channels → Backend services)."
+          ? "Off: no default address is set up. Enter an address above."
+          : "Sent to the default address."
       : null;
 
   const setValue = (name: string, value: string) => {
@@ -387,6 +388,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
           <p id={`${id}-fallback`} className="text-xs leading-5 text-muted-foreground">
             {emailFallbackContext}
           </p>
+        ) : null}
+        {showEmailFallback && (readOnly || !settings.defaultOwnerNotificationEmail) ? (
+          <TechnicalDetails>OWNER_NOTIFICATION_EMAIL, under Channels → Backend services</TechnicalDetails>
         ) : null}
         {error ? (
           <p id={`${id}-error`} className="text-xs text-destructive">

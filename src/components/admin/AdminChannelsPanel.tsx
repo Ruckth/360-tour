@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { staffDateTime } from "@/shared/format/dates";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -102,6 +103,9 @@ export function ChannelsPanel() {
               ))}
             </ul>
           )}
+          {server === undefined ? null : (
+            <TechnicalDetails>{Object.keys(server).map((name) => `${channelSetupLabel(name)}: ${name}`).join(" · ")}</TechnicalDetails>
+          )}
         </Panel>
       </div>
     </Panel>
@@ -127,7 +131,7 @@ function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" 
     owner ? null : "Only an owner can change this.",
     ai ? null : "Messages wait in Chats; nobody is alerted until notifications are started.",
     channel === "line" ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.` : null,
-    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set." : null,
+    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until your Meta app is set up." : null,
   ].filter((note) => note !== null);
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-1">
@@ -160,7 +164,7 @@ function channelSetupLabel(name: string) {
     EMAIL_FROM: "Sender address", OWNER_NOTIFICATION_EMAIL: "Staff notification address",
     STRIPE_SECRET_KEY: "Stripe payments", STRIPE_WEBHOOK_SECRET: "Stripe payment notifications",
     CONVEX_SERVER_SECRET: "Website connection", LINE_CHANNEL_SECRET: "LINE message verification",
-    META_APP_ID: "Meta app replies pause the AI (META_APP_ID)",
+    META_APP_ID: "Meta app replies pause the AI",
   };
   if (services[name]) return services[name];
   if (name.includes("SECRET")) return "Message verification";

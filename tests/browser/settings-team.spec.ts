@@ -212,7 +212,7 @@ test.describe("Settings panels", () => {
       if (tab === "ai") {
         const models = panel.getByRole("region", { name: "AI models" });
         await expect(models).toContainText("gpt-6-luna · OpenAI");
-        await expect(models).toContainText("Off: ANTHROPIC_API_KEY is missing");
+        await expect(models).toContainText("Off: not set up");
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
         await expect(fastReplies).not.toBeChecked();
         await expect(fastReplies).toHaveAccessibleDescription("2× OpenAI token rates");

@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
@@ -146,6 +147,7 @@ export function StateCard({ state, unsaved, own }: {
             {lineOnly ? <p>LINE only reaches guests who linked it.</p> : null}
             {state.apps.map((app) => app.keys.length ? <p key={app.id} className="break-words">{missingWords(app.id, app.keys)}</p>
               : app.ready ? <p key={app.id}>{APP_NAMES[app.id]} is set up but turned off under General rules.</p> : null)}
+            {state.apps.some((app) => app.keys.length) ? <TechnicalDetails>Not set: {state.apps.flatMap((app) => app.keys).join(", ")}</TechnicalDetails> : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -154,10 +156,16 @@ export function StateCard({ state, unsaved, own }: {
           <AlertDescription className="grid gap-1">
             <p className="break-words font-medium">{noEmail.keys.length ? missingWords("email", noEmail.keys) : "Email is not set up."}</p>
             <p>Guests who can&apos;t be reached on another app are only put on the contact list.</p>
+            {noEmail.keys.length ? <TechnicalDetails>Not set: {noEmail.keys.join(", ")}</TechnicalDetails> : null}
           </AlertDescription>
         </Alert>
       ) : null}
-      {state.returnsUnnoticed ? <p className="break-words text-sm text-muted-foreground">Returned emails can&apos;t be noticed yet: the inbound email secret (RESEND_INBOUND_WEBHOOK_SECRET) is missing in Convex.</p> : null}
+      {state.returnsUnnoticed ? (
+        <div className="text-sm text-muted-foreground">
+          <p>Returned emails can&apos;t be noticed yet: not set up.</p>
+          <TechnicalDetails>Not set: RESEND_INBOUND_WEBHOOK_SECRET</TechnicalDetails>
+        </div>
+      ) : null}
       {readOnly ? <p className="text-sm text-muted-foreground">Only the owner can start, pause or stop.</p> : null}
       {!state.on && !readOnly && unsaved ? <p className="text-sm text-muted-foreground">Save or discard your changes before you start.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
