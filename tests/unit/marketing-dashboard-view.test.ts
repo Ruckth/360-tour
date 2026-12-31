@@ -304,7 +304,8 @@ describe("dashboard view", () => {
 
   it("on a phone shows the total, then the channels as ranked bars that open in place, then the chart (87)", () => {
     const width = window.innerWidth;
-    window.happyDOM.setViewport({ width: 390 });
+    const { happyDOM } = window as unknown as { happyDOM: { setViewport: (viewport: { width: number }) => void } };
+    happyDOM.setViewport({ width: 390 });
     try {
       render(ready());
       const bars = document.querySelector('[data-testid="channel-bars"]')!;
@@ -322,7 +323,7 @@ describe("dashboard view", () => {
       expect(bars.textContent).toContain("Collected");
       expect(bars.textContent).toContain("Booked rate");
     } finally {
-      window.happyDOM.setViewport({ width });
+      happyDOM.setViewport({ width });
     }
     act(() => root.render(null));
     render(ready());

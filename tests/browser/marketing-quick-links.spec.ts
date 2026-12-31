@@ -184,7 +184,8 @@ for (const width of [320, 390]) for (const size of [16, 24]) {
         expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.getBoundingClientRect().right <= innerWidth)).toBe(true);
       }
       const [first, cancel, draft] = await Promise.all(buttons.map(async (button) => (await button.boundingBox())!));
-      expect(first!.width).toBeGreaterThan(width - 60);
+      // The footer is inset by 1.25rem a side.
+      expect(first!.width).toBeGreaterThan(width - size * 2.5 - 2);
       expect(Math.min(cancel!.y, draft!.y)).toBeGreaterThanOrEqual(first!.y + first!.height);
     }
   });
