@@ -275,6 +275,7 @@ const HERE_ROWS = `
   visits/health:open                                        W     -     -     -     -     -
   visits/health:results                                     W     -     -     -     -     -
   visits/pageLink:target                                    N     N     N     N     N     N
+  visits/pageLink:today                                     N     N     N     N     N     N
   visits/stay:balance                                       $     $     $     $     $     $
   visits/stay:details                                       W     W     W     -     -     -
   visits/visit:open                                         NWG   NW    NW    NW    N     N

@@ -34,7 +34,7 @@ for (const width of [390, 1280]) {
       }
 
       await page.goto(at("/admin/today", "switches=off&as=owner"));
-      await expect(page.getByRole("heading", { name: "Upcoming spa appointments" }).or(page.getByRole("heading", { name: "Arrivals today" })).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("region", { name: "Arrivals" }).or(page.getByRole("region", { name: "Spa", exact: true })).first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("link", { name: /^Open visit/ })).toHaveCount(0);
       expect(errors).toEqual([]);
     });

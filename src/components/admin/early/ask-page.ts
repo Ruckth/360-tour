@@ -53,12 +53,10 @@ function askToday(ask: AskEarly, { access, branchId }: Who, idle: boolean) {
     ask(api.notifications.admin.problems, {});
     ask(api.bookings.guestEmailDelivery.failed, {});
     ask(api.bookings.payments.stripe.hostedPaymentIssues, {});
-    ask(api.bookings.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
   }
   if (capabilities.services) {
     ask(api.services.admin.listSchedule, { from: start, to: start + DAY_MS, appointmentsOnly: true });
     ask(api.services.admin.unclosedVisits, { today });
-    ask(api.services.payments.stripe.pendingCaptureReviews, firstPage({}, 25));
   }
   if (capabilities.checkout) ask(api.bookings.transferChecks.waiting, {});
   if (access.marketingCapabilities?.sales) ask(api.marketing.report.dayMoney, { day: today });

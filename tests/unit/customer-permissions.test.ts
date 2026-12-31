@@ -57,7 +57,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
   ],
   refund: ['pos/customerMoney:refundTargets', 'pos/taxDocuments:cancel', 'pos/taxDocuments:creditFor', 'pos/taxDocuments:replace', 'pos/taxDocuments:skipCredit'],
   setup: ['visits/activities:archive', 'visits/activities:options', 'visits/activities:save', 'visits/forms:archive', 'visits/forms:save', 'visits/files:openedBy', 'pos/taxDocuments:settings', 'pos/taxDocuments:saveSettings'],
-  openAll: ['pos/customerValue:listCustomerValues', 'visits/files:moveTargets'],
+  openAll: ['pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts', 'visits/files:moveTargets'],
 };
 /** What anyone with a grant gets, also with an empty list: their own access, their own guest account, and counting a how-to guide as watched (no names). */
 const OWN_ACCOUNT = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'pos/guestAccount:account', 'pos/guestEnrollment:status', 'settings/howTo:used'];
@@ -316,7 +316,7 @@ test('a manager keeps running the branch; a list closes only what its switches s
   }
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
-    'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues',
+    'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
     'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),

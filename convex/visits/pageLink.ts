@@ -47,8 +47,8 @@ export const target = customerQuery({
   },
 });
 
-/** Visits answered of each kind: Today lists two, and as those go by the next are here already. */
-const TODAY_LINKS = 4;
+/** Visits answered of each kind: what each of Today's lists shows before "Show all". */
+const TODAY_LINKS = 8;
 
 /**
  * `target` for the visits Today lists: the first arrivals by name and the next open appointments by time. Asked beside

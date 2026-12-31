@@ -336,6 +336,11 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "bookings/transferChecks:waiting") return { count: 0, more: false, rows: [] };
   if (name === "bookings/calendar/siteStays:today") return { clashes: [], left: [], silent: [], news: [] };
   if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
+  // Nothing booked on the stay, no visit left open, no money to show.
+  if (name === "services/admin:stayVisits") return { more: false, visits: [] };
+  if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
+  if (name === "marketing/report:dayMoney") return null;
+  if (name === "pos/customerValue:notBackCounts") return { 3: { count: 0, more: false }, 6: { count: 0, more: false }, 12: { count: 0, more: false } };
   if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;
   return [];

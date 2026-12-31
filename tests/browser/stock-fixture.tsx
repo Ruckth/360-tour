@@ -38,6 +38,7 @@ import "@/app.css";
  *                                Any /admin/stock/... page, with the order, receipt, request and count pages
  *   as=lead                      who is signed in: owner, lead, receiver, requester, approver, buyer, or none
  *                                (no stock role); STOCK_PEOPLE
+ *   till=1                       the signed-in person is a cashier, so Checkout shows the Stock line
  *   scenario=day                 a resort day with something waiting on every page; stocktake: 100 items, no count
  *                                open; empty: no products; lot-recount: day with a lot item flagged for a recount
  *   theme=dark                   the dark theme
@@ -97,7 +98,7 @@ function AdminPage() {
 }
 
 async function main() {
-  const database = await openStockDatabase({ scenario }, start);
+  const database = await openStockDatabase({ scenario, ...(params.has("till") ? { cashier: start } : {}) }, start);
   // For layout checks in the longer languages; only the Stock texts follow it.
   const textsIn = async (locale: string) => {
     const words = locale === "en" ? commerce : (await import(`../../messages/commerce/${locale}.json`) as { default: typeof commerce }).default;

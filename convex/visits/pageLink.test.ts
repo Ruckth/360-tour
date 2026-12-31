@@ -39,7 +39,7 @@ it('links only to a page that opens for that person', async () => {
 it('answers the visits Today lists in one question, as each link would', async () => {
   const world = await visitWorld(modules);
   const at = (hour: number) => ({ start: NOON + hour * 3_600_000, end: NOON + (hour + 1) * 3_600_000 });
-  const appointments = await Promise.all([3, 1, 2, 5, 4].map(async hour => { const id = await world.appointment({ customerId: world.customerId }); await world.t.run(ctx => ctx.db.patch(id, at(hour))); return id; }));
+  const appointments = await Promise.all([3, 1, 2, 5, 4, 9, 8, 7, 6].map(async hour => { const id = await world.appointment({ customerId: world.customerId }); await world.t.run(ctx => ctx.db.patch(id, at(hour))); return id; }));
   const gone = await world.appointment({ customerId: world.customerId });
   await world.t.run(ctx => ctx.db.patch(gone, { ...at(-2) }));
   const done = await world.appointment({ customerId: world.customerId });
@@ -54,8 +54,8 @@ it('answers the visits Today lists in one question, as each link would', async (
 
   const answer = await nurse.query(api.visits.pageLink.today, {});
   const stays = [arriving, unpaid].map(bookingId => visitKey({ kind: 'stay', bookingId, date: TODAY }));
-  // The four next open ones by time; no stay that has arrived, no treatment that is over.
-  expect(answer.map(row => row.visit)).toEqual([...stays, ...[1, 2, 0, 4].map(index => appointmentKey(appointments[index]!))]);
+  // The eight next open ones by time, as many as Today's list shows; no stay that has arrived, no treatment that is over.
+  expect(answer.map(row => row.visit)).toEqual([...stays, ...[1, 2, 0, 4, 3, 8, 7, 6].map(index => appointmentKey(appointments[index]!))]);
   for (const { visit, found } of answer) expect(found).toEqual(await nurse.query(api.visits.pageLink.target, { visit }));
   expect(answer.find(row => row.visit === stays[1])!.found).toBeNull();
   await expect((await world.person('nobody', [])).query(api.visits.pageLink.today, {})).rejects.toThrow();
