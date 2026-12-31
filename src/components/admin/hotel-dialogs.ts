@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { whenIdle } from "@/components/admin/customer-visit/load/when-idle";
+import { wantStay } from "@/components/admin/in-hand/stay-load";
 import { lazySheet } from "./lazy-sheet";
 
 /**
@@ -22,5 +23,7 @@ const fetch = (...parts: { preload: () => Promise<void> }[]) => () => { for (con
 /** Once the calendar shows its stays and the browser is idle, so a first tap opens at once and nothing waits for it. */
 export function useDeskDialogs(shown: boolean) {
   useEffect(() => shown ? whenIdle(fetch(NewBookingDialog, BookingSheet, DateBlockDialog, RecordPaymentDialog, CancelStayDialog, NewAppointmentDialog)) : undefined, [shown]);
+  // The bar too: somebody who presses N and types on loses no letter.
+  useEffect(() => shown ? whenIdle(wantStay) : undefined, [shown]);
 }
 export const fetchToolDialogs = fetch(IcalSourcesDialog, OtaRatesDialog, BookingCleanupDialog);

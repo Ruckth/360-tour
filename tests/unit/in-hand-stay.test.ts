@@ -81,6 +81,13 @@ describe("the form with every field", () => {
   it("a name that is typed and not chosen goes along, and so does a villa without free nights", () => {
     expect(forStayForm(newStay({ search: "+66 81 234 5678" }), null, extras)).toMatchObject({ guestName: "", guestPhone: "+66 81 234 5678" });
     expect(forStayForm(newStay({ search: "Maya", villaId: villa._id }), null, extras)).toMatchObject({ guestName: "Maya", propertyId: "v1" });
+    // A place the bar only proposed may be replaced by a pasted booking's dates; "Paste a booking" takes no dates along at all.
+    expect(forStayForm(newStay(), place, extras, { picked: false })).toMatchObject({ checkIn: place.from, checkOut: place.to, proposed: true });
+    expect(forStayForm(newStay(), place, extras)).not.toHaveProperty("proposed");
+    const paste = forStayForm(newStay(), place, extras, { picked: false, paste: true });
+    expect(paste).toMatchObject({ paste: true });
+    expect(paste).not.toHaveProperty("checkIn");
+    expect(forStayForm(newStay(), place, extras, { paste: true })).toMatchObject({ paste: true, checkIn: place.from });
   });
   it("the guest who was found stands picked in the form, and extras follow the nights", () => {
     const { held } = forStayForm(stay({ guest: before, extras: ids("Breakfast", "Boat") }), place, extras);

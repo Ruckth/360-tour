@@ -27,9 +27,10 @@ export function MonthPlace({ store, mark, starts }: { store: StaySceneStore; mar
     </span>
   );
   return (
-    <span data-empty-place={asks ? "ask" : ""} className={cn("flex w-full min-w-0 items-center gap-1.5 text-xs leading-4", asks ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300", waiting && "opacity-60")}>
-      <Plus aria-hidden className="size-3 shrink-0" />
-      <span className="grid min-w-0"><span className="truncate font-medium">{name}</span><span className="truncate font-normal tabular-nums">{asks ? "ask first · " : ""}{what}</span></span>
+    <span data-empty-place={asks ? "ask" : ""} className={cn("@container flex w-full min-w-0 items-center gap-1.5 text-xs leading-4", asks ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300", waiting && "opacity-60")}>
+      {/* One night on a phone has no room for words: its button says them. */}
+      <Plus aria-hidden className="size-3 shrink-0 @max-[4.5rem]:mx-auto" />
+      <span className="grid min-w-0 @max-[4.5rem]:hidden"><span className="truncate font-medium">{name}</span><span className="truncate font-normal tabular-nums">{asks ? "ask first · " : ""}{what}</span></span>
       <span aria-hidden className={cn("absolute inset-0 rounded-[inherit] border-[1.5px] border-dashed", asks ? "border-amber-700! dark:border-amber-400!" : "border-emerald-700! dark:border-emerald-500!")} />
     </span>
   );

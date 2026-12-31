@@ -88,6 +88,71 @@ describe.each([['the messages of Settings on', true], ['them off, as it was befo
 		expect(mails()).toHaveLength(1);
 	});
 
+	it('a second save taken back leaves the message of the first as it was', async () => {
+		const { book, move, cancel, undo, pass, mails } = await calendar(on);
+		const { id } = await book();
+		await pass(3);
+		const dropped = await cancel(id);
+		await pass(3);
+		// Past the time of the first save, and still nobody hears of a stay that may be cancelled or not.
+		expect(mails()).toEqual([]);
+		await undo(dropped);
+		await pass(6);
+		expect(mails()).toHaveLength(1);
+		await move(id);
+		await pass(3);
+		const longer = await move(id, { checkOut: day(13), notifyGuest: false });
+		await pass(3);
+		expect(mails()).toHaveLength(1);
+		await undo(longer);
+		await pass(60);
+		expect(mails()).toHaveLength(2);
+	});
+
+	it('two saves in a row are told once, as the last one left it', async () => {
+		const { book, move, pass, mails } = await calendar(on);
+		const { id } = await book();
+		await pass(10);
+		await move(id);
+		await pass(2);
+		await move(id, { checkOut: day(13) });
+		await pass(60);
+		expect(mails()).toHaveLength(2);
+	});
+
+	it.each([['with Undo', {}], ['in the form, which has none', { undoKey: undefined }]] as const)('booked and changed a moment later %s: one confirmation, never a change before it', async (_how, how) => {
+		const { book, move, pass, mails, provider } = await calendar(on);
+		const { id } = await book();
+		await pass(2);
+		await move(id, { checkOut: day(13), ...how });
+		await pass(60);
+		expect(mails()).toHaveLength(1);
+		expect(mails()[0].subject).toMatch(/confirmed/i);
+		expect(provider.takes.filter(({ mail }) => /updated|changed/i.test(mail.subject))).toEqual([]);
+	});
+
+	it.each([['with Undo', {}], ['in the sheet, which has none', { undoKey: undefined }]] as const)('booked and cancelled a moment later %s: nobody hears of either', async (_how, how) => {
+		const { t, book, cancel, pass, provider } = await calendar(on);
+		const { id } = await book();
+		await pass(2);
+		await cancel(id, how);
+		await pass(60);
+		expect(provider.takes).toEqual([]);
+		// Nor is it a failure for staff to look at.
+		expect(await t.run(async ctx => (await ctx.db.query('guestEmailDeliveries').collect()).filter(({ state }) => state === 'failed'))).toEqual([]);
+	});
+
+	it('an address put right before anything went gets the confirmation, and the wrong one nothing', async () => {
+		const { book, move, pass, provider } = await calendar(on);
+		const { id } = await book();
+		await pass(2);
+		await move(id, { guestEmail: 'right@example.com', undoKey: undefined });
+		await pass(60);
+		const told = provider.takes.map(({ mail }) => mail).filter(({ to }) => !String(to).startsWith('owner'));
+		expect(told.map(({ to }) => String(to))).toEqual(['right@example.com']);
+		expect(told[0].subject).toMatch(/confirmed/i);
+	});
+
 	it('is not taken back once the message went out', async () => {
 		const { t, book, undo, pass, mails, read } = await calendar(on);
 		const press = await book();

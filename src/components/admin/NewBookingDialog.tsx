@@ -74,6 +74,10 @@ export type NewBookingPrefill = {
   another?: boolean;
   /** A stay that was begun in the bar on the calendar. */
   held?: FromHand;
+  /** The dates are only the soonest free ones: those of a pasted booking replace them. */
+  proposed?: boolean;
+  /** Opens at "Paste booking". */
+  paste?: boolean;
 };
 
 /** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
@@ -352,8 +356,9 @@ export function NewBookingDialog({
   }
 
   function fillFrom(found: PastedBooking) {
+    const kept = prefill?.proposed && dates.checkIn === prefill.checkIn && dates.checkOut === prefill.checkOut ? { checkIn: "", checkOut: "" } : dates;
     const placed = placePasted(found, {
-      ...guest, guests, guestsTouched: guests !== firstGuests, dates, through: through.through,
+      ...guest, guests, guestsTouched: guests !== firstGuests, dates: kept, through: through.through,
       priced: customOn || Boolean(customTotal || agreed.text || couponInput), mayPrice: approve && !rangePrice, currency: property?.currency ?? "THB",
       maxGuests: property ? capacityFor(property, { staff: true }) : undefined,
     });
@@ -389,7 +394,7 @@ export function NewBookingDialog({
       <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem>{held ? <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="held" disabled={Boolean(rangePrice)}>Until paid</ToggleGroupItem> : null}<ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
     </ToggleGroup>
   );
-  const pendingNote = !confirmed ? <p className="text-xs text-muted-foreground">{status === "held" ? "Holds the dates until the time to pay is over, without emailing the guest." : "Pending holds the dates without emailing the guest."}</p> : null;
+  const pendingNote = !confirmed ? <p className="text-xs text-muted-foreground">{status === "held" ? "Holds the dates until the time to pay is over, without emailing the guest." : "Pending is only written down: it is on the calendar, its nights stay free for others, and the guest gets no message."}</p> : null;
   const along = held ? [extraWords(held.extras, { guests: Number(guests), nights, villaId: property?._id }), held.notes && `Note: ${held.notes}`].filter(Boolean).join(" · ") : "";
   const alongNote = along ? <p className="text-xs text-muted-foreground">Added to this booking: {along}</p> : null;
   const villaFields = <>
@@ -655,7 +660,7 @@ export function NewBookingDialog({
         </DialogHeader>
         <form onSubmit={submit} className="flex h-full min-h-0 min-w-0 flex-col gap-0 overflow-hidden">
           <fieldset disabled={saving} className={cn("relative -mx-5 grid min-h-0 flex-1 content-start overflow-y-auto px-5 pb-5 [&_label:not(:has(input))]:text-xs [&_label:not(:has(input))]:text-muted-foreground [&_input]:placeholder:text-muted-foreground", phoneLayout ? "gap-4" : "gap-6")}>
-            <PasteBooking onRead={fillFrom} onDates={chooseDates} disabled={saving} />
+            <PasteBooking onRead={fillFrom} onDates={chooseDates} disabled={saving} starts={prefill?.paste} />
             {phoneLayout ? <>
               {/* On a phone what every booking needs comes first, in the order it is said on the phone; the rest is one tap away. */}
               {nameField}

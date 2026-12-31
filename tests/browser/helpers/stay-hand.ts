@@ -34,7 +34,8 @@ export async function holdZoe(page: Page, size: Parameters<typeof openHotel>[1] 
   await openHotel(page, size, extra, view);
   await pressNew(page);
   await newGuest(page, "Zoe Sample");
-  await expect(main(page)).toContainText("Book Lagoon Pool Villa");
+  // With more villas (?villas=) another one is free sooner.
+  await expect(main(page)).toContainText(extra.includes("villas=") ? /^Book .+ Nov/ : "Book Lagoon Pool Villa");
 }
 /** Opens one of the bar's choices, by its name for a screen reader. */
 export const choice = (within: Locator, name: string) => within.getByRole("button", { name: new RegExp(`^${name}`) });

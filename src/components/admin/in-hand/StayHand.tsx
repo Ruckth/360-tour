@@ -92,7 +92,7 @@ export function StayHand({ start, store, given: { villas, shown, standing }, hol
     <StayBar
       stay={stay} stays={stays} villas={villas} extras={extras} mayPrice={approve} holdMinutes={holdMinutes} error={error} saving={saving}
       asksGuest={!start.back && !start.stay?.guest} onStay={change}
-      onForm={() => onForm(forStayForm(stay, place, extras))} onBlock={() => onBlock(left(), place)} onSave={() => void submit()} onClose={() => onClose(left())}
+      onForm={(paste) => onForm(forStayForm(stay, place, extras, { picked: stays.chosen !== null, paste }))} onBlock={() => onBlock(left(), place)} onSave={() => void submit()} onClose={() => onClose(left())}
     />
   );
 }

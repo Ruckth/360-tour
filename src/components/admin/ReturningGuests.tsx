@@ -7,8 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDebounced } from "@/components/admin/admin-bulk";
 import { contactLabel } from "@/components/admin/customers/customer-ui";
 import { useForToday } from "@/components/admin/customers/use-for-today";
-import { useMayBook } from "@/components/admin/SiteStayDetails";
-import { useStaffAccess } from "@/components/admin/staff-access";
+import { useFindsGuests } from "@/components/admin/SiteStayDetails";
 import { Button } from "@/components/ui/button";
 import { aboutGuest, type FoundGuests } from "@/lib/admin/in-hand/hold";
 import { formatDate } from "@/shared/format/dates";
@@ -47,11 +46,10 @@ export function useReturningGuest({ fields, write, date, first }: {
   write: (next: Partial<GuestFields>, gone?: boolean) => void;
   date: string;
 }) {
-  // Front desk books villas without this search: the server keeps it to those who book massages too.
-  const { capabilities } = useStaffAccess(), mayBook = useMayBook() && capabilities.operations;
+  const finds = useFindsGuests();
   const [typed, setTyped] = useState<{ field: keyof GuestFields; text: string }>();
   const [pick, setPick] = useState<Picked | undefined>(first && { ...first, before: { name: "", phone: "", email: "" } });
-  const wanted = mayBook && !pick && typed && enough(typed.field, typed.text) ? typed.text : "";
+  const wanted = finds && !pick && typed && enough(typed.field, typed.text) ? typed.text : "";
   const query = useDebounced(wanted);
   const found = useQuery(api.services.guests.guestsToBook, useForToday(query && query === wanted ? { query, date } : "skip"));
   const file = useQuery(api.services.guests.guestContact, useForToday(pick

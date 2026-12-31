@@ -100,19 +100,42 @@ export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, me
 	const now = Date.now(), on = row.config.messages[message]?.on ?? message !== 'receipt';
 	// A receipt the owner didn't ask for is no message: nothing to keep for every payment.
 	if (message === 'receipt' && !on) return false;
+	// They haven't heard of the stay yet: its confirmation says how it is by then, and of one cancelled by then nothing goes.
+	const first = message === 'confirmed' ? undefined : await waitingConfirmation(ctx, bookingId, now);
+	if (first && message !== 'receipt') return true;
+	const due = Math.max(now + wait, first?.due ?? 0);
 	const useful = message === 'cancelled' || message === 'receipt' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
-		locale: languageOf(row.config.language, stay), due: now + wait, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now + wait, createdAt: now,
+		locale: languageOf(row.config.language, stay), due, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: due, createdAt: now,
 		...(message === 'changed' && before ? { was: await heardBefore(ctx, before) } : {}),
 		...(on ? { state: 'due' } : { state: 'skipped', reason: 'off' }),
 	});
-	if (on) await scheduleStep(ctx, jobId, now + wait, now);
+	if (on) await scheduleStep(ctx, jobId, due, now);
 	return true;
 }
 
 /** What a save of a stay tells by itself, to the guest and to staff. */
 const SAVE_NEWS: ReadonlySet<Job['message']> = new Set(['confirmed', 'changed', 'cancelled', 'newb']);
+
+const WAITS: ReadonlySet<Job['message']> = new Set([...SAVE_NEWS, 'receipt']);
+/** A message of a save that can still be taken back: nobody was sent it, and its time is still to come. The second is for clocks that differ. */
+export const waitsForUndo = (job: Job, now: number) => job.state === 'due' && job.due - now > 1000 && job.tries.length === 0 && WAITS.has(job.message);
+/** The stay's confirmation, while the guest hasn't been sent it. */
+export const waitingConfirmation = async (ctx: Read, bookingId: Id<'bookings'>, now: number) =>
+	(await subjectJobs(ctx, 'stay', bookingId)).find((job) => job.message === 'confirmed' && waitsForUndo(job, now));
+
+/**
+ * A stay was saved once more, and that can be taken back too: what the saves before it would tell waits until then,
+ * so nobody reads of what may be undone, and Undo leaves the messages before it as they were.
+ */
+export async function holdStayNews(ctx: MutationCtx, bookingId: Id<'bookings'>, until: number, now = Date.now()): Promise<void> {
+	for (const job of [...await subjectJobs(ctx, 'stay', bookingId), ...await subjectJobs(ctx, 'day', bookingId)]) {
+		if (job.due >= until || !waitsForUndo(job, now)) continue;
+		await ctx.db.patch(job._id, { due: until, nextAt: until });
+		await scheduleStep(ctx, job._id, until, now);
+	}
+}
 
 /**
  * Takes back what a save at `since` would still tell the guest and staff of a stay. False, and nothing changed, when

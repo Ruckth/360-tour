@@ -118,12 +118,15 @@ export function stayArgs(stay: HandStay, place: Pick<StayPlace, "from" | "to">, 
   };
 }
 
-/** The same in the form with every field: nothing chosen or typed in the bar is asked again there. */
-export function forStayForm(stay: HandStay, place: StayPlace | null, extras: readonly StayExtra[]): NewBookingPrefill {
+/**
+ * The same in the form with every field: nothing chosen or typed in the bar is asked again there. `picked`: somebody
+ * chose these nights; the soonest ones, which the bar only proposes, give way to those of a pasted booking.
+ */
+export function forStayForm(stay: HandStay, place: StayPlace | null, extras: readonly StayExtra[], { picked = true, paste = false } = {}): NewBookingPrefill {
   const guest = stay.guest ?? (stay.search.trim() ? asNew(stay.search.trim()) : null), typed = guest?.kind === "new" ? guest : null;
-  const days = place ? { checkIn: place.from, checkOut: place.to } : {};
+  const at = paste && !picked ? null : place;
   return {
-    propertyId: place?.villaId ?? stay.villaId, ...days,
+    propertyId: at?.villaId ?? stay.villaId, ...(at ? { checkIn: at.from, checkOut: at.to } : {}), ...(at && !picked ? { proposed: true } : {}), ...(paste ? { paste: true } : {}),
     guestName: guest && guest.kind !== "new" ? guestName(guest) : typed?.name ?? "", guestPhone: typed?.phone, guestEmail: typed?.email, guestLocale: typed?.language,
     heardFrom: stay.heardFrom ?? undefined, bookedThrough: stay.through.through ?? undefined, agentName: stay.through.agent || undefined,
     held: {

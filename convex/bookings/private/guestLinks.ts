@@ -149,6 +149,18 @@ export async function applyGuestEligibility(ctx: MutationCtx, before: Doc<'booki
 	if (!linkableStay(before)) await applyGuestRule(ctx, after, actor);
 }
 
+/**
+ * A cancellation made at `since` is taken back: the stay is the customer's it was, also when the contact rule would
+ * choose anew by now. Not when the link was decided since, or when that customer was archived, merged or is being erased.
+ */
+export async function restoreGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, cleared: Doc<'bookings'>['customerLinkChangeId'], since: number, actor: string) {
+	const change = cleared && await ctx.db.get(cleared), before = change && change.kind === 'unlinked' && change.recordedAt >= since ? readSnapshot(change.before) : null;
+	if (!before?.customerId || before.source !== 'auto' || before.linkedAt === null || before.linkedBy === null || before.customerId === booking.customerId) return;
+	const customer = await ctx.db.get(before.customerId as Id<'customers'>);
+	if (!customer || customer.archivedAt || customer.mergedInto || !(await withoutErasing(ctx, [customer], one => one._id)).length) return;
+	await writeLink(ctx, booking, { customerId: customer._id, customerLink: { source: 'auto', at: before.linkedAt, by: before.linkedBy }, customerLinkReview: undefined }, { actor, kind: 'linked', origin: 'system', reason: 'Undo' });
+}
+
 /** Whether an automatic link stays as it is: its customer is active and still confirms the contact. */
 async function keepsLink(ctx: QueryCtx, booking: Doc<'bookings'>) {
 	const linked = booking.customerId && await ctx.db.get(booking.customerId);

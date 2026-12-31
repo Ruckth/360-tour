@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Taps } from "./helpers/desk-taps";
 import { hold as holdMassage } from "./helpers/in-hand";
-import { bar, booked, calls, choice, held, holdZoe, main, newGuest, openHotel, place, pressNew, said, stay, stays, toast, undo } from "./helpers/stay-hand";
+import { bar, booked, calls, choice, held, holdZoe, main, moveMain, newGuest, openCard, openHotel, place, pressNew, said, stay, stays, toast, undo } from "./helpers/stay-hand";
 
 /*
  * A new stay in the hand on the hotel calendar: the bar, the villas and nights it fits in, saving and Undo. The desk
@@ -27,6 +27,50 @@ test("somebody at the desk for tonight: New, the name, Book; a name that is know
 });
 
 for (const size of ["ipad", "phone"] as const) {
+  test(`front desk with bookings and no massages types who it is, and opens and moves a stay (${size})`, async ({ page }) => {
+    await openHotel(page, size, "&frontdesk&tabbar&extrasToSell");
+    await pressNew(page);
+    const who = page.getByRole("dialog", { name: "Guest" });
+    // Nobody is looked up: the server keeps that to those who book massages.
+    await expect(page.getByRole("searchbox", { name: "Name, phone or villa" })).toHaveCount(0);
+    await who.getByLabel("Name", { exact: true }).fill("Zoe Sample");
+    await who.getByLabel("Phone (optional)").fill("+66 81 000 7788");
+    await who.getByRole("button", { name: "Done" }).click();
+    await expect(choice(bar(page), "Extras")).toBeVisible();
+    await main(page).click();
+    await expect(toast(page)).toContainText("Zoe Sample is booked");
+    expect((await calls(page, "createBooking"))[0]).toMatchObject({ guestName: "Zoe Sample", undo: true });
+    const card = await openCard(page, "Maya Lin");
+    await card.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(moveMain(page)).toHaveText("Tap an empty place");
+  });
+
+  test(`a booking that came as text: two taps to the field that reads it, and its dates replace the ones the bar proposed (${size})`, async ({ page }) => {
+    await openHotel(page, size, "&tabbar");
+    const t = new Taps(page), form = page.getByRole("dialog", { name: "New booking", exact: true }), TEXT = "Reservation confirmed\nGuest: Zoe Sample\nCheck-in: 16 November 2026\nCheck-out: 18 November 2026\nGuests: 2";
+    await t.tap(page.getByRole("button", { name: "New booking", exact: true }).first(), "New");
+    await t.tap(page.getByRole("button", { name: /^Paste a booking/ }), "Paste a booking");
+    const field = form.getByLabel("Text of the confirmation or the chat");
+    await expect(field).toBeFocused();
+    expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: 2 });
+    await field.fill(TEXT);
+    await form.getByRole("button", { name: "Fill in" }).click();
+    await expect(form.getByTestId("paste-booking").locator("[aria-live]")).toContainText(/^Filled in: name.*dates/);
+    await expect(form.getByLabel(/^Name|^Guest name/).first()).toHaveValue("Zoe Sample");
+
+    // The other way there, with the soonest nights in the form already.
+    await openHotel(page, size, "&tabbar");
+    await pressNew(page);
+    await page.keyboard.press("Escape");
+    await expect(held(page).first()).toBeVisible();
+    await choice(bar(page), "Confirmed or held").click();
+    await page.getByRole("button", { name: "All fields: paste a booking, coupon, past stay…" }).click();
+    await form.getByRole("button", { name: "Paste booking" }).click();
+    await field.fill(TEXT);
+    await form.getByRole("button", { name: "Fill in" }).click();
+    await expect(form.getByTestId("paste-booking").locator("[aria-live]")).toContainText(/^Filled in: name.*dates/);
+  });
+
   test(`a stay by phone: who, which nights, booked; Undo gives it back into the hand and leaves nothing (${size})`, async ({ page }) => {
     await openHotel(page, size, "&tabbar");
     const before = (await stays(page)).length, t = new Taps(page);
@@ -254,6 +298,27 @@ test("in the month free nights stand between the stays, and one is taken with a 
   await expect(main(page)).toHaveText(/Book Tideglass Pool Residence.*16 to 17 Nov · ฿8,500/);
   await main(page).click();
   await expect(toast(page)).toContainText("Zoe Sample is booked in Tideglass Pool Residence, 16 to 17 Nov");
+});
+
+test("on a phone a free night of the month is a plus, and its button says the rest", async ({ page }) => {
+  await holdZoe(page, "phone", "&tabbar", "month");
+  const free = page.locator("[data-empty-place]").first();
+  await expect(free).toBeVisible();
+  // Two letters and a "฿" would tell nobody anything.
+  await expect(free.getByText(/฿/)).toBeHidden();
+  await expect(page.getByRole("button", { name: /1 night, free, ฿/ }).first()).toBeVisible();
+});
+
+test("with many villas the dates stay in sight over the empty places", async ({ page }) => {
+  await holdZoe(page, "phone", "&tabbar&villas=12");
+  const grid = page.getByRole("grid", { name: "Villas by nights" }), dates = grid.getByRole("row").first();
+  await grid.locator("[data-slot=scroll-area-viewport]").evaluate((one) => { one.scrollTop = 200; });
+  await expect.poll(() => grid.locator("[data-slot=scroll-area-viewport]").evaluate((one) => one.scrollTop)).toBeGreaterThan(100);
+  const covered = await dates.evaluate((row) => {
+    const { left, top, width, height } = row.getBoundingClientRect();
+    return [0.2, 0.4, 0.6, 0.8].filter((x) => [0.2, 0.5, 0.8].some((y) => !row.contains(document.elementFromPoint(left + width * x, top + height * y))));
+  });
+  expect(covered).toEqual([]);
 });
 
 test("from the list the villas come up while a stay is held, and the list is back after", async ({ page }) => {

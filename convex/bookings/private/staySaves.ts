@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { restoreCouponBooking } from '../../marketing/model';
-import { takeBackStayNews } from '../../notifications/model';
+import { holdStayNews, takeBackStayNews } from '../../notifications/model';
 import { openOrderCharging } from '../../pos/model';
 import { cancelPeople, keepSave, loadSave as loadVisitSave, undoSave as undoVisitSave } from '../../services/model';
 import { attemptKey, bookingRevision, type BookingPatch } from '../../shared/bookingMoney';
@@ -14,7 +14,8 @@ import { keepsNights } from '../../shared/stayHold';
 import { resortTodayIso } from '../../shared/time';
 import { blockBookingDates, releaseBookingDates } from './availabilityWrites';
 import { assertStayFree } from './bookingWrites';
-import { takeBackGuestEmails } from './deliveryJobs';
+import { holdGuestEmails, takeBackGuestEmails } from './deliveryJobs';
+import { restoreGuestLink } from './guestLinks';
 import { moveStayingGuests } from './guestRegister';
 import { writeBooking } from './money';
 import { readStayAppointments } from './stayAppointments';
@@ -57,13 +58,15 @@ export async function feedNights(ctx: MutationCtx, { propertyId, checkIn, checkO
 	return [...nights];
 }
 
-/** Keeps the save for a retry and for Undo, with the stay as it is now: call it last. */
+/** Keeps the save for a retry and for Undo, with the stay as it is now: call it last. What earlier saves would tell waits for it. */
 export async function keepStaySave(ctx: MutationCtx, save: StaySave, bookingId: Id<'bookings'>, kind: Save['kind'], more: Pick<Save, 'nightPrices' | 'feedNights' | 'extras' | 'visits' | 'movedFrom'> = {}) {
-	const booking = (await ctx.db.get(bookingId))!;
+	const booking = (await ctx.db.get(bookingId))!, savedAt = Date.now();
+	await holdStayNews(ctx, bookingId, savedAt + STAY_UNDO_MS);
+	await holdGuestEmails(ctx, bookingId, savedAt + STAY_UNDO_MS);
 	const change = kind === 'new' ? null : await ctx.db.query('recordChanges')
 		.withIndex('by_entityType_and_entityId_and_kind', q => q.eq('entityType', 'booking').eq('entityId', bookingId).eq('kind', kind === 'changed' ? 'edited' : 'cancelled')).order('desc').first();
 	const guests = more.movedFrom ? await registerRows(ctx, booking) : undefined;
-	await ctx.db.insert('staySaves', { ...save, savedAt: Date.now(), bookingId, kind, revision: bookingRevision(booking), ...(change ? { changeId: change._id } : {}), ...(guests ? { guests } : {}), ...more });
+	await ctx.db.insert('staySaves', { ...save, savedAt, bookingId, kind, revision: bookingRevision(booking), ...(change ? { changeId: change._id } : {}), ...(guests ? { guests } : {}), ...more });
 }
 
 const registerRows = async (ctx: MutationCtx, booking: Pick<Doc<'bookings'>, '_id' | 'propertyId'>) =>
@@ -129,17 +132,18 @@ async function undoChange(ctx: MutationCtx, save: Save, booking: Doc<'bookings'>
 		// As every change of a stay does: a pay link opened since asks for the price as it is now.
 		stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutAmount: undefined, checkoutRequest: undefined,
 	}, { actor: save.actor, kind: 'edited', reason: 'Undo' });
-	if (save.movedFrom) await moveStayingGuests(ctx, booking, save.movedFrom, staff);
+	if (save.movedFrom) await moveStayingGuests(ctx, booking, save.movedFrom, staff, true);
 }
 
 async function undoCancel(ctx: MutationCtx, save: Save, booking: Doc<'bookings'>) {
 	const before = await fieldsBefore(ctx, save), back = { ...booking, ...before } as Doc<'bookings'>;
 	await takeNightsBack(ctx, booking, back, save.feedNights ?? []);
 	if (booking.promotion) await restoreCouponBooking(ctx, booking, booking.promotion);
-	await writeBooking(ctx, booking, {
+	const reopened = await writeBooking(ctx, booking, {
 		...before, nightPrices: booking.nightPrices,
 		cancelledAt: undefined, cancelledBy: undefined, cancelReason: undefined, noShow: undefined, cancellationException: undefined, cancellationEmailQueuedAt: undefined,
 	}, { actor: save.actor, kind: 'reopened', reason: 'Undo' });
+	await restoreGuestLink(ctx, reopened, booking.customerLinkChangeId, save.savedAt, save.actor);
 }
 
 /** Takes a save back, once, all of it or nothing. Asked again it answers the same. `offBill`: massages that could not go back on the unpaid bill they were on. */

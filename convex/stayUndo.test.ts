@@ -109,6 +109,18 @@ describe('held until paid', () => {
 		expect((await everything()).nights).toEqual(before.nights);
 	});
 
+	it('that nobody paid takes its extras off their bill, and leaves what else is on it', async () => {
+		const { t, admin, book, get, breakfast } = await desk();
+		const bills = async () => (await t.run(ctx => ctx.db.query('orders').collect())).filter(bill => bill.hasItems);
+		const extras = [{ stayAddOnId: breakfast, qty: 4 }], alone = await book(0, day(3), day(5), { confirmed: false, holdUntilPaid: true, extras }), mixed = await book(1, day(3), day(5), { confirmed: false, holdUntilPaid: true, extras });
+		const { _id } = (await bills()).find(bill => bill.tripBookingId === mixed.id)!;
+		await admin.mutation(api.pos.commands.addItem.addItem, { orderId: _id, item: { kind: 'extra', name: 'Parasol', price: 30_000 } });
+		later(60 * 24);
+		await t.mutation(internal.bookings.maintenance.expirePending, {});
+		expect(await Promise.all([alone, mixed].map(async ({ id }) => (await get(id))!.status))).toEqual(['cancelled', 'cancelled']);
+		expect(await bills()).toMatchObject([{ _id, total: 30_000 }]);
+	});
+
 	it('is never let go once there is money on it, once it is confirmed, and one only written down is never let go at all', async () => {
 		const { t, admin, book, get, pay } = await desk();
 		const paid = await book(0, day(3), day(5), { confirmed: false, holdUntilPaid: true }), confirmed = await book(1, day(3), day(5), { confirmed: false, holdUntilPaid: true }), noted = await book(2, day(3), day(5), { confirmed: false });
@@ -152,6 +164,20 @@ describe('a changed stay', () => {
 		expect({ ...now, bookings: [], coupons: [], couponRedemptions: [] }).toEqual({ ...world, bookings: [], coupons: [], couponRedemptions: [] });
 		expect(now.coupons.map(coupon => without(coupon, 'updatedAt'))).toEqual(world.coupons.map(coupon => without(coupon, 'updatedAt')));
 		expect(now.couponRedemptions.map(row => without(row, 'updatedAt'))).toEqual(world.couponRedemptions.map(row => without(row, 'updatedAt')));
+	});
+
+	it('takes registered guests back to a villa whose register this person may open, out of one they may not', async () => {
+		const { t, villas, book, edit, undo, get } = await desk(), identity = { email: 'desk@example.com', tokenIdentifier: 'issuer|desk', emailVerified: true };
+		await t.run(async ctx => {
+			const branch = (await ctx.db.query('branches').first())!;
+			await ctx.db.insert('staffGrants', { email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'manager', branchIds: [branch._id], displayName: null, registrationPropertyIds: [villas[0]], createdAt: 1, updatedAt: 1, updatedByEmail: 'admin@example.com' });
+		});
+		const by = t.withIdentity(identity), { id } = await book(0, day(3), day(5));
+		const guest = await t.run(ctx => ctx.db.insert('stayingGuests', { bookingId: id, propertyId: villas[0], number: 1, status: 'pending', revision: 0, hasDocumentNumber: false, addRequestId: 'r1' }));
+		const saved = await edit(id, { propertyId: villas[1], moveGuests: true }, by);
+		await undo(saved, by);
+		expect((await get(id))?.propertyId).toBe(villas[0]);
+		expect((await t.run(ctx => ctx.db.get(guest)))?.propertyId).toBe(villas[0]);
 	});
 
 	it('with an agreed price goes back to that price, its reason, and who set it', async () => {
@@ -243,6 +269,24 @@ describe('a cancelled stay', () => {
 		const now = await everything();
 		expect(now.nights).toEqual(before.nights);
 		expect(now.appointments.map(one => without(one, 'updatedAt'))).toEqual(before.appointments.map(one => without(one, 'updatedAt')));
+	});
+
+	it('is the same customer’s again, also when the phone would lead to somebody else by now', async () => {
+		const { t, book, cancel, undo, get } = await desk();
+		const customer = (name: string) => t.run(ctx => ctx.db.insert('customers', { name, phone: '+66911111111', phoneDigits: '66911111111', createdBy: 'test', createdAt: 1, updatedAt: 1 }));
+		const maya = await customer('Sample Guest'), { id } = await book(0, day(3), day(5)), before = await get(id);
+		expect(before).toMatchObject({ customerId: maya, customerLink: { source: 'auto' } });
+		await customer('Other Guest');
+		const saved = await cancel(id);
+		expect((await get(id))?.customerId).toBeUndefined();
+		await undo(saved);
+		expect(await get(id)).toMatchObject({ customerId: maya, customerLink: before!.customerLink });
+		expect((await get(id))?.customerLinkReview).toBeUndefined();
+		// Archived in between: then the contact rule has the say.
+		const again = await cancel(id);
+		await t.run(ctx => ctx.db.patch(maya, { archivedAt: Date.now() }));
+		await undo(again);
+		expect((await get(id))?.customerId).not.toBe(maya);
 	});
 
 	it('is not there again over a newer stay, nor when money went back', async () => {

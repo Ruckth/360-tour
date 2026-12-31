@@ -188,7 +188,7 @@ function Strip({ row, index, first, count, today, stop, chosen, parties, style, 
 
   return (
     <div
-      role="none" className={cn("relative touch-pan-y", hand && "bg-muted/70")} style={{ ...style, minHeight: `calc(var(--ec-hour-height-override, 4rem) * ${row.lanes})` }}
+      role="none" className={cn("relative isolate touch-pan-y", hand && "bg-muted/70")} style={{ ...style, minHeight: `calc(var(--ec-hour-height-override, 4rem) * ${row.lanes})` }}
       // A night that isn't a place: the bar says why, and goes to the closest that is.
       onClick={hand && ((event) => { const night = nightUnder(event); if (night) hand.get()?.tap(row.id, night.day); })}
     >

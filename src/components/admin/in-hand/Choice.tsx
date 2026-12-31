@@ -46,7 +46,11 @@ export function Choice({ label, value, quiet = false, icon, open, onOpenChange, 
         side="top" align="start" collisionPadding={8} aria-label={label}
         // Without a keyboard on screen the list stays in sight; a finger taps the field to type.
         onOpenAutoFocus={(event) => { if (window.matchMedia("(pointer: coarse)").matches) event.preventDefault(); }}
-        onCloseAutoFocus={(event) => { if (chose) { event.preventDefault(); focusMain(); } }}
+        onCloseAutoFocus={(event) => {
+          // What was chosen opened a window: the focus is in there, and stays.
+          if (document.querySelector("[data-modal-content][data-state=open]")) event.preventDefault();
+          else if (chose) { event.preventDefault(); focusMain(); }
+        }}
         className={cn("p-1.5", wide ? "w-[22.5rem]" : "w-80")}
       >
         {children}

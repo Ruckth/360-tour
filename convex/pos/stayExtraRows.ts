@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { internalMutation, requireStaff } from '../auth/model';
+import { markBillChaseStale } from './private/customerChaseQueue';
 import { isOpenOrder } from './private/orderLinks';
 import { orderLines } from './private/orderLines';
 import { executeAddItem } from './private/lineCommands';
@@ -20,6 +21,27 @@ export const add = internalMutation({
     let orderId: Awaited<ReturnType<typeof executeAddItem>>['orderId'] | undefined;
     for (const extra of extras) ({ orderId } = await executeAddItem(ctx, { orderId, item: { kind: 'stay_addon', ...extra, tripBookingId: bookingId } }, staff));
     return { orderId: orderId!, revision: (await ctx.db.get(orderId!))!.revision };
+  },
+});
+
+/** Takes the extras of a stay that ended by itself off its unpaid bills: nobody can pay for them any more. A bill somebody is paying keeps them. */
+export const drop = internalMutation({
+  args: { bookingId: v.id('bookings'), actor: v.string(), why: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { bookingId, actor, why }): Promise<null> => {
+    const orders = await ctx.db.query('orders').withIndex('by_tripBookingId_and_status', q => q.eq('tripBookingId', bookingId).eq('status', 'draft')).take(20);
+    for (const order of orders) {
+      // A guest's own online order has its own end.
+      if (order.guestSource || paymentLocked(order)) continue;
+      const lines = await orderLines(ctx, order._id), extras = lines.filter(line => line.stayAddOnId);
+      if (!extras.length) continue;
+      await markBillChaseStale(ctx, order);
+      for (const line of extras) await ctx.db.delete(line._id);
+      if (extras.length === lines.length) await ctx.db.patch(order._id, { tripBookingId: undefined });
+      await refreshOrder(ctx, order._id);
+      await logOrder(ctx, order._id, actor, 'cleared', { before: { lines: extras.map(lineSnapshot) }, reason: why });
+    }
+    return null;
   },
 });
 

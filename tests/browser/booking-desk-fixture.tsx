@@ -89,6 +89,8 @@ const access: StaffAccessView = {
   capabilities: {
     checkout: true, approve: params.get("approve") !== "no", operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
     orders: true, chats: true, properties: true, roster: true, reports: true, marketing: scenario === "stay-tracked-link",
+    // ?frontdesk: a cashier the owner gave "Bookings" and no massages (convex/stayHandRights.test.ts has the server's side).
+    ...(params.has("frontdesk") ? { approve: false, operations: false, customers: false, services: false, orders: false, chats: false, properties: false, roster: false, reports: false } : {}),
   },
   // ?company: somebody who sees every branch, and so the guests' own pages.
   ...(params.has("company") ? { companyScope: true } : {}),
@@ -394,6 +396,7 @@ registerFixtureFunctions({
   queries: {
     ...spaBackend.queries,
     ...register?.queries,
+    ...(params.has("frontdesk") ? { "services/guests:guestsToBook": () => { throw new Error("Not authorized"); } } : {}),
     "settings/settings:publicProfile": () => ({ businessName: "Auralis Cove", checkInTime: "14:00", checkOutTime: "11:00", guestPolicy: { newStayHoldMinutes: 120 } }),
     "bookings/calendar/openStays:openStays": (args: { from: string; to: string; bookingId?: string }) => {
       const asked = JSON.stringify(args);

@@ -47,7 +47,8 @@ export function StayBar({ stay, stays, villas, extras, mayPrice, holdMinutes, er
   /** Opens with the guests, for a stay that starts here. */
   asksGuest: boolean;
   onStay: (next: Partial<HandStay>) => void;
-  onForm: () => void;
+  /** `paste`: at the field for a booking that somebody sent. */
+  onForm: (paste?: boolean) => void;
   onBlock: () => void;
   onSave: () => void;
   onClose: () => void;
@@ -76,7 +77,7 @@ export function StayBar({ stay, stays, villas, extras, mayPrice, holdMinutes, er
     : missing === "price" ? { label: "Set the agreed price", detail: `${nameOf(place.villaId)}, ${datesWords(place)}`, run: () => setTray("price") }
     : missing === "reason" ? { label: "Say why this price", detail: agreed === null ? undefined : `${formatMoney(agreed, villa!.currency)} for ${nightsText(stay.nights)}`, run: () => setTray("price") }
     // A price that is set later takes a deposit first: only the form does that.
-    : villa?.rangedPrice ? { label: "Go on in the form", detail: `${villa.name}, ${where}`, run: onForm }
+    : villa?.rangedPrice ? { label: "Go on in the form", detail: `${villa.name}, ${where}`, run: () => onForm() }
     // Typed and nobody has that name yet: it says so, as the list may still be open.
     : { label: `${stay.held ? "Hold" : "Book"} ${nameOf(place.villaId)}`, detail: stay.search ? `New guest · ${where}` : where!, run: onSave };
 
@@ -92,7 +93,7 @@ export function StayBar({ stay, stays, villas, extras, mayPrice, holdMinutes, er
       who={(
         <div className="-ml-2">
           <Choice label="Guest" value={<StayGuest guest={stay.guest} />} {...opens("guest")} wide>
-            <GuestTray guest={stay.guest} search={stay.search} day={today} today={today} walkIn={false} onSearch={(search) => onStay({ search })} onGuest={(guest) => onStay({ guest, search: "" })} onDone={done} />
+            <GuestTray guest={stay.guest} search={stay.search} day={today} today={today} walkIn={false} onSearch={(search) => onStay({ search })} onGuest={(guest) => onStay({ guest, search: "" })} onDone={done} onPaste={() => { setTray(null); onForm(true); }} />
           </Choice>
         </div>
       )}
