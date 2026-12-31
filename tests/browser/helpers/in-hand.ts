@@ -14,7 +14,6 @@ export const held = (page: Page) => page.locator("[data-held-place]");
 export const saves = (page: Page, name = "bookTogether") => page.evaluate((name) => window.desk.calls().filter((call) => call.name === name).map((call) => call.args as { key: string; start: number; people: { staffId: string; guestName: string; serviceId: string }[] }), name);
 export const booked = (page: Page) => page.evaluate(() => window.desk.appointments().filter((one) => one.status === "booked").length);
 const viewed = (view: "resource" | "week" | "agenda") => `view=staff&addOns&prefs=${encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }))}`;
-export const DAY_VIEW = viewed("resource");
 
 export async function open(page: Page, size: keyof typeof DESK_VIEWPORTS, query = "", view: "resource" | "week" | "agenda" = "resource") {
   await page.setViewportSize(DESK_VIEWPORTS[size]);
