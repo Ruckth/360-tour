@@ -23,14 +23,14 @@ export const staffListDays = (phone: boolean) => (phone ? 1 : 7);
 export const staffWeekStartsOn = (today: string) => new Date(`${today}T00:00:00Z`).getUTCDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** One day more on each side: a stay's last night and the morning it leaves. */
-export function hotelDays(view: HotelView) {
-  const today = new Date(), first = view === "month" ? startOfWeek(startOfMonth(today)) : today;
+export function hotelDays(view: HotelView, day?: string) {
+  const today = day ? new Date(`${day}T00:00:00`) : new Date(), first = view === "month" ? startOfWeek(startOfMonth(today)) : today;
   const end = view === "month" ? addDays(startOfWeek(endOfMonth(today)), 7) : addDays(today, view === "agenda" ? HOTEL_LIST_DAYS : 1);
   return { from: isoDate(addDays(first, -1)), to: isoDate(addDays(end, 1)) };
 }
 
-export function staffDays(view: StaffView, phone: boolean) {
-  const today = resortTodayIso(), midnight = resortMidnight(today);
+export function staffDays(view: StaffView, phone: boolean, day?: string) {
+  const today = day ?? resortTodayIso(), midnight = resortMidnight(today);
   return { from: midnight, to: midnight + (view === "week" ? 7 : view === "agenda" ? staffListDays(phone) : 1) * DAY_MS };
 }
 

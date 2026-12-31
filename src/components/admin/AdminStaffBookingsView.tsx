@@ -3,8 +3,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { STAFF_VIEWS, staffDays, staffListDays, staffView, staffWeekStartsOn } from "./calendar-days";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useConvex, useMutation, useQuery } from "convex/react";
-import { closeAddressPanel } from "@/platform/address-panel";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { useRecordInAddress } from "@/platform/address-state";
+import { useSearchParams } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
@@ -38,6 +38,8 @@ import { cameTogether, partiesOf, type Party, type PartyEntry } from "@/lib/admi
 import { usePhoneRules } from "./use-phone-rules";
 import { useMayBook } from "./SiteStayDetails";
 import { useStaffAccess } from "./staff-access";
+import { useShownDate } from "./use-shown-date";
+import { keep, readKept } from "@/lib/react/kept-for-tab";
 import { firstQuestion } from "./in-hand/first";
 import { wantHand, WhenHeld, WithHand } from "./in-hand/load";
 import { createHandScene, intoSight, placeUnder, type HandStart } from "./in-hand/scene";
@@ -209,17 +211,21 @@ export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
 }
 
 function StaffCalendar() {
-  const router = useRouter();
   const branchId = useAdminBranch().current?.id, access = useStaffAccess();
   // A deep link (?date=&staff=&appointment=) opens that day, shows that person and the appointment once on arrival.
+  // The open appointment and the shown day stay in the address.
+  const record = useRecordInAddress("appointment");
+  const shown = useShownDate("spa");
+  const owner = access.email ?? "";
   const searchParams = useSearchParams();
   const link = parseStaffCalendarLink(searchParams);
   const [dismissedScope, setDismissedScope] = useState<string>();
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
-  const [search, setSearch] = useState("");
+  // A guest's name may be typed here: kept for this tab only, never in the address.
+  const [search, setTyped] = useState(() => readKept("search:spa", owner) ?? "");
+  const setSearch = (next: string) => { setTyped(next); keep("search:spa", owner, next); };
   // The view, colours, zoom and staff columns follow the signed-in person (useCalendarPreferences).
-  // The date always starts today.
   const layout = useCalendarPreferences("staff");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
@@ -230,8 +236,10 @@ function StaffCalendar() {
   const holding = bar !== null && bar.kind !== "open";
   const openedId = bar?.kind === "open" ? bar.appointmentId : undefined;
   const view: CalendarView = scopedDay ? "agenda" : staffView(prefs.view, phone);
-  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : staffDays(staffView(prefs.view, phone), phone));
-  const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
+  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : staffDays(staffView(prefs.view, phone), phone, shown.day));
+  const date = useMemo(() => new Date(resortMidnight(shown.day)), [shown.day]);
+  const { show: showDay } = shown;
+  const setDate = useCallback((next: Date) => showDay(resortTodayIso(next.getTime())), [showDay]);
   const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const setHiddenStaff = (next: Set<string>) => layout.update({ hiddenColumns: [...next] });
   const [hiddenServices, setHiddenServices] = useStoredSet(branchId ? `admin.staff.hiddenServices:${branchId}` : "admin.staff.hiddenServices");
@@ -256,9 +264,9 @@ function StaffCalendar() {
   const [error, setError] = useState("");
   const now = useNow();
 
-  const [dismissedLink, setDismissedLink] = useState<string | undefined>();
-  const linked = useQuery(api.services.admin.resolveCalendarAppointment,
-    link.appointmentId && link.appointmentId !== dismissedLink ? { appointmentId: link.appointmentId } : "skip");
+  // Only an appointment the address brought: its day and person are read, and it opens as its full page.
+  const linkedId = record.byLink ? record.id : null;
+  const linked = useQuery(api.services.admin.resolveCalendarAppointment, linkedId ? { appointmentId: linkedId } : "skip");
   const linkedStaffId = linked?.staffId ?? link.staffId;
   const hiddenStaff = useMemo(() => {
     const visible = new Set(savedHiddenStaff);
@@ -268,26 +276,24 @@ function StaffCalendar() {
     if (revealed) visible.delete(revealed.staffId);
     return visible;
   }, [savedHiddenStaff, linkedStaffId, revealed, scopedDay, holding]);
-  const targetDay = linked ? resortTodayIso(linked.start) : link.date;
-  const linkKey = searchParams.toString();
+  // A link followed on this page (another person, or Open only) starts afresh; the calendar's own day does not.
+  const linkKey = `${link.staffId ?? ""}:${link.openOnly ? link.date : ""}`;
   const lastLink = useRef(linkKey);
+  useEffect(() => {
+    if (lastLink.current === linkKey) return;
+    lastLink.current = linkKey;
+    setDismissedScope(undefined);
+    setEditingTimeOff(null);
+    setSelectedId(null);
+  }, [linkKey]);
+  // The calendar asks for a new day as it shows it.
+  const targetDay = linked ? resortTodayIso(linked.start) : link.date;
   const appliedDay = useRef(link.date);
   useEffect(() => {
-    if (lastLink.current !== linkKey) {
-      lastLink.current = linkKey;
-      appliedDay.current = undefined;
-      setDismissedLink(undefined);
-      setDismissedScope(undefined);
-      setEditingTimeOff(null);
-      setSelectedId(null);
-    }
-    if (targetDay && appliedDay.current !== targetDay) {
-      appliedDay.current = targetDay;
-      const from = resortMidnight(targetDay);
-      setDate(new Date(from));
-      setRange({ from, to: from + DAY_MS });
-    }
-  }, [linkKey, targetDay]);
+    if (!targetDay || appliedDay.current === targetDay) return;
+    appliedDay.current = targetDay;
+    showDay(targetDay);
+  }, [targetDay, showDay]);
 
   const reads = openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS };
   const days = useKeptQuery(api.services.admin.listSchedule, useForReach({ ...reads, lists: false }));
@@ -319,15 +325,8 @@ function StaffCalendar() {
     setSelectedId(null);
     setEditsFirst(false);
     setRevealed(null);
-    if (!link.appointmentId) return;
-    setDismissedLink(link.appointmentId);
-    const remaining = new URLSearchParams(searchParams);
-    remaining.delete("appointment");
-    remaining.delete("date");
-    remaining.delete("staff");
-    const query = remaining.toString();
-    // The sheet asked before closing (or had nothing to lose).
-    closeAddressPanel(router, query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { ignoreBlocker: true });
+    // The sheet asked before closing (or had nothing to lose). A link's person goes with it.
+    record.close({ staff: null });
   }
 
   const moving = useMemo(() => bar?.kind === "move" ? (bar.only ? bar.people.slice(0, 1) : bar.people).map((a) => a._id) : [], [bar]);
@@ -697,7 +696,8 @@ function StaffCalendar() {
     />
   );
 
-  const selected = data?.appointments.find((a) => a._id === (selectedId ?? linked?.id)) ?? null;
+  const sheetId = linkedId ?? selectedId;
+  const selected = data?.appointments.find((a) => a._id === sheetId) ?? null;
   const familyOf = (id: string) => {
     const party = parties.get(id);
     if (!party) return null;
@@ -706,7 +706,7 @@ function StaffCalendar() {
       return member ? [{ id: memberId, name: member.guestName || "Unnamed guest", owes: owesWords(member),
         detail: [appointmentServiceLabel(serviceById.get(member.serviceId), member), staffTime(member.start), staffById.get(member.staffId)?.name].filter(Boolean).join(" · ") }] : [];
     });
-    return <PartyList party={party} members={members} current={id} onOpen={(memberId) => setSelectedId(memberId as Id<"appointments">)} />;
+    return <PartyList party={party} members={members} current={id} onOpen={(memberId) => openPage(memberId as Id<"appointments">)} />;
   };
   const filterCount = hiddenServices.size + hiddenStatuses.size;
   const proposedAppointment = proposal && proposal.kind !== "break"
@@ -718,7 +718,7 @@ function StaffCalendar() {
     if (next && next.kind !== "open") setDismissedScope(scopedDay);
     setBar((before) => next && { ...next, id: (before?.id ?? 0) + 1 });
   };
-  const goToDay = useCallback((next: string) => setDate(new Date(resortMidnight(next))), []);
+  const goToDay = showDay;
   /** The empty places are asked for together with the bar's code, not after it. */
   const askAhead = (start: HandStart) => {
     wantHand();
@@ -742,10 +742,32 @@ function StaffCalendar() {
   }, [openedId, entries, parties, bar, data?.appointments]);
   // While another day or view is read there is no `data`; the bar goes on with what it had (`WithHand`).
   const inBar = data && { schedule: data, opened, mates };
+  const openPage = (appointmentId: Id<"appointments">) => {
+    setSelectedId(appointmentId);
+    record.open(appointmentId);
+  };
   const openBooking = (appointmentId: Id<"appointments">, also: readonly Id<"appointments">[] = []) => {
     toast.dismiss();
+    setSelectedId(null);
+    record.open(appointmentId);
     show({ kind: "open", appointmentId, also });
   };
+  // Back took the appointment out of the address: its card and page go with it.
+  const [recorded, setRecorded] = useState(record.id);
+  if (recorded !== record.id) {
+    setRecorded(record.id);
+    if (!record.id) {
+      setSelectedId(null);
+      setEditsFirst(false);
+      if (bar?.kind === "open") setBar(null);
+    }
+  }
+  // A card that made way (for a move, a new booking or nothing) takes its appointment out of the address.
+  const onShow = openedId ?? selectedId;
+  const { id: recordId, byLink: fromLink, close: closeRecord } = record;
+  useEffect(() => {
+    if (recordId && !fromLink && recordId !== onShow) closeRecord();
+  }, [recordId, fromLink, onShow, closeRecord]);
   /** The booking on the calendar gets the focus back, when the bar had it. */
   const closeOpened = () => {
     const chip = document.activeElement?.closest("[data-in-hand]") ? openedChip() : null;
@@ -906,7 +928,7 @@ function StaffCalendar() {
   return (
     <>
       <ServiceStripeCaptureReviews />
-      {link.appointmentId && linked === null && (
+      {linkedId && linked === null && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
           <p role="status">This linked appointment is no longer available. You can continue in the calendar or return to Therapists.</p>
           <Button size="sm" variant="outline" onClick={closeAppointment}>Dismiss appointment link</Button>
@@ -1193,7 +1215,6 @@ function StaffCalendar() {
 
       {justSaved ? <div aria-hidden className="fixed inset-0 z-[70]" /> : null}
       <Toast current={toast.current} busy={toast.busy} error={toast.error} run={toast.run} dismiss={toast.dismiss} style={{ bottom: "calc(var(--admin-tab-bar, 0px) + var(--in-hand-bar, 0px) + 1rem)" }} />
-      {linked === null ? <p role="alert" className="text-sm text-destructive">This appointment is unavailable.</p> : null}
       <AppointmentSheet
         key={selected?._id ?? "closed"}
         editsFirst={editsFirst}
@@ -1276,7 +1297,7 @@ function StaffCalendar() {
             setDate(new Date(start));
             // Over the opened appointment nobody would read it.
             if (said) toast.show(said, undefined, "stays");
-            else setSelectedId(id);
+            else openPage(id);
           }}
         />
       ) : null}

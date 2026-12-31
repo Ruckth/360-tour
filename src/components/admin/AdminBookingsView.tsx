@@ -41,6 +41,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
 import { closeAddressPanel } from "@/platform/address-panel";
+import { useRecordInAddress } from "@/platform/address-state";
+import { useShownDate } from "./use-shown-date";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
@@ -153,11 +155,16 @@ function HotelBookings() {
   // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
   const phone = useIsMobile(640);
   const view = hotelView(prefs.view, phone);
-  const [range, setRange] = useState(() => hotelDays(view));
+  // The shown day: in the address, so Back, a refresh and a shared link keep it.
+  const shownDay = useShownDate("hotel");
+  const date = useMemo(() => new Date(`${shownDay.day}T12:00:00`), [shownDay.day]);
+  const [range, setRange] = useState(() => hotelDays(view, shownDay.day));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
-  const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
+  // The open stay is in the address (`?booking=`); its query re-checks access.
+  const stay = useRecordInAddress("booking");
+  const [asked, setAsked] = useState<{ id: Id<"bookings">; action: BookingSheetAction } | null>(null);
   const agendaBookingTrigger = useRef<HTMLElement | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
   const quickOpener = useRef<Element | null>(null);
@@ -170,24 +177,18 @@ function HotelBookings() {
   const router = useRouter();
   const linkedPanel = hotelPanel(searchParams.get("panel"));
   const calendarsOpen = managingCalendars || linkedPanel === "ota-calendars";
-  // `?booking=<id>` (an admin Search result) opens that stay; its query re-checks access.
-  const linkedBooking = searchParams.get("booking");
-  const linkedBookingId = linkedBooking && /^[a-z0-9]{20,40}$/.test(linkedBooking) ? linkedBooking : null;
   function closeBooking() {
-    setSelected(null);
-    clearLinkParam("booking");
-  }
-  function clearLinkParam(name: "panel" | "booking") {
-    if (!searchParams.has(name)) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete(name);
-    if (name === "panel") params.delete("villa");
-    // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
-    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
+    setAsked(null);
+    stay.close();
   }
   function closeCalendars() {
     setManagingCalendars(false);
-    clearLinkParam("panel");
+    if (!searchParams.has("panel")) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("panel");
+    params.delete("villa");
+    // The calendars panel holds no draft, so this never asks.
+    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
   }
   const [managingRates, setManagingRates] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
@@ -269,7 +270,8 @@ function HotelBookings() {
     : null;
 
   function openDetails(id: Id<"bookings">, initialAction?: BookingSheetAction) {
-    setSelected({ id, initialAction });
+    setAsked(initialAction ? { id, action: initialAction } : null);
+    stay.open(id);
   }
 
   function openFromSearch(booking: FoundBooking) {
@@ -343,7 +345,17 @@ function HotelBookings() {
   useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
   useDeskDialogs(Boolean(data));
-  const openStay = selected?.id ?? linkedBookingId;
+  const openStay = stay.id as Id<"bookings"> | null;
+  // A link that brings a stay without a day goes to the stay's own, once it is read (the sheet asks the same).
+  const reachArgs = useForReach(stay.byLink && openStay && !shownDay.linked ? { bookingId: openStay } : "skip");
+  const linkedStay = useQuery(api.bookings.admin.getForAdmin, reachArgs);
+  const wentTo = useRef<string>(undefined);
+  const { show: showDay } = shownDay;
+  useEffect(() => {
+    if (!linkedStay || wentTo.current === linkedStay._id) return;
+    wentTo.current = linkedStay._id;
+    showDay(linkedStay.checkIn);
+  }, [linkedStay, showDay]);
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -360,6 +372,8 @@ function HotelBookings() {
           events={events}
           view={view}
           onViewChange={setView}
+          date={date}
+          onDateChange={(next) => shownDay.show(isoDate(next))}
           views={[...HOTEL_VIEWS]}
           resources={resources}
           fixedWeeks={false}
@@ -575,7 +589,7 @@ function HotelBookings() {
       {openStay ? <BookingSheet
         party={familyOf(openStay, (id) => openDetails(id))}
         bookingId={openStay}
-        initialAction={selected?.initialAction}
+        initialAction={asked?.id === openStay ? asked.action : undefined}
         properties={properties ?? []}
         onClose={closeBooking}
         onCloseAutoFocus={(event) => {
