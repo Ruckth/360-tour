@@ -1,3 +1,5 @@
+import { DAY_MS } from '../shared/time';
+import { blocksTime } from '../shared/schedule';
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { seenOnArg } from '../shared/customerToday';
@@ -12,7 +14,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { staffMutation, staffQuery } from '../auth/model';
-import { appointmentMoney } from '../services/model';
+import { appointmentMoney, APPOINTMENT_LOOKBACK } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
@@ -625,6 +627,29 @@ export const appointmentFees = staffQuery({
 		}
 		return fees;
 	}
+});
+
+/**
+ * Who has a visit at `at`, and when they are free again (visits back to back count as one stretch). For the till's
+ * therapist picker: ids and times only, nothing about a guest.
+ */
+export const busyTherapists = staffQuery({
+  capability: 'checkout',
+	args: { at: v.number() },
+	returns: v.array(v.object({ staffId: v.id('staff'), until: v.number() })),
+	handler: async (ctx, { at }) => {
+		if (!Number.isSafeInteger(at)) return [];
+		const rows = await ctx.db.query('appointments')
+			.withIndex('by_start', q => q.gte('start', at - APPOINTMENT_LOOKBACK).lt('start', at + DAY_MS / 3))
+			.take(500);
+		const until = new Map<Id<'staff'>, number>();
+		for (const row of rows) {
+			if (!blocksTime(row) || row.blockedUntil <= at) continue;
+			const free = until.get(row.staffId) ?? at;
+			if (row.start <= free) until.set(row.staffId, Math.max(free, row.blockedUntil));
+		}
+		return [...until].map(([staffId, free]) => ({ staffId, until: free }));
+	},
 });
 
 /** Rows of an orders list read side by side. */

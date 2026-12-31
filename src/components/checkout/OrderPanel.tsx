@@ -368,7 +368,8 @@ export function OrderPanel({
         </div>
       ) : null}
       {paying && view ? (
-        <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
+        <Suspense fallback={<div data-pay-open="" className="grid flex-1 place-items-center"><Spinner /></div>}>
+          <span hidden data-pay-open="" />
           <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} waitingRef={paymentWaiting} armed={armed} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (

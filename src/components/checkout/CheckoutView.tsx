@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { api } from "convex/_generated/api";
@@ -38,6 +38,8 @@ import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
+// The scanner's reader and the camera button: not needed for the first sale.
+const TillScan = lazy(() => import("./TillScan"));
 
 /**
  * Staff checkout: the order strip on top (order, booking, customer, Orders), the catalog on the
@@ -149,7 +151,7 @@ function CheckoutContent({
   const narrow = useMediaQuery(TILL_PHONE);
   // The phone bar can open the cash panel or top-up form directly.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | "topUp" | undefined>();
-  const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer, refusalCopy);
+  const { run, switchTo, busy, saleId, started } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer, refusalCopy);
   // Taps show on the bill at once; the amounts wait for the server's answer.
   const { taps, track } = useWaitingTaps(saleId, orderId !== null && view !== undefined);
   const waiting = useMemo(() => waitingBill(view?.lines ?? [], taps, catalog), [view?.lines, taps, catalog]);
@@ -219,6 +221,11 @@ function CheckoutContent({
     return failed;
   }
 
+  // A bill with only tapped items is set aside when it is left, and said, with a way to take it back.
+  const leaveBill = useMutation(api.pos.commands.discardOrder.leaveBill);
+  const keepBill = useMutation(api.pos.commands.discardOrder.keepBill);
+  const [left, setLeft] = useState<{ orderId: OrderId; title: string }>();
+
   const changeOrder = useCallback(
     async (next: OrderId | null, canChange: () => boolean = () => true) => {
       if (!await confirmDiscard() || !canChange()) return false;
@@ -226,11 +233,25 @@ function CheckoutContent({
       setPayOnOpen(undefined);
       // A failed write belongs to the order it was made on; the next order starts without its banner.
       setError("");
+      setLeft(undefined);
+      // Queued behind the taps still saving, so it judges the bill they made.
+      if (orderId && orderId !== next && started.current.has(orderId)) void run(async () => {
+        const title = await leaveBill({ orderId });
+        if (title) setLeft({ orderId, title });
+      });
       switchTo(next);
       return true;
     },
-    [switchTo, confirmDiscard, setError],
+    [switchTo, confirmDiscard, setError, orderId, started, run, leaveBill],
   );
+
+  const unpayable = view && view.order.state !== "unpaid" ? "This bill can’t take items." : null;
+  const scanBlocked = () => paymentSubmitting || view?.paymentAttempt || document.querySelector("[data-pay-open]") ? "Finish the payment before scanning items." : unpayable;
+  const tillScan = (camera: boolean) => commerceAccess?.canSell.products ? (
+    <Suspense fallback={null}>
+      <TillScan camera={camera} branches={commerceAccess.branches} branchId={view?.order.stockBranchId ?? view?.order.creditBranchId ?? preferredRetailBranchId} blocked={scanBlocked} run={run} onSay={setError} />
+    </Suspense>
+  ) : null;
 
   // Paying and then seeing the order turn paid both lead to the receipt; go there once.
   const shownReceipt = useRef<OrderId | null>(null);
@@ -358,9 +379,20 @@ function CheckoutContent({
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
       <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} onFindClosed={onFindClosed} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
+      {left ? (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 border-b border-border/70 px-4 py-1 text-sm text-muted-foreground sm:px-6">
+          <span className="min-w-0 flex-1">{left.title} wasn’t kept: only items were on it.</span>
+          <button type="button" className="min-h-11 rounded px-2 font-medium text-foreground underline" onClick={() => {
+            const { orderId } = left;
+            setLeft(undefined);
+            void run(() => keepBill({ orderId }));
+          }}>Keep it</button>
+          <button type="button" aria-label="Dismiss" className="grid size-11 place-items-center rounded" onClick={() => setLeft(undefined)}><X aria-hidden className="size-4" /></button>
+        </div>
+      ) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} ownStay={view?.ownStay} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} ownStay={view?.ownStay} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} scan={retailLabels ? tillScan(true) : null} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
           gifts={retailLabels && commerceAccess && (commerceAccess.canSell.vouchers || commerceAccess.canSell.sessionPackages || commerceAccess.canSell.mixedPackages) ? { label: retailLabels.gifts, content: <Suspense fallback={<Spinner label={retailLabels.gifts} />}><CheckoutGifts canSell={commerceAccess.canSell} branchId={preferredRetailBranchId} guest={orderId ? view?.customer?.name ?? null : payerPreview?.name ?? null} order={view?.order ?? null} busy={busy || paymentSubmitting || payerLoading || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
@@ -430,6 +462,7 @@ function CheckoutContent({
           <SheetDescription className="sr-only">Items, totals and payment</SheetDescription>
           {/* The page banner sits under the sheet's overlay, so errors repeat here. */}
           {error || earlierError ? alert(error || earlierError) : null}
+          {retailLabels ? tillScan(false) : null}
           {panel(() => { void closeSheet(); }, payOnOpen)}
         </CheckoutSheetContent>
       </Sheet>

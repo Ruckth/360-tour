@@ -112,6 +112,8 @@ export const posTables = {
 	orders: defineTable({
 
 		status: v.union(v.literal('draft'), v.literal('paid'), v.literal('void'), v.literal('discarded')),
+		/** Somebody chose to keep this bill, so leaving it never sets it aside (pos.leaveBill). */
+		kept: v.optional(v.boolean()),
 		stockBranchId: v.optional(v.id('branches')),
 		/**
 		 * The selling branch of prepaid credit (Customers Phase 4c) on an order without a stock branch:

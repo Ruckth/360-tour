@@ -155,6 +155,7 @@ export function CatalogPane({
   customNeedsManager = false,
   products,
   gifts,
+  scan,
   className,
 }: {
   catalog: Catalog | undefined;
@@ -176,6 +177,8 @@ export function CatalogPane({
   customNeedsManager?: boolean;
   products?: OwnTab;
   gifts?: OwnTab;
+  /** Beside the search: the till's scanner and its camera button. */
+  scan?: ReactNode;
   className?: string;
 }) {
   const canBook = useStaffAccess().capabilities.bookings;
@@ -276,6 +279,7 @@ export function CatalogPane({
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
         />
+        <div className="flex min-w-0 flex-1 items-center gap-2 empty:hidden">
         {!inOwnTab ? <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -317,6 +321,8 @@ export function CatalogPane({
             </Button>
           ) : null}
         </div> : null}
+        {scan}
+        </div>
       </div>
 
       <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">

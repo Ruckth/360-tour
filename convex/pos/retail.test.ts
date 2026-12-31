@@ -819,3 +819,9 @@ it('refuses an expired quote replay and lets staff remove its unpaid line and ca
   })).resolves.toBe(orderId);
   expect(await owner.query(retail.pickups, { ...list, state: 'cancelled' })).toMatchObject({ page: [{ id: lineId, refundDue: 10000 }] });
 });
+
+it('finds what a scanned code sells at the branch, and nothing for a code no product has', async () => {
+  const { owner, branchId, variantId } = await stockFixture(8);
+  await expect(owner.query(retail.scanned, { branchId, code: ' pouch ' })).resolves.toMatchObject([{ variantId, price: 30000, onHand: 8 }]);
+  await expect(owner.query(retail.scanned, { branchId, code: '4006381333931' })).resolves.toEqual([]);
+});
