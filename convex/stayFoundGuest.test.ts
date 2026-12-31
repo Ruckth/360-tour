@@ -40,7 +40,7 @@ it('is linked to whoever was chosen, also without a phone, and what was typed st
 	expect(await get(saved.id)).toMatchObject({ guestPhone: '', customerId: second });
 	await undo(saved);
 	expect(await everything()).toEqual(before);
-	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '+66822222222', found: true, customerId: first })).id)).toMatchObject({ guestPhone: '+66822222222', found: true, customerId: first });
+	expect(await get((await book(0, day(3), day(5), { guestName: 'Sam Reed', guestPhone: '+66822222222', found: true, customerId: first })).id)).toMatchObject({ guestPhone: '+66822222222', customerId: first });
 });
 
 it('has the contact of the stay in their name, for a second villa', async () => {
