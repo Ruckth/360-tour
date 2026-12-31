@@ -1,4 +1,5 @@
 import type { Range } from './schedule';
+import type { FirstPlace } from './siteSettings';
 
 /**
  * Where a massage fits and which place is offered first. One set of rules for the calendar, the booking
@@ -12,10 +13,6 @@ export const START_STEP_MS = 15 * MINUTE;
 export const LATER_MS = 30 * MINUTE;
 /** People who come together, each with their own therapist. */
 export const MAX_TOGETHER = 4;
-
-/** Which place is offered first (Settings › Booking rules). */
-export const FIRST_PLACES = ['soonest', 'fill_gaps', 'fair_turns'] as const;
-export type FirstPlace = (typeof FIRST_PLACES)[number];
 
 /** A therapist's day: `free` are the stretches nothing is in, in time order; `massages` those that start that day. */
 export type Therapist<Id extends string = string> = { id: Id; name: string; massages: number; free: readonly Range[] };

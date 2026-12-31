@@ -7,7 +7,8 @@ import { isLateCancel } from '../shared/staffPay/metrics';
 import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testing/spaDb.test-support';
 import { bedless, dice, fits, randomDay, teams, type PlainGuest } from '../testing/spaDay.test-support';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
-import { FIRST_PLACES, startsIn, teamAt } from '../shared/places';
+import { startsIn, teamAt } from '../shared/places';
+import { FIRST_PLACES } from '../shared/siteSettings';
 import { addDays } from '../shared/dates';
 import { insertFixture } from '../testing/completeFixture.test-support';
 

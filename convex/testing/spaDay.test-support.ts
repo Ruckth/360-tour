@@ -1,4 +1,4 @@
-import type { FirstPlace } from '../shared/places';
+import type { FirstPlace } from '../shared/siteSettings';
 
 /**
  * The spa's day a second time, in the plainest words, for tests only: five minutes at a time, with no

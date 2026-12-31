@@ -1,7 +1,8 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { UNDONE } from "convex/shared/appointmentWindow";
 import { bedsClosed, bedSteps, bedsShort, usesBed, type BedRule } from "convex/shared/beds";
-import { freeStretches, openRanges, START_STEP_MS, startsIn, type Choosing, type FirstPlace } from "convex/shared/places";
+import { freeStretches, openRanges, START_STEP_MS, startsIn, type Choosing } from "convex/shared/places";
+import type { FirstPlace } from "convex/shared/siteSettings";
 import { DAY_MS, resortDateTime, resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { Range } from "convex/shared/schedule";
 import { appointmentBaseline, appointmentQuestionCatalog, effectiveIntakeFields } from "convex/shared/intakeCatalog";

@@ -1,5 +1,4 @@
-import type { WhenBedsFull } from "convex/shared/beds";
-import type { FirstPlace } from "convex/shared/places";
+import type { FirstPlace, WhenBedsFull } from "convex/shared/siteSettings";
 
 /** The words for Settings › Booking rules › Massages, the same on the settings screen and in its history. */
 type Option<T extends string> = { value: T; label: string; hint: string };

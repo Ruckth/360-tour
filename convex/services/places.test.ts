@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import { FIRST_PLACES } from '../shared/places';
+import { FIRST_PLACES } from '../shared/siteSettings';
 import type { BookingRules } from '../shared/siteSettings';
 import { appointment, at, clock, DATE, emptySpa, insertDay, NOW } from '../testing/spaDb.test-support';
 import { bedless, dice, plainFirst, randomDay, teams } from '../testing/spaDay.test-support';

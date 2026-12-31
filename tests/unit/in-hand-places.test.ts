@@ -1,4 +1,5 @@
-import { openRanges, type Choosing, type FirstPlace, type Therapist } from "convex/shared/places";
+import { openRanges, type Choosing, type Therapist } from "convex/shared/places";
+import type { FirstPlace } from "convex/shared/siteSettings";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
 import { describe, expect, it } from "vitest";
 import { firstOf, nearestPlace, placeAt, placesLeft, planDay, startIn, stepPlace, stretchesOf, tilesByDay, tilesOf, TIMES, whyNever, whyNot, withWishes, type HandDay, type HandPerson, type TimeWish } from "@/lib/admin/in-hand/places";

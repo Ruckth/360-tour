@@ -1,8 +1,6 @@
 import { v } from 'convex/values';
 import { GOOGLE_MAPS_HOST } from './googleReviews';
 import type { Doc } from '../_generated/dataModel';
-import { WHEN_BEDS_FULL, type WhenBedsFull } from './beds';
-import { FIRST_PLACES, type FirstPlace } from './places';
 
 export const CHAT_CHANNEL_LABELS = {
 	web: 'Website visitors',
@@ -41,6 +39,14 @@ export function resolveChatReplyLimits(row: Pick<Doc<'siteSettings'>, 'chatReply
 	}
 	return limits;
 }
+
+// Here and not beside the rules (beds.ts, places.ts): guest pages load the settings, never the rules.
+/** What happens when a massage needs more beds than there are. */
+export const WHEN_BEDS_FULL = ['warn', 'warn_hide_online', 'never'] as const;
+export type WhenBedsFull = (typeof WHEN_BEDS_FULL)[number];
+/** Which place for a massage is offered first. */
+export const FIRST_PLACES = ['soonest', 'fill_gaps', 'fair_turns'] as const;
+export type FirstPlace = (typeof FIRST_PLACES)[number];
 
 export const bookingRulesValidator = v.object({
 	unpaidHoldMinutes: v.optional(v.number()),

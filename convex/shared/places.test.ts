@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bedless, dice, fits, plainFirst, randomDay, teams, type PlainDay, type PlainGuest } from '../testing/spaDay.test-support';
 import { bedSteps, bedsClosed, bedsShort, bedsShortText, bedsWithin } from './beds';
-import { FIRST_PLACES, firstPlace, freeStretches, openRanges, START_STEP_MS, teamAt, uselessMs, type Therapist } from './places';
+import { firstPlace, freeStretches, openRanges, START_STEP_MS, teamAt, uselessMs, type Therapist } from './places';
+import { FIRST_PLACES } from './siteSettings';
 import { mergeRanges, type Range } from './schedule';
 
 const DAY = 86_400_000;

@@ -1,4 +1,5 @@
 import type { Range } from './schedule';
+import type { WhenBedsFull } from './siteSettings';
 import { resortTime24 } from './time';
 
 /**
@@ -6,10 +7,6 @@ import { resortTime24 } from './time';
  * is marked as not using one. This file is the only place that counts them: for the calendar, the times
  * offered and the save.
  */
-
-/** What happens when a place needs more beds than there are. */
-export const WHEN_BEDS_FULL = ['warn', 'warn_hide_online', 'never'] as const;
-export type WhenBedsFull = (typeof WHEN_BEDS_FULL)[number];
 
 /** `have` 0: nobody set the number of beds, so none are counted. */
 export type BedRule = { have: number; whenFull: WhenBedsFull };

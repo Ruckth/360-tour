@@ -5,8 +5,7 @@ import {
   type EffectiveSettings,
   type SettingsInput,
 } from "convex/shared/siteSettings";
-import type { WhenBedsFull } from "convex/shared/beds";
-import type { FirstPlace } from "convex/shared/places";
+import type { FirstPlace, WhenBedsFull } from "convex/shared/siteSettings";
 import { FIRST_PLACE_OPTIONS, massageRuleText, WHEN_BEDS_FULL_OPTIONS } from "./massage-rules";
 
 export type FieldDef = {
