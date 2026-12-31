@@ -55,6 +55,12 @@ const CONTEXT_RESTORE_TIMEOUT_MS = 3_000;
 const MAX_CONTEXT_RECOVERIES = 2;
 /** The existing renderer's crossfade between rooms. */
 const SCENE_FADE_MS = 400;
+/**
+ * How long the library keeps the outgoing room's picture at most. It counts from the moment the next
+ * room is loaded, before that room is drawn: on a slow phone a fade timed by it is cut short and jumps.
+ * So the fade is run here, from the first drawn frame, and this is only its upper limit.
+ */
+const OUTGOING_PICTURE_LIMIT_MS = 3_000;
 const PREFETCH_LIMIT = 2;
 
 let pannellumScript: Promise<PannellumGlobal> | undefined;
@@ -315,6 +321,47 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
     let awaitingContext = false;
     let restoreTimer: number | undefined;
     let instance: { viewer: PannellumViewer; host: HTMLDivElement } | null = null;
+    /** The outgoing pictures that still cover the room, and the frame or timer their fade waits for. */
+    let outgoing: HTMLElement[] = [];
+    let fadeFrame = 0;
+    let fadeTimer: number | undefined;
+
+    function stopFade() {
+      window.cancelAnimationFrame(fadeFrame);
+      window.clearTimeout(fadeTimer);
+    }
+
+    function endFade() {
+      stopFade();
+      // The library takes them out of the page itself, at its limit.
+      for (const picture of outgoing) {
+        picture.style.display = "none";
+        picture.removeAttribute("src");
+      }
+      outgoing = [];
+      setFading(false);
+    }
+
+    /** Fades the outgoing room out over the one just loaded, once that one has been drawn. */
+    function startFade() {
+      stopFade();
+      outgoing = [...container!.querySelectorAll<HTMLElement>(".pnlm-fade-img[src]")];
+      setFading(outgoing.length > 0);
+      if (!outgoing.length) return;
+      for (const picture of outgoing) {
+        picture.style.transition = "none";
+        picture.style.opacity = "1";
+      }
+      fadeFrame = window.requestAnimationFrame(() => {
+        fadeFrame = window.requestAnimationFrame(() => {
+          for (const picture of outgoing) {
+            picture.style.transition = `opacity ${SCENE_FADE_MS}ms`;
+            picture.style.opacity = "0";
+          }
+          fadeTimer = window.setTimeout(endFade, SCENE_FADE_MS);
+        });
+      });
+    }
 
     function disposeInstance(viewer: PannellumViewer, host: HTMLDivElement) {
       try {
@@ -326,6 +373,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
 
     function disposeCurrent() {
       const previous = instance;
+      stopFade();
+      outgoing = [];
       instance = null;
       viewerRef.current = null;
       if (previous) disposeInstance(previous.viewer, previous.host);
@@ -357,7 +406,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
           maxHfov: hfov,
           yaw: view?.yaw ?? INITIAL_VIEW.yaw,
           pitch: view?.pitch ?? INITIAL_VIEW.pitch,
-          sceneFadeDuration: SCENE_FADE_MS,
+          sceneFadeDuration: OUTGOING_PICTURE_LIMIT_MS,
           backgroundColor: [0, 0, 0],
         },
         scenes: { [scene.id]: sceneConfig(scene, picture, latest, buttons.current) },
@@ -417,7 +466,7 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
         recoveringRef.current = false;
         setRecovering(false);
         setShown(loaded);
-        setFading(!!container!.querySelector(".pnlm-fade-img"));
+        startFade();
         const current = latest.current;
         waitingForConfirmation.current = null;
         if (current.currentRoomId === loaded.roomId &&
@@ -428,7 +477,8 @@ export function PannellumTourCanvas({ onFallback, ...props }: PannellumTourCanva
         reconcile();
       });
       viewer.on("scenechangefadedone", () => {
-        if (!disposed && viewerRef.current === viewer) setFading(false);
+        // The limit of an earlier room's picture must not end the fade of a later one.
+        if (!disposed && viewerRef.current === viewer && outgoing.length && !outgoing.some((picture) => picture.isConnected)) endFade();
       });
       // The picture was fetched and opened already, so what fails here is the renderer itself.
       viewer.on("error", () => {
