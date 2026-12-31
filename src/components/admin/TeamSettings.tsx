@@ -29,6 +29,8 @@ import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useConfirm } from "./ConfirmDialog";
+import { inviteAccess, InvitePhone } from "./InvitePhone";
+import { Disclosure } from "@/components/ui/disclosure";
 import { LineLinkPanel } from "./LineLinkPanel";
 import { personLabel } from "./person-label";
 import { MARKETING_ROLE_LABELS, ROLE_LABELS, useStaffAccess, VISIT_TEAM_LABEL } from "./staff-access";
@@ -272,6 +274,7 @@ function PeoplePanel({
   const resortBranch = useStaffAccess().branches.find(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived");
   const villas = useQuery(api.catalog.properties.adminList, resortBranch ? {} : "skip");
   const updateInvitation = useMutation(api.auth.staffAccess.updateInvitation);
+  const setStockGrant = useMutation(api.commerce.stock.setGrant);
   const setMarketingGrant = useMutation(api.marketing.access.setGrant);
   const renewMarketingInvitation = useMutation(api.marketing.access.renewInvitation);
   const confirm = useConfirm();
@@ -458,11 +461,11 @@ function PeoplePanel({
           defaultBranchIds={defaultBranchIds}
           onDirtyChange={onDirtyChange}
           onCancel={() => { void (async () => { if (!inviteDirty || await confirmDiscard()) setInviting(false); })(); }}
-          onInvite={async (email, desk, marketing, branchIds) => {
+          onInvite={async (email, desk, marketing, branchIds, stockRoles) => {
             const ok = await save(
               email,
               async () => {
-                if (desk) await setStaffGrant({ expectedGrant: null, email, role: desk === "noTill" ? "cashier" : desk, branchIds, ...(desk === "noTill" ? { desk: NO_TILL } : {}) });
+                const staffGrantId = desk ? await setStaffGrant({ expectedGrant: null, email, role: desk === "noTill" ? "cashier" : desk, branchIds, ...(desk === "noTill" ? { desk: NO_TILL } : {}) }) : null;
                 if (marketing) {
                   try {
                     await setMarketingGrant({ expectedGrant: null, email, role: marketing });
@@ -471,6 +474,16 @@ function PeoplePanel({
                     setMarketingRetries((current) => ({ ...current, [email]: marketing }));
                     setInviting(false);
                     throw new Error(`Desk invitation saved. Review Marketing access in Team. ${errorText(err, "Couldn’t save the Marketing role.")}`);
+                  }
+                }
+                if (staffGrantId && stockRoles.length) {
+                  try {
+                    const roles = Object.fromEntries(Object.keys(STOCK_ROLE_LABELS).map((role) => [role, stockRoles.includes(role)])) as Record<keyof typeof STOCK_ROLE_LABELS, boolean>;
+                    // A new invitation has no stock grant yet: revision 0, as on the stock page.
+                    for (const branchId of branchIds) await setStockGrant({ branchId, staffGrantId, roles, expectedRevision: 0 });
+                  } catch (err) {
+                    setInviting(false);
+                    throw new Error(`Invitation saved, but not every Stock role. Check Branch stock access under Stock. ${errorText(err, "Couldn’t save the Stock roles.")}`);
                   }
                 }
               },
@@ -599,7 +612,7 @@ function InviteForm({
   busy: boolean;
   assignableBranches: readonly SelectableBranch[];
   defaultBranchIds: readonly Id<"branches">[];
-  onInvite: (email: string, desk: DeskChoice | null, marketing: MarketingRole | null, branchIds: Id<"branches">[]) => Promise<boolean>;
+  onInvite: (email: string, desk: DeskChoice | null, marketing: MarketingRole | null, branchIds: Id<"branches">[], stockRoles: string[]) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const id = useId();
@@ -608,14 +621,22 @@ function InviteForm({
   const [desk, setDesk] = useState<DeskChoice | "">("cashier");
   const [marketing, setMarketing] = useState<MarketingRole | "">("");
   const [selectedBranches, setSelectedBranches] = useState<Id<"branches">[] | null>(null);
+  const [stockPicked, setStockPicked] = useState<string[]>([]);
   const [error, setError] = useState("");
+  // Stock is desk work: someone without the till holds none of it.
+  const stockRoles = desk && desk !== "noTill" ? stockPicked : [];
+  const { branches: myBranches } = useStaffAccess();
 
   const effectiveBranchIds = useMemo(
     () => (selectedBranches === null ? [...defaultBranchIds] : selectedBranches),
     [selectedBranches, defaultBranchIds],
   );
   const branchesChanged = selectedBranches !== null && !sameBranchSelection(selectedBranches, defaultBranchIds);
-  const dirty = Boolean(email || desk !== "cashier" || marketing || branchesChanged);
+  const dirty = Boolean(email || desk !== "cashier" || marketing || branchesChanged || stockPicked.length);
+  const preview = inviteAccess({
+    role: desk === "noTill" ? "cashier" : desk || null, desk: desk === "noTill" ? NO_TILL : undefined, marketing: marketing || null, stockRoles,
+    branches: desk ? myBranches.filter((branch) => effectiveBranchIds.includes(branch.id)) : [],
+  });
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
 
   function toggleBranch(branchId: Id<"branches">) {
@@ -643,8 +664,9 @@ function InviteForm({
       return;
     }
     setError("");
-    if (await onInvite(address, desk || null, marketing || null, branchIds)) {
+    if (await onInvite(address, desk || null, marketing || null, branchIds, stockRoles)) {
       setEmail("");
+      setStockPicked([]);
       setSelectedBranches(null);
     }
   }
@@ -672,6 +694,20 @@ function InviteForm({
           />
         </div>
       ) : null}
+      {desk && desk !== "noTill" ? (
+        <Disclosure label="Stock roles" hint={stockRoles.length ? stockRoles.map((role) => STOCK_ROLE_LABELS[role as keyof typeof STOCK_ROLE_LABELS]).join(", ") : "none"} className="min-w-0 sm:col-span-3">
+          <div role="group" aria-label="Stock roles" className="flex flex-wrap gap-x-4">
+            {Object.entries(STOCK_ROLE_LABELS).map(([role, label]) => (
+              <label key={role} className="inline-flex min-h-11 items-center gap-2">
+                <input type="checkbox" className="size-4 accent-primary" checked={stockPicked.includes(role)} disabled={busy}
+                  onChange={(event) => setStockPicked((current) => event.target.checked ? [...current, role] : current.filter((one) => one !== role))} />
+                {label}
+              </label>
+            ))}
+          </div>
+        </Disclosure>
+      ) : null}
+      <div className="min-w-0 sm:col-span-3"><InvitePhone access={preview} /></div>
       {visitPage ? (
         <p className="min-w-0 break-words text-xs text-muted-foreground sm:col-span-3">
           For a doctor, nurse or therapist who works on the customer page, invite them in <Link href={PERMISSIONS_PATH} className="font-medium text-foreground underline underline-offset-2">Customer settings › Permissions</Link>.

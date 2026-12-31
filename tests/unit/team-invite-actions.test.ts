@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   branches: [] as unknown[],
   confirm: vi.fn(),
   mutationError: null as Error | null,
+  result: null as unknown,
   working: null as null | { id: string; name: string },
 }));
 vi.mock("convex/react", async () => {
@@ -27,7 +28,7 @@ vi.mock("convex/react", async () => {
       return async (args: unknown) => {
         mocks.calls.push([name, args]);
         if (mocks.mutationError) throw mocks.mutationError;
-        return null;
+        return mocks.result;
       };
     },
   };
@@ -63,6 +64,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mocks.calls = [];
   mocks.mutationError = null;
+  mocks.result = null;
   mocks.confirm.mockReset().mockResolvedValue(true);
   mocks.working = null;
   mocks.branches = [...defaultBranches];
@@ -84,7 +86,7 @@ const select = (el: HTMLElement, name: string) => el.querySelector<HTMLButtonEle
 const chipIn = (el: HTMLElement, branchName: string) => [...el.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) => b.textContent?.includes(branchName));
 const pick = async (node: HTMLButtonElement, value: string) => {
   await act(async () => { node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  const label = ({ marketer: "Editor", manager: "Manager", viewer: "Viewer", "": "None" } as Record<string, string>)[value];
+  const label = ({ marketer: "Editor", noTill: "No till", cashier: "Cashier", manager: "Manager", viewer: "Viewer", "": "None" } as Record<string, string>)[value];
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent === label || (value === "" && el.textContent?.startsWith("No desk")))!;
   await act(async () => { option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
 };
@@ -280,6 +282,7 @@ it("shows a conflicting branch edit and uses the demoted role on the owner's nex
 
   mocks.people = [{ ...dual, role: "cashier", staffGrant: { ...dual.staffGrant, role: "cashier", revision: 8 } }];
   mocks.mutationError = null;
+  mocks.result = null;
   await render();
   expect(row(dual.email).querySelector('[data-testid="team-roles"]')?.textContent).toBe("Cashier");
   expect(mocks.calls).toHaveLength(1);
@@ -446,4 +449,34 @@ it("filters people by pending invite, branch, role and search, with counts (D28)
   });
   expect([...host.querySelectorAll<HTMLElement>('[data-testid="team-person"]:not([hidden])')].map((li) => li.dataset.personEmail)).toEqual([dual.email]);
   expect(chip("All").textContent).toBe("All (1)");
+});
+
+it("shows the invitee's real menu as the choices change, and saves ticked Stock roles as the stock page does (294)", async () => {
+  await render();
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Invite")!.click());
+  const form = host.querySelector<HTMLFormElement>('form[aria-label="Invite"]')!;
+  const menu = () => [...form.querySelectorAll('figure[aria-label="What they will see"] li')].map((item) => item.textContent);
+  const phone = () => form.querySelector('figure[aria-label="What they will see"]')!.textContent;
+  const [desk] = form.querySelectorAll<HTMLButtonElement>('[role="combobox"]');
+  expect(phone()).toContain("Checkout only. The till is all they get.");
+  await pick(desk, "manager");
+  expect(menu()).toContain("Checkout");
+  expect(menu()).not.toContain("Stock");
+  await act(async () => [...form.querySelectorAll("label")].find((label) => label.textContent === "Buyer")!.querySelector("input")!.click());
+  expect(menu()).toContain("Stock");
+  await pick(desk, "noTill");
+  expect(phone()).toContain("My services only");
+  await pick(desk, "manager");
+
+  const email = form.querySelector<HTMLInputElement>('input[type="email"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, "fon@auraliscove.co");
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  mocks.result = "grant-fon";
+  await act(async () => form.requestSubmit());
+  expect(mocks.calls).toEqual([
+    ["auth/staffAccess:setGrant", { expectedGrant: null, email: "fon@auraliscove.co", role: "manager", branchIds: [samuiId] }],
+    ["commerce/stock:setGrant", { branchId: samuiId, staffGrantId: "grant-fon", expectedRevision: 0, roles: { requester: false, approver: false, buyer: true, receiver: false, lead: false } }],
+  ]);
 });
