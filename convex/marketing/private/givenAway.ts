@@ -15,7 +15,7 @@ export const isGoodwill = (row: Doc<'commerceAdjustments'>): row is Doc<'commerc
 /** Rows one bar opens, newest first; its amount and count hold them all. */
 const SHOWN = 50;
 type SourceId = Doc<'reportSales'>['sourceId'];
-type Found = { key: string; day: string; amount: number; source?: SourceId; title?: string; by?: string; units?: number; list?: number; agreed?: number };
+type Found = { key: string; day: string; amount: number; source?: SourceId; title?: string; by?: string; units?: number; list?: number; agreed?: number; lines?: Id<'orderLines'>[] };
 
 /** Who gave back money of this sale on this day, by their sign-in. */
 async function refundedBy(ctx: QueryCtx, source: SourceId, day: string) {
@@ -35,6 +35,22 @@ async function refundedBy(ctx: QueryCtx, source: SourceId, day: string) {
     people.push(...(await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visitId)).take(SHOWN)).filter(on).map(row => row.recordedBy));
   }
   return [...new Set(people)].join(', ') || undefined;
+}
+
+/** Changes of one bill looked through for who typed a discount. */
+const CHANGES = 100;
+/** Who typed the discounts that are on these rows of a bill, from its own history. Whoever took the money may be somebody else, so nobody when it doesn't say. */
+async function discountedBy(ctx: QueryCtx, orderId: string, lines: readonly string[]) {
+  const open = new Set(lines), people = new Set<string>();
+  const discountOf = (side: unknown) => JSON.stringify((side as { discount?: unknown } | undefined)?.discount ?? null);
+  const changes = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'order').eq('entityId', orderId)).order('desc').take(CHANGES);
+  for (const { actor, before, after } of changes) {
+    const lineId = (after as { lineId?: string } | undefined)?.lineId;
+    if (!lineId || !open.has(lineId) || discountOf(before) === discountOf(after)) continue;
+    open.delete(lineId);
+    people.add(actor);
+  }
+  return [...people].join(', ') || undefined;
 }
 
 /**
@@ -80,14 +96,15 @@ export async function givenAwayOf(ctx: QueryCtx, { from, to }: { from: string; t
       const lines = await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', bill._id)).take(500);
       const day = resortTodayIso(bill.paymentEffectiveAt!), at = { key: bill._id, day, source: bill._id };
       let discount = 0, custom = 0;
-      const by = new Set<string>();
+      const by = new Set<string>(), discounted: Id<'orderLines'>[] = [];
       for (const line of lines) {
         const given = givenOnLine(read(line));
         discount += given.discount;
+        if (given.discount) discounted.push(line._id);
         custom += given.customPrice;
         if (given.customPrice && line.priceOverride) by.add(line.priceOverride.by);
       }
-      if (discount) found.discounts.push({ ...at, amount: discount, by: bill.paidBy });
+      if (discount) found.discounts.push({ ...at, amount: discount, lines: discounted });
       if (custom) found.customPrices.push({ ...at, amount: custom, by: [...by].join(', ') });
     }), 20);
   } catch (error) {
@@ -96,10 +113,10 @@ export async function givenAwayOf(ctx: QueryCtx, { from, to }: { from: string; t
   }
 
   const rowsOf = async (list: Found[], who?: (row: Found) => Promise<string | undefined>) => personal ? await Promise.all(
-    list.sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : b.amount - a.amount).slice(0, SHOWN).map(async ({ source, title, by, ...row }) => {
+    list.sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : b.amount - a.amount).slice(0, SHOWN).map(async ({ source, title, by, lines, ...row }) => {
       const visitId = source ? ctx.db.normalizeId('appointments', source) : null, visit = visitId ? await ctx.db.get(visitId) : null;
       const kind = !source ? null : visitId ? 'visit' as const : ctx.db.normalizeId('orders', source) ? 'order' as const : 'stay' as const;
-      const person = who ? await who({ source, ...row }) : by, sale = source ? await titleOf(ctx, source) : '';
+      const person = who ? await who({ source, lines, ...row }) : by, sale = source ? await titleOf(ctx, source) : '';
       return {
         ...row, title: [sale, title].filter(Boolean).join(' · '), ...(person ? { by: person } : {}),
         ...(source && kind ? { open: { kind, id: source as string, ...(visit ? { start: visit.start } : {}) } } : {}),
@@ -111,14 +128,14 @@ export async function givenAwayOf(ctx: QueryCtx, { from, to }: { from: string; t
     return orderId ? (await ctx.db.get(orderId as Id<'orders'>))?.promotion?.appliedBy : undefined;
   };
   const [coupons, discounts, customPrices, refunds, goodwill, villas] = await Promise.all([
-    rowsOf(found.coupons, couponBy), rowsOf(found.discounts), rowsOf(found.customPrices),
+    rowsOf(found.coupons, couponBy), rowsOf(found.discounts, ({ source, lines }) => discountedBy(ctx, source!, lines!)), rowsOf(found.customPrices),
     rowsOf(found.refunds, row => refundedBy(ctx, row.source!, row.day)), rowsOf(found.goodwill), rowsOf(found.villas),
   ]);
   const both = (key: 'list' | 'agreed') => found.villas.reduce((sum, row) => sum + row[key]!, 0);
   return {
     coupons: { ...total(found.coupons), rows: coupons }, discounts: { ...total(found.discounts), rows: discounts },
     customPrices: { ...total(found.customPrices), rows: customPrices }, refunds: { ...total(found.refunds), rows: refunds },
-    goodwill: { ...total(found.goodwill), rows: goodwill },
+    goodwill: { ...total(found.goodwill), units: found.goodwill.reduce((sum, row) => sum + (row.units ?? 0), 0), rows: goodwill },
     villas: { list: both('list'), agreed: both('agreed'), count: found.villas.length, rows: villas }, partial,
   };
 }

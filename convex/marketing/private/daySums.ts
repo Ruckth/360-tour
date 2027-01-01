@@ -111,16 +111,19 @@ async function atResort(ctx: QueryCtx, rows: Row[]) {
   const resort = await readBranchByKey(ctx, PRIMARY_BRANCH.key);
   const own = await inGroups(rows.map(row => async () => {
     const billId = row.moves.length ? ctx.db.normalizeId('orders', row.sourceId) : null, bill = billId && await ctx.db.get(billId);
-    const branchId = bill && orderSellingBranch(bill);
+    const branchId = bill && (orderSellingBranch(bill) ?? bill.paidAtBranchId);
     return !branchId || branchId === resort?._id;
   }), 20);
   return rows.filter((_, index) => own[index]);
 }
 
-/** What the resort's own drawer, bank account and card machine should have of a day. Null while the reports are being made. */
+/**
+ * What the resort's own drawer, bank account and card machine should have of a day. Null while the reports are being made.
+ * `stillAdding`: a sale is not in it yet; `updating`: one that will be in a moment.
+ */
 export async function resortDay(ctx: QueryCtx, day: string) {
   if (!filled(await readState(ctx), 'marketing')) return null;
   const { sums, leftOut } = await daySums(ctx, day, rows => atResort(ctx, rows));
   const health = await reportHealth(ctx, 'marketing', false);
-  return { methods: sums.methods, partial: sums.partial, otherCurrency: sums.otherCurrency > 0, otherBranches: leftOut > 0, stillAdding: health.updating + health.late.length > 0 };
+  return { methods: sums.methods, partial: sums.partial, otherCurrency: sums.otherCurrency > 0, otherBranches: leftOut > 0, stillAdding: health.updating + health.late.length > 0, updating: health.updating > 0 };
 }

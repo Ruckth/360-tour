@@ -104,15 +104,22 @@ describe("setup checklist", () => {
     await render();
     expect(visibleRows()).toEqual([expect.stringContaining("A spa service guests can book")]);
     expect(host.textContent).toContain("18 of 19 done");
-    const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
-    await act(async () => button("We don’t use this: A spa service guests can book").click());
+    // One fold with a tick per step, not a button on every row.
+    expect(fold("not-used")!.open).toBe(false);
+    expect(fold("not-used")!.querySelector("summary")?.textContent).toBe("Steps you don’t use · 1 left out");
+    const tick = (name: string) => [...fold("not-used")!.querySelectorAll("label")].find((label) => label.textContent === name)!.querySelector("input")!;
+    expect([tick("A spa service guests can book").checked, tick("A product to sell").checked]).toEqual([false, true]);
+    await act(async () => tick("A spa service guests can book").click());
     expect(setUse).toHaveBeenLastCalledWith({ item: "spa", used: false });
-    await act(async () => button("We use this: A product to sell").click());
+    await act(async () => tick("A product to sell").click());
     expect(setUse).toHaveBeenLastCalledWith({ item: "products", used: true });
-    // A step every resort needs has no such button.
+    setUse.mockRejectedValueOnce(Object.assign(new Error("no"), { data: "Not for you." }));
+    await act(async () => tick("A product to sell").click());
+    expect(fold("not-used")!.querySelector('[role="alert"]')?.textContent).toBe("Not for you.");
+    // A step every resort needs can't be left out.
     facts.value = { ...allDone, profileSaved: false };
     await render();
-    expect(host.querySelector('button[aria-label^="We don’t use this"]')).toBeNull();
+    expect(fold("not-used")).toBeNull();
   });
 
   it("lists what is not switched on, without any way to switch it (173)", async () => {

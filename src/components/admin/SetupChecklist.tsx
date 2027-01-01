@@ -381,6 +381,8 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
   const developer = items.filter((item) => item.group === "developer");
   const developerLeft = developer.filter((item) => !item.done).length;
   const completed = complete ? [] : jobs.filter((item) => item.done);
+  // Every open step a resort can do without, ticked or not, in the list's own order.
+  const optional = [...items, ...skipped].filter((item) => item.optional && !item.done);
   const fold = "border-t border-border [&>summary]:px-4";
 
   return (
@@ -402,7 +404,7 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
         return rows.length ? (
           <section key={group} aria-label={title} className="border-t border-border">
             <h3 className="px-4 pt-3 text-xs font-semibold text-muted-foreground">{title}</h3>
-            <ChecklistRows items={rows} owner={owner} />
+            <ChecklistRows items={rows} />
           </section>
         ) : null;
       })}
@@ -414,7 +416,7 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
           contentClassName="border-t border-border p-0"
           data-testid="setup-checklist-developer"
         >
-          <ChecklistRows items={developer} owner={owner} />
+          <ChecklistRows items={developer} />
           {channelKeys.length ? (
             <ul className="min-w-0 divide-y divide-border border-t border-border">
               {channelKeys.map(({ channel, missing, copy }) => (
@@ -433,49 +435,52 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
       ) : null}
       {completed.length ? (
         <Disclosure label={`Completed (${completed.length})`} className={fold} contentClassName="border-t border-border p-0" data-testid="setup-checklist-completed">
-          <ChecklistRows items={completed} owner={owner} />
+          <ChecklistRows items={completed} />
         </Disclosure>
       ) : null}
-      {skipped.length ? (
-        <Disclosure label={`Not used (${skipped.length})`} className={fold} contentClassName="border-t border-border p-0" data-testid="setup-checklist-not-used">
-          <ChecklistRows items={skipped} owner={owner} skipped />
+      {owner && optional.length ? (
+        <Disclosure label="Steps you don’t use" hint={skipped.length ? `${skipped.length} left out` : undefined} className={fold} contentClassName="px-4 pb-4" data-testid="setup-checklist-not-used">
+          <NotUsed items={optional} skipped={skipped} />
         </Disclosure>
       ) : null}
     </details>
   );
 }
 
-/** "We don't use this", and taking it back: remembered for the resort. */
-function UseButton({ item, skipped }: { item: Item; skipped: boolean }) {
+/** One tick per step the resort can do without: ticked steps leave the list, and untick to bring them back. Remembered for the resort. */
+function NotUsed({ items, skipped }: { items: readonly Item[]; skipped: readonly Item[] }) {
   const setSetupUse = useMutation(api.settings.settings.setSetupUse);
-  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState("");
+  async function change(item: Item, used: boolean) {
+    setBusy(item.id);
+    setError("");
+    try {
+      await setSetupUse({ item: item.optional!, used });
+    } catch (err) {
+      setError(errorText(err, "Could not save that."));
+    } finally {
+      setBusy(undefined);
+    }
+  }
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="-ml-2 min-h-11 px-2 text-muted-foreground"
-        disabled={state.busy}
-        aria-label={skipped ? `We use this: ${item.label}` : `We don’t use this: ${item.label}`}
-        onClick={async () => {
-          setState({ busy: true });
-          try {
-            await setSetupUse({ item: item.optional!, used: skipped });
-            setState({ busy: false });
-          } catch (error) {
-            setState({ busy: false, error: errorText(error, "Could not save that.") });
-          }
-        }}
-      >
-        {skipped ? "We use this" : "We don’t use this"}
-      </Button>
-      {state.error ? <span role="alert" className="min-w-0 break-words text-xs text-destructive">{state.error}</span> : null}
-    </span>
+    <fieldset className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+      <legend className="text-xs text-muted-foreground">Tick a step to leave it out of the list.</legend>
+      {items.map((item) => {
+        const out = skipped.includes(item);
+        return (
+          <label key={item.id} className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 text-sm">
+            <input type="checkbox" className="size-4 shrink-0 accent-foreground" checked={out} disabled={busy !== undefined} onChange={() => void change(item, out)} />
+            <span className={cn("min-w-0 break-words [overflow-wrap:anywhere]", out && "text-muted-foreground")}>{item.label}</span>
+          </label>
+        );
+      })}
+      {error ? <p role="alert" className="min-w-0 break-words text-xs text-destructive">{error}</p> : null}
+    </fieldset>
   );
 }
 
-function ChecklistRows({ items, owner, skipped = false }: { items: readonly Item[]; owner: boolean; skipped?: boolean }) {
+function ChecklistRows({ items }: { items: readonly Item[] }) {
   return (
       <ul className="min-w-0 divide-y divide-border">
         {items.map((item) => (
@@ -487,18 +492,17 @@ function ChecklistRows({ items, owner, skipped = false }: { items: readonly Item
             )}
             <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <span className={cn("min-w-0 break-words text-sm [overflow-wrap:anywhere]", item.done || skipped ? "text-muted-foreground" : "font-medium text-foreground")}>
+                <span className={cn("min-w-0 break-words text-sm [overflow-wrap:anywhere]", item.done ? "text-muted-foreground" : "font-medium text-foreground")}>
                   {item.label}
-                  <span className="sr-only">{skipped ? " (not used)" : item.done ? " (done)" : " (to do)"}</span>
+                  <span className="sr-only">{item.done ? " (done)" : " (to do)"}</span>
                 </span>
                 <Link href={item.href} className="shrink-0 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
                   {item.linkLabel}
                 </Link>
               </div>
-              {!item.done && !skipped && item.detail ? <p className="min-w-0 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p> : null}
-              {item.copy && !skipped ? <CopyButton {...item.copy} /> : null}
+              {!item.done && item.detail ? <p className="min-w-0 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p> : null}
+              {item.copy ? <CopyButton {...item.copy} /> : null}
               {item.testEmail && item.done ? <TestEmailButton /> : null}
-              {owner && item.optional && !item.done ? <UseButton item={item} skipped={skipped} /> : null}
             </div>
           </li>
         ))}

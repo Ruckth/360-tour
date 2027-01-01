@@ -161,7 +161,7 @@ describe("editing time off", () => {
     await click(button("Remove"));
     await flush();
     expect(alertDialog()).toBeNull();
-    expect(mutations.removeTimeOff).toHaveBeenCalledWith({ timeOffId: leave._id });
+    expect(mutations.removeTimeOff).toHaveBeenCalledWith({ timeOffId: leave._id, expected: { start: leave.start, end: leave.end, label: leave.label } });
     expect(onRemoved).toHaveBeenCalledWith(leave);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

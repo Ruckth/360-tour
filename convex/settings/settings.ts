@@ -470,7 +470,8 @@ export const setupChecklist = adminQuery({
 			metaAppId: set('META_APP_ID'),
 			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
-			profileSaved: row !== null,
+			// Any row may be there already: only the business details count (every business save writes the name).
+			profileSaved: row?.businessName !== undefined,
 			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
 			reviewsLink: Boolean(row?.googleReviews?.readUrl),
 			mapsLink: Boolean(row?.mapsUrl),

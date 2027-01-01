@@ -817,6 +817,7 @@ import type * as services_private_serviceSlots from "../services/private/service
 import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
 import type * as services_private_statusStep from "../services/private/statusStep.js";
+import type * as services_private_timeOffSeen from "../services/private/timeOffSeen.js";
 import type * as services_private_together from "../services/private/together.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
@@ -1944,6 +1945,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
   "services/private/statusStep": typeof services_private_statusStep;
+  "services/private/timeOffSeen": typeof services_private_timeOffSeen;
   "services/private/together": typeof services_private_together;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;

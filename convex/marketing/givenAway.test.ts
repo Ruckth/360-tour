@@ -52,7 +52,7 @@ describe('given away', () => {
     expect(given.discounts.rows.map(row => [row.open?.id, row.amount, row.by])).toEqual([[s.free, 300_00, 'owner@example.com'], [s.discounted, 100_00, 'owner@example.com']].sort((a, b) => Number(b[1]) - Number(a[1])));
     expect(given.customPrices.rows).toMatchObject([{ open: { kind: 'order', id: s.custom }, by: 'owner@example.com' }]);
     expect(given.refunds.rows).toMatchObject([{ amount: 250_00, by: 'owner@example.com', open: { kind: 'order' } }]);
-    expect(given.goodwill).toMatchObject({ count: 1, rows: [{ title: 'Package', units: 1, by: 'owner@example.com' }] });
+    expect(given.goodwill).toMatchObject({ count: 1, units: 1, rows: [{ title: 'Package', units: 1, by: 'owner@example.com' }] });
     expect(given.villas.rows).toMatchObject([{ title: 'Stay STAY-1', list: 8_000_00, agreed: 6_000_00, open: { kind: 'stay', id: s.stays.online } }]);
 
     // The same amounts as Finance has for them.
@@ -60,6 +60,25 @@ describe('given away', () => {
     expect(given.refunds.amount).toBe(finance.events.filter(event => event.kind === 'refund').reduce((sum, event) => sum + event.amount, 0));
     expect(given.coupons.amount).toBe(finance.sales.reduce((sum, sale) => sum + sale.discount, 0));
     expect(given.goodwill.amount).toBe(finance.goodwillByDay.reduce((sum, row) => sum + row.faceValue, 0));
+  });
+
+  it('names who typed a staff discount, not who took the money, and nobody when the bill doesn’t say', async () => {
+    const s = await moneyDay();
+    await s.cashierMay({ discountLimitPercent: 5000 });
+    const give = async (who: typeof s.owner, orderId: Awaited<ReturnType<typeof s.bill>>, value: number) =>
+      await who.mutation(updateLine, { lineId: (await s.view(orderId)).lines[0]!._id, discount: { type: 'percent', value } });
+    const first = await s.bill(1_000_00), changed = await s.bill(2_000_00), old = await s.bill(3_000_00);
+    await give(s.cashier, first, 4000);
+    // The last one to change it gave it; a quantity changed after it gives nothing.
+    await give(s.owner, changed, 1000);
+    await give(s.cashier, changed, 2000);
+    await s.owner.mutation(updateLine, { lineId: (await s.view(changed)).lines[0]!._id, qtyChange: 1 });
+    await give(s.cashier, old, 1000);
+    await s.t.run(async ctx => { for (const row of await ctx.db.query('recordChanges').collect()) if (row.entityId === old) await ctx.db.delete(row._id); });
+    for (const id of [first, changed, old]) await s.payBill(id, [{ method: 'cash', amount: (await s.view(id)).totals.due }]);
+    const given = (await s.owner.query(api.marketing.report.givenAway, range))!;
+    expect(new Map(given.discounts.rows.map(row => [row.open?.id, row.by]))).toEqual(new Map([[changed, 'cashier@example.com'], [first, 'cashier@example.com'], [old, undefined]]));
+    expect(JSON.stringify(given)).not.toContain('lines');
   });
 
   it('is in the day it was given only', async () => {

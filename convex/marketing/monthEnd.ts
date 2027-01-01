@@ -57,7 +57,7 @@ export const left = staffQuery({
       if (count !== null) rows.push({ key, left: Math.min(count, MOST), more: count > MOST, ...more });
     };
 
-    // Somebody being erased is in no list and no count.
+    // A visit of somebody being erased is in no list, so in no count either. An unpaid bill is, whoever it is for: it still has to be closed, and nothing here names anybody.
     const visits = await withoutErasing(ctx, await openVisitsOf(ctx, month, MOST), visit => visit.attendeeId);
     add('visits', visits.length, visits[0] ? { at: resortTodayIso(visits[0].start) } : {});
     const bills = await unpaidBills(ctx, window, BILLS);

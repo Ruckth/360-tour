@@ -124,6 +124,11 @@ export const posTables = {
 		 */
 		creditBranchId: v.optional(v.id('branches')),
 		/**
+		 * The branch whose drawer took the money of a bill that names none itself (only services on it): set at payment when
+		 * whoever took it doesn't work at the resort. For the end-of-day count alone; it decides no access and no stock.
+		 */
+		paidAtBranchId: v.optional(v.id('branches')),
+		/**
 		 * Gift vouchers whose code staff entered on this open bill (pos/vouchers enterCode), at most two.
 		 * Payment spends only these, and only while that code is still the voucher's own: a voucher id
 		 * alone never spends one, and a new code takes the old one off every bill.
@@ -1041,6 +1046,8 @@ export const posTables = {
 		methods: v.array(v.object({ method: storedPaymentMethod, in: v.number(), out: v.number() })),
 		/** What stayed in the drawer for the next day, when some was taken out. */
 		left: v.optional(v.number()),
+		/** Counted while the day's reports still missed a sale that could not be added: what was expected may be too little. */
+		salesMissing: v.optional(v.literal(true)),
 		note: v.optional(v.string()),
 		countedBy: v.string(), countedByEmail: v.string(), at: v.number(),
 		clientKey: v.string()

@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { billPlaces, putBackOnBill } from '../../pos/model';
+import { billPlaces, liveFees, putBackOnBill } from '../../pos/model';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { refuse } from '../../shared/refuse';
 import { STEP_UNDO_MS, UNDO_GONE } from '../../shared/stepUndo';
@@ -27,6 +27,8 @@ export async function undoStep(ctx: MutationCtx, appointmentId: Id<'appointments
 	const appointment = await loadAppointment(ctx, appointmentId), step = appointment.statusStep;
 	if (!step || step.actor !== input.actor || step.revision !== input.expectedRevision
 		|| appointmentRevision(appointment) !== input.expectedRevision || Date.now() - step.at > STEP_UNDO_MS) refuse('refused', UNDO_GONE);
+	// A fee asked for or paid since the tap belongs to the no-show: the visit can't be booked again under it.
+	if (appointment.status === 'no_show' && (await liveFees(ctx, appointmentId)).length) refuse('refused', 'Can’t undo: a no-show fee was added. Take the fee off its bill first, then change the status by hand.');
 	// As a correction, so a therapist or bed somebody else took meanwhile still refuses it.
 	await changeAppointmentStatus(ctx, appointmentId, {
 		mode: 'correction', to: step.from, actor: input.email, reason: 'Undone right after the tap', effectiveAt: Date.now(),

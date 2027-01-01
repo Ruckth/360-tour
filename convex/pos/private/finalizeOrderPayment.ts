@@ -88,7 +88,7 @@ export async function fillDefaultSellers(ctx: MutationCtx, lines: Doc<'orderLine
  */
 export async function writeOrderPayment(
   ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
-  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; vatLater?: boolean[]; settledRevision?: number; guestSale?: boolean; defaultSeller?: DefaultSeller },
+  tenders: SaleTender[], admin: Pick<StaffActor, 'email'>, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; vatLater?: boolean[]; settledRevision?: number; guestSale?: boolean; defaultSeller?: DefaultSeller; paidAtBranchId?: Id<'branches'> },
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
     const { lines, totals, customer } = cart;
@@ -154,7 +154,7 @@ export async function writeOrderPayment(
 		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
 			status: 'paid', enteredVouchers: undefined, affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
-			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
+			paymentEffectiveAt: effectiveAt, ...(tripBookingCode ? { tripBookingCode } : {}), ...(settledRevision !== undefined ? { settledRevision } : {}), ...(options.paidAtBranchId ? { paidAtBranchId: options.paidAtBranchId } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await scheduleOrderCommission(ctx, order._id, effectiveAt, 'paid', admin.email);

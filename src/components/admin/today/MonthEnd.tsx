@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { shiftMonth } from "convex/shared/calendar";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { adminPayMonthPath } from "@/components/admin/admin-routes";
 import { whenIdle } from "@/components/admin/customer-visit/load/when-idle";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,15 +21,15 @@ export const LAST_DAY = 20;
 const several = (count: number, more: boolean, one: string, many: string) => `${count}${more ? "+" : ""} ${count === 1 && !more ? one : many}`;
 
 /** What is left, what it says once done, and the page it is done on. */
-const ROWS: Record<Row["key"], { left: (row: Row) => string; done: string; href: (row: Row) => AppHref }> = {
+const ROWS: Record<Row["key"], { left: (row: Row) => string; done: string; href: (row: Row, month: string) => AppHref }> = {
   visits: { left: ({ left, more }) => several(left, more, "visit still open", "visits still open"), done: "Every visit closed", href: ({ at }) => staffCalendarHref({ date: at, openOnly: true }) },
   bills: { left: ({ left, more }) => several(left, more, "bill not paid", "bills not paid"), done: "Every bill paid", href: ({ at }) => (at ? `/admin/checkout?order=${at}` : "/admin/checkout") as AppHref },
-  sellers: { left: ({ left, more }) => several(left, more, "sold line without a seller", "sold lines without a seller"), done: "Every sold line has a seller", href: () => "/admin/staff/pay" },
-  payClosed: { left: () => "Staff pay not closed", done: "Staff pay closed", href: () => "/admin/staff/pay" },
-  payPaid: { left: () => "Staff pay not marked as paid", done: "Staff pay paid", href: () => "/admin/staff/pay" },
+  sellers: { left: ({ left, more }) => several(left, more, "sold line without a seller", "sold lines without a seller"), done: "Every sold line has a seller", href: (_, month) => adminPayMonthPath(month) },
+  payClosed: { left: () => "Staff pay not closed", done: "Staff pay closed", href: (_, month) => adminPayMonthPath(month) },
+  payPaid: { left: () => "Staff pay not marked as paid", done: "Staff pay paid", href: (_, month) => adminPayMonthPath(month) },
   partners: { left: ({ left, more }) => several(left, more, "partner to pay", "partners to pay"), done: "Partners paid", href: () => "/admin/marketing/affiliates?tab=payouts" },
   stock: { left: ({ branches }) => `Stock not counted${branches ? `: ${branches.join(", ")}` : ""}`, done: "Stock counted", href: () => "/admin/stock/counts" },
-  costs: { left: ({ left, more }) => several(left, more, "item without a cost", "items without a cost"), done: "Every item has a cost", href: () => "/admin/stock/valuation?view=needs-cost" as AppHref },
+  costs: { left: ({ left, more }) => several(left, more, "item without a cost", "items without a cost"), done: "Every item has a cost", href: () => "/admin/stock/valuation?view=needs-cost&scope=all" as AppHref },
   papers: { left: ({ left, more }) => several(left, more, "paper missing", "papers missing"), done: "No papers missing", href: () => "/admin/customers/settings?tab=receipts" as AppHref },
   counts: { left: ({ left, more }) => several(left, more, "day the drawer wasn't counted", "days the drawer wasn't counted"), done: "Drawer counted every day", href: ({ at }) => (at ? `/admin/cash-count?day=${at}` : "/admin/cash-count") as AppHref },
 };
@@ -75,7 +76,7 @@ export function MonthEnd({ today, ready }: { today: string; ready: boolean }) {
           <ul className="-mx-3 sm:-mx-4">
             {left.map((row) => (
               <li key={row.key} className="border-b border-border">
-                <Link href={ROWS[row.key].href(row)} className={LINE}>
+                <Link href={ROWS[row.key].href(row, month)} className={LINE}>
                   <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{ROWS[row.key].left(row)}</span>
                   <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 </Link>

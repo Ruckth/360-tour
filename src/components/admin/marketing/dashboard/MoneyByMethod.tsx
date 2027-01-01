@@ -16,7 +16,10 @@ export function MoneyByMethod({ report, everywhere }: { report: ReportData; ever
       {everywhere ? (
         <BarList label="Money by method" rows={sums.map((sum) => ({
           key: sum.method, label: methodName(sum.method), amount: netOf(sum), value: formatMoney(netOf(sum)),
-          note: sum.out ? `${formatMoney(sum.in)} in · ${formatMoney(sum.out)} given back` : undefined,
+          note: [
+            sum.out ? `${formatMoney(sum.in)} in · ${formatMoney(sum.out)} given back` : null,
+            sum.method === "order" ? "Stays paid on a bill: with a voucher, or over too many days to look each one up." : null,
+          ].filter(Boolean).join(" · ") || undefined,
         }))} />
       ) : <p className="text-sm text-muted-foreground">All properties only: how it was paid isn’t split by property.</p>}
     </section>

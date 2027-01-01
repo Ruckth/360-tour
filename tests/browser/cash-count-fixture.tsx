@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { changedSince } from "convex/shared/cashCount";
+import { changedSince, COUNT_LATE_MS } from "convex/shared/cashCount";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { resortTodayIso } from "convex/shared/time";
@@ -51,7 +51,7 @@ registerFixtureFunctions({
   mutations: {
     "pos/cashCounts:count": (args) => {
       const { day, counted, float } = args as { day: string; counted: number; float: number };
-      if (!manager && day !== resortTodayIso()) throw Object.assign(new Error("over"), { data: { code: "COUNT_DAY_OVER", message: "That day is over. A manager can still count it." } });
+      if (!manager && day < resortTodayIso(Date.now() - COUNT_LATE_MS)) throw Object.assign(new Error("over"), { data: { code: "COUNT_DAY_OVER", message: "That day is over. A manager can still count it." } });
       counts.unshift({ id: `count${counts.length + 1}`, day, by: me, at: Date.now(), counted, float, methods });
       return id("count2");
     },
