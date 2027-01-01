@@ -51,7 +51,6 @@ export function useCover(scope: CoverScope, onGiven: (given: Given) => void) {
 export type Cover = ReturnType<typeof useCover>;
 
 export const coverMain = ({ easy }: Pick<Cover, "easy">) => `Give ${easy} to others`;
-export const givenWords = (count: number) => `${count} ${count === 1 ? "booking is" : "bookings are"} with somebody else now, same time`;
 
 /** Who takes it over, or why nobody does in the one press. */
 function Goes({ row, rows, nameOf }: { row: CoverRow; rows: readonly CoverRow[]; nameOf: (id: string) => string }) {

@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { displayDate, stayBalance, stayRange, statusKey } from "../admin-bookings-shared";
 import { HeldShort } from "../HeldForGuest";
 import { WhenStay } from "../in-hand/stay-load";
-import { nightUnder, type StaySceneStore } from "../in-hand/stay-scene";
+import { nightUnder, spokenDay, type StaySceneStore } from "../in-hand/stay-scene";
 import { sourceLabel } from "../labels";
 import { PartyCount, PartySpine } from "../PartyList";
 import { useScrollHold } from "./use-scroll-hold";
@@ -29,8 +29,6 @@ type Chosen = { villa: string; from: string; to: string };
 /** Bars on a time line lying down, as the calendar's own row for all-day stays draws them. */
 const ON_ROWS = { view: "resource" } as const;
 const local = (iso: string) => new Date(`${iso}T00:00:00`);
-/** "3 January", as a screen reader says it. */
-const spoken = (iso: string) => formatResort(resortMidnight(iso), "d MMMM");
 const share = (part: number) => `${(part * 100).toFixed(4)}%`;
 
 /**
@@ -200,7 +198,7 @@ function Strip({ row, index, first, count, today, stop, chosen, parties, style, 
           <div key={night} role="gridcell" aria-colindex={column + 1} className="absolute inset-y-0" {...drop}>
             <button
               type="button" data-stop={key} data-row={index} data-from={night} data-to={addDays(night)} data-night="" tabIndex={stop === key ? 0 : -1}
-              aria-label={`${row.name}, ${spoken(night)}, free${picked ? `, ${nightsBetween(chosen.from, chosen.to)} nights chosen` : ""}`}
+              aria-label={`${row.name}, ${spokenDay(night)}, free${picked ? `, ${nightsBetween(chosen.from, chosen.to)} nights chosen` : ""}`}
               className={cn("group/night grid size-full cursor-pointer place-items-center rounded-md outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", picked && "bg-primary/10 hover:bg-primary/15")}
               onPointerDown={(event) => gestures.beginCreate(event, local(night), true)}
               onClick={(event) => onNight(night, event)}

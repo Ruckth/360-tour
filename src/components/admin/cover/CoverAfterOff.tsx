@@ -8,7 +8,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { errorText } from "@/shared/format/errors";
-import { CoverList, coverMain, givenWords, useCover, type CoverScope } from "./CoverList";
+import { CoverList, coverMain, useCover, type CoverScope } from "./CoverList";
+import { givenWords } from "./use-needs-cover";
 
 /**
  * After time off was saved over bookings, in the same window: who needs somebody else, one button that gives away all that

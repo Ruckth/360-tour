@@ -15,6 +15,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { StatusBadge } from '@/components/admin/StatusBadge';
 import { sourceLabel } from '@/components/admin/labels';
+import { nightsText } from '@/lib/admin/in-hand/nights';
 import { errorText } from '@/shared/format/errors';
 import { staffDate, staffDateTime } from '@/shared/format/dates';
 import { resortMidnight } from 'convex/shared/time';
@@ -25,7 +26,6 @@ type Property = { _id: Id<'properties'>; name: string };
 type Source = FunctionReturnType<typeof api.bookings.calendar.ical.listSources>[number];
 type SyncResult = FunctionReturnType<typeof api.bookings.calendar.ical.syncSource>;
 
-const nightsText = (count: number) => `${count} ${count === 1 ? 'night' : 'nights'}`;
 /** What a read did, in one line. */
 const readText = (result: Extract<SyncResult, { ok: true }>) =>
   `${nightsText(result.blockedNights)} closed here.${result.conflicts ? ` ${nightsText(result.conflicts)} overlap another stay: see Today.` : ''}`;

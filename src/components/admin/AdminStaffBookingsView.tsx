@@ -29,7 +29,7 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
 import { BulkTimeOffDialog } from "@/components/admin/AdminStaffTimeOff";
-import { coverWords, useNeedsCover } from "@/components/admin/cover/use-needs-cover";
+import { coverWords, givenWords, useNeedsCover } from "@/components/admin/cover/use-needs-cover";
 import { TherapistMenu } from "@/components/admin/cover/TherapistMenu";
 import type { CoverScope } from "@/components/admin/cover/CoverList";
 import type { OffSaved } from "@/components/admin/in-hand/TherapistLines";
@@ -1267,7 +1267,7 @@ function StaffCalendar() {
                 onDone={() => show(null)}
                 onGiven={({ key, count }) => {
                   const { scope, off } = bar;
-                  said(`${count} ${count === 1 ? "booking is" : "bookings are"} with somebody else now, same time`, async () => {
+                  said(givenWords(count), async () => {
                     await undoSave({ key });
                     openCover({ scope, off });
                   });
