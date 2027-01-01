@@ -35,6 +35,8 @@ function unchecked(sources: Record<string, string>) {
       if (ts.isJsxExpression(node) && node.expression && /(\.marker|Marker)$/.test(node.expression.getText(source))) checks.push({ component, window });
       if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
         const opening = ts.isJsxElement(node) ? node.openingElement : node;
+        // A drawing of a box: nobody, and no scanner, can type in it.
+        if (opening.attributes.properties.some((one) => ts.isJsxAttribute(one) && one.name.getText(source) === "inert" && !one.initializer)) return;
         const tag = opening.tagName.getText(source);
         if (tag === "SheetScanCheck") checks.push({ component, window });
         if (/^[A-Z]\w*$/.test(tag)) usages.set(tag, [...usages.get(tag) ?? [], { component, window }]);
@@ -98,5 +100,9 @@ describe("every Stock quantity box", () => {
     expect(report(`function A() { return <EditorSheet><SheetScanCheck /><Fields /></EditorSheet>; }`)).toEqual([]);
     expect(report(`function A() { return <EditorSheet><SheetScanCheck /><Fields /></EditorSheet>; }
       function B() { return <EditorSheet><Fields /></EditorSheet>; }`)).toHaveLength(1);
+    // Shown as an example that takes no typing; an `inert` that comes and goes proves nothing.
+    const shown = (inert: string) => report(`function A() { return <EditorSheet><SheetScanCheck /><Fields /></EditorSheet>; }
+      function B() { return <div ${inert}><Fields /></div>; }`);
+    expect([shown("inert"), shown("inert={busy}")].map((found) => found.length)).toEqual([0, 1]);
   });
 });

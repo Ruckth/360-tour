@@ -98,8 +98,8 @@ type MoveTo = {
 /** A checked move, ready to record (`recordMove`). Beds are counted by the caller, for all that move together. */
 export type CheckedMove = {
 	appointment: Doc<'appointments'>; staff: Doc<'staff'>; service: Doc<'services'>; window: ReturnType<typeof movedWindow>; reason?: string; warnings: string[];
-	/** What changes with the move: another length of the same massage, with its price. */
-	terms?: Omit<AppointmentPatch, 'start' | 'end' | 'blockedUntil' | 'staffId'>;
+	/** What changes with the move: another length of the same massage, with its price. Never its status (changeAppointmentStatus). */
+	terms?: Omit<AppointmentPatch, 'start' | 'end' | 'blockedUntil' | 'staffId' | 'status'>;
 };
 
 /** Refuses a move that can't be: the one set of rules, for one booking and for people who move together. */
