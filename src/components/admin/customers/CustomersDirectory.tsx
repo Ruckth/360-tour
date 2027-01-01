@@ -325,7 +325,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
               hint={query.trim().length === 1 ? "Type at least 2 characters to search." : suggestions.data && "moreToday" in suggestions.data ? "More people match today. Type more of the name." : null} onCustomer={openCustomer}
               onTag={(tagId) => { setQuery(""); setFilters({ ...filters, tags: [...new Set([...(filters?.tags ?? []), tagId])] }); }} />
           </div>
-        ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
+        ) : <h2 className="flex min-h-11 min-w-max flex-1 items-center font-semibold">{viewLabel}</h2>}
         {views.length > 1 ? <DirectoryFilters views={views} currentView={currentView} chase={chase} /> : null}
         {manageTags ? (
           <ButtonLink href={MANAGE_TAGS_PATH} variant="ghost" className="h-11 w-11 px-0 max-lg:hidden" title="Manage tags" aria-label="Manage tags">
@@ -354,7 +354,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
       {/* The list's scope in words: the view's own heading already names the other views. */}
       {canSearch || chase || (filters && filterable) ? (
         <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+          <p className="min-w-0 flex-1 basis-32 text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{chase ? `Reason: ${FILTER_LABELS[chase]}` : search ? `${viewLabel} matching “${search}”` : viewLabel}</span>
             {chase ? " · earliest due first" : sorted ? ` · ${sorted}` : ""}
           </p>

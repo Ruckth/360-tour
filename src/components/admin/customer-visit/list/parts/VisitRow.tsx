@@ -30,9 +30,9 @@ export default function VisitRow({ row, current, onOpen, link }: {
           </span>
           <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{[row.what, row.withName && `with ${row.withName}`, row.place].filter(Boolean).join(" · ")}</span>
           {row.stepsCount ? (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-border"><span className="block h-full bg-primary" style={{ width: `${done}%` }} /></span>
-              <span className={cn("min-w-0", row.myTurn && "font-semibold text-foreground")}>
+              <span className={cn("min-w-0 flex-1 basis-28", row.myTurn && "font-semibold text-foreground")}>
                 {row.step ? `${row.myTurn ? "Your turn: " : ""}${row.step.label}` : "All steps done"}
                 <span className="sr-only">, {row.stepsDone} of {row.stepsCount} steps done</span>
               </span>

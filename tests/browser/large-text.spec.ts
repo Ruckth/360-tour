@@ -152,3 +152,29 @@ test("Ask AI: a card keeps its title in words and its amount whole", async ({ pa
   // The message box does not cover the chat: it stands under it.
   expect((await page.getByRole("textbox").last().boundingBox())!.y).toBeGreaterThan(edge.y + edge.height);
 });
+
+test("customers: what the list shows in words beside Sort, and the heading clear of the buttons", async ({ page }) => {
+  await open(page, "customer-visit.html?switches=off&as=owner&path=/admin/customers", (page) => button(page, /^Sort/));
+  await noSideways(page);
+  // Two lines at most, not one letter a line.
+  const caption = page.locator("p").filter({ hasText: /^All customers · / });
+  expect((await caption.boundingBox())!.height).toBeLessThan(100);
+  await open(page, `customer-visit.html?switches=off&as=owner&path=${encodeURIComponent("/admin/customers?view=chase")}`, (page) => page.getByRole("heading", { name: "To chase" }));
+  await noSideways(page);
+  const heading = await page.getByRole("heading", { name: "To chase" }).evaluate((element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    const { right, bottom } = words.getBoundingClientRect();
+    return { right, bottom };
+  });
+  for (const tool of await page.getByRole("heading", { name: "To chase" }).locator("xpath=..").getByRole("button").all()) {
+    const box = (await tool.boundingBox())!;
+    expect(box.x >= heading.right || box.y >= heading.bottom, "a button lies over the heading").toBe(true);
+  }
+});
+
+test("a customer's details: Merge into another profile", async ({ page }) => {
+  await open(page, "customer-profile.html?tab=details", (page) => button(page, "Merge into another profile"));
+  await noSideways(page);
+  await acrossTheScreen(button(page, "Merge into another profile"));
+});
