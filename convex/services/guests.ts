@@ -11,6 +11,7 @@ import { seenOnArg } from '../shared/customerToday';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { maskContact } from '../shared/phone';
 import { blocksTime } from '../shared/schedule';
+import { asVisit } from './private/waiting';
 import { assertValidIsoDate } from '../shared/validation';
 
 /** Guests who have been here before, for one search. */
@@ -128,5 +129,32 @@ export const guestContact = adminQuery({
 		const asked = { guestName: name, guestPhone: '', guestEmail: '', guestLocale: undefined as Doc<'appointments'>['guestLocale'], customerId: customerId ?? linked, bookingId };
 		const [person] = await withContacts(ctx, [asked], { canAttachStay });
 		return { phone: person.guestPhone ?? '', email: person.guestEmail ?? '', ...(person.guestLocale ? { language: person.guestLocale } : {}), ...(linked ? { customerId: linked } : {}) };
+	},
+});
+
+/**
+ * A guest of the waiting list as the booking bar takes them: with what guestsToBook says of somebody who was found, or as
+ * they were typed. Null: not on it any more, or not for this person to open (then nothing says which).
+ */
+export const waitingGuest = adminQuery({
+	args: { waitingId: v.id('spaWaiting'), ...seenOnArg },
+	returns: v.union(v.null(), v.object({
+		...known, name: v.string(), contact, phone: v.string(), email: v.string(), language: v.optional(messageLanguage),
+		stay: v.union(v.null(), v.object({ bookingId: v.id('bookings'), villaName: v.string(), checkIn: v.string(), checkOut: v.string() })),
+	})),
+	handler: async (ctx, { waitingId }) => {
+		const staff = ctx.operationsAccess;
+		requireListed(staff, 'book');
+		const row = await ctx.db.get(waitingId), reach = reachReader(ctx, staff);
+		if (!row || row.goneAt !== undefined || !await worksAtResort(ctx, staff) || (await erasingProfiles(ctx, [row.customerId])).size || !await reach.visit(asVisit(row))) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- which prepaid sessions can still be used: read once, as the bar opens
+		const now = Date.now(), booking = row.bookingId && await canAccessResortDesk(ctx, 'bookings') ? await ctx.db.get(row.bookingId) : null;
+		const stay = booking && booking.status !== 'cancelled' ? booking : null, id = row.customerId ?? stay?.customerId;
+		const profiles = id && await reach.customer(id) ? await profilesOf(ctx, id) : [], typed = await reach.guestContact(asVisit(row));
+		return {
+			...await guestReader(ctx, now)(profiles, stay ?? undefined), name: row.guestName, contact: maskContact(row.guestPhone ?? profiles[0]?.phone, row.guestEmail ?? profiles[0]?.email),
+			phone: typed ? row.guestPhone ?? '' : '', email: typed ? row.guestEmail ?? '' : '', ...(row.guestLocale ? { language: row.guestLocale } : {}),
+			stay: stay ? { bookingId: stay._id, villaName: (await ctx.db.get(stay.propertyId))?.name ?? 'Villa', checkIn: stay.checkIn, checkOut: stay.checkOut } : null,
+		};
 	},
 });

@@ -369,6 +369,8 @@ export type AppointmentInput = {
 	contactOnlyChatQuote?: boolean;
 	start: number;
 	staffId?: Id<'staff'>;
+	/** The therapist the guest asked for, which isn't always who was free. */
+	askedStaffId?: Id<'staff'>;
 	guestName: string;
 	guestPhone: string;
 	guestEmail?: string;
@@ -456,6 +458,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) refuse('refused', 'Remove answers for questions that do not apply.');
 	const audience = input.source === 'admin' ? 'desk' : 'chat';
 	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
+	if (input.askedStaffId && !await ctx.db.get(input.askedStaffId)) refuse('refused', 'Staff member not found');
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
 	if (input.staffId && !candidates.length) refuse('refused', 'Staff member is not available for this service');
@@ -519,6 +522,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		...(notes ? { notes } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),
 		...(payPlan ? { payPlan } : {}),
+		...(input.askedStaffId ? { askedStaffId: input.askedStaffId } : {}),
 		...(input.attendeeId ? { attendeeId: input.attendeeId } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
 		...(input.rebookedFromId ? { rebookedFromId: input.rebookedFromId } : {}),

@@ -4,6 +4,7 @@ import { requireMoveWithinReach } from '../../pos/model';
 import { loadAppointment } from '../private/administration';
 import { ruleToldFor } from '../private/attendee';
 import { bookedFor, requirePeople, withContacts } from '../private/deskGuests';
+import { endWaiting } from '../private/waiting';
 import { assertPeople, bookPeople, bookWithRoom, keepSave, loadGroup, markTogether, savedAppointments, savedBefore } from '../private/together';
 import { deskAppointmentFields, roomValidator } from '../validators';
 
@@ -14,10 +15,11 @@ import { deskAppointmentFields, roomValidator } from '../validators';
  * service's own question before the massage. `key`: made once per
  * save; asked again with it after a lost answer, nothing is booked twice. Take it back with undoTogether.
  * `joins`: the bookings these people are added to, at the same start; from then on they belong together.
+ * `waitingId`: the guest was on the waiting list, and comes off it with this booking.
  * `makeRoom`: one other booking that goes to another free therapist at its own time first, by the rules of a move: both or neither.
  */
 export const bookTogether = adminMutation({
-	args: { key: v.string(), start: v.number(), people: v.array(v.object({ ...deskAppointmentFields, customerId: v.optional(v.id('customers')), pressure: v.optional(v.string()) })), joins: v.optional(v.array(v.id('appointments'))), makeRoom: v.optional(roomValidator) },
+	args: { key: v.string(), start: v.number(), people: v.array(v.object({ ...deskAppointmentFields, customerId: v.optional(v.id('customers')), pressure: v.optional(v.string()) })), joins: v.optional(v.array(v.id('appointments'))), makeRoom: v.optional(roomValidator), waitingId: v.optional(v.id('spaWaiting')) },
 	handler: async (ctx, { key, ...args }) => {
 		requireListed(ctx.operationsAccess, 'book');
 		const actor = ctx.admin.email;
@@ -39,8 +41,8 @@ export const bookTogether = adminMutation({
 			: { booked: await bookPeople(ctx, args.start, people, caller), rows: [], more: {} };
 		const rules: Awaited<ReturnType<typeof bookedFor>>[] = [];
 		for (const [i, appointmentId] of booked.entries()) rules.push(await bookedFor(ctx, appointmentId, args.people[i]));
-		const marked = await markTogether(ctx, booked, group);
-		const kept = await keepSave(ctx, save, [...booked.map(appointmentId => ({ appointmentId })), ...rows], { ...more, ...(marked.length ? { marked } : {}) });
+		const marked = await markTogether(ctx, booked, group), waiting = args.waitingId && await endWaiting(ctx, args.waitingId, true);
+		const kept = await keepSave(ctx, save, [...booked.map(appointmentId => ({ appointmentId })), ...rows], { ...more, ...(marked.length ? { marked } : {}), ...(waiting ? { waiting } : {}) });
 		return (await savedAppointments(ctx, kept)).slice(0, booked.length).map((one, i) => ({ ...one, rule: rules[i] }));
 	},
 });

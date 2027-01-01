@@ -7,13 +7,15 @@ import { appointmentTermsLock } from "convex/shared/serviceRange";
 import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
+import type { Freed } from "@/components/admin/waiting/freed";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { Button } from "@/components/ui/button";
 import { MoreHorizontal } from "lucide-react";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { canMove, firstName } from "@/lib/admin/in-hand/calendar";
 import { and } from "@/lib/admin/in-hand/hold";
-import { TIMES } from "@/lib/admin/in-hand/places";
+import { TIMES, type TimeWish } from "@/lib/admin/in-hand/places";
+import { canCancel, holdsMoney } from "@/lib/admin/in-hand/opened";
 import { appointmentServiceLabel, hasDurations, serviceOptions } from "@/lib/service-options";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
@@ -29,7 +31,8 @@ import { useSame } from "./use-still";
 
 type StaffId = Id<"staff">;
 type Appointment = Doc<"appointments">;
-export type HandMoved = { key: string; start: number; from: number; message: string };
+/** `freed`: where they were, for whoever waits for a place. */
+export type HandMoved = { key: string; start: number; from: number; message: string; freed: Freed[] };
 
 /** A booking that moves, with whoever came together: its old place stays empty behind it until it is saved. */
 export function MoveHand({ people: picked, only, onOnly, away = false, store, date, onDate, schedule, serviceById, staff, mayChangeBeds, onWait, onCancel, onClose, onGone, onSaved }: {
@@ -49,8 +52,8 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
   serviceById: ReadonlyMap<string, Doc<"services">>;
   staff: readonly Doc<"staff">[];
   mayChangeBeds: boolean;
-  /** Keeps the guest on the waiting list. */
-  onWait?: (one: Appointment) => void;
+  /** Cancels it and keeps them on the waiting list for its day, for this time of day. */
+  onWait?: (one: Appointment, time: TimeWish) => void;
   /** Cancels it instead, where that is asked why. */
   onCancel: (one: Appointment) => void;
   onClose: () => void;
@@ -104,6 +107,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
       start: place.start, tellGuest: tell, people: people.map((one, i) => ({ appointmentId: one._id, expectedRevision: appointmentRevision(one), staffId: place.staffIds[i], ...(less ? { shorter: { durationMin: less.durationMin, price: less.price } } : {}) })),
       ...(makes && room ? { makeRoom: { appointmentId: room.appointmentId, expectedRevision: room.revision, staffId: room.to } } : {}),
     };
+    const freed = people.map((one) => ({ staffId: one.staffId, from: one.start, to: one.blockedUntil }));
     // One key for one move, also when it is sent again after a lost answer.
     const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
     attempt.current = { what, key };
@@ -112,7 +116,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
     setError("");
     try {
       const [saved] = await move({ key, ...args });
-      onSaved({ key, start: saved?.start ?? place.start, from: own.start, message: `${and(names)} moved to ${when} with ${and(place.staffIds.map(nameOf))}${less ? `, ${less.durationMin} min` : ""}${makes && room ? `. ${firstName(room.guestName) || "The other guest"} is with ${nameOf(room.to)} now` : ""}` });
+      onSaved({ key, start: saved?.start ?? place.start, from: own.start, freed, message: `${and(names)} moved to ${when} with ${and(place.staffIds.map(nameOf))}${less ? `, ${less.durationMin} min` : ""}${makes && room ? `. ${firstName(room.guestName) || "The other guest"} is with ${nameOf(room.to)} now` : ""}` });
     } catch (failure) {
       busy.current = false;
       setSaving(false);
@@ -120,6 +124,8 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
     }
   }
 
+  // The list takes what is still offered, and nobody whose money is here waits for it there.
+  const wait = onWait && service?.status === "active" && canCancel(alone) && !holdsMoney(alone) && serviceOptions(service).some((option) => option.durationMin === serviceMinutes(alone)) ? () => onWait(alone, time) : undefined;
   const askedFor = people.length === 1 && alone.askedStaffId ? nameOf(alone.askedStaffId) : "";
   const shorten = (next: number | undefined) => { setMinutes(next); places.setChosen((before) => before && { ...before, keep: "time" }); setError(""); };
   const main: Main = saving ? { label: "Saving…", run: () => {}, off: true }
@@ -171,14 +177,14 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
         <Choice label="When" value={TIMES[time].label} quiet={time === "any"} {...opens("when")}><WhenTray places={places} onTime={setTime} onDone={done} /></Choice>
         <Choice label="More" value="" icon={<MoreHorizontal aria-hidden className="size-4" />} {...opens("more")}>
           <div className="grid gap-0.5">
-            {onWait ? <TrayLine onClick={() => { setTray(null); onWait(alone); }}>Keep {name} on the waiting list</TrayLine> : null}
+            {wait ? <TrayLine onClick={() => { setTray(null); wait(); }}>Keep {name} on the waiting list</TrayLine> : null}
             <TrayLine className="text-destructive" onClick={() => { setTray(null); onCancel(alone); }}>Cancel this booking</TrayLine>
           </div>
         </Choice>
         {moved ? <TellTick name={name} heard={heard} tell={tell} onTell={setTell} disabled={saving} /> : null}
       </>}
       line={<>
-        <PlaceLine places={places} nameOf={nameOf} onShorter={lengths.length ? shorten : undefined} onWait={onWait && (() => onWait(alone))} error={error} saving={saving} savingText="No connection. This is moved as soon as you are back online." mayChangeBeds={mayChangeBeds}>
+        <PlaceLine places={places} nameOf={nameOf} onShorter={lengths.length ? shorten : undefined} onWait={wait} error={error} saving={saving} savingText="No connection. This is moved as soon as you are back online." mayChangeBeds={mayChangeBeds}>
           {askedFor ? `${name} asked for ${askedFor}${away ? ", so ask first" : ""}. ` : ""}{moved ? `Was ${day === resortTodayIso(own.start) ? "" : `${formatDate(resortTodayIso(own.start), { style: "short", weekday: true })}, `}${was}.${stay}` : `Now ${was}.${stay} Tap an empty place to move ${people.length > 1 ? "them" : "it"}.`}
           {moved ? newsLine(heard, "moved", tell) : ""}
         </PlaceLine>

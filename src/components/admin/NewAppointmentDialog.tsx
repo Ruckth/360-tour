@@ -307,6 +307,9 @@ export function NewAppointmentDialog({
         historicalReason: historicalReason.trim() || undefined,
         // Book exactly who the preview showed.
         staffId: assignedId,
+        // The therapist they asked for in the bar, while the same one is chosen here.
+        ...(massage?.staffId && massage.staffId === staffId ? { askedStaffId: massage.staffId } : {}),
+        ...(held?.waitingId ? { waitingId: held.waitingId } : {}),
         ...(stay
           ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
           : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),

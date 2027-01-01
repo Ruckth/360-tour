@@ -2,6 +2,8 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalMutation } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
+import { addDays } from '../shared/dates';
+import { resortTodayIso } from '../shared/time';
 import { appointmentHoldExpiresAt, isPendingServiceHold } from '../shared/serviceRange';
 import { STAFF_AVATAR_UPLOAD_TTL_MS } from './private/administration';
 import { recordAppointmentChange } from './private/appointmentChanges';
@@ -31,6 +33,23 @@ export const cleanAppointmentSaves = internalMutation({
     for (const row of rows) await ctx.db.delete(row._id);
     if (rows.length === 100) await ctx.scheduler.runAfter(0, internal.services.maintenance.cleanAppointmentSaves, {});
     return rows.length;
+  },
+});
+
+/** A day after it has passed somebody may still ask who waited; a month later nobody does. */
+const WAITED_DAYS = 30;
+
+/** Once a day: whoever came off the waiting list, and those whose wished day is 30 days ago, with their names and phones. */
+export const cleanWaiting = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (maintenancePaused()) return 0;
+    const before = addDays(resortTodayIso(Date.now()), -WAITED_DAYS);
+    const gone = await ctx.db.query('spaWaiting').withIndex('by_goneAt_and_date', q => q.gt('goneAt', 0).lt('goneAt', Date.now() - SAVE_KEPT_MS)).take(100);
+    const old = await ctx.db.query('spaWaiting').withIndex('by_goneAt_and_date', q => q.eq('goneAt', undefined).lt('date', before)).take(100);
+    for (const row of [...gone, ...old]) await ctx.db.delete(row._id);
+    if (gone.length === 100 || old.length === 100) await ctx.scheduler.runAfter(0, internal.services.maintenance.cleanWaiting, {});
+    return gone.length + old.length;
   },
 });
 

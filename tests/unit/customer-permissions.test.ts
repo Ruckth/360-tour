@@ -229,7 +229,7 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
 
 /** Till actions that stop at another rule before the customer: their own tests cover who the customer may be. The last is given a phone number, and answers nothing about a customer. */
 const OTHER_RULE_FIRST = [
-  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent',
+  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent', 'services/waiting:keepOnList',
 ];
 /** Asked by a booking form that is already open, so it answers an empty contact instead of refusing. */
 const EMPTY_CONTACT = 'services/guests:guestContact';
@@ -324,7 +324,10 @@ test('a manager keeps running the branch; a list closes only what its switches s
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/guests:waitingGuest', 'services/commands/setAskedFor:setAskedFor',
+    // Who waits for a place: a booking to be.
+    ...['fitsNow', 'keepOnList', 'takeOffList', 'waitingList'].map(name => `services/waiting:${name}`),
+    'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
     ...['addGuest', 'answer', 'undoGuest'].map(name => `bookings/calendar/siteGuests:${name}`),

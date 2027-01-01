@@ -105,7 +105,7 @@ export const erasureStatus = oneOf('running', 'ready', 'expired', 'completed', '
 /** The person's own words, held on the job until the erasing ends (private/erasure/identity). */
 const contactWords = { phones: v.array(v.string()), emails: v.array(v.string()) };
 export const erasureIdentity = v.object({ names: v.array(v.string()), ...contactWords, now: v.object(contactWords), before: v.object(contactWords), codes: v.array(v.string()), resort: v.optional(v.array(v.string())) });
-export const erasureKind = oneOf('chat', 'lead', 'consent', 'stay', 'visit', 'bill', 'registration', 'customer', 'note');
+export const erasureKind = oneOf('chat', 'lead', 'consent', 'stay', 'visit', 'bill', 'registration', 'waiting', 'customer', 'note');
 export type ErasureKind = Infer<typeof erasureKind>;
 /**
  * Why a row is listed: their number or address now, one they had before, somebody else's record counted for them, their

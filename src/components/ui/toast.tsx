@@ -155,12 +155,12 @@ export function Toast({
               {action.label}
             </Button>
           ) : null}
-          {action?.also && !error ? <Button type="button" size="sm" variant="ghost" data-also="" disabled={busy} onClick={() => void run?.(true)}>{action.also.label}</Button> : null}
           {action || failure ? (
             <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close notice" onClick={dismiss}>
               <X aria-hidden className="size-4" />
             </Button>
           ) : null}
+          {action?.also && !error ? <Button type="button" size="sm" variant="ghost" data-also="" className="h-auto min-h-9 w-full justify-start px-2 text-start whitespace-normal pointer-coarse:min-h-11 -ms-2" disabled={busy} onClick={() => void run?.(true)}>{action.also.label}</Button> : null}
         </div>
       ) : null}
     </div>

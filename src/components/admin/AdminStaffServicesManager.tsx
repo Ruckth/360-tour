@@ -10,6 +10,7 @@ import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
 import { BulkTimeOffDialog, TimeOffFields, TimeOffSaved, readTimeOff, useSaveTimeOff, type SavedTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
+import { useFreedTime } from "@/components/admin/waiting/freed";
 import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import Link from "@/platform/link";
@@ -858,7 +859,7 @@ export function TimeOffList({ staff }: { staff: Staff }) {
 export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: { timeOff: TimeOff; staffName?: string; onClose: () => void }) {
   const [timeOff] = useState(initialTimeOff);
   const updateTimeOff = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
-  const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
+  const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff), freed = useFreedTime();
   const [pending, setPending] = useState<"save" | "remove" | null>(null);
   // Set synchronously, so a double tap can't send two writes before `pending` re-renders.
   const busy = useRef(false);
@@ -876,6 +877,7 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
     try {
       await action();
       onClose();
+      freed([{ staffId: timeOff.staffId, from: timeOff.start, to: timeOff.end }]);
     } catch (err) {
       // The dialog stays open with the edits in place, so Save can be tried again.
       setError(errorText(err, kind === "save" ? "Could not save." : "Could not remove time off."));

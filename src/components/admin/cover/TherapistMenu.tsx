@@ -14,7 +14,7 @@ export function TherapistMenu({ children, ...lines }: Given & { children: ReactN
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={`${lines.person.name}: break or time off`} onPointerEnter={wantHand} onPointerDown={wantHand} onFocus={wantHand} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-md text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted">{children}</button>
+        <button type="button" aria-label={`${lines.person.name}: break or time off`} onPointerEnter={wantHand} onPointerDown={wantHand} onFocus={wantHand} className="-my-1 flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-md text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-muted">{children}</button>
       </PopoverTrigger>
       <PopoverContent align="start" collisionPadding={8} aria-label={lines.person.name} className="w-72 p-1.5">
         <WhenHere before={<Spinner label="Opening" />}>{({ TherapistLines }) => <TherapistLines {...lines} onBreak={closing(lines.onBreak)} onOther={closing(lines.onOther)} onEdit={closing(lines.onEdit)} onSaved={closing(lines.onSaved)} />}</WhenHere>

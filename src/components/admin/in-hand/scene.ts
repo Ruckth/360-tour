@@ -1,7 +1,7 @@
 import type { Id } from "convex/_generated/dataModel";
 import { useSyncExternalStore } from "react";
 import type { HandBooking, HandSnapshot } from "@/lib/admin/in-hand/hold";
-import type { Piece, Tile, Wanted } from "@/lib/admin/in-hand/places";
+import type { Piece, Tile, TimeWish, Wanted } from "@/lib/admin/in-hand/places";
 
 /*
  * What the calendar needs to know about a booking in the hand. The bar works it out (its code loads when it is
@@ -9,8 +9,8 @@ import type { Piece, Tile, Wanted } from "@/lib/admin/in-hand/places";
  */
 
 type StaffId = Id<"staff">;
-/** Starts a booking in the hand: New, a tapped time, one more for a guest who has a booking, or one given back by Undo. */
-export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: HandBooking; back?: HandSnapshot };
+/** Starts a booking in the hand: New, a tapped time, one more for a guest who has a booking, or one given back by Undo. `lists`: it is for the waiting list, until a place is tapped. */
+export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: HandBooking; time?: TimeWish; lists?: boolean; back?: HandSnapshot };
 
 export type HandTile = Tile<StaffId>;
 /** `stays`: a booking that moves, and is still where it was. */

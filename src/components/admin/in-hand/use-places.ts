@@ -29,7 +29,7 @@ const same = (a: { start: number; staffIds: readonly string[] } | null | undefin
  * Where what is in the hand fits, and which place is chosen: for a new booking and for one that moves. It asks the
  * server, follows what others book meanwhile, and gives the calendar what to draw (scene.ts).
  */
-export function usePlaces({ people, turnarounds, wishes, massage, titles, own, away = false, first, stretches = false, date, onDate, schedule, store, saving, nameOf, onChoose }: {
+export function usePlaces({ people, turnarounds, wishes, massage, titles, own, away = false, first, firstTime = "any", stretches = false, date, onDate, schedule, store, saving, nameOf, onChoose }: {
   /** What `openPlaces` is asked, one for each person. */
   people: FunctionArgs<typeof api.services.places.openPlaces>["people"];
   /** The end of each person's time, when the room is made ready. In minutes. */
@@ -44,6 +44,8 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, a
   /** Its therapist is off then, so where it is now is no place for it. */
   away?: boolean;
   first: Chosen | null;
+  /** The time of day it opens with. */
+  firstTime?: TimeWish;
   /** A break: free stretches are drawn whole, and a day counts who has one. */
   stretches?: boolean;
   /** The calendar's day. */
@@ -57,7 +59,7 @@ export function usePlaces({ people, turnarounds, wishes, massage, titles, own, a
 }) {
   const now = useStill(useQuarterHour()), today = resortTodayIso(now);
   const [chosen, setChosen] = useState(first);
-  const [time, setTime] = useState<TimeWish>("any");
+  const [time, setTime] = useState<TimeWish>(firstTime);
   const [note, setNote] = useState("");
   /** The start somebody wanted and couldn't have, and the other booking that goes so they can: `waysOut` finds it. */
   const [missed, setMissed] = useState<number | null>(null), [making, setMaking] = useState<string | null>(null);

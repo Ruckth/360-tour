@@ -3,13 +3,14 @@ import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { DAY_MS, resortMidnight } from "convex/shared/time";
 import { useRef, useState } from "react";
+import type { Freed } from "@/components/admin/waiting/freed";
 import { useConnected } from "@/shared/convex/use-connected";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { TrayLine } from "./TrayLine";
 
-/** What was just saved of a therapist's time off: said on the calendar, with its way back. `away`: how many bookings need somebody else now. */
-export type OffSaved = { key: string; message: string; needCover: number; freed: boolean };
+/** What was just saved of a therapist's time off: said on the calendar, with its way back. `needCover`: how many bookings need somebody else now. `freed`: when they work again. */
+export type OffSaved = { key: string; message: string; needCover: number; freed: Freed[] };
 
 /** What can be done with one therapist's day, from the head of their column. */
 export function TherapistLines({ person, day, today, off, onBreak, onOther, onEdit, onSaved }: {
@@ -49,13 +50,13 @@ export function TherapistLines({ person, day, today, off, onBreak, onOther, onEd
       {whole ? null : (
         <TrayLine disabled={busy} onClick={() => void save(async (key) => {
           const [saved] = await add({ key, staffIds: [person._id], start, end, label: "Time off" });
-          return { message: `${person.name} is off ${when}`, needCover: saved.conflicts.length, freed: false };
+          return { message: `${person.name} is off ${when}`, needCover: saved.conflicts.length, freed: [] };
         })}>{day === today ? "Off today" : "Off this day"}</TrayLine>
       )}
       {off.map((one) => one.start >= start && one.end <= end ? (
         <TrayLine key={one._id} disabled={busy} onClick={() => void save(async (key) => {
           await remove({ key, timeOffId: one._id });
-          return { message: `${person.name} is back ${when}`, needCover: 0, freed: true };
+          return { message: `${person.name} is back ${when}`, needCover: 0, freed: [{ staffId: person._id, from: one.start, to: one.end }] };
         })}>Back at work{whole ? "" : `, no more “${one.label}”`}</TrayLine>
       ) : <TrayLine key={one._id} disabled={busy} onClick={() => onEdit(one)}>Change “{one.label}”, until {formatDate(one.end - 1, { style: "short", weekday: true })}</TrayLine>)}
       <TrayLine disabled={busy} onClick={onOther}>Off on other days or hours…</TrayLine>

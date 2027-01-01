@@ -7,6 +7,7 @@ import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { useFreedTime } from "@/components/admin/waiting/freed";
 import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { VisitNews } from "@/components/admin/guest-news";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -47,7 +48,7 @@ export function RescheduleDialog({
   onClose: () => void;
   onFailed?: (message: string) => void;
 }) {
-  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment);
+  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment), freed = useFreedTime();
   // The comparison and the stale check use the appointment as it was when this opened.
   const [original] = useState(appointment);
   const [staffId, setStaffId] = useState<Id<"staff">>(initial?.staffId ?? original.staffId);
@@ -110,6 +111,7 @@ export function RescheduleDialog({
     if (!proposal) return false;
     try {
       await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }) });
+      freed([{ staffId: original.staffId, from: original.start, to: original.blockedUntil }]);
     } catch (err) {
       if (!onFailed) throw err;
       onFailed(errorText(err, "Could not reschedule the appointment."));

@@ -6,6 +6,7 @@ import { defineTable } from 'convex/server';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
 import { payPlanValidator } from '../shared/payPlan';
+import { timeWishValidator } from '../shared/timeWish';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { commissionReason } from '../shared/staffPay/commission';
@@ -72,8 +73,31 @@ export const servicesTables = {
 			timeOffId: v.id('staffTimeOff'), staffId: v.id('staff'), was: v.optional(timeOffTimes), now: v.optional(timeOffTimes),
 			inside: v.optional(v.array(v.id('appointments'))),
 		}))),
+		/** The guest it put on the waiting list, or who came off it: on again with Undo. */
+		waiting: v.optional(v.object({ waitingId: v.id('spaWaiting'), was: v.union(v.literal('new'), v.literal('open')) })),
 		undoneAt: v.optional(v.number()),
 	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
+
+	/**
+	 * Guests who want a massage there is no place for yet (services/private/waiting), until they are booked or taken off,
+	 * or 30 days after the day they wished for (services/maintenance:cleanWaiting). Nobody is told by themselves.
+	 */
+	spaWaiting: defineTable({
+		guestName: v.string(),
+		/** As typed, or as on the booking they had. Whoever was found has theirs on their profile or stay. */
+		guestPhone: v.optional(v.string()), guestEmail: v.optional(v.string()), guestLocale: v.optional(messageLanguage),
+		customerId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')),
+		/** The same massage for everybody who comes. */
+		serviceId: v.id('services'), durationMin: v.number(), people: v.number(),
+		/** The day they wished for, and when on it; missing: any time. */
+		date: v.string(), time: v.optional(timeWishValidator),
+		/** The therapist they asked for. */
+		staffId: v.optional(v.id('staff')),
+		notes: v.optional(v.string()),
+		createdBy: v.string(), createdAt: v.number(),
+		/** Since when they are off the list, kept for Undo, and whether that was with a booking. */
+		goneAt: v.optional(v.number()), booked: v.optional(v.boolean()),
+	}).index('by_goneAt_and_date', ['goneAt', 'date']),
 
 	appointmentPayments: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: storedPaymentMethod,

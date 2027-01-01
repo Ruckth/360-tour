@@ -19,6 +19,7 @@ import { askedForTheirs, paysNow } from './cover';
 import { teamFor } from './places';
 import { overlappingTimeOff, SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
 import { undoTimeOff } from './timeOffSaves';
+import { undoWaiting } from './waiting';
 
 /**
  * What the calendar's bar saves: one to four people who start together, booked, moved or cancelled in one mutation,
@@ -50,7 +51,7 @@ export async function savedBefore(ctx: MutationCtx, key: string, actor: string, 
 }
 
 /** Keeps the save for a retry and for Undo, with each booking's revision as it is now: call it last. */
-export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked' | 'timeOff'> = {}): Promise<Doc<'appointmentSaves'>> {
+export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked' | 'timeOff' | 'waiting'> = {}): Promise<Doc<'appointmentSaves'>> {
 	const saved: SaveRow[] = [];
 	for (const row of rows) saved.push({ ...row, revision: appointmentRevision(await loadAppointment(ctx, row.appointmentId)) });
 	const id = await ctx.db.insert('appointmentSaves', { ...save, savedAt: Date.now(), rows: saved, ...more });
@@ -322,6 +323,7 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 			} else if (move.terms || move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, save.actor, told);
 		}
 	}
+	if (save.waiting) await undoWaiting(ctx, save.waiting);
 	const undone = { undoneAt: Date.now(), rows };
 	await ctx.db.patch(save._id, undone);
 	return { ...save, ...undone };

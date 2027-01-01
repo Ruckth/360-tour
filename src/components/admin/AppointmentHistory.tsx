@@ -51,6 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
   addOns: "Add-ons",
   addOnsMinutes: "Add-on minutes",
   addOnsPrice: "Add-ons price",
+  askedFor: "Asked for",
 };
 
 const TIME_FIELDS = new Set(["start", "end", "blockedUntil", "effectiveAt", "paidAt", "depositPaidAt", "refundedAt", "cancelledAt"]);

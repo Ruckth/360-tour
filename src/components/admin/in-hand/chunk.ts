@@ -3,6 +3,7 @@ export { InHand } from "./InHand";
 export { MoveHand } from "./MoveHand";
 export { BreakHand } from "./BreakHand";
 export { CoverHand } from "./CoverHand";
+export { WaitingHand } from "./WaitingHand";
 export { TherapistLines } from "./TherapistLines";
 export { OpenBooking } from "./OpenBooking";
 export { HandColumn } from "./HandColumn";

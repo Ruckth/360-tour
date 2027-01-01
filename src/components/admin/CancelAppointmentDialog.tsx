@@ -18,6 +18,7 @@ import { PaidBar } from "./PaidBar";
 import { VisitNews } from "./guest-news";
 import { RefundRows, useRefundRows } from "./RefundRows";
 import { useStaffAccess } from "./staff-access";
+import { useFreedTime } from "./waiting/freed";
 import { visitGiveBack } from "./visit-refund";
 
 export const REASONS = ["Guest changed plans", "Guest unwell", "No therapist free", "Booked twice"];
@@ -42,7 +43,7 @@ export function CancelAppointmentDialog({
   opening?: { reason: string; tell: boolean };
   onClose: () => void;
 }) {
-  const cancel = useMutation(api.services.commands.cancelAppointment.cancelAppointment);
+  const cancel = useMutation(api.services.commands.cancelAppointment.cancelAppointment), freed = useFreedTime();
   const { capabilities } = useStaffAccess();
   const [original] = useState(appointment);
   const [key] = useState(() => newAttemptKey("cancel-visit"));
@@ -81,6 +82,7 @@ export function CancelAppointmentDialog({
         };
         if (refunding) setAttempt(args);
         await cancel(args);
+        freed([{ staffId: original.staffId, from: original.start, to: original.blockedUntil }]);
         if (!back || !viaReturn || !returnOrder) return;
         setReturning(returnOrder);
         return false;

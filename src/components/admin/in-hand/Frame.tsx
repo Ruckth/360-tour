@@ -12,10 +12,12 @@ export type Main = { label: string; detail?: string; off?: boolean; run: () => v
  * The bar on the calendar's bottom edge, a sheet over the tab bar on a phone: who, what can be chosen or done, one
  * line about it, and one filled button. `wide`: the first part has the room, for a booking that is only looked at.
  */
-export function Frame({ label, testid, wide = false, escapes = false, who, choices, line, main, busy = false, closeLabel, onClose, onSize, closeRef }: {
+export function Frame({ label, testid, wide = false, list = false, escapes = false, who, choices, line, main, busy = false, closeLabel, onClose, onSize, closeRef }: {
   label: string;
   testid: string;
   wide?: boolean;
+  /** Its line is a list: what stands beside it is at its top. */
+  list?: boolean;
   /** Escape closes it: nothing typed is lost. */
   escapes?: boolean;
   who: ReactNode;
@@ -66,6 +68,7 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
       {/* It follows its own width: a phone, an iPad beside the menu, a computer. */}
       <div className={cn(
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 pt-2 pb-3 [grid-template-areas:'guest_close''choices_choices''line_line''main_main'] @min-[38rem]:gap-x-4 @min-[38rem]:px-5 @min-[62rem]:py-3",
+        list && "items-start",
         wide
           ? "@min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:[grid-template-areas:'guest_main_close''choices_choices_choices''line_line_line'] @min-[62rem]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @min-[62rem]:[grid-template-areas:'guest_choices_main_close''line_line_line_line']"
           : "@min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:[grid-template-areas:'guest_guest_close''choices_choices_choices''line_main_main'] @min-[62rem]:grid-cols-[minmax(9rem,15rem)_minmax(0,1fr)_auto_auto] @min-[62rem]:[grid-template-areas:'guest_choices_main_close''guest_line_main_close']",

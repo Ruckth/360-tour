@@ -322,6 +322,7 @@ const spa: SpaDesk = {
   appointments: desk.appointments, staff, services, addOns: params.has("addOns") ? [addOn(1, "Herbal compress", 30, 400, [0, 1]), addOn(2, "Foot scrub", 0, 300, [0])] : [],
   hours: { from: "09:00", to: "20:00" }, breaks: params.has("busy") ? [0, 1, 2, 3, 4, 5, 6].flatMap((ahead) => [1, 2].map((n) => ({ staffId: staff[n]._id, start: at(day(ahead), "12:00"), end: at(day(ahead), "12:30") }))) : [],
   off: params.has("sick") ? [{ _id: fid<"staffTimeOff">("off", 999) as Id<"staffTimeOff">, _creationTime: 0, staffId: staff[0]._id, start: resortMidnight(today), end: resortMidnight(today) + DAY_MS, label: "Sick" }] : [],
+  waiting: [],
   beds: { have: Number(params.get("beds") ?? 0), whenFull: (params.get("whenFull") ?? "warn") as SpaDesk["beds"]["whenFull"] },
   rule: (params.get("firstPlace") ?? "soonest") as SpaDesk["rule"],
   held: () => placesHeld,
@@ -331,7 +332,7 @@ const spa: SpaDesk = {
     { name: "Ruth Sample", phone: "+44 20 5555 7777", email: "ruth@example.com", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
   rules: {}, offBill: [], tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
-  add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
+  add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, askedStaffId: fields.askedStaffId, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
 };
 const breakBlock = ({ staffId, start, end }: SpaDesk["breaks"][number]) => {
   const original = { start: resortTime24(start), end: resortTime24(end), label: "Break" };
