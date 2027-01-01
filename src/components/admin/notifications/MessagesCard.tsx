@@ -55,7 +55,7 @@ export function MessagesCard(props: Props) {
           }}
         />
       ) : null}
-      <ul {...tabPanelProps("messages", group.id)} className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)] max-sm:-mx-4 max-sm:px-4">
+      <ul {...tabPanelProps("messages", group.id)} className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)]">
         {group.messages.map((id) => {
           const setting = config.messages[id], shown = open === id;
           const used = usedApps(staff ? staffPlan(config, id) : planOf(config, id), config.allowed, ready), apps = [...used.every, ...used.turn];

@@ -273,7 +273,7 @@ function QtyStepper({ line, waitingQty, most, onTap, run }: { line: OrderLine; w
   };
   return (
     <div className="grid justify-items-end gap-1">
-    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center rounded-full bg-muted">
+    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center rounded-full bg-foreground/5">
       <Button size="icon" variant="ghost" className="size-8 rounded-full hover:bg-card" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
       </Button>
