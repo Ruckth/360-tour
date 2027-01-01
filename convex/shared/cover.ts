@@ -14,6 +14,9 @@ type Visit = Parameters<typeof appointmentHoldExpiresAt>[0] & Parameters<typeof 
 /** How far ahead somebody is asked for: time off can be planned that long. */
 export const COVER_AHEAD_MS = 366 * DAY_MS;
 
+/** The most one press gives away, and the most one list plans. */
+export const MAX_GIVEN = 40;
+
 /** Until when it can need cover: its end, or when an unpaid online hold runs out. */
 export const coverUntil = (visit: Visit) => isPendingServiceHold(visit) ? Math.min(visit.end, appointmentHoldExpiresAt(visit)) : visit.end;
 

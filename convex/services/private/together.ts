@@ -4,6 +4,7 @@ import { guestKnows } from '../../notifications/model';
 import { billPlaces, putBackOnBill } from '../../pos/model';
 import { appointmentRevision, movedWindow } from '../../shared/appointmentWindow';
 import { usesBed } from '../../shared/beds';
+import { MAX_GIVEN, needsCover } from '../../shared/cover';
 import { attemptKey } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
 import { MAX_TOGETHER } from '../../shared/places';
@@ -13,9 +14,11 @@ import { resortTime24 } from '../../shared/time';
 import { loadAppointment } from './administration';
 import { assertAppointmentStatusPayment, assertFresh, cancelAppointmentRecord, recordAppointmentChange } from './appointmentChanges';
 import { checkMove, createDeskAppointment, NOTHING_MOVED, recordMove, type CheckedMove, type DeskAppointmentCaller, type DeskAppointmentInput } from './appointmentCommands';
-import { assertBedsFree, bedsFor, bedsMissing, mostBedsUsed } from './beds';
+import { APPOINTMENT_LOOKBACK, assertBedsFree, bedsFor, bedsMissing, blocksStaffTime, boundedIntegrityRows, mostBedsUsed } from './beds';
+import { askedForTheirs } from './cover';
 import { teamFor } from './places';
-import { SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
+import { overlappingTimeOff, SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
+import { undoTimeOff } from './timeOffSaves';
 
 /**
  * What the calendar's bar saves: one to four people who start together, booked, moved or cancelled in one mutation,
@@ -46,7 +49,7 @@ export async function savedBefore(ctx: MutationCtx, key: string, actor: string, 
 }
 
 /** Keeps the save for a retry and for Undo, with each booking's revision as it is now: call it last. */
-export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked'> = {}): Promise<Doc<'appointmentSaves'>> {
+export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked' | 'timeOff'> = {}): Promise<Doc<'appointmentSaves'>> {
 	const saved: SaveRow[] = [];
 	for (const row of rows) saved.push({ ...row, revision: appointmentRevision(await loadAppointment(ctx, row.appointmentId)) });
 	const id = await ctx.db.insert('appointmentSaves', { ...save, savedAt: Date.now(), rows: saved, ...more });
@@ -127,6 +130,15 @@ async function loadPeople(ctx: MutationCtx, people: readonly PersonOf[]): Promis
 	return appointments;
 }
 
+/** When this therapist is with somebody else between these times. */
+async function otherBookings(ctx: MutationCtx, staffId: Id<'staff'>, from: number, to: number, without: readonly Id<'appointments'>[]): Promise<Range[]> {
+	const found: Range[] = [];
+	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', q => q.eq('staffId', staffId).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)))) {
+		if (row.blockedUntil > from && !without.includes(row._id) && blocksStaffTime(row, to, Date.now())) found.push([Math.max(row.start, from), Math.min(row.blockedUntil, to)]);
+	}
+	return found;
+}
+
 /** Where they are now, for Undo: read before they change. */
 async function asBefore(ctx: MutationCtx, appointments: readonly Doc<'appointments'>[]) {
 	const all = appointments.map(row => row._id), rows: Omit<SaveRow, 'revision'>[] = [];
@@ -134,7 +146,8 @@ async function asBefore(ctx: MutationCtx, appointments: readonly Doc<'appointmen
 		const staff = await ctx.db.get(staffId);
 		// Nobody can be on a shift that was never there: Undo must not hold that against them.
 		const busy = staff ? await staffBusyRanges(ctx, staff, from, blockedUntil, all) : [];
-		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: busy.map(([from, to]) => ({ from, to })) } });
+		const booked = await otherBookings(ctx, staffId, from, blockedUntil, all);
+		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: busy.map(([from, to]) => ({ from, to })), ...(booked.length ? { booked: booked.map(([from, to]) => ({ from, to })) } : {}) } });
 	}
 	const beds = await bedsFor(ctx, {});
 	const bedsBefore = beds?.whenFull === 'never' ? await mostBedsUsed(ctx, appointments.map((row): Range => [row.start, row.blockedUntil])) : undefined;
@@ -161,6 +174,28 @@ export async function movePeople(ctx: MutationCtx, start: number, people: readon
 	// Whoever keeps both their time and their therapist has nothing to record.
 	for (const move of moves) if (move.window.start !== move.appointment.start || move.staff._id !== move.appointment.staffId) await recordMove(ctx, move, actor, told);
 	return { ...kept, more: { ...kept.more, told } };
+}
+
+/**
+ * Gives bookings whose therapist is away to others, each at its own time. Refused as one when somebody took one of these
+ * places meanwhile, when one needs nobody any more, or when its guest asked for the therapist they have.
+ */
+export async function givePeople(ctx: MutationCtx, people: readonly PersonMove[], actor: string) {
+	if (!people.length || people.length > MAX_GIVEN) refuse('refused', `Give away 1 to ${MAX_GIVEN} bookings at a time`);
+	const appointments = await loadPeople(ctx, people), moving = appointments.map(row => row._id), moves: CheckedMove[] = [];
+	for (const [i, appointment] of appointments.entries()) {
+		const who = appointment.guestName.trim() || 'This booking', { start, blockedUntil, staffId } = appointment;
+		const away: Doc<'staffTimeOff'>[] = [];
+		for await (const off of overlappingTimeOff(ctx, staffId, start, blockedUntil)) away.push(off);
+		if (people[i].staffId === staffId || !needsCover(appointment, away, Date.now())) refuse('refused', `${who} doesn’t need somebody else any more. Look at the list again.`);
+		if (askedForTheirs(appointment)) refuse('refused', `${who} asked for their therapist. Ask them first, then move that booking by itself.`);
+		moves.push(await checkMove(ctx, appointment, { start, staffId: people[i].staffId, moving }));
+	}
+	// Each was checked as if the others were gone, so here nobody gets two of them at once.
+	if (moves.some((one, i) => moves.some((other, j) => j < i && other.staff._id === one.staff._id && other.window.start < one.window.blockedUntil && other.window.blockedUntil > one.window.start))) refuse('refused', SLOT_CONFLICT);
+	const kept = await asBefore(ctx, appointments);
+	for (const move of moves) await recordMove(ctx, move, actor, true);
+	return { rows: kept.rows, more: { ...kept.more, told: true } };
 }
 
 /** Cancels them, each with its payments as they are. The answer is what `keepSave` keeps for Undo. */
@@ -192,6 +227,7 @@ const newlyBusy = (now: readonly Range[], then: readonly { from: number; to: num
 export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>): Promise<Doc<'appointmentSaves'>> {
 	if (save.undoneAt !== undefined) return save;
 	if (Date.now() - save.savedAt > UNDO_MS) refuse('refused', UNDO_LATE);
+	if (save.timeOff) await undoTimeOff(ctx, save.timeOff, save.actor);
 	const appointments: Doc<'appointments'>[] = [];
 	for (const row of save.rows) {
 		const appointment = await ctx.db.get(row.appointmentId);
@@ -204,7 +240,9 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 		if (!before) continue;
 		const appointment = appointments[i], window = movedWindow(appointment, before.start);
 		const [staff, service] = await Promise.all([ctx.db.get(before.staffId), ctx.db.get(appointment.serviceId)]);
-		if (!staff || !service || staff.status !== 'active' || newlyBusy(await staffBusyRanges(ctx, staff, window.start, window.blockedUntil, moving), before.busy)) {
+		if (!staff || !service || staff.status !== 'active' || newlyBusy(await staffBusyRanges(ctx, staff, window.start, window.blockedUntil, moving), before.busy)
+			// Time off that was there then must not hide a booking that came after it was taken away.
+			|| newlyBusy(await otherBookings(ctx, staff._id, window.start, window.blockedUntil, moving), before.booked ?? [])) {
 			refuse('refused', `Can’t undo: ${staff?.name ?? 'the therapist'} isn’t free at ${resortTime24(before.start)} any more.`);
 		}
 		back.push({ appointment, staff, service, window, reason: 'Undo', warnings: [] });

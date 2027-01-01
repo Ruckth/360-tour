@@ -12,6 +12,8 @@ import { commissionReason } from '../shared/staffPay/commission';
 import { payProgrammeValidator, rateValidator, saleTypeValidator } from '../shared/staffPay/programme';
 import { planChangeValidator } from '../shared/staffPay/plans';
 
+const timeOffTimes = v.object({ start: v.number(), end: v.number(), label: v.string() });
+
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
   serviceSupplies: defineTable({
@@ -39,8 +41,11 @@ export const servicesTables = {
 			appointmentId: v.id('appointments'),
 			/** Its revision after the save: a higher one means somebody changed it since. */
 			revision: v.number(),
-			/** Where a moved or cancelled booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
-			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
+			/**
+			 * Where a moved or cancelled booking was, and what of that time its therapist was not free for even then; `booked`: what of it
+			 * was with another guest, which time off must not hide. Missing: it was booked.
+			 */
+			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })), booked: v.optional(v.array(v.object({ from: v.number(), to: v.number() }))) })),
 			/** What it was before it was cancelled. */
 			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
 			/** Whether the guest knew of it then, so taking the cancellation back is no news to them. */
@@ -55,6 +60,11 @@ export const servicesTables = {
 		told: v.optional(v.boolean()),
 		/** The most beds in use where they were before a move or a cancellation, while Settings says never. */
 		bedsBefore: v.optional(v.number()),
+		/** Time off it added (no `was`), changed or took away (no `now`). `inside`: who was booked in it then, so Undo knows a newer one. */
+		timeOff: v.optional(v.array(v.object({
+			timeOffId: v.id('staffTimeOff'), staffId: v.id('staff'), was: v.optional(timeOffTimes), now: v.optional(timeOffTimes),
+			inside: v.optional(v.array(v.id('appointments'))),
+		}))),
 		undoneAt: v.optional(v.number()),
 	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
 
@@ -361,6 +371,8 @@ export const servicesTables = {
 		 * (src/lib/admin/parties.ts).
 		 */
 		togetherId: v.optional(v.string()),
+		/** The therapist the guest asked for, whoever they are with. Missing: not known, which is not "nobody". */
+		askedStaffId: v.optional(v.id('staff')),
 		chatSessionId: v.optional(v.id('conversations')),
 		source: v.union(
 			v.literal('web'),

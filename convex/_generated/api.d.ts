@@ -735,6 +735,7 @@ import type * as services_commands_createService from "../services/commands/crea
 import type * as services_commands_createStaff from "../services/commands/createStaff.js";
 import type * as services_commands_discardStaffAvatarUpload from "../services/commands/discardStaffAvatarUpload.js";
 import type * as services_commands_finalizeAppointmentRange from "../services/commands/finalizeAppointmentRange.js";
+import type * as services_commands_giveToOthers from "../services/commands/giveToOthers.js";
 import type * as services_commands_markAppointmentPaid from "../services/commands/markAppointmentPaid.js";
 import type * as services_commands_moveTogether from "../services/commands/moveTogether.js";
 import type * as services_commands_recordAppointmentDeposit from "../services/commands/recordAppointmentDeposit.js";
@@ -754,6 +755,7 @@ import type * as services_commands_updateService from "../services/commands/upda
 import type * as services_commands_updateStaff from "../services/commands/updateStaff.js";
 import type * as services_commands_updateTimeOff from "../services/commands/updateTimeOff.js";
 import type * as services_commands_uploadStaffAvatar from "../services/commands/uploadStaffAvatar.js";
+import type * as services_cover from "../services/cover.js";
 import type * as services_guests from "../services/guests.js";
 import type * as services_intake from "../services/intake.js";
 import type * as services_maintenance from "../services/maintenance.js";
@@ -780,6 +782,7 @@ import type * as services_private_appointmentStatus from "../services/private/ap
 import type * as services_private_attendee from "../services/private/attendee.js";
 import type * as services_private_beds from "../services/private/beds.js";
 import type * as services_private_costSchedule from "../services/private/costSchedule.js";
+import type * as services_private_cover from "../services/private/cover.js";
 import type * as services_private_deskGuests from "../services/private/deskGuests.js";
 import type * as services_private_intake from "../services/private/intake.js";
 import type * as services_private_pay_access from "../services/private/pay/access.js";
@@ -800,6 +803,7 @@ import type * as services_private_serviceEdits from "../services/private/service
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
 import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
+import type * as services_private_timeOffSaves from "../services/private/timeOffSaves.js";
 import type * as services_private_together from "../services/private/together.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
@@ -872,6 +876,7 @@ import type * as shared_completionClaim from "../shared/completionClaim.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_conciergeLocale from "../shared/conciergeLocale.js";
 import type * as shared_couponDiscount from "../shared/couponDiscount.js";
+import type * as shared_cover from "../shared/cover.js";
 import type * as shared_customerConsent from "../shared/customerConsent.js";
 import type * as shared_customerFiles from "../shared/customerFiles.js";
 import type * as shared_customerFilters from "../shared/customerFilters.js";
@@ -888,6 +893,7 @@ import type * as shared_displayTypes from "../shared/displayTypes.js";
 import type * as shared_documentSize from "../shared/documentSize.js";
 import type * as shared_financeValidators from "../shared/financeValidators.js";
 import type * as shared_gatewayValidators from "../shared/gatewayValidators.js";
+import type * as shared_giveAway from "../shared/giveAway.js";
 import type * as shared_googleReviews from "../shared/googleReviews.js";
 import type * as shared_guestCapacity from "../shared/guestCapacity.js";
 import type * as shared_guestCouponCode from "../shared/guestCouponCode.js";
@@ -1840,6 +1846,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/createStaff": typeof services_commands_createStaff;
   "services/commands/discardStaffAvatarUpload": typeof services_commands_discardStaffAvatarUpload;
   "services/commands/finalizeAppointmentRange": typeof services_commands_finalizeAppointmentRange;
+  "services/commands/giveToOthers": typeof services_commands_giveToOthers;
   "services/commands/markAppointmentPaid": typeof services_commands_markAppointmentPaid;
   "services/commands/moveTogether": typeof services_commands_moveTogether;
   "services/commands/recordAppointmentDeposit": typeof services_commands_recordAppointmentDeposit;
@@ -1859,6 +1866,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/updateStaff": typeof services_commands_updateStaff;
   "services/commands/updateTimeOff": typeof services_commands_updateTimeOff;
   "services/commands/uploadStaffAvatar": typeof services_commands_uploadStaffAvatar;
+  "services/cover": typeof services_cover;
   "services/guests": typeof services_guests;
   "services/intake": typeof services_intake;
   "services/maintenance": typeof services_maintenance;
@@ -1885,6 +1893,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/attendee": typeof services_private_attendee;
   "services/private/beds": typeof services_private_beds;
   "services/private/costSchedule": typeof services_private_costSchedule;
+  "services/private/cover": typeof services_private_cover;
   "services/private/deskGuests": typeof services_private_deskGuests;
   "services/private/intake": typeof services_private_intake;
   "services/private/pay/access": typeof services_private_pay_access;
@@ -1905,6 +1914,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceSlots": typeof services_private_serviceSlots;
   "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
+  "services/private/timeOffSaves": typeof services_private_timeOffSaves;
   "services/private/together": typeof services_private_together;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;
@@ -1977,6 +1987,7 @@ declare const fullApi: ApiFromModules<{
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/conciergeLocale": typeof shared_conciergeLocale;
   "shared/couponDiscount": typeof shared_couponDiscount;
+  "shared/cover": typeof shared_cover;
   "shared/customerConsent": typeof shared_customerConsent;
   "shared/customerFiles": typeof shared_customerFiles;
   "shared/customerFilters": typeof shared_customerFilters;
@@ -1993,6 +2004,7 @@ declare const fullApi: ApiFromModules<{
   "shared/documentSize": typeof shared_documentSize;
   "shared/financeValidators": typeof shared_financeValidators;
   "shared/gatewayValidators": typeof shared_gatewayValidators;
+  "shared/giveAway": typeof shared_giveAway;
   "shared/googleReviews": typeof shared_googleReviews;
   "shared/guestCapacity": typeof shared_guestCapacity;
   "shared/guestCouponCode": typeof shared_guestCouponCode;
