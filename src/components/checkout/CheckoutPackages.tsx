@@ -50,7 +50,7 @@ export default function CheckoutPackages({ canSell, branchId, busy, run, guest, 
         <div className="grid gap-2.5 @min-[34rem]:grid-cols-2">
           {offers.map((item) => (
             <button key={item.packageId} type="button" aria-pressed={chosen === item.packageId} disabled={busy} onClick={() => setChosen(chosen === item.packageId ? null : item.packageId)}
-              className={cn("grid min-h-[76px] content-start gap-0.5 rounded-xl border bg-card px-4 py-3 text-left transition hover:border-gold/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60", chosen === item.packageId ? "border-gold ring-1 ring-gold" : "border-border")}>
+              className={cn("grid min-h-[76px] content-start gap-0.5 rounded-xl border bg-muted/60 px-4 py-3 text-left transition hover:border-gold/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60", chosen === item.packageId ? "border-gold ring-1 ring-gold" : "border-transparent")}>
               <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="min-w-0 text-[15px] font-medium [overflow-wrap:anywhere]">{item.name}</span>
                 <span className="font-sans text-[15px] font-semibold tabular-nums">{money(item.price)}</span>
@@ -92,13 +92,13 @@ function SellPackage({ offer, branchId, busy, run, guest, stay, onDone }: { offe
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} aria-label={offer.name} className="grid gap-4 rounded-xl border bg-card p-4">
+    <form onSubmit={(event) => void submit(event)} aria-label={offer.name} className="grid gap-4">
       {open.map((part) => (
         <fieldset key={part.contentKey} className="grid gap-2" disabled={busy}>
           <legend id={`${id}-${part.contentKey}`} className="mb-1.5 text-sm font-medium">{t("packages.chooseVariant", { product: part.units > 1 ? `${part.label} ×${part.units}` : part.label })}</legend>
           <div className="flex flex-wrap gap-2">
             {part.variants.map((variant) => (
-              <Button key={variant.variantId} type="button" variant={choices[part.contentKey] === variant.variantId ? "default" : "outline"} className="h-auto min-h-11 whitespace-normal" aria-pressed={choices[part.contentKey] === variant.variantId}
+              <Button key={variant.variantId} type="button" variant="secondary" className="h-auto min-h-11 whitespace-normal aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" aria-pressed={choices[part.contentKey] === variant.variantId}
                 onClick={() => setChoices({ ...choices, [part.contentKey]: variant.variantId })}>{variant.label}</Button>
             ))}
           </div>

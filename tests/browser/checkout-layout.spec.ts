@@ -251,6 +251,8 @@ test("phone cash entry and confirmation stay visible above a reduced keyboard vi
   await open(page, { width: 360, height: 800 }, "?lines=13");
   const sheet = await openOrderSheet(page);
   await sheet.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/, exact: true }).click();
+  // ฿1,010,077.90 beside "Order" and Close: whole, and not under them.
+  expect(await sheet.getByTestId("pay-header-due").evaluate((due) => due.scrollWidth - due.clientWidth), "the amount to collect fits its place").toBeLessThanOrEqual(0);
   const input = sheet.getByLabel("Cash received");
   await input.focus();
   await page.setViewportSize({ width: 360, height: 464 });

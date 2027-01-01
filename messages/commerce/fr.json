@@ -233,7 +233,17 @@
       "whoFor": "Qui utilise les séances ?",
       "guestHint": "Saisissez un nom, un téléphone ou un e-mail, puis choisissez le client.",
       "servicesKept": "Prestations toujours incluses",
-      "paysVisit": "{name} couvre cette visite"
+      "paysVisit": "{name} couvre cette visite",
+      "drawnUsed": "{count, plural, one {# utilisée} other {# utilisées}}",
+      "drawnPaid": "{count, plural, one {# payée, non utilisée} other {# payées, non utilisées}}",
+      "drawnGoodwill": "{count, plural, one {# offerte} other {# offertes}}",
+      "drawnReturned": "{count, plural, one {# retournée} other {# retournées}}",
+      "moneyNow": "{amount} remboursables maintenant pour {count, plural, one {la séance payée} other {les # séances payées}}.",
+      "moneyStill": "{amount} restent remboursables, par le même moyen de paiement.",
+      "moneyEnds": "{amount} remboursables maintenant. Après la prolongation, plus rien.",
+      "afterThis": "Après la prolongation",
+      "stays": "Reste",
+      "moves": "Cédé"
     },
     "pay": {
       "cash": "Espèces",

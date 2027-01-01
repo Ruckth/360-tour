@@ -324,6 +324,90 @@ describe("changing a sold package", () => {
   }, LIMIT);
 });
 
+/** What a place on the sheet draws: one mark for each session, and its words. */
+const drawn = (testId: string, index = 0) => {
+  const place = document.querySelectorAll(`[data-testid="${testId}"]`)[index];
+  const marks = [...place.querySelectorAll("[data-session-row] [data-session]")].map((mark) => mark.getAttribute("data-session")!);
+  return { marks: marks.join(" "), words: [...place.querySelectorAll("[data-session-words] li")].map((item) => item.textContent) };
+};
+const marks = (...kinds: [string, number][]) => kinds.flatMap(([kind, count]) => Array<string>(count).fill(kind)).join(" ");
+
+describe("the sessions drawn one by one", () => {
+  it("shows used, paid, goodwill and returned ones apart, and the money the return then really gives", async () => {
+    const { grantId, orderId, lineId } = await desk.sellPackage(maya);
+    await desk.edit(grantId, { kind: "addGoodwill", input: { sessions: 2 } });
+    await desk.giveBack(orderId, [{ kind: "content", lineId, contentKey: "part-1", units: 1 }]);
+    await desk.useOne(grantId, maya);
+    await sheet(grantId);
+    await until(() => part("package-panel"));
+    expect(drawn("session-dots")).toEqual({ marks: marks(["used", 1], ["paid", 4], ["goodwill", 1], ["returned", 1]), words: ["1 used", "4 paid, not used", "1 goodwill", "1 returned"] });
+    expect(part("session-dots")!.textContent).toContain("Valid through");
+    expect(part("money-back")!.textContent).toBe("฿4,320 can go back now for the 4 paid sessions.");
+    expect(await desk.giveBack(orderId, [{ kind: "cancelPackage", lineId }])).toBe(4_320_00);
+    await refresh();
+    expect(drawn("session-dots").marks).toBe(marks(["used", 1], ["returned", 5]));
+    expect(part("money-back")).toBeNull();
+  }, LIMIT);
+
+  it("says before Extend that the sessions come back as a gift and their money ends, and then it is so", async () => {
+    await desk.settings({ preserveExpiredPackageValue: false });
+    const { grantId } = await desk.sellPackage(maya, { days: 3 });
+    // Ended, but nobody used it and the week in which it is refunded in full still runs.
+    vi.setSystemTime((await desk.grant(grantId)).expiresAt + 3_600_000);
+    await sheet(grantId);
+    await until(() => part("package-panel"));
+    expect(drawn("session-dots").marks).toBe(marks(["paid", 5]));
+    expect(part("money-back")!.textContent).toContain("฿5,400 can go back now");
+    await tap("Extend");
+    expect(drawn("after-extending").marks).toBe(marks(["goodwill", 5]));
+    expect(part("after-extending")!.textContent).toContain("฿5,400 can go back now. Once you extend, it can't.");
+    await act(async () => field("New last day").click());
+    await settle();
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="gridcell"] button, td button')].find((item) => item.textContent === "31" && !item.closest("[data-outside]"))!.click());
+    await settle();
+    expect(part("after-extending")!.textContent).toContain("Valid through 31 Dec 2026");
+    const promised = drawn("after-extending");
+    await tap("Save");
+    await until(() => !part("package-edit"));
+    expect(drawn("session-dots")).toEqual(promised);
+    expect(part("session-dots")!.textContent).toContain("Valid through 31 Dec 2026");
+    expect(part("money-back")).toBeNull();
+    expect(await desk.grant(grantId)).toMatchObject({ paidUnits: 0, goodwillUnits: 5 });
+  }, LIMIT);
+
+  it("keeps the dots and the money through Extend while the package still runs", async () => {
+    const { grantId } = await desk.sellPackage(maya);
+    await desk.useOne(grantId, maya);
+    await sheet(grantId);
+    await tap("Extend");
+    expect(drawn("after-extending")).toEqual(drawn("session-dots"));
+    expect(part("after-extending")!.textContent).toContain("฿4,320 can still go back, the way it was paid.");
+  }, LIMIT);
+
+  it("shows for Pass on which stay in the history and which go, the package's other sessions too, with all their money", async () => {
+    const { grants: [thai, oil] } = await desk.sellPackage(maya, { price: 9_000_00, contents: [
+      { kind: "session", units: 5, serviceIds: [desk.services.thai], durationMins: [60] }, { kind: "session", units: 2, serviceIds: [desk.services.oil], durationMins: [60] }] });
+    await desk.useOne(thai, maya);
+    await desk.edit(oil, { kind: "addGoodwill", input: { sessions: 1 } });
+    await sheet(thai);
+    await tap("Pass sessions on");
+    expect(drawn("sessions-stay").marks).toBe(marks(["used", 1]));
+    expect(drawn("sessions-move", 0).marks).toBe(marks(["paid", 4]));
+    expect(drawn("sessions-move", 1).marks).toBe(marks(["paid", 2], ["goodwill", 1]));
+    const sheets = [(await desk.packageSheet(thai))!, (await desk.packageSheet(oil))!];
+    const back = sheets.reduce((sum, row) => sum + row.refund!.amount, 0);
+    expect(back).toBeGreaterThan(sheets[0].refund!.amount);
+    expect(part("pass-on-drawn")!.textContent).toContain(`฿${(back / 100).toLocaleString("en-US")} can still go back`);
+  }, LIMIT);
+
+  it("draws thirty sessions as thirty dots", async () => {
+    const { grantId } = await desk.sellPackage(maya, { price: 30_000_00, contents: [{ kind: "session", units: 30, serviceIds: [desk.services.thai], durationMins: [60] }] });
+    await sheet(grantId);
+    await until(() => part("package-panel"));
+    expect(drawn("session-dots")).toEqual({ marks: marks(["paid", 30]), words: ["30 paid, not used"] });
+  }, LIMIT);
+});
+
 describe("giving money back on a package bill", () => {
   it("goes back the way it was paid, and a manager may split it otherwise", async () => {
     const { orderId, lineId } = await desk.sellPackage(maya);

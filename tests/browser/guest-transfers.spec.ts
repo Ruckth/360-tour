@@ -33,6 +33,9 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await open(page, "view=transfers&check=check1&path=/admin/transfers");
     const check = page.locator("[data-check]").filter({ hasText: "MIN-2611" });
     await expect(check).toContainText("waiting 1 day");
+    // The line to look for, as it stands on the statement.
+    await expect(check.locator("[data-statement-line] mark")).toHaveText(["11 Nov, 08:00 or later", "฿12,000.00"]);
+    await expect(page.getByText("Money to resolve")).toHaveCount(0);
     await look(page, "transfers");
     await check.getByRole("button", { name: "Money found" }).click();
     await check.locator("#credit-check1").fill("FT 2611-0001");

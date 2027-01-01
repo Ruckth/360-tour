@@ -123,7 +123,7 @@ export function useDecision(requestId: ApprovalId, what: string, title = "Order"
 export function ApprovalDecisionButtons({ busy, disabled = false, onDecide, size, className }: { busy: "approve" | "decline" | null; disabled?: boolean; onDecide: (choice: "approve" | "decline") => void; size?: "sm"; className?: string }) {
   return (
     <div className={cn("flex flex-wrap justify-end gap-2", className)}>
-      <Button type="button" size={size} variant="outline" disabled={disabled || busy !== null} onClick={() => onDecide("decline")}>
+      <Button type="button" size={size} variant="secondary" disabled={disabled || busy !== null} onClick={() => onDecide("decline")}>
         {busy === "decline" ? <Spinner label="Declining" className="text-current" /> : null}
         Decline
       </Button>

@@ -233,7 +233,17 @@
       "whoFor": "Who uses the sessions?",
       "guestHint": "Type a name, phone or email, then choose the guest.",
       "servicesKept": "Services that still count",
-      "paysVisit": "{name} pays for this visit"
+      "paysVisit": "{name} pays for this visit",
+      "drawnUsed": "{count} used",
+      "drawnPaid": "{count} paid, not used",
+      "drawnGoodwill": "{count} goodwill",
+      "drawnReturned": "{count} returned",
+      "moneyNow": "{amount} can go back now for {count, plural, one {the paid session} other {the # paid sessions}}.",
+      "moneyStill": "{amount} can still go back, the way it was paid.",
+      "moneyEnds": "{amount} can go back now. Once you extend, it can't.",
+      "afterThis": "After extending",
+      "stays": "Stays",
+      "moves": "Moves"
     },
     "pay": {
       "cash": "Cash",

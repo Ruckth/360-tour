@@ -233,7 +233,17 @@
       "whoFor": "由谁使用这些次数？",
       "guestHint": "输入姓名、电话或邮箱，然后选择客人。",
       "servicesKept": "仍可使用的服务",
-      "paysVisit": "本次由{name}支付"
+      "paysVisit": "本次由{name}支付",
+      "drawnUsed": "已用 {count}",
+      "drawnPaid": "已付费未用 {count}",
+      "drawnGoodwill": "赠送 {count}",
+      "drawnReturned": "已退 {count}",
+      "moneyNow": "现在可为付费的 {count} 次退款 {amount}。",
+      "moneyStill": "仍可按原付款方式退款 {amount}。",
+      "moneyEnds": "现在可退款 {amount}。延长后不能再退。",
+      "afterThis": "延长后",
+      "stays": "保留",
+      "moves": "转让"
     },
     "pay": {
       "cash": "现金",

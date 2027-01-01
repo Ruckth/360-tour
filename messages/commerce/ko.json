@@ -233,7 +233,17 @@
       "whoFor": "누가 회차를 사용하나요?",
       "guestHint": "이름, 전화번호 또는 이메일을 입력한 뒤 고객을 선택하세요.",
       "servicesKept": "계속 사용할 수 있는 서비스",
-      "paysVisit": "{name}(으)로 결제"
+      "paysVisit": "{name}(으)로 결제",
+      "drawnUsed": "사용 {count}",
+      "drawnPaid": "유료 미사용 {count}",
+      "drawnGoodwill": "무료 {count}",
+      "drawnReturned": "반환 {count}",
+      "moneyNow": "지금 유료 {count}회에 대해 {amount}을 환불할 수 있습니다.",
+      "moneyStill": "{amount}은 결제한 방법으로 계속 환불할 수 있습니다.",
+      "moneyEnds": "지금은 {amount}을 환불할 수 있습니다. 연장하면 환불할 수 없습니다.",
+      "afterThis": "연장 후",
+      "stays": "남는 회차",
+      "moves": "옮기는 회차"
     },
     "pay": {
       "cash": "현금",

@@ -2,7 +2,6 @@ import { History, Ticket } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { isLineVatExempt, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
@@ -145,18 +144,19 @@ export function RowHistory({ line, extras, receipt, slips = false }: { line: Ord
     })
     : (extras.history ?? receipt.history) ? [{ target: (extras.history ?? receipt.history)!, title: line.name, usedUp: extras.benefits[0]?.usedUp }] : [];
   if (!targets.length) return null;
+  const givesSlip = (item: HistoryTarget) => item.target.targetType === "voucher" && slips && !extras.returned && !item.usedUp;
   return (
     <>
       <ul className="mt-1 grid gap-1 font-sans">
         {targets.map((item) => (
           <li key={`${item.target.targetType}:${item.target.targetId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {targets.length > 1 ? <span className="min-w-0 basis-full text-xs text-muted-foreground [overflow-wrap:anywhere] sm:flex-1 sm:basis-48">{item.title.slice(line.name.length + 3)}</span> : null}
-            {item.target.targetType === "voucher" && slips && !extras.returned && !item.usedUp ? (
-              <Button type="button" variant="outline" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${copy.t("buttons.giftSlip")}: ${item.title}`} onClick={() => setOpen({ ...item, showSlip: true })}>
+            {givesSlip(item) ? (
+              <Button type="button" variant="secondary" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${copy.t("buttons.giftSlip")}: ${item.title}`} onClick={() => setOpen({ ...item, showSlip: true })}>
                 <Ticket aria-hidden className="size-4" />{copy.t("buttons.giftSlip")}
               </Button>
             ) : null}
-            <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${label}: ${item.title}`} onClick={() => setOpen(item)}>
+            <Button type="button" variant="ghost" size="sm" className={cn("h-11 shrink-0 px-3 text-sm", givesSlip(item) ? "" : targets.length > 1 ? "max-sm:-ml-3" : "-ml-3")} aria-label={`${label}: ${item.title}`} onClick={() => setOpen(item)}>
               <History aria-hidden className="size-4" />{label}
             </Button>
           </li>
@@ -186,7 +186,7 @@ function ReceiptStatusCards({ attempt, open }: { attempt: PaymentAttemptView | n
   return (
     <>
       {attempt ? (
-        <Card role="region" aria-label={copy.t("receipt.payment")} data-testid="receipt-attempt" className="grid gap-2 p-4 sm:p-5">
+        <section aria-label={copy.t("receipt.payment")} data-testid="receipt-attempt" className="grid gap-2 border-b border-border pb-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 className="text-base font-semibold">{copy.t("receipt.payment")}</h3>
             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", attempt.status === "settled" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-300")}>
@@ -212,10 +212,10 @@ function ReceiptStatusCards({ attempt, open }: { attempt: PaymentAttemptView | n
           {attempt.recovery ? (
             <p className="text-sm font-medium">{copy.t("pay.kept", { amount: copy.money(attempt.recovery.kept) })} · {copy.t("vouchers.stillDue", { amount: copy.money(attempt.recovery.stillDue) })}</p>
           ) : null}
-        </Card>
+        </section>
       ) : null}
       {open ? (
-        <Card role="region" aria-label={copy.t("returns.inProgress")} data-testid="receipt-open-return" className="grid gap-2 p-4 sm:p-5">
+        <section aria-label={copy.t("returns.inProgress")} data-testid="receipt-open-return" className="grid gap-2 border-b border-border pb-4">
           <h3 className="text-base font-semibold">{copy.t("returns.inProgress")}</h3>
           <p className="text-xs text-muted-foreground">{[open.operatorName, formatResort(open.createdAt, "d MMM yyyy, HH:mm")].filter(Boolean).join(" · ")}</p>
           <ul className="grid gap-1 text-sm">
@@ -245,7 +245,7 @@ function ReceiptStatusCards({ attempt, open }: { attempt: PaymentAttemptView | n
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       ) : null}
     </>
   );

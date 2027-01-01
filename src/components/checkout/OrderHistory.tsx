@@ -235,7 +235,7 @@ function HistoryPageContent({ page, intro }: { page: CustomerPage<OrderHistoryRo
       </ol>
       {page.status === "CanLoadMore" || page.status === "LoadingMore" ? (
         <Button
-          variant="outline"
+          variant="ghost"
           disabled={page.status === "LoadingMore"}
           onClick={() => page.loadMore(20)}
         >

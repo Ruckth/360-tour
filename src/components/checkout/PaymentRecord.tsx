@@ -275,7 +275,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
       ref={panel}
       aria-labelledby="correct-payment-title"
       data-testid="correct-payment"
-      className={cn("grid scroll-my-4 gap-3 rounded-xl border border-border bg-card p-4 print:hidden", TOUCH_TARGETS)}
+      className={cn("grid scroll-my-4 gap-3 print:hidden", TOUCH_TARGETS)}
       onSubmit={(e) => { e.preventDefault(); void submit(); }}
     >
       <div className="grid gap-0.5">
@@ -300,7 +300,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
                     onClick={() => setRow(0, { method: pressed ? recorded : method })}
                     className={cn(
                       "inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45",
-                      pressed ? "border-foreground bg-foreground/5 text-foreground ring-1 ring-foreground" : "border-border bg-muted text-foreground hover:border-input",
+                      pressed ? "border-foreground bg-foreground/5 text-foreground ring-1 ring-foreground" : "border-transparent bg-muted text-foreground hover:border-input",
                     )}
                   >
                     {TENDER_LABELS[method].short}
@@ -338,7 +338,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
               </div>
             ))}
             {tenders.length > 0 && tenders.length < 3 ? (
-              <Button type="button" variant="outline" onClick={() => setTenders((rows) => [...rows, { method: "card", amount: 0, amountInput: "", receivedInput: "" }])}>
+              <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setTenders((rows) => [...rows, { method: "card", amount: 0, amountInput: "", receivedInput: "" }])}>
                 Add another tender
               </Button>
             ) : null}
@@ -377,15 +377,15 @@ function PayerChoice({ selected, onSelect }: { selected: Customer | null | undef
       </p>
       <Input id="corrected-payer" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find by name, phone or email" />
       <div className="flex flex-wrap gap-2">
-        {selected !== undefined ? <Button type="button" variant="outline" onClick={() => onSelect(undefined)}>Keep current customer</Button> : null}
-        {selected !== null ? <Button type="button" variant="outline" onClick={() => onSelect(null)}>No named customer</Button> : null}
+        {selected !== undefined ? <Button type="button" variant="secondary" onClick={() => onSelect(undefined)}>Keep current customer</Button> : null}
+        {selected !== null ? <Button type="button" variant="secondary" onClick={() => onSelect(null)}>No named customer</Button> : null}
       </div>
       {query.trim().length >= 2 ? (
         <>
           <ul className="grid max-h-40 gap-1 overflow-y-auto">
             {page.results.filter((c) => !c.archivedAt && !c.mergedInto).map((c) => (
               <li key={c._id}>
-                <Button type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" onClick={() => onSelect(c)}>
+                <Button type="button" variant="ghost" className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" onClick={() => onSelect(c)}>
                   {c.name} · {customerContactText(c, "")}
                 </Button>
               </li>
@@ -394,7 +394,7 @@ function PayerChoice({ selected, onSelect }: { selected: Customer | null | undef
           {page.status === "LoadingFirstPage" ? <Spinner label="Finding customers" /> : null}
           {!page.results.length && page.status === "Exhausted" ? <p className="text-xs">No matching customers.</p> : null}
           {page.status === "CanLoadMore" || page.status === "LoadingMore" ? (
-            <Button type="button" variant="outline" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>Load more customers</Button>
+            <Button type="button" variant="ghost" className="justify-self-start" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>Load more customers</Button>
           ) : null}
         </>
       ) : null}
@@ -416,7 +416,7 @@ function ReturnInstead({ view, disabled, onDone }: Pick<TaskProps, "view" | "onD
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" data-void-return="" disabled={disabled} onClick={() => setOpen(true)} className="h-auto min-h-14 w-full justify-start whitespace-normal rounded-xl px-4 py-2.5 text-left">Yes · Return items</Button>
+      <Button type="button" variant="secondary" data-void-return="" disabled={disabled} onClick={() => setOpen(true)} className="h-auto min-h-14 w-full justify-start whitespace-normal rounded-xl px-4 py-2.5 text-left">Yes · Return items</Button>
       {open ? <LazyReturnItemsSheet view={view} lineId={null} onClose={() => setOpen(false)} onCompleted={onDone} /> : null}
     </>
   );
@@ -431,7 +431,7 @@ function VoidAnswer({ choice, picked, disabled, sending, text, children, onPick 
       disabled={disabled}
       onClick={() => onPick(choice)}
       onKeyDown={ignoreKeyRepeat}
-      className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
+      className="grid min-h-14 w-full gap-0.5 rounded-xl border border-transparent bg-muted px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
     >
       <span className="flex items-center gap-2 font-semibold">{sending ? <Spinner className="text-current" /> : null}{children}</span>
       <span className="text-muted-foreground">{text}</span>

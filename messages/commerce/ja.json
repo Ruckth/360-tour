@@ -233,7 +233,17 @@
       "whoFor": "ご利用になるゲスト",
       "guestHint": "名前・電話・メールを入力し、ゲストを選んでください。",
       "servicesKept": "引き続き使えるサービス",
-      "paysVisit": "{name}を使用"
+      "paysVisit": "{name}を使用",
+      "drawnUsed": "使用済み {count}",
+      "drawnPaid": "有償・未使用 {count}",
+      "drawnGoodwill": "無償 {count}",
+      "drawnReturned": "返品済み {count}",
+      "moneyNow": "有償の{count}回分として、今は{amount}を返金できます。",
+      "moneyStill": "{amount}は引き続き、支払い方法に合わせて返金できます。",
+      "moneyEnds": "今は{amount}を返金できます。延長すると返金できなくなります。",
+      "afterThis": "延長後",
+      "stays": "残る分",
+      "moves": "移る分"
     },
     "pay": {
       "cash": "現金",

@@ -233,7 +233,17 @@
       "whoFor": "Wer nutzt die Anwendungen?",
       "guestHint": "Name, Telefon oder E-Mail eingeben, dann den Gast wählen.",
       "servicesKept": "Leistungen, die weiter gelten",
-      "paysVisit": "{name} deckt diesen Besuch"
+      "paysVisit": "{name} deckt diesen Besuch",
+      "drawnUsed": "{count} genutzt",
+      "drawnPaid": "{count} bezahlt, ungenutzt",
+      "drawnGoodwill": "{count} Kulanz",
+      "drawnReturned": "{count} zurückgegeben",
+      "moneyNow": "{amount} sind jetzt erstattbar, für {count, plural, one {die bezahlte Anwendung} other {die # bezahlten Anwendungen}}.",
+      "moneyStill": "{amount} bleiben erstattbar, auf dem Weg der Zahlung.",
+      "moneyEnds": "{amount} sind jetzt erstattbar. Nach dem Verlängern nicht mehr.",
+      "afterThis": "Nach dem Verlängern",
+      "stays": "Bleibt",
+      "moves": "Geht über"
     },
     "pay": {
       "cash": "Bar",

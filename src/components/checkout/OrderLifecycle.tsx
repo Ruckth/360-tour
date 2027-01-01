@@ -48,7 +48,7 @@ export function DiscardOrderDialog({ view, onClose }: { view: Pick<OrderView, "o
       </DialogHeader>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter>
-        <Button variant="outline" disabled={pending} onClick={onClose}>Keep</Button>
+        <Button variant="ghost" disabled={pending} onClick={onClose}>Keep</Button>
         <Button variant="destructive" disabled={pending} onClick={() => void discard()}>
           {pending ? <Spinner label="Discarding order" className="text-current" /> : null}
           {error ? "Retry discard" : "Discard"}
@@ -98,7 +98,7 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
     {removed.length ? <p>Removed conflicting rows: {removed.join(", ")}. Their snapshots remain in Order history.</p> : null}
     {warnings.length ? <ul className="grid gap-2 text-sm">{warnings.map((message, i) => <li key={i}>{message}</li>)}</ul> : null}
     <Button onClick={() => onOpen(orderId)}>Open restored order</Button>
-    <Button variant="outline" onClick={onDone}>Back to orders</Button>
+    <Button variant="ghost" onClick={onDone}>Back to orders</Button>
   </div>;
   const removing = new Set(review.conflicts.filter(conflict => conflict.blocking).map(conflict => conflict.lineId));
   const hasOrderBlock = review.conflicts.some(conflict => conflict.blocking && conflict.lineId === null);
@@ -126,6 +126,6 @@ export function OrderLifecycle({ orderId, onDone, onPending, onOpen }: {
     </>
     {pending ? <Spinner label="Restoring order" /> : null}
     {error ? <div role="alert" className="grid gap-2 text-sm"><p className="text-destructive">{error}</p><p>A response may have been lost. Retry uses the same reviewed revision and attempt.</p><Button disabled={pending} onClick={() => void submit()}>Retry restore</Button></div> : null}
-    <Button variant="outline" disabled={pending} onClick={onDone}>{error ? "Leave and review orders again" : "Back to orders"}</Button>
+    <Button variant="ghost" disabled={pending} onClick={onDone}>{error ? "Leave and review orders again" : "Back to orders"}</Button>
   </section>;
 }

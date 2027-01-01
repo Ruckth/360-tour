@@ -46,7 +46,7 @@ function StayReferencePicker({
     ...(deferred ? { query: deferred } : {}),
   }));
   return (
-    <div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3">
+    <div className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">Link to a stay (optional)</span>
         <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onCancel}>
@@ -79,7 +79,7 @@ function StayReferencePicker({
               <button
                 type="button"
                 onClick={() => onSelect(stay)}
-                className="grid w-full gap-0.5 rounded-lg border border-border/70 bg-background px-2.5 py-2 text-left text-xs transition hover:border-gold/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="font-semibold text-foreground">{stay.name} · {stay.guestName}</span>
                 <span className="text-muted-foreground [overflow-wrap:anywhere]">
@@ -245,7 +245,7 @@ export function StayAddOnSheet({
           ) : null}
 
           {stay ? (
-            <div className="flex items-start justify-between gap-2 rounded-xl border border-border/80 bg-muted/30 p-3 text-xs">
+            <div className="flex items-start justify-between gap-2 text-xs">
               <div className="min-w-0">
                 <p className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">For stay</p>
                 <p className="font-semibold text-foreground">{stay.name}</p>
@@ -283,7 +283,7 @@ export function StayAddOnSheet({
           ) : (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="justify-start gap-2"
               onClick={() => setPickingStay(true)}
@@ -362,7 +362,7 @@ export function StayAddOnSheet({
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" disabled={submitting} onClick={onClose}>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 whitespace-normal" disabled={submitting} onClick={onClose}>
               Cancel
             </Button>
             <Button
