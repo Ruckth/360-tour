@@ -1270,7 +1270,9 @@
         "partSaved": "{branch}: ほかの変更は保存しましたが、朝の在庫ダイジェストは保存できませんでした。もう一度お試しください。",
         "ruleAndDigestUnsaved": "{branch}: {state}は保存しました。再カウント基準と朝の在庫ダイジェストは保存できませんでした。もう一度お試しください。",
         "linkBranchRefused": "そのリンクは開けない店舗のものです。{branch}を表示しています。",
-        "dismiss": "閉じる"
+        "dismiss": "閉じる",
+        "today": "今日のメッセージを見る",
+        "todayNone": "今日は送る内容がありません。"
       },
       "goLive": {
         "open": "在庫販売を設定",
@@ -1429,7 +1431,13 @@
           "submitWith": "棚卸を開始 · {count}商品",
           "leadsOnly": "棚卸を開始できるのは在庫責任者だけです。",
           "leadsOnlyHint": "棚卸が開いていればカウントはできます。",
-          "continue": "その棚卸を開く"
+          "continue": "その棚卸を開く",
+          "sale": "販売 −{count}",
+          "youCount": "数えた数 {count}",
+          "example": "ココナッツオイル",
+          "counterSees": "数える人に見える画面",
+          "blindLead": "システムの数は確認時に責任者に表示されます。",
+          "openHint": "数える人にシステムの数が表示されます。"
         },
         "sheet": {
           "title": "棚卸 · {branch}",
@@ -2642,7 +2650,8 @@
           "failed": "下書きを保存できませんでした。",
           "requested": "依頼済み",
           "onOrder": "注文済み"
-        }
+        },
+        "thisOrder": "この発注 {quantity}"
       },
       "scan": {
         "button": "バーコードを読み取る",

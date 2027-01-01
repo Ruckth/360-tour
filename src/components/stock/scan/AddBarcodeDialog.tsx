@@ -79,7 +79,7 @@ function Confirm({ branchId, code, variantId, onClose, onAdded }: {
         </DialogHeader>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={onClose}>{t("cancel")}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" disabled={saving} onClick={onClose}>{t("cancel")}</Button>
           <Button type="button" className="h-auto min-h-11 whitespace-normal [overflow-wrap:anywhere]" disabled={!item || saving} onClick={() => void add()}>
             {saving ? <Spinner label={t("loading")} className="text-current" /> : null}
             {item?.barcode ? t("replace", { before: item.barcode, after: code }) : t("confirm", { code })}

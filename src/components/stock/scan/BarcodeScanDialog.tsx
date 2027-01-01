@@ -120,7 +120,7 @@ export default function BarcodeScanDialog({ formats, onDecode, onClose, onClosed
           {problem === "denied" || problem === "inUse" || problem === "failed" ? (
             <Button type="button" className="min-h-11" onClick={() => { setState("starting"); setAttempt((value) => value + 1); }}>{t("tryAgain")}</Button>
           ) : null}
-          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("cancel")}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>{t("cancel")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

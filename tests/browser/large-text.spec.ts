@@ -144,3 +144,34 @@ test("packages and vouchers: the search and the parts of a price", async ({ page
   await button(page, "Change Gold Wellness").click();
   await acrossTheScreen(page.getByTestId("package-split").getByText("฿1,132.51"));
 });
+
+test("stock balances: an item's name in words, its number in one piece", async ({ page }) => {
+  await open(page, "stock.html?path=/admin/stock/balances&as=lead", (page) => page.getByText("Lemongrass massage oil").first());
+  await noSideways(page);
+  expect((await page.getByText("Lemongrass massage oil").first().boundingBox())!.width).toBeGreaterThan(200);
+  await inOnePiece(page.getByText("23 bottle", { exact: true }).first());
+});
+
+test("stock purchasing: an order's number beside nothing that covers it", async ({ page }) => {
+  await open(page, "stock.html?path=/admin/stock/purchasing?tab%3Dorders&as=buyer", (page) => page.getByRole("link", { name: /^PO-/ }).first());
+  await noSideways(page);
+  await acrossTheScreen(page.getByRole("combobox", { name: "Order filter" }));
+  await page.getByRole("link", { name: /^PO-/ }).first().click();
+  await page.getByRole("tab", { name: "Receipts" }).waitFor();
+  await noSideways(page);
+});
+
+test("stock suppliers: a name beside nothing that breaks it", async ({ page }) => {
+  await open(page, "stock.html?path=/admin/stock/purchasing?tab%3Dsuppliers&as=buyer", (page) => button(page, "Edit Blue Coast Beverages"));
+  await noSideways(page);
+  await inOnePiece(page.getByText("Blue Coast Beverages", { exact: true }).first());
+  await acrossTheScreen(button(page, "More about Blue Coast Beverages"));
+});
+
+test("stock count review: the title in words, and Approve on the screen", async ({ page }) => {
+  await open(page, "stock.html?path=/admin/stock/counts&as=lead", (page) => page.getByRole("link", { name: "Review" }));
+  await page.getByRole("link", { name: "Review" }).click();
+  await acrossTheScreen(button(page, "Approve and adjust stock"));
+  expect((await page.getByRole("heading", { name: /^Review count/ }).boundingBox())!.width).toBeGreaterThan(200);
+  await noSideways(page);
+});

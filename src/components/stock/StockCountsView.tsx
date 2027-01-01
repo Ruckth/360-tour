@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
 import Link from "@/platform/link";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
+import { PHONE_LIST } from "./phone-list";
 import { COUNT_STATE_TONE, countScopeText, isOpenState, type CountRoundRow } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { CountStaleCard, CountWaitingCard, useWaitingCount } from "./CountListCards";
@@ -21,6 +22,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { useMayReadStock } from "./use-may-read-stock";
 import { nearby, StartCountSheet } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
+import { cn } from "@/lib/utils";
 
 /**
  * Stock › Counts: what waits for this person on top, then the branch's open round and its history. Leads start a
@@ -55,7 +57,7 @@ export function StockCountsView() {
   const viewOnly = !access.canCount && !access.canStartCount;
   const start = access.canStartCount ? (
     // A branch has one open round at a time, so starting isn't the next step while there is one.
-    <Button type="button" variant={anyOpen ? "outline" : "default"} className="min-h-11" {...nearby(StartCountSheet)} onClick={() => setStarting(true)}>
+    <Button type="button" variant={anyOpen ? "ghost" : "default"} className="min-h-11" {...nearby(StartCountSheet)} onClick={() => setStarting(true)}>
       <Plus aria-hidden className="size-4" />
       {t("list.start")}
     </Button>
@@ -81,9 +83,9 @@ export function StockCountsView() {
       ) : null}
 
       {rounds.status === "LoadingFirstPage" ? (
-        <Card className="overflow-hidden"><SkeletonRows label={t("list.loading")} rows={3} /></Card>
+        <Card className={cn("overflow-hidden", PHONE_LIST)}><SkeletonRows label={t("list.loading")} rows={3} /></Card>
       ) : rounds.results.length === 0 ? (
-        <Card className="overflow-hidden">
+        <Card className={cn("overflow-hidden", PHONE_LIST)}>
           <EmptyState action={start}>
             <span className="block font-medium text-foreground">{t("list.emptyTitle", { branch: branch.name })}</span>
             {t("list.emptyHint")}
@@ -94,17 +96,17 @@ export function StockCountsView() {
           {open.length ? (
             <section aria-labelledby="counts-open" className="grid gap-2">
               <h3 id="counts-open" className="text-sm font-semibold">{t("list.open")}</h3>
-              <Card className="overflow-hidden"><RoundList t={t} rounds={open} /></Card>
+              <Card className={cn("overflow-hidden", PHONE_LIST)}><RoundList t={t} rounds={open} /></Card>
             </section>
           ) : null}
           {history.length ? (
             <section aria-labelledby="counts-history" className="grid gap-2">
               <h3 id="counts-history" className="text-sm font-semibold">{t("list.history")}</h3>
-              <Card className="overflow-hidden"><RoundList t={t} rounds={history} /></Card>
+              <Card className={cn("overflow-hidden", PHONE_LIST)}><RoundList t={t} rounds={history} /></Card>
             </section>
           ) : null}
           {rounds.status === "CanLoadMore" ? (
-            <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => rounds.loadMore(STOCK_PAGE_SIZE)}>
+            <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={() => rounds.loadMore(STOCK_PAGE_SIZE)}>
               {t("list.loadMore")}
             </Button>
           ) : null}

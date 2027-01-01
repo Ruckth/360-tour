@@ -60,7 +60,7 @@ export function StockStaleBanner({
       title={title}
       action={
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={onReview}>
+          <Button type="button" size="sm" variant="ghost" onClick={onReview}>
             <RefreshCw aria-hidden className="size-3.5" />
             {actionLabel}
           </Button>

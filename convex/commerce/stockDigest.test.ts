@@ -366,6 +366,18 @@ it('tells the owner how many people the email reaches, or that email is not set 
   expect(await f.owner.query(api.commerce.stockDigest.audience, { branchId: f.branchId })).toEqual({ emailConfigured: false, count: 0 });
 });
 
+it('shows the owner the message as the staff LINE gets it that morning, and nothing on a day without news', async () => {
+  const f = await stockedBranch(), { branchId } = f;
+  const shown = await f.owner.query(api.commerce.stockDigest.preview, { branchId });
+  await expect(f.lead.query(api.commerce.stockDigest.preview, { branchId })).rejects.toThrow();
+  await f.runMorning();
+  expect(sent.line.map(message => message.text)).toEqual([shown]);
+
+  const quiet = await fixture('quiet-shop');
+  await quiet.item('Sun cream', 'SPF 50', { onHand: 9, reorderPoint: 5 });
+  expect(await quiet.owner.query(api.commerce.stockDigest.preview, { branchId: quiet.branchId })).toBeNull();
+});
+
 it('gives each reader the purchasing link their roles allow, and the staff LINE the request link', async () => {
   const f = await fixture();
   await f.staff('requester@example.com', { lead: true, requester: true });

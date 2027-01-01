@@ -96,7 +96,7 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
     return (
       <div className="grid gap-3">
         <Callout tone="warning" role="alert">{t("sheet.notFound", { branch: branch.name })}</Callout>
-        <ButtonLink href="/admin/stock/counts" variant="outline" className="min-h-11 justify-self-start">{t("send.backToCounts")}</ButtonLink>
+        <ButtonLink href="/admin/stock/counts" variant="ghost" className="min-h-11 justify-self-start">{t("send.backToCounts")}</ButtonLink>
       </div>
     );
   }
@@ -116,7 +116,7 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
       {reviewing && !closed && keptNow > 0 ? (
         <Callout
           tone="warning" role="status" className="mb-3"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setCounting(key)}>{t("offline.openSheet")}</Button>}
+          action={<Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setCounting(key)}>{t("offline.openSheet")}</Button>}
         >
           {t("offline.keptOnPhone", { count: keptNow })}
         </Callout>
@@ -124,7 +124,7 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
       {dropped ? (
         <Callout
           tone="danger" role="alert" className="mb-3"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setDropped(0)}>{t("save.notTakenOk")}</Button>}
+          action={<Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setDropped(0)}>{t("save.notTakenOk")}</Button>}
         >
           {t("save.notTaken", { count: dropped, reason: notTakenReason(header.data) })}
         </Callout>
@@ -306,10 +306,10 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
     return (
       <div className="grid gap-4" data-testid="count-elsewhere">
         <RoundHeading t={t} title={title} subtitle={roundKind(t, header)} state={header.state} />
-        {onReview ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button> : null}
+        {onReview ? <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={onReview}>{t("review.backToReview")}</Button> : null}
         <Callout
           tone="warning" role="status"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.takeOver}>{t("lock.useHere")}</Button>}
+          action={<Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={autosave.takeOver}>{t("lock.useHere")}</Button>}
         >
           {t("lock.elsewhere")}
         </Callout>
@@ -364,12 +364,12 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
         <div data-offline-line=""><Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout></div>
       ) : null}
       {onReview ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
       ) : null}
       {notTaken > 0 ? (
         <Callout
           tone="danger" role="alert"
-          action={<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={autosave.dismissRefused}>{t("save.notTakenOk")}</Button>}
+          action={<Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={autosave.dismissRefused}>{t("save.notTakenOk")}</Button>}
         >
           {/* Counts that went out before may have landed all the same: the server checks access before it dedupes. */}
           {t(autosave.status.unsure === notTaken ? "save.maybeNotTaken" : editable ? "save.notTakenHere" : "save.notTaken", { count: notTaken, reason: notTakenReason(header) })}
@@ -596,7 +596,7 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
           tone="danger"
           role="alert"
           title={t("sheet.prepareFailed")}
-          action={header.permissions.canLead ? <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void retry()}>{t("save.retry")}</Button> : undefined}
+          action={header.permissions.canLead ? <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void retry()}>{t("save.retry")}</Button> : undefined}
         >
           {header.permissions.canLead ? t("sheet.prepareFailedLead") : t("sheet.prepareFailedAsk")}
         </Callout>
@@ -605,7 +605,7 @@ function Preparing({ t, branchId, header }: { t: CountCopy; branchId: Id<"branch
       )}
       {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
       {header.permissions.canCancel ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setCancelling(true)}>{t("cancel.open")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={() => setCancelling(true)}>{t("cancel.open")}</Button>
       ) : null}
       {cancelling ? <CancelCountSheet t={t} branchId={branchId} sessionId={header._id} onClose={() => setCancelling(false)} /> : null}
     </div>
@@ -664,7 +664,7 @@ function FindBox({ t, branchId, header, search, onSearch, onLookUp, onScanned, f
         <ScanButton onCode={onScanned} />
       </div>
       {result ? (
-        <div ref={answered} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-find">
+        <div ref={answered} role="status" className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm" data-testid="count-find">
           {result.kind === "none" ? (
             <NoBarcodeMatch branchId={branchId} code={find!.code} doubt={find!.doubt} text={t("find.none", { code: find!.code })} onAdded={() => onLookUp(find!.code)} />
           ) : result.kind === "error" ? (
@@ -688,7 +688,7 @@ function FindBox({ t, branchId, header, search, onSearch, onLookUp, onScanned, f
                 {result.options.map((option) => (
                   <li key={option.variantId}>
                     <Button
-                      type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal text-start"
+                      type="button" variant="secondary" className="h-auto min-h-11 w-full justify-start whitespace-normal text-start"
                       onClick={() => option.inCount
                         ? onMatch(option.variantId, option.label, option.lots)
                         : onFind({ code: find!.code, result: { kind: "notInCount", variantId: option.variantId, label: option.label } })}

@@ -35,6 +35,7 @@ import {
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
+import { PHONE_LIST } from "./phone-list";
 import { sanitizeStockReturnTo } from "./stock-return";
 import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
@@ -266,7 +267,7 @@ export function StockActivityView() {
         <div>
           <h2 className="font-serif text-xl font-semibold text-foreground">Activity</h2>
         </div>
-        {returnTo ? <ButtonLink href={returnTo} variant="outline" size="sm">
+        {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm">
           Back to {stockReturnLabel(returnTo, "Balances")}
         </ButtonLink> : null}
       </div>
@@ -284,7 +285,7 @@ export function StockActivityView() {
       {tab === "movements" ? (
         <div {...tabPanelProps("stock-activity", "movements")} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" className="max-w-56" onClick={() => setPickerOpen(true)}>
+            <Button type="button" variant="secondary" className="max-w-56" onClick={() => setPickerOpen(true)}>
               <Filter aria-hidden className="size-4 shrink-0" />
               <span className="truncate">{selectedVariant?.label ?? "Item / SKU"}</span>
             </Button>
@@ -304,11 +305,11 @@ export function StockActivityView() {
               </SelectContent>
             </Select>
             <Popover>
-              <PopoverTrigger asChild><Button variant="outline" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
+              <PopoverTrigger asChild><Button variant="secondary" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
               <PopoverContent><Input aria-label="Staff name or email" placeholder={t("staffPlaceholder")} value={actorFilter} onChange={event => setActorFilter(event.target.value)} /></PopoverContent>
             </Popover>
             <Popover>
-              <PopoverTrigger asChild><Button variant="outline">{fromDate || toDate ? "Date range set" : "Date"}</Button></PopoverTrigger>
+              <PopoverTrigger asChild><Button variant="secondary">{fromDate || toDate ? "Date range set" : "Date"}</Button></PopoverTrigger>
               <PopoverContent className="grid gap-2">
                 <DatePicker id="activity-from" value={fromDate} onValueChange={setFromDate} clearable placeholder="Any start date" />
                 <DatePicker id="activity-to" value={toDate} onValueChange={setToDate} clearable placeholder="Any end date" />
@@ -318,7 +319,7 @@ export function StockActivityView() {
           </div>
           {dateRangeInvalid ? <p role="alert" className="text-sm text-destructive">End date must be on or after the start date.</p> : null}
 
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {dateRangeInvalid ? (
               <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
@@ -329,9 +330,9 @@ export function StockActivityView() {
               <EmptyState compact
                 action={
                   stalled ? (
-                    <Button type="button" variant="outline" size="sm" onClick={loadOlder}>{t("keepLooking")}</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={loadOlder}>{t("keepLooking")}</Button>
                   ) : hasFilters ? (
-                    <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
                       Clear filters
                     </Button>
                   ) : null
@@ -346,16 +347,16 @@ export function StockActivityView() {
                     <div key={key} className="divide-y divide-border">
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
-                        <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
-                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
-                            <span className="truncate text-sm font-medium">{row.itemLabel}</span>
-                            <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
-                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
-                            <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
+                        <div key={row._id} className="flex flex-wrap items-center justify-end hover:bg-muted/40">
+                          <button type="button" className="grid min-h-12 min-w-0 flex-1 basis-56 grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
+                            <span className="text-sm font-medium break-words">{row.itemLabel}</span>
+                            <span className={cn("text-right", deltaClass(row.delta))}>{formatSignedDelta(row.delta)}</span>
+                            <span className="text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
+                            <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
                           {row.reversibleQuantity ? (
-                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
+                            <Button type="button" variant="ghost" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
                           ) : null}
                         </div>
                       ))}
@@ -395,7 +396,7 @@ export function StockActivityView() {
                             {access.lead ? (
                               <td className="px-3 py-2 text-right">
                                 {row.reversibleQuantity ? (
-                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
+                                  <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
                                 ) : null}
                               </td>
                             ) : null}
@@ -412,7 +413,7 @@ export function StockActivityView() {
           {movements.length > 0 && looking ? <p role="status" className="text-center text-sm text-muted-foreground">{t("looking")}</p> : null}
           {movementStatus === "CanLoadMore" && !looking && !(stalled && movements.length === 0) ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={loadOlder}>
+              <Button type="button" variant="ghost" onClick={loadOlder}>
                 {stalled ? t("keepLooking") : "Load older movements"}
               </Button>
             </div>
@@ -433,7 +434,7 @@ export function StockActivityView() {
             </Select>
           </div>
 
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {reportQueryStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading problem reports" rows={4} />
             ) : reports.length === 0 ? (
@@ -474,7 +475,7 @@ export function StockActivityView() {
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         {...nearby(MovementInspectSheet)}
                         onClick={() => {
@@ -494,7 +495,7 @@ export function StockActivityView() {
 
           {reportQueryStatus === "CanLoadMore" ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMoreReports(STOCK_PAGE_SIZE)}>
+              <Button type="button" variant="ghost" onClick={() => loadMoreReports(STOCK_PAGE_SIZE)}>
                 Load more reports
               </Button>
             </div>

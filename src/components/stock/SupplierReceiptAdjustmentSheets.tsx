@@ -245,7 +245,7 @@ export function CorrectReceiptLineSheet({
         ) : null}
 
         {mayConfirmNegative ? (
-          <div className="grid gap-3 rounded-lg border border-amber-300/60 bg-amber-50/60 p-3.5 dark:border-amber-500/30 dark:bg-amber-950/20">
+          <div className="grid gap-3 rounded-lg bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
               <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
               <span>Reconciliation report opened. Record physical shelf count to confirm negative override (sets Needs recount).</span>

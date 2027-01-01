@@ -1270,7 +1270,9 @@
         "partSaved": "{branch}: tus otros cambios están guardados, pero el resumen de stock matutino no. Inténtalo de nuevo.",
         "ruleAndDigestUnsaved": "{branch}: {state} está guardado. La regla de recuento y el resumen de stock matutino no se guardaron. Inténtalo de nuevo.",
         "linkBranchRefused": "Ese enlace es de una sucursal que no puedes abrir; se muestra {branch}.",
-        "dismiss": "Cerrar"
+        "dismiss": "Cerrar",
+        "today": "Ver el mensaje de hoy",
+        "todayNone": "Hoy no hay nada que enviar."
       },
       "goLive": {
         "open": "Configurar la venta con stock",
@@ -1429,7 +1431,13 @@
           "submitWith": "Iniciar recuento · {count, plural, one {# artículo} other {# artículos}}",
           "leadsOnly": "Solo los responsables de stock pueden iniciar un recuento.",
           "leadsOnlyHint": "Puedes contar cuando haya una ronda abierta.",
-          "continue": "Ir a ese recuento"
+          "continue": "Ir a ese recuento",
+          "sale": "Venta −{count}",
+          "youCount": "Usted cuenta {count}",
+          "example": "Aceite de coco",
+          "counterSees": "Lo que ven quienes cuentan",
+          "blindLead": "Los responsables ven la cantidad del sistema en la revisión.",
+          "openHint": "Quienes cuentan ven la cantidad del sistema."
         },
         "sheet": {
           "title": "Recuento · {branch}",
@@ -2642,7 +2650,8 @@
           "failed": "No se pudo guardar el borrador.",
           "requested": "Solicitado",
           "onOrder": "Ya pedido"
-        }
+        },
+        "thisOrder": "{quantity} este pedido"
       },
       "scan": {
         "button": "Escanear un código de barras",

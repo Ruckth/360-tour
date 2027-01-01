@@ -63,7 +63,7 @@ export function StockSectionShell({ children }: { children: ReactNode }) {
             <InlineErrorBoundary message="" resetKey={branch.id} renderFallback={() => null}>
               <StockModeChip />
             </InlineErrorBoundary>
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2 empty:hidden">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2 empty:hidden max-sm:-me-3 max-sm:gap-0">
               <StockGoLiveEntry />
               {segment ? <HowTo page={`/admin/stock/${segment}`} /> : null}
             </div>

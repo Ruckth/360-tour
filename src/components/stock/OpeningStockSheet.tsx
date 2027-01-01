@@ -342,7 +342,7 @@ export function OpeningStockSheet({
                 title="Item already stocked elsewhere"
                 action={
                   onRedirectToCount && !singleLive.lotTracked ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => onRedirectToCount(singleLive)}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => onRedirectToCount(singleLive)}>
                       Switch to Count
                     </Button>
                   ) : undefined
@@ -359,7 +359,7 @@ export function OpeningStockSheet({
               />
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="text-muted-foreground">
                 Never stocked at {branchName}
               </span>
@@ -453,7 +453,7 @@ export function OpeningStockSheet({
             ) : null}
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={requestClose}>
+              <Button type="button" variant="ghost" onClick={requestClose}>
                 Cancel
               </Button>
               <Button type="submit" disabled={saving || singleIneligible}>
@@ -513,7 +513,7 @@ export function OpeningStockSheet({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   onClick={() => removeIneligibleRows(ineligibleItems)}
                 >
                   Remove stocked {ineligibleItems.length === 1 ? "item" : `items (${ineligibleItems.length})`}
@@ -542,7 +542,7 @@ export function OpeningStockSheet({
           />
         ) : null}
 
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="overflow-hidden border-y border-border">
           <table role="table" className="block w-full text-left text-sm sm:table">
             <thead className="hidden border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground sm:table-header-group">
               <tr>
@@ -598,7 +598,7 @@ export function OpeningStockSheet({
                             <Button
                               type="button"
                               size="sm"
-                              variant="outline"
+                              variant="ghost"
                               className="h-7 px-2 text-xs"
                               onClick={() => onRedirectToCount(live)}
                             >

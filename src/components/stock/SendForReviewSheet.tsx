@@ -139,9 +139,9 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
   const partial = sendAs?.asPartial === true;
   const actions = (
     <>
-      {partial ? null : <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t("send.keepCounting")}</Button>}
+      {partial ? null : <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onClose}>{t("send.keepCounting")}</Button>}
       {sendAs ? (
-        <Button type="button" variant={partial ? "outline" : "default"} className="min-h-11" disabled={busy || blocked} onClick={() => { if (!justOpened()) void send(partial); }}>
+        <Button type="button" variant={partial ? "ghost" : "default"} className="min-h-11" disabled={busy || blocked} onClick={() => { if (!justOpened()) void send(partial); }}>
           {busy ? <Spinner label={sendAs.label} className="text-current" /> : null}
           {sendAs.label}
         </Button>
@@ -167,7 +167,7 @@ export function SendForReviewSheet({ t, branchId, branchName, header: live, auto
             tone="warning"
             role="alert"
             title={t("send.unsaved", { count: unsaved })}
-            action={autosave.status.failed && !offline ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button> : undefined}
+            action={autosave.status.failed && !offline ? <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button> : undefined}
           >
             {t("send.unsavedHint")}
           </Callout>

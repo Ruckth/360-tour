@@ -28,6 +28,7 @@ import { freeLotUnits, LotWriteOffSheet, type LotToWriteOff, type WrittenOffLot 
 import { LotHistory } from "./StockLotHistory";
 import type { BalancePickerRow } from "./StockVariantPicker";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
+import { SplitBar } from "./SplitBar";
 
 export function LotDetailPanel({
   branchId,
@@ -245,8 +246,12 @@ export function LotDetailPanel({
         </Callout>
       ) : null}
 
-      <Card className="p-0">
-        <dl className={cn("grid divide-x divide-border py-2 text-center", balances.assigned > 0 ? "grid-cols-5" : "grid-cols-4")}>
+      <div className="grid gap-2">
+        {/* Only while its parts add up to what is on the shelf. */}
+        {balances.sellable >= 0 && balances.sellable + balances.held + balances.assigned + balances.expired === balances.onHand ? (
+          <SplitBar parts={[{ units: balances.sellable, tone: "done" }, { units: balances.held, tone: "held" }, { units: balances.assigned, tone: "rest" }, { units: balances.expired, tone: "bad" }]} />
+        ) : null}
+        <dl className={cn("grid divide-x divide-border text-center", balances.assigned > 0 ? "grid-cols-5" : "grid-cols-4")}>
           <div className="min-w-0 px-1">
             <dt className="text-xs text-muted-foreground">On hand</dt>
             <dd className="font-mono text-sm font-semibold tabular-nums">{balances.onHand}</dd>
@@ -268,7 +273,7 @@ export function LotDetailPanel({
             <dd className="font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{balances.sellable}</dd>
           </div>
         </dl>
-      </Card>
+      </div>
 
       {!balances.tracking ? (
         <Callout
@@ -280,7 +285,7 @@ export function LotDetailPanel({
                 Enable lot tracking
               </Button>
             ) : balances.canConvert ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => setConversionOpen(true)}>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setConversionOpen(true)}>
                 Reconcile existing stock
               </Button>
             ) : null
@@ -336,13 +341,13 @@ export function LotDetailPanel({
                         {code ? (
                           <span className="inline-flex flex-wrap justify-end gap-1">
                             {balances.canAdjust && freeLotUnits(lot) > 0 ? (
-                              <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" aria-label={lotCopy("off.title", { code })}
+                              <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-8" aria-label={lotCopy("off.title", { code })}
                                 onClick={() => setWritingOff({ lotId: lot.lotId, onHand: lot.onHand, reserved: lot.reserved, assigned: lot.assigned, revision: lot.revision, code })}>
                                 {lotCopy("off.action")}
                               </Button>
                             ) : null}
                             {lot.unidentified ? null : (
-                              <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8"
+                              <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-8"
                                 aria-label={lotCopy(balances.canCorrect ? "correct.actionFor" : "correct.viewFor", { code })}
                                 onClick={() => setCorrecting({ lotId: lot.lotId, code, productName: variant.productName, label: variant.label })}>
                                 {lotCopy(balances.canCorrect ? "correct.action" : "correct.view")}
@@ -370,23 +375,23 @@ export function LotDetailPanel({
           ) : null}
 
           {balances.canAdjust ? (
-            <Card className="px-3">
+            <div className="border-y border-border">
               <details open={session || requestedLotId ? true : undefined}>
                 <summary className="cursor-pointer py-2.5 text-sm font-semibold">
                   {session ? "Count session in progress" : "Count or adjust lots"}
                 </summary>
-                <div className="grid gap-4 border-t pb-3 pt-3">
+                <div className="grid gap-4 pb-3">
                   {session ? (
                     <section aria-label="Lot count session" className="grid gap-2">
                       <p className="font-medium">Count session · {session.lots.filter((lot) => lot.counted).length} of {session.lots.length} lots counted</p>
                       <ul className="grid gap-1 text-sm">
                         {session.lots.map((lot) => <li key={lot.lotId}>{lot.code} · {lot.counted ? "Counted" : "Pending"}</li>)}
                       </ul>
-                      <Button type="button" variant="outline" className="w-fit" disabled={busy || session.lots.some((lot) => !lot.counted)}
+                      <Button type="button" variant="secondary" className="w-fit" disabled={busy || session.lots.some((lot) => !lot.counted)}
                         onClick={() => void manageSession("finish")}>Complete count session</Button>
                     </section>
                   ) : balances.lots.length ? (
-                    <Button type="button" variant="outline" className="w-fit" disabled={busy || session === undefined}
+                    <Button type="button" variant="secondary" className="w-fit" disabled={busy || session === undefined}
                       onClick={() => void manageSession("start")}>Start count session</Button>
                   ) : null}
                   <form onSubmit={handleAdjustLot} className="grid gap-4">
@@ -455,10 +460,10 @@ export function LotDetailPanel({
                             <Label htmlFor="lot-code-search">Find existing lot by exact code</Label>
                             <div className="flex gap-2">
                               <Input id="lot-code-search" value={searchCode} onChange={(event) => setSearchCode(event.target.value)} />
-                              <Button type="button" variant="outline" onClick={() => setSearchedCode(searchCode.trim())} disabled={!searchCode.trim()}>Find lot</Button>
+                              <Button type="button" variant="secondary" onClick={() => setSearchedCode(searchCode.trim())} disabled={!searchCode.trim()}>Find lot</Button>
                             </div>
                             {searchedCode && historicalLot === null ? <p role="status" className="text-xs text-muted-foreground">No matching lot at this branch.</p> : null}
-                            {historicalLot ? <Button type="button" variant="outline" className="w-fit" onClick={() => selectLot(historicalLot.lotId)}>
+                            {historicalLot ? <Button type="button" variant="secondary" className="w-fit" onClick={() => selectLot(historicalLot.lotId)}>
                               Count {historicalLot.code} · {historicalLot.onHand} on hand
                             </Button> : null}
                           </div>
@@ -524,7 +529,7 @@ export function LotDetailPanel({
                   </form>
                 </div>
               </details>
-            </Card>
+            </div>
           ) : (
             <p className="px-1 text-sm text-muted-foreground">{lotCopy("off.leadCounts")}</p>
           )}
@@ -630,7 +635,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
         <SheetForm onSubmit={submit} onCancel={requestClose} saving={busy} error={error} submitLabel="Enable lot tracking">
           <SheetScanCheck branchId={branchId} />
           {changed ? <Callout tone="warning" title="A reviewed branch changed"
-            action={<Button type="button" variant="outline" disabled={busy} onClick={() => {
+            action={<Button type="button" variant="ghost" disabled={busy} onClick={() => {
               setReviewed(liveReview);
               setDraft({});
               setError("");
@@ -641,7 +646,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
           {!review.branches.length ? <p className="text-sm text-muted-foreground">Every branch has zero stock. Lot tracking starts with the next receipt.</p> : null}
           {review.branches.map((row) => {
             const lots = draft[row.branchId] ?? [];
-            return <section key={row.branchId} className="grid gap-3 rounded-lg border p-3">
+            return <section key={row.branchId} className="grid gap-3 border-t border-border pt-3">
               <h3 className="font-medium">{row.name} · {row.onHand} on hand</h3>
               {lots.map((lot, index) => {
                 const change = (field: "code" | "expiry" | "quantity", value: string) =>
@@ -658,7 +663,7 @@ function LotConversionSheet({ branchId, variantId, onClose, onSuccess }: {
                     setDraft((current) => ({ ...current, [row.branchId]: lots.filter((entry) => entry.key !== lot.key) }))}>Remove lot</Button>
                 </fieldset>;
               })}
-              <Button type="button" variant="outline" size="sm" className="w-fit" disabled={busy} onClick={() => {
+              <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={busy} onClick={() => {
                 setReviewed(review);
                 setDraft((current) => ({ ...current, [row.branchId]: [...lots, { key: createOperationKey("conversion-lot"), code: "", expiry: "", quantity: "" }] }));
               }}>Add lot</Button>

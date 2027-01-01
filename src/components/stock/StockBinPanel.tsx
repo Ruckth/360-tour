@@ -73,7 +73,7 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
   return <Card className="grid gap-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 ref={heading} tabIndex={-1} className="font-semibold">Bin custody · {label}</h3>
-      <Button variant="outline" disabled={pending} onClick={onClose}>Close</Button>
+      <Button variant="ghost" disabled={pending} onClick={onClose}>Close</Button>
     </div>
     {!data ? <p role="status">Loading bin balances…</p> : <>
       <p>Branch on hand: {data.onHand}</p>
@@ -96,11 +96,11 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
           void run(async () => { await add({ branchId, name }); setName(""); }, "Bin saved.");
         }}>
           <label>New bin <Input value={name} onChange={event => setName(event.target.value)} maxLength={60} required /></label>
-          <Button disabled={pending || !name.trim()}>Add bin</Button>
+          <Button variant="secondary" disabled={pending || !name.trim()}>Add bin</Button>
         </form>
         {pendingRelocation ? <div className="grid gap-2">
           <p role="status">Confirm the result of the previous {pendingRelocation.quantity}-unit relocation before starting another.</p>
-          <Button className="justify-self-start" type="button" variant="outline" disabled={pending}
+          <Button className="justify-self-start" type="button" variant="ghost" disabled={pending}
             onClick={() => { void move(pendingRelocation); }}>Retry previous relocation</Button>
         </div> : data.bins.length > 0 ? <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
           event.preventDefault();

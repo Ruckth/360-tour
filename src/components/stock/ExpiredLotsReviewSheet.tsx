@@ -82,7 +82,7 @@ function LeadOnly({ branchId, onClose, children }: { branchId: Id<"branches">; o
   return (
     <div className="grid justify-items-start gap-3 px-5 py-4 text-sm sm:px-6">
       <p>{review.lots.length ? t("cardReceiver") : t("emptyTitle")}</p>
-      <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("close")}</Button>
+      <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>{t("close")}</Button>
     </div>
   );
 }
@@ -207,7 +207,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
     );
     footer = (
       <>
-        {left > 0 ? <Button type="button" variant="outline" onClick={reload}>{t("review", { count: left })}</Button> : null}
+        {left > 0 ? <Button type="button" variant="ghost" onClick={reload}>{t("review", { count: left })}</Button> : null}
         <Button type="button" onClick={onClose}>{t("close")}</Button>
       </>
     );
@@ -254,7 +254,7 @@ function ReviewBody({ branchId, branchName, onClose, onBusy, onPosted }: {
     footer = (
       <>
         {/* A second tap meant for the button before must not answer the question: on a phone Back takes its place. */}
-        <Button type="button" variant="outline" className="order-1 w-full sm:order-none sm:w-auto" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
+        <Button type="button" variant="ghost" className="order-1 w-full sm:order-none sm:w-auto" onClick={() => setPhase({ kind: "review" })} disabled={saving}>{t("back")}</Button>
         <Button type="button" className="w-full sm:w-auto" onClick={(event) => { if (event.detail < 2) void submit(); }} disabled={saving}>
           {saving ? t("saving") : t("confirm", { units, count: ticked.length })}
         </Button>
@@ -388,10 +388,10 @@ function ReviewLot({ lot, found, onChange, onFixDate }: {
         <div className="grid gap-1">
           <div className="flex items-center gap-2">
             <span className="mr-auto text-sm font-medium">{t("found")}</span>
-            <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("decrease", { code })}
+            <Button type="button" size="icon" variant="secondary" className="size-11" aria-label={t("decrease", { code })}
               disabled={shown <= 0} onClick={() => onChange(shown - 1)}><Minus aria-hidden className="size-4" /></Button>
             <output className="w-10 text-center font-mono text-lg tabular-nums" aria-live="polite" aria-label={t("foundCount", { code, count: shown })}>{shown}</output>
-            <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("increase", { code })}
+            <Button type="button" size="icon" variant="secondary" className="size-11" aria-label={t("increase", { code })}
               disabled={shown >= lot.writable} onClick={() => onChange(shown + 1)}><Plus aria-hidden className="size-4" /></Button>
           </div>
           {lot.held || lot.inBins ? <p className="text-xs text-muted-foreground">{t("foundFree", { count: lot.writable })}</p> : null}

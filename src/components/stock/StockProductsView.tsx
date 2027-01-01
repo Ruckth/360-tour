@@ -563,12 +563,12 @@ function SavedProductCard({
         <div className="flex flex-wrap gap-2">
           {receiveAvailable ? (
             target ? (
-              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm" variant="outline">
+              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm" variant="ghost">
                 {active.length > 1 ? "Receive selected variant" : "Open Receive"}
                 <ArrowRight aria-hidden className="size-4" />
               </ButtonLink>
             ) : (
-              <Button type="button" size="sm" variant="outline" disabled>Receive selected variant</Button>
+              <Button type="button" size="sm" variant="ghost" disabled>Receive selected variant</Button>
             )
           ) : null}
           <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>
@@ -725,13 +725,13 @@ function ProductHistorySheet({
           )}
 
           {status === "CanLoadMore" ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => loadMore(15)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => loadMore(15)}>
               Load earlier history
             </Button>
           ) : null}
         </div>
         <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Close
           </Button>
         </div>

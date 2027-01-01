@@ -5,7 +5,6 @@ import type { Id } from "convex/_generated/dataModel";
 import { useId, useState } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { staffDate } from "@/shared/format/dates";
@@ -21,7 +20,7 @@ export function LotFind({ branchId, onPick }: { branchId: Id<"branches">; onPick
   const typed = code.trim();
   const found = useQuery(api.commerce.stockLots.findByCode, typed ? { branchId, code: typed } : "skip");
   return (
-    <Card className="grid gap-2 px-3 py-2">
+    <div className="grid gap-2">
       <Label htmlFor={id}>{t("label")}</Label>
       <Input id={id} className="pointer-coarse:min-h-11" value={code} maxLength={80} autoComplete="off" autoCapitalize="none" spellCheck={false}
         onChange={(event) => setCode(event.target.value)} />
@@ -45,6 +44,6 @@ export function LotFind({ branchId, onPick }: { branchId: Id<"branches">; onPick
         </ul>
       )}
       {found?.more && found.lots.length ? <p className="text-xs text-muted-foreground">{t("more")}</p> : null}
-    </Card>
+    </div>
   );
 }

@@ -527,7 +527,7 @@ export function StockCountMode({
             {step === "counting" && (enteredLines.length > 0 || invalidEntries.length > 0) ? (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="min-h-11 px-3 text-xs"
                 onClick={openSummary}
@@ -576,7 +576,7 @@ export function StockCountMode({
               </div>
 
               {/* The same nodes hidden or shown: a box that changes shape as the field is left loses the focus. */}
-              <div className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-center">
+              <div className="rounded-xl bg-muted/60 px-4 py-3 text-center">
                 <p className="text-sm text-muted-foreground">
                   <span>{showExpectedForCurrent ? "Expected on shelf: " : blindCount ? t("blind") : "\u00a0"}</span>
                   <strong className="font-mono text-base font-semibold tabular-nums text-foreground">
@@ -625,7 +625,7 @@ export function StockCountMode({
                 </span>
                 </div>
                 {found ? (
-                  <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="count-mode-scan">
+                  <div role="status" className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm" data-testid="count-mode-scan">
                     {found.matches === "failed" ? <p className="text-destructive">{tScan("lookupFailed")}</p>
                       : found.matches.length === 0 ? <NoBarcodeMatch branchId={branchId} code={found.code} doubt={found.doubt} onAdded={() => void scanned(found.code)} />
                       : found.matches.length === 1 ? <p className="wrap-anywhere">{tFind("notInCount", { product: `${found.matches[0].productName} · ${found.matches[0].label}` })}</p>
@@ -633,7 +633,7 @@ export function StockCountMode({
                         <>
                           <p className="font-medium">{tFind("choose", { count: found.matches.length })}</p>
                           {found.matches.map((match) => (
-                            <Button key={match.variantId} type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-start" onClick={() => showScanned(match)}>
+                            <Button key={match.variantId} type="button" variant="secondary" className="h-auto min-h-11 justify-start whitespace-normal text-start" onClick={() => showScanned(match)}>
                               {match.productName} · {match.label}
                             </Button>
                           ))}
@@ -662,7 +662,7 @@ export function StockCountMode({
             <div className="mx-auto grid w-full max-w-md grid-cols-3 gap-2 pt-6 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 className="min-h-12"
                 disabled={index === 0}
                 onClick={() => {
@@ -718,7 +718,7 @@ export function StockCountMode({
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             onClick={() => {
                               goTo(entry.itemIndex);
                               setStep("counting");
@@ -757,7 +757,7 @@ export function StockCountMode({
                     Go back and enter at least one shelf count to post.
                   </Callout>
                 ) : (
-                  <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+                  <ul className="divide-y divide-border border-y border-border">
                     {enteredLines.map((entry) => {
                       const reviewed = reviewedByVariant[entry.variantId] ?? {
                         revision: entry.item.revision,
@@ -813,7 +813,7 @@ export function StockCountMode({
                   />
                 ) : null}
                 {textScan ? (
-                  <div role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                  <div role="status" className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm">
                     <TextScanNote field={textScan.field} action="takeOut" onAction={() => { textScan.undo(); setTextScan(null); }} />
                   </div>
                 ) : null}
@@ -835,7 +835,7 @@ export function StockCountMode({
               <div className="mx-auto flex w-full max-w-lg items-center gap-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   className="min-h-11 flex-1"
                   onClick={() => {
                     setError("");

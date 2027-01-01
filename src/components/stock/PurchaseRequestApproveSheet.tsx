@@ -6,7 +6,6 @@ import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
 import { PurchasingForm } from "./PurchasingForm";
 import { PackQuantityField } from "./PackQuantityField";
 import { formatPackQuantity, formatUnits, packDraft, packTextChanged, parsePackQuantity, type PackText } from "./purchase-pack";
@@ -139,12 +138,12 @@ export function ApproveRequestSheet({
             <p className="whitespace-pre-wrap break-words">{request.note}</p>
           </div>
         ) : null}
-        <ul className="grid gap-2">
+        <ul className="grid divide-y divide-border border-y border-border">
           {lines.map((line) => {
             const err = lineErrors[line._id];
             const inputId = `appr-qty-${line._id}`;
             return (
-              <li key={line._id} className={cn("grid gap-2 rounded-lg border border-border p-3.5", err && "border-destructive/60")}>
+              <li key={line._id} className="grid gap-2 py-3.5">
                 <div className="flex justify-between gap-2 text-sm">
                   <span className="font-medium text-foreground">
                     {line.item.productName} · {line.item.variantLabel}

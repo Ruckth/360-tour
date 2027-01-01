@@ -19,14 +19,16 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDateTime } from "@/shared/format/dates";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
+import { PHONE_LIST } from "./phone-list";
 import { PurchasingForm } from "./PurchasingForm";
 import { HeldLotFields, useHeldLot } from "./held-lot";
 import { usePurchasingWords } from "./purchasing-words";
-import { createOperationKey, expiredLotRefusal, HOLD_STATUS_META, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
+import { createOperationKey, expiredLotRefusal, holdAge, parseStockError, parseWholeQuantity, STOCK_PAGE_SIZE } from "./stock-format";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { DeclineHoldSheet, HeldExtraSheet, nearby, OrderEditorSheet, whenOpened } from "./lazy-sheets";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
+import { cn } from "@/lib/utils";
 
 export type HeldGoodsRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type HoldStatus = HeldGoodsRow["status"];
@@ -89,7 +91,7 @@ export function HeldGoodsPanel({
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Excess or substitute deliveries held outside On hand. Accept them onto an order or decline and return them.
+          Extra or wrong goods. Not in stock until you accept them.
         </p>
         <Select value={status} onValueChange={(value) => onStatusChange(value as HoldStatus)}>
           <SelectTrigger aria-label="Held goods status" className="w-44">
@@ -116,7 +118,7 @@ export function HeldGoodsPanel({
             onChange={(event) => setReferenceText(event.target.value)}
           />
         </div>
-        <Button type="submit" variant="outline">Find</Button>
+        <Button type="submit" variant="secondary">Find</Button>
         {filtered ? (
           <Button
             type="button"
@@ -133,7 +135,7 @@ export function HeldGoodsPanel({
         ) : null}
       </form>
 
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {queryStatus === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading held goods" rows={4} />
         ) : results.length === 0 ? (
@@ -162,7 +164,7 @@ export function HeldGoodsPanel({
                       <li key={hold._id} className="flex flex-wrap items-start justify-between gap-4 p-4">
                         <div className="grid min-w-0 flex-1 gap-1 max-sm:basis-full">
                           <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge {...HOLD_STATUS_META[hold.status]} />
+                            {/* The list is one status at a time, and the filter names it. */}
                             {hold.status === "open" ? <StatusBadge tone={age.tone} label={age.label} /> : null}
                             <button
                               type="button"
@@ -235,7 +237,7 @@ export function HeldGoodsPanel({
                           />
                         ) : null}
                         {hold.status === "declined" && access.buyer && !hold.handoff?.collectedAt ? (
-                          <Button type="button" size="sm" variant="outline" onClick={() => setRecordingPickup(hold)}>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setRecordingPickup(hold)}>
                             <Truck aria-hidden className="size-3.5" />
                             Record pickup
                           </Button>
@@ -252,7 +254,7 @@ export function HeldGoodsPanel({
 
       {queryStatus === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+          <Button type="button" variant="ghost" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
             Load more holds
           </Button>
         </div>
@@ -343,21 +345,21 @@ function HoldActions({ hold, access, orderHref, onAccept, onAcceptExtra, onCreat
     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
       {path?.kind === "own_order" ? (
         path.selfReceiptBlocked ? <p className="text-xs text-muted-foreground sm:max-w-40">{t("receive.selfReceipt")}</p> : (
-          <Button type="button" size="sm" aria-label={t("held.acceptFor", { item })} onClick={onAccept}>
+          <Button type="button" size="sm" variant="secondary" aria-label={t("held.acceptFor", { item })} onClick={onAccept}>
             <PackageCheck aria-hidden className="size-3.5 max-sm:hidden" />
             {t("held.accept")}
           </Button>
         )
       ) : longWay ? (
         <>
-          {amend ? <ButtonLink href={amend.href} size="sm" variant="outline">{amend.label}</ButtonLink> : null}
-          {raised ? <ButtonLink href={raised.href} size="sm" variant="outline">{raised.label}</ButtonLink> : null}
-          {canLink ? <Button type="button" size="sm" variant="outline" {...nearby(OrderEditorSheet)} onClick={onCreateLinkedOrder}>{t("held.createLinked")}</Button> : null}
+          {amend ? <ButtonLink href={amend.href} size="sm" variant="ghost">{amend.label}</ButtonLink> : null}
+          {raised ? <ButtonLink href={raised.href} size="sm" variant="ghost">{raised.label}</ButtonLink> : null}
+          {canLink ? <Button type="button" size="sm" variant="ghost" {...nearby(OrderEditorSheet)} onClick={onCreateLinkedOrder}>{t("held.createLinked")}</Button> : null}
         </>
       ) : raised ? (
-        <ButtonLink href={raised.href} size="sm" variant="outline">{raised.label}</ButtonLink>
+        <ButtonLink href={raised.href} size="sm" variant="ghost">{raised.label}</ButtonLink>
       ) : amend || canLink ? (
-        <Button type="button" size="sm" aria-label={t("held.extraFor", { item })} {...nearby(HeldExtraSheet)} onClick={onAcceptExtra}>
+        <Button type="button" size="sm" variant="secondary" aria-label={t("held.extraFor", { item })} {...nearby(HeldExtraSheet)} onClick={onAcceptExtra}>
           <PackageCheck aria-hidden className="size-3.5 max-sm:hidden" />
           {t("held.extra")}
         </Button>

@@ -114,13 +114,13 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
         {scanMarker}
         {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
         {editable && matchable.length ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { if (!justOpened()) matchAll(); }}>
+          <Button type="button" variant="secondary" className="min-h-11 justify-self-start" onClick={() => { if (!justOpened()) matchAll(); }}>
             {empty.length === all.length ? t("lots.allMatch") : t("lots.remainingMatch")}
           </Button>
         ) : null}
         {lines === undefined ? <SkeletonRows label={t("sheet.loading")} rows={2} />
           : all.length === 0 ? <p className="text-sm text-muted-foreground">{t("lots.none")}</p> : null}
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-y border-border">
           {all.map((line) => {
             const expired = line.lotExpiresAt !== undefined && lotExpired(line.lotExpiresAt, now);
             const isFound = Boolean(line.foundLot && !line.lotId);
@@ -153,7 +153,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
         {savedNote ? <p role="status" className="text-sm text-muted-foreground">{t("lots.saved")}</p> : null}
 
         {canAddLots ? adding ? (
-          <fieldset className="grid gap-3 rounded-lg border border-border p-3" data-testid="found-lot">
+          <fieldset className="grid gap-3" data-testid="found-lot">
             <legend className="px-1 text-sm font-semibold">{t("lots.foundTitle")}</legend>
             <div className="grid gap-1.5">
               <label htmlFor="found-lot-code" className="text-sm font-medium">{t("lots.code")}</label>
@@ -177,7 +177,7 @@ export function CountLotsScreen({ t, branchId, sessionId, variantId, label, line
             </div>
             <p className="text-xs text-muted-foreground">{t("lots.foundHint")}</p>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={() => { setAdding(false); setErrors({}); }}>{t("cancelButton")}</Button>
+              <Button type="button" variant="ghost" className="min-h-11" disabled={saving} onClick={() => { setAdding(false); setErrors({}); }}>{t("cancelButton")}</Button>
               <Button type="button" className="min-h-11" disabled={saving} onClick={() => void saveLot()}>
                 {saving ? <Spinner label={t("lots.saveLot")} className="text-current" /> : null}
                 {t("lots.saveLot")}

@@ -126,7 +126,7 @@ function GoLiveBody({ onClose }: { onClose: () => void }) {
   if (report.live) {
     return (
       <>
-        <section aria-label={g("history")} className="grid gap-1 rounded-lg border border-border px-3 py-2.5 text-sm">
+        <section aria-label={g("history")} className="grid gap-1 text-sm">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g("history")}</h3>
           <p>{g("historyLine", { date: when(report.live.at), state: t(`switches.${report.live.products}`) })}</p>
           <ul className="grid gap-0.5 text-muted-foreground">
@@ -257,7 +257,7 @@ function Footer({ onClose, hint, children }: { onClose: () => void; hint?: strin
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
       {hint ? <p className="mr-auto text-xs text-muted-foreground">{hint}</p> : null}
-      <Button type="button" variant="outline" onClick={onClose}>{children ? t("rules.cancel") : g("close")}</Button>
+      <Button type="button" variant="ghost" onClick={onClose}>{children ? t("rules.cancel") : g("close")}</Button>
       {children}
     </div>
   );
@@ -282,7 +282,7 @@ function CheckRow({ check, branch, action }: { check: Check; branch: string; act
   const { title, detail } = checkText(check, branch);
   const Icon = check.severity === "ok" ? CheckCircle2 : check.severity === "blocker" ? CircleAlert : AlertTriangle;
   return (
-    <li className={cn("flex flex-wrap items-start gap-x-3 gap-y-1 text-sm", check.severity !== "ok" && "rounded-lg border border-border px-3 py-2.5")} data-testid={`check-${check.id}`}>
+    <li className={cn("flex flex-wrap items-start gap-x-3 gap-y-1 text-sm", check.severity !== "ok" && "border-b border-border py-2.5")} data-testid={`check-${check.id}`}>
       <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", check.severity === "ok" ? "text-emerald-600" : check.severity === "blocker" ? "text-destructive" : "text-amber-600")} />
       <div className="min-w-0 flex-1 basis-48">
         <p className="font-medium break-words">{title}</p>
@@ -337,7 +337,7 @@ function FixLink({ check, onNavigate }: { check: { branchId?: Check["branchId"];
     router.push(GO_LIVE_FIX_HREF[check.fix.kind]);
   }
   return (
-    <Button type="button" variant="outline" size="sm" onClick={() => void go()}>
+    <Button type="button" variant="ghost" size="sm" onClick={() => void go()}>
       {g(`fix.${check.fix.kind}`)}
     </Button>
   );

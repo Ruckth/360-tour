@@ -62,6 +62,13 @@ let holdKeySeq = 0;
 const NO_RECEIPT_DRAFT_LINES: StockLineDraft[] = [];
 const NO_PREFILLED_VARIANTS: readonly Id<"productVariants">[] = [];
 
+/** `value` as it was when `saving` began: the delivery being saved changes its own order before the answer is here. */
+function useAsBefore<T>(saving: boolean, value: T) {
+  const [kept, setKept] = useState<{ value: T } | null>(null);
+  if (saving !== Boolean(kept)) setKept(saving ? { value } : null);
+  return saving && kept ? kept.value : value;
+}
+
 /**
  * Shared Receiving sheet used from Balances, Orders list, Order detail, Products, and receipt follow-ups.
  * - Opened from an order, fills in what is still due; opened any other way, quantities start blank
@@ -120,10 +127,11 @@ export function ReceiveDeliverySheet({
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-  const orderDetail = useQuery(
+  const [saving, setSaving] = useState(false);
+  const orderDetail = useAsBefore(saving, useQuery(
     api.commerce.purchasing.order,
     mode === "po" && selectedOrderId ? { orderId: selectedOrderId } : "skip",
-  );
+  ));
 
   const receivePO = useMutation(api.commerce.purchasing.receivePurchaseOrder);
   const receiveDirect = useMutation(api.commerce.purchasing.receiveWithoutOrder);
@@ -197,7 +205,6 @@ export function ReceiveDeliverySheet({
   const [serverOpenOrderMatches, setServerOpenOrderMatches] = useState<MatchedOpenOrder[] | null>(null);
   const [confirmBypassOpenOrders, setConfirmBypassOpenOrders] = useState(false);
 
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   /** Holds the person chose themselves; the sheet also picks one by itself as the order loads. */
   const [chosenHolds, setChosenHolds] = useState<Record<string, string>>({});
@@ -219,6 +226,9 @@ export function ReceiveDeliverySheet({
     api.commerce.stockExpansion.trackedItems,
     mountedVariantIds.length > 0 ? { branchId, variantIds: mountedVariantIds } : "skip",
   );
+  // What the system has now, so each line says what these goods make it.
+  const stock = useAsBefore(saving, useQuery(api.commerce.stock.selectedBalances, mountedVariantIds.length > 0 ? { branchId, variantIds: mountedVariantIds } : "skip"));
+  const onHandOf = useMemo(() => new Map((stock ?? []).map((row) => [row.variantId, row.onHand])), [stock]);
   const trackedVariantIds = useMemo(() => {
     if (trackedVariantList !== undefined) return new Set(trackedVariantList);
     return mode === "direct"
@@ -886,7 +896,7 @@ export function ReceiveDeliverySheet({
         header={
           <>
             <SheetTitle>Receive delivery · {branchName}</SheetTitle>
-            <SheetDescription>
+            <SheetDescription className={followUp || undercount ? undefined : "sr-only"}>
               {followUp
                 ? `Post the linked follow-up receipt for the actual item received (exactly ${followUp.quantity} units). This closes the open correction follow-up.`
                 : undercount
@@ -908,7 +918,7 @@ export function ReceiveDeliverySheet({
             <>
               {posting.warning ? <PostWarning>{posting.warning}</PostWarning> : null}
               {heldBack > 0 && posting.only ? (
-                <Button ref={sendSameButton} type="button" variant="outline" disabled={saving} onClick={sendSameAgain}
+                <Button ref={sendSameButton} type="button" variant="secondary" disabled={saving} onClick={sendSameAgain}
                   className="my-1.5 h-auto min-h-11 whitespace-normal text-start">
                   {posting.only.what ? t("receive.sendSameQuantity", { quantity: posting.only.what }) : t("receive.sendSame")}
                 </Button>
@@ -982,6 +992,7 @@ export function ReceiveDeliverySheet({
               lotCodeByKey={lotCodeByKey}
               lotExpiryByKey={lotExpiryByKey}
               trackedVariantIds={trackedVariantIds}
+              onHandOf={onHandOf}
               poLineErrors={poLineErrors}
               eligibleHoldsByLine={eligibleHoldsByLine}
               onSelectOrder={chooseOrder}
@@ -1028,6 +1039,7 @@ export function ReceiveDeliverySheet({
               lotCodeByKey={lotCodeByKey}
               lotExpiryByKey={lotExpiryByKey}
               trackedVariantIds={trackedVariantIds}
+              onHandOf={onHandOf}
               openOrderMatches={effectiveOpenOrderMatches}
               confirmBypassOpenOrders={confirmBypassOpenOrders}
               onSupplierChange={(next) => { setSupplier(next); }}

@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { ReasonField } from "@/components/ui/reason-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { GoodsSplit } from "./GoodsSplit";
 import { PackQuantityField } from "./PackQuantityField";
 import { BLANK_PACK_TEXT, formatPackQuantity, formatTotalUnits, formatUnits, parsePackQuantity, type PackText } from "./purchase-pack";
 import { DIRECT_RECEIPT_REASON_CHIPS, lotExpiryCheck, overReceiptAllowance, REJECT_REASON_OPTIONS, type RejectReasonCodeValue } from "./stock-format";
@@ -93,6 +94,7 @@ export function ReceivePurchaseOrderSection({
   lotCodeByKey,
   lotExpiryByKey,
   trackedVariantIds,
+  onHandOf,
   poLineErrors,
   eligibleHoldsByLine,
   onSelectOrder,
@@ -129,6 +131,8 @@ export function ReceivePurchaseOrderSection({
   lotCodeByKey: Record<string, string>;
   lotExpiryByKey: Record<string, string>;
   trackedVariantIds: ReadonlySet<Id<"productVariants">>;
+  /** What the system has of each item now; empty until it is read. */
+  onHandOf: ReadonlyMap<Id<"productVariants">, number>;
   poLineErrors: PoLineFieldErrors;
   eligibleHoldsByLine: ReadonlyMap<Id<"purchaseOrderLines">, ReceiveAcceptableHold[]>;
   onSelectOrder: (orderId: Id<"purchaseOrders">) => void;
@@ -179,7 +183,7 @@ export function ReceivePurchaseOrderSection({
               {allowDirectReceipt ? " You can switch to Receive without PO above." : ""}
             </Callout>
           ) : (
-            <ul className="grid max-h-48 gap-1.5 overflow-y-auto rounded-lg border border-border p-2">
+            <ul className="grid max-h-56 divide-y divide-border overflow-y-auto border-y border-border">
               {orderedOpenOrders.map((po) => {
                 const matchesPrefill = matchedOrderIdSet.has(po._id);
                 return (
@@ -193,7 +197,7 @@ export function ReceivePurchaseOrderSection({
                       disabled={po.selfReceiptBlocked}
                       onClick={() => onSelectOrder(po._id)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition enabled:hover:bg-muted",
+                        "flex min-h-11 w-full items-center justify-between gap-2 px-2 py-2 text-left text-sm transition enabled:hover:bg-muted",
                         selectedOrderId === po._id && "bg-muted font-medium",
                       )}
                     >
@@ -219,7 +223,7 @@ export function ReceivePurchaseOrderSection({
           {showLoadMore || firstNewOrder ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               ref={loadMoreButton}
               aria-disabled={openOrdersStatus !== "CanLoadMore"}
@@ -251,28 +255,27 @@ export function ReceivePurchaseOrderSection({
             />
           ) : null}
 
-          <Callout tone="info" title={`${orderDetail.order.reference} · ${orderDetail.order.supplier.name}`}>
-            Branch: {branchName} · Rev {orderDetail.order.issuedRevision} · {formatTotalUnits(orderDetail.lines.map((line) => [Math.max(0, line.due), line]))
-              ?? `${orderDetail.lines.filter((line) => line.due > 0).length} lines`} still due.
-          </Callout>
-
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-foreground">Order lines</h3>
+            <div className="grid min-w-0 gap-0.5">
+              <h3 className="text-sm font-semibold wrap-anywhere text-foreground">{orderDetail.order.reference} · {orderDetail.order.supplier.name}</h3>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                Rev {orderDetail.order.issuedRevision} · {formatTotalUnits(orderDetail.lines.map((line) => [Math.max(0, line.due), line]))
+                  ?? `${orderDetail.lines.filter((line) => line.due > 0).length} lines`} still due.
+              </p>
               {filledIn ? <p className="text-xs text-muted-foreground">{t("filledIn")}</p> : null}
             </div>
             {orderDetail.selfReceiptBlocked ? null : (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={onReceiveAllRemaining}>
+                <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" onClick={onReceiveAllRemaining}>
                   <CheckCheck aria-hidden className="size-4" />
                   Receive all remaining
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={onClearAll}>{t("clear")}</Button>
+                <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" onClick={onClearAll}>{t("clear")}</Button>
               </div>
             )}
           </div>
 
-          <ul className="grid gap-3">
+          <ul className="grid divide-y divide-border border-y border-border">
             {orderDetail.lines.map((line) => {
               const lineErr = poLineErrors[line._id];
               const isLotTracked = trackedVariantIds.has(line.variantId);
@@ -289,13 +292,7 @@ export function ReceivePurchaseOrderSection({
               const rejectedNow = parsePackQuantity(rejectedByLine[line._id] ?? BLANK_PACK_TEXT, line);
               const overage = acceptedNow > line.due ? acceptedNow - line.due : 0;
               return (
-                <li
-                  key={line._id}
-                  className={cn(
-                    "grid gap-3 rounded-lg border border-border bg-card p-3.5",
-                    lineErr && "border-destructive/60",
-                  )}
-                >
+                <li key={line._id} className="grid gap-3 py-3.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -307,9 +304,9 @@ export function ReceivePurchaseOrderSection({
                         {line.item.sku ? ` · ${line.item.sku}` : ""}
                       </p>
                     </div>
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      Ordered {formatPackQuantity(line.ordered - line.cancelled, line)} · Accepted {formatPackQuantity(line.accepted, line)} ·{" "}
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       <strong className="text-foreground">Due {formatPackQuantity(line.due, line)}</strong>
+                      {line.due === line.ordered - line.cancelled ? null : ` of ${formatPackQuantity(line.ordered - line.cancelled, line)}`}
                     </span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -375,6 +372,7 @@ export function ReceivePurchaseOrderSection({
                       <FieldError id={`po-rej-reason-${line._id}-err`}>{lineErr?.rejectReason}</FieldError>
                     </div>}
                   </div>
+                  <GoodsSplit line={line} due={line.due} accepted={acceptedNow} rejected={rejectedNow.ok ? rejectedNow.value : undefined} onHand={onHandOf.get(line.variantId)} />
                   {overage > 0 ? (
                     overage <= allowance ? (
                       <Callout tone="info" role="status" title={`${formatUnits(overage, line, true)} over-delivered within the ${tolerancePct}% tolerance`}>
@@ -391,7 +389,7 @@ export function ReceivePurchaseOrderSection({
                   ) : null}
 
                   {eligibleHolds.length > 0 ? (
-                    <div className="grid gap-1.5 rounded-md border border-amber-300/60 bg-amber-50/50 p-2.5 dark:border-amber-500/30 dark:bg-amber-950/20">
+                    <div className="grid gap-1.5">
                       <Label htmlFor={`po-hold-${line._id}`} className="text-xs font-medium text-foreground">
                         Accept from held goods (links receipt to open hold)
                       </Label>
@@ -401,7 +399,7 @@ export function ReceivePurchaseOrderSection({
                           onHoldChange(line._id, val === NO_HOLD_VALUE ? "" : (val as Id<"purchaseHolds">))
                         }
                       >
-                        <SelectTrigger id={`po-hold-${line._id}`} className="h-9 text-xs">
+                        <SelectTrigger id={`po-hold-${line._id}`} className="min-h-11 text-sm">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -440,7 +438,7 @@ export function ReceivePurchaseOrderSection({
                   ) : null}
 
                   {isLotTracked ? (
-                    <div className="grid gap-3 border-t border-border/60 pt-2.5 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <div className="grid gap-1">
                         <Label htmlFor={`po-lot-code-${line._id}`} className="text-xs font-medium text-foreground">
                           Lot code (required for accepted units)
@@ -495,6 +493,7 @@ export function ReceiveDirectSection({
   lotCodeByKey,
   lotExpiryByKey,
   trackedVariantIds,
+  onHandOf,
   openOrderMatches,
   confirmBypassOpenOrders,
   onSupplierChange,
@@ -515,6 +514,8 @@ export function ReceiveDirectSection({
   lotCodeByKey: Record<string, string>;
   lotExpiryByKey: Record<string, string>;
   trackedVariantIds: ReadonlySet<Id<"productVariants">>;
+  /** What the system has of each item now; empty until it is read. */
+  onHandOf: ReadonlyMap<Id<"productVariants">, number>;
   openOrderMatches: readonly MatchedOpenOrder[];
   confirmBypassOpenOrders: boolean;
   onSupplierChange: (next: { id: Id<"suppliers">; name: string } | null) => void;
@@ -561,12 +562,16 @@ export function ReceiveDirectSection({
           trackedVariantIds.has(line.variantId) ? <StatusBadge tone="info" label="Lot-tracked" /> : null
         }
         renderLineExtra={(line) => {
-          if (!trackedVariantIds.has(line.variantId)) return null;
+          const typed = parsePackQuantity(line, line);
+          const split = <GoodsSplit line={line} accepted={typed.ok ? typed.value ?? 0 : 0} onHand={onHandOf.get(line.variantId) ?? line.onHand} />;
+          if (!trackedVariantIds.has(line.variantId)) return split;
           const err = directLineErrors[line.variantId];
           const codeId = `direct-lot-code-${line.variantId}`;
           const expId = `direct-lot-exp-${line.variantId}`;
           return (
-            <div className="grid gap-3 border-t border-border/60 pt-2.5 sm:grid-cols-2">
+            <>
+            {split}
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1">
                 <Label htmlFor={codeId} className="text-xs font-medium text-foreground">
                   Lot code (required)
@@ -599,6 +604,7 @@ export function ReceiveDirectSection({
                 <LotExpiryNotice date={err?.lotExpiry ? "" : lotExpiryByKey[line.variantId] ?? ""} />
               </div>
             </div>
+            </>
           );
         }}
       />
@@ -618,7 +624,7 @@ export function ReceiveDirectSection({
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="ghost"
                     className="h-7 px-2 text-xs"
                     onClick={() => onSwitchToOrder(match.orderId)}
                   >
@@ -765,23 +771,23 @@ export function ReceiveHeldGoodsSection({
   onChangeReason: (index: number, value: string) => void;
 }) {
   return (
-    <section aria-label="Held for buyer" className="grid gap-2.5 rounded-lg border border-border bg-muted/20 p-3.5">
+    <section aria-label="Held for buyer" className="grid gap-2.5 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-foreground">Held for buyer (optional)</h3>
           <p className="text-xs text-muted-foreground">
-            Record excess or substitute items without adding them to On hand until the buyer decides.
+            Extra or swapped items. They stay out of stock until the buyer decides.
           </p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onAddClick}>
+        <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11 pointer-coarse:min-h-11" onClick={onAddClick}>
           <Plus aria-hidden className="size-4" />
           Add held goods
         </Button>
       </div>
       {heldLines.length > 0 ? (
-        <ul className="grid gap-2.5">
+        <ul className="grid divide-y divide-border border-t border-border">
           {heldLines.map((hold, idx) => (
-            <li key={hold.key} className="grid gap-2 rounded-md border border-border bg-card p-3">
+            <li key={hold.key} className="grid gap-2 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-foreground">
                   {hold.productName} · {hold.variantLabel}

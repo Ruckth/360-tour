@@ -10,6 +10,7 @@ import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/Record
 import { commerceRefusal, refusalText } from "@/components/checkout/commerce-refusals";
 import type { CommerceCopy } from "@/components/checkout/types";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -31,6 +32,19 @@ export type StockModeAccess = {
   /** Whether the branch gets the 08:00 morning stock digest. */
   morningDigest: boolean;
 };
+
+/** Today's message as the staff LINE would get it now, in the words the server sends. Its links don't open. */
+function DigestToday({ branchId }: { branchId: Id<"branches"> }) {
+  const t = useTranslations("Commerce.stock.digest");
+  const line = useQuery(api.commerce.stockDigest.preview, { branchId });
+  if (line === undefined) return <Spinner label={t("today")} />;
+  if (line === null) return <p role="status" className="text-sm text-muted-foreground">{t("todayNone")}</p>;
+  return (
+    <div className="rounded-xl bg-muted p-3">
+      <p data-testid="digest-today" className="w-fit max-w-full rounded-2xl rounded-tl-sm bg-card p-3 text-sm whitespace-pre-line shadow-xs wrap-anywhere">{line}</p>
+    </div>
+  );
+}
 
 /**
  * The owner's Stock settings for one branch: the checkout stock mode, the stocktake recount rule
@@ -200,7 +214,7 @@ export function StockSettingsSheet({
           <Callout
             tone="danger"
             role="alert"
-            action={failure.stale ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={reload}>{t("reload")}</Button> : undefined}
+            action={failure.stale ? <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={reload}>{t("reload")}</Button> : undefined}
           >
             {failure.message}
           </Callout>
@@ -271,7 +285,7 @@ export function StockSettingsSheet({
           <p id="count-rule-help" className="text-sm text-muted-foreground">{countT("rule.help")}</p>
           {unitsValid ? null : <p id="count-rule-error" role="alert" className="text-sm text-destructive">{countT("rule.invalid")}</p>}
         </section>
-        <section className="flex items-start justify-between gap-3" aria-labelledby="stock-digest-label">
+        <section className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3" aria-labelledby="stock-digest-label">
           <div className="grid min-w-0 gap-0.5">
             <h3 className="text-sm font-semibold">
               <label id="stock-digest-label" htmlFor="stock-digest">{digestT("title")}</label>
@@ -292,13 +306,14 @@ export function StockSettingsSheet({
             aria-labelledby="stock-digest-label"
             aria-describedby={audience === undefined ? "stock-digest-help" : "stock-digest-help stock-digest-audience"}
           />
+          <Disclosure className="col-span-2" label={digestT("today")} lazy="while-open"><DigestToday branchId={branchId} /></Disclosure>
         </section>
         <HistoryDisclosure label={t("history")}>
           <RecordHistoryPanel entityType="stockBranchPolicy" entityId={branchId} title={t("history")} />
         </HistoryDisclosure>
       </div>
       <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <Button type="button" variant="outline" className="min-h-11" disabled={locked} onClick={onClose}>{t("cancel")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={locked} onClick={onClose}>{t("cancel")}</Button>
         <Button type="button" className="min-h-11" disabled={saving || offline || !unitsValid || (!modeChanged && !ruleChanged && !digestChanged)} onClick={() => void save()}>
           {saving ? <Spinner label={t("save")} className="text-current" /> : null}
           {t("save")}

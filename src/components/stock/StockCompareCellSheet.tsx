@@ -66,7 +66,7 @@ export function StockCompareCellSheet({
         ) : null}
         <dl className="grid grid-cols-2 gap-3">
           {figures.map((figure) => (
-            <div key={figure.label} className="min-w-0 rounded-lg border border-border px-3 py-2">
+            <div key={figure.label} className="min-w-0">
               <dt className="text-xs text-muted-foreground">{figure.label}</dt>
               <dd className="break-words font-mono text-lg font-semibold tabular-nums text-foreground">{figure.value}</dd>
             </div>
@@ -75,7 +75,7 @@ export function StockCompareCellSheet({
         <p className="text-sm text-muted-foreground">
           {t(cell.transitMore ? "sheet.incomingTotalMore" : "sheet.incomingTotal", { count: formatUnits(incoming, row) })}
         </p>
-        <ButtonLink href={unsafeHref(itemAtBranchHref(row.sku || row.productName, branchId))} variant="outline" className="min-h-11 justify-self-start">
+        <ButtonLink href={unsafeHref(itemAtBranchHref(row.sku || row.productName, branchId))} variant="ghost" className="min-h-11 justify-self-start">
           {t("sheet.openInBalances", { branch: branch.name })}
         </ButtonLink>
 
@@ -90,7 +90,7 @@ export function StockCompareCellSheet({
                     <Button
                       key={origin.branchId}
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       // A long branch name wraps instead of running past the sheet.
                       className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left"
                       {...nearby(CreateTransferSheet)} onClick={() => onRequestTransfer(origin.branchId)}

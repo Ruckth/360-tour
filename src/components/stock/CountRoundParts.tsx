@@ -9,6 +9,8 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { staffDateTime } from "@/shared/format/dates";
+import { cn } from "@/lib/utils";
+import { PHONE_LIST } from "./phone-list";
 import { COUNT_STATE_TONE, countScopeText, type CountHeader, type CountState } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import type { CountReviewLine } from "./count-review";
@@ -51,11 +53,11 @@ export function RoundHeading({ t, title, subtitle, state, tags = [], menu }: {
   t: CountCopy; title: string; subtitle: string; state: CountState; tags?: string[]; menu?: ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-2">
+    <div className="@container"><div className="flex flex-wrap items-start justify-between gap-x-2">
       <ButtonLink href="/admin/stock/counts" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={t("send.backToCounts")}>
         <ArrowLeft aria-hidden className="size-5" />
       </ButtonLink>
-      <div className="grid min-w-0 flex-1 gap-0.5">
+      <div className="grid min-w-0 flex-1 gap-0.5 @max-[17rem]:order-last @max-[17rem]:basis-full">
         {/* The state goes under a title that needs the whole width of a phone. */}
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <h2 className="font-serif text-xl font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h2>
@@ -65,7 +67,7 @@ export function RoundHeading({ t, title, subtitle, state, tags = [], menu }: {
         {tags.length ? <span className="flex flex-wrap gap-1.5 pt-1">{tags.map((tag) => <StatusBadge key={tag} tone="muted" label={tag} />)}</span> : null}
       </div>
       {menu}
-    </div>
+    </div></div>
   );
 }
 
@@ -81,7 +83,7 @@ export function OwnCounts({ t, branchId, sessionId }: { t: CountCopy; branchId: 
   return (
     <section aria-labelledby="count-own" className="grid gap-2" data-testid="count-own">
       <h3 id="count-own" className="text-sm font-semibold">{t("waiting.yourCounts")}</h3>
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {lines.status === "LoadingFirstPage" ? <SkeletonRows label={t("sheet.loading")} rows={3} /> : mine.length === 0 && lines.status === "Exhausted" ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("waiting.none")}</p>
         ) : (
@@ -102,7 +104,7 @@ export function OwnCounts({ t, branchId, sessionId }: { t: CountCopy; branchId: 
         )}
       </Card>
       {more ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
           {t("history.loadMore")}
         </Button>
       ) : null}

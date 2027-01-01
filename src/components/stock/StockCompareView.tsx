@@ -14,6 +14,7 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { cn } from "@/lib/utils";
 import { unsafeHref } from "@/platform/href";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
+import { PHONE_LIST } from "./phone-list";
 import { formatUnits } from "./purchase-pack";
 import { StockCompareCellSheet } from "./StockCompareCellSheet";
 import {
@@ -46,7 +47,7 @@ export function StockCompareSection({ compare, onBackToCatalog }: { compare: Com
   if (compare.branches.length < 2) {
     return (
       <Card>
-        <EmptyState compact action={<Button type="button" variant="outline" size="sm" onClick={onBackToCatalog}>{t("backToCatalog")}</Button>}>
+        <EmptyState compact action={<Button type="button" variant="ghost" size="sm" onClick={onBackToCatalog}>{t("backToCatalog")}</Button>}>
           {t("unavailable")}
         </EmptyState>
       </Card>
@@ -177,15 +178,15 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
       {capped ? <Callout tone="info">{t("capped", { count: branches.length })}</Callout> : null}
       {transitMore ? <Callout tone="info">{t("transitMore")}</Callout> : null}
 
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {loading ? (
           <SkeletonRows label={t("loading")} rows={6} />
         ) : results.length === 0 ? (
           <EmptyState
             compact
             action={
-              stalled ? <Button type="button" variant="outline" size="sm" onClick={keepLooking}>{t("keepLooking")}</Button>
-              : filter === "all" && search ? <Button type="button" variant="outline" size="sm" onClick={() => changeSearch("")}>{t("clearSearch")}</Button>
+              stalled ? <Button type="button" variant="ghost" size="sm" onClick={keepLooking}>{t("keepLooking")}</Button>
+              : filter === "all" && search ? <Button type="button" variant="ghost" size="sm" onClick={() => changeSearch("")}>{t("clearSearch")}</Button>
               : undefined
             }
           >
@@ -245,7 +246,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
 
       {status === "CanLoadMore" && results.length > 0 ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(COMPARE_PAGE_SIZE)}>{t("loadMore")}</Button>
+          <Button type="button" variant="ghost" onClick={() => loadMore(COMPARE_PAGE_SIZE)}>{t("loadMore")}</Button>
         </div>
       ) : null}
 

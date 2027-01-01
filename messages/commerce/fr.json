@@ -1270,7 +1270,9 @@
         "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez.",
         "ruleAndDigestUnsaved": "{branch} : {state} est enregistré. La règle de recomptage et le récap stock du matin n'ont pas été enregistrés. Réessayez.",
         "linkBranchRefused": "Ce lien concerne un point de vente que vous ne pouvez pas ouvrir ; affichage de {branch}.",
-        "dismiss": "Fermer"
+        "dismiss": "Fermer",
+        "today": "Voir le message du jour",
+        "todayNone": "Rien à envoyer aujourd'hui."
       },
       "goLive": {
         "open": "Configurer la vente sur stock",
@@ -1429,7 +1431,13 @@
           "submitWith": "Lancer l'inventaire · {count, plural, one {# article} other {# articles}}",
           "leadsOnly": "Seuls les responsables du stock peuvent lancer un inventaire.",
           "leadsOnlyHint": "Vous pourrez compter dès qu'une manche est ouverte.",
-          "continue": "Aller à cet inventaire"
+          "continue": "Aller à cet inventaire",
+          "sale": "Vente −{count}",
+          "youCount": "Vous comptez {count}",
+          "example": "Huile de coco",
+          "counterSees": "Ce que voient les compteurs",
+          "blindLead": "Les responsables voient la quantité du système lors de la vérification.",
+          "openHint": "Les compteurs voient la quantité du système."
         },
         "sheet": {
           "title": "Inventaire · {branch}",
@@ -2642,7 +2650,8 @@
           "failed": "Le brouillon n’a pas pu être enregistré.",
           "requested": "Demandé",
           "onOrder": "Déjà commandé"
-        }
+        },
+        "thisOrder": "{quantity} cette commande"
       },
       "scan": {
         "button": "Scanner un code-barres",

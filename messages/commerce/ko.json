@@ -1270,7 +1270,9 @@
         "partSaved": "{branch}: 다른 변경 사항은 저장했지만 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
         "ruleAndDigestUnsaved": "{branch}: {state}은(는) 저장했습니다. 재실사 기준과 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
         "linkBranchRefused": "열 수 없는 지점의 링크입니다. {branch}을(를) 표시합니다.",
-        "dismiss": "닫기"
+        "dismiss": "닫기",
+        "today": "오늘의 메시지 보기",
+        "todayNone": "오늘은 보낼 내용이 없습니다."
       },
       "goLive": {
         "open": "재고 판매 설정",
@@ -1429,7 +1431,13 @@
           "submitWith": "실사 시작 · 상품 {count}개",
           "leadsOnly": "실사는 재고 책임자만 시작할 수 있습니다.",
           "leadsOnlyHint": "실사가 열려 있으면 수량은 입력할 수 있습니다.",
-          "continue": "그 실사로 이동"
+          "continue": "그 실사로 이동",
+          "sale": "판매 −{count}",
+          "youCount": "센 수량 {count}",
+          "example": "코코넛 오일",
+          "counterSees": "세는 사람이 보는 화면",
+          "blindLead": "시스템 수량은 검토할 때 책임자에게 보입니다.",
+          "openHint": "세는 사람에게 시스템 수량이 보입니다."
         },
         "sheet": {
           "title": "실사 · {branch}",
@@ -2642,7 +2650,8 @@
           "failed": "초안을 저장할 수 없습니다.",
           "requested": "요청됨",
           "onOrder": "이미 주문됨"
-        }
+        },
+        "thisOrder": "이번 발주 {quantity}"
       },
       "scan": {
         "button": "바코드 스캔",

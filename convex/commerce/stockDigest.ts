@@ -10,7 +10,7 @@ import { loadSettings } from '../settings/model';
 import { resortTodayIso } from '../shared/time';
 import { morningDigestOn, readPolicyForSave, writeStockPolicy } from './private/stockAccess';
 import {
-  digestRecipients, digestWanted, emptyDigestSection, readExpiryLots, readReorderAlerts, readUntrackedLots, stillRecipients,
+  digestNow, digestRecipients, digestWanted, emptyDigestSection, readExpiryLots, readReorderAlerts, readUntrackedLots, stillRecipients,
 } from './private/stockDigest';
 import { digestHasNews, renderStockDigest, type DigestSections } from './private/stockDigestText';
 import { stockDigestRequestItem, stockDigestSection } from './stockCoreTables';
@@ -186,6 +186,23 @@ export const audience = staffQuery({
     await requireBranchAccess(ctx, ctx.staff, branchId);
     if (!staffEmailConfigured()) return { emailConfigured: false, count: 0 };
     return { emailConfigured: true, count: (await digestRecipients(ctx, branchId)).recipients.length };
+  },
+});
+
+/**
+ * The message as it would go out now, for the switch in Stock settings: the staff LINE text by the renderer that sends
+ * it, or null on a day with nothing to report. Asked only once somebody wants to see it.
+ */
+export const preview = staffQuery({
+  capability: 'manageTeam', scope: 'selectedBranch',
+  args: { branchId: v.id('branches') },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { branchId }) => {
+    const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
+    // eslint-disable-next-line convex-queries/no-clock -- report: the message as it would read when the owner opened it
+    const now = Date.now();
+    const digest = await digestNow(ctx, branchId, now);
+    return digestHasNews(digest) ? renderStockDigest({ ...digest, branchId, branchName: branch.name, day: resortTodayIso(now) }, staffLink).line : null;
   },
 });
 

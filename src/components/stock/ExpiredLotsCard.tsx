@@ -51,7 +51,7 @@ function LotsFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <Card role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
       <span className="text-destructive">{t("loadFailed")}</span>
-      <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={onRetry}>{t("retry")}</Button>
+      <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" onClick={onRetry}>{t("retry")}</Button>
     </Card>
   );
 }

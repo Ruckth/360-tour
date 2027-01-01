@@ -453,7 +453,7 @@ export function MovementInspectSheet({
           />
 
           {preview?.requiresReconciliation ? (
-            <div className="grid gap-3 rounded-lg border border-amber-300/60 bg-amber-50/60 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
+            <div className="grid gap-3 rounded-lg bg-amber-50 p-4 dark:bg-amber-950/30">
               <div className="grid gap-1.5">
                 <Label htmlFor="corr-physical-count">Physical count on shelf</Label>
                 <NumberField
@@ -544,7 +544,7 @@ export function MovementInspectSheet({
                 <p className="break-words">{reportContext.reason}</p>
               </Callout>
             ) : null}
-            <dl className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm [&>div]:min-w-0 [&_dd]:wrap-anywhere">
+            <dl className="grid grid-cols-2 gap-2 rounded-lg bg-muted/60 p-3 text-sm [&>div]:min-w-0 [&_dd]:wrap-anywhere">
               <div>
                 <dt className="text-xs text-muted-foreground">Type</dt>
                 <dd className="mt-1">
@@ -587,13 +587,13 @@ export function MovementInspectSheet({
             {elsewhere ? <p className="text-sm text-muted-foreground">{t(`elsewhere.${elsewhere}`)}</p> : null}
             <div className="flex flex-wrap gap-2">
               {detail.orderId ? (
-                <ButtonLink href={`/admin/receipt/${detail.orderId}`} variant="outline" size="sm">
+                <ButtonLink href={`/admin/receipt/${detail.orderId}`} variant="ghost" size="sm">
                   <ExternalLink aria-hidden className="size-4" />
                   Open sales receipt
                 </ButtonLink>
               ) : null}
               {appointmentId ? (
-                <ButtonLink href={staffCalendarHref({ appointmentId })} variant="outline" size="sm">
+                <ButtonLink href={staffCalendarHref({ appointmentId })} variant="ghost" size="sm">
                   <ExternalLink aria-hidden className="size-4" />
                   Open appointment
                 </ButtonLink>
@@ -604,7 +604,7 @@ export function MovementInspectSheet({
                     returnTo: reportContext ? "/admin/stock/activity?view=needs-review" : "/admin/stock/activity",
                     ...(correctOnReceipt ? { focusMovement: detail.originalMovementId ?? movementId } : {}),
                   })}`}
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                 >
                   <ExternalLink aria-hidden className="size-4" />
@@ -614,15 +614,15 @@ export function MovementInspectSheet({
               {detail.kind === "count" ? (
                 <ButtonLink
                   href={countItemHref(detail.variantId)}
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                 >
                   Recount against today’s balance
                 </ButtonLink>
               ) : null}
-              {transferHref ? <ButtonLink href={transferHref} variant="outline" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openTransfer")}</ButtonLink> : null}
+              {transferHref ? <ButtonLink href={transferHref} variant="ghost" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openTransfer")}</ButtonLink> : null}
               {detail.kind === "lot_adjustment" ? (
-                <ButtonLink href={stockLotHref(detail.variantId, returnTo)} variant="outline" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openLots")}</ButtonLink>
+                <ButtonLink href={stockLotHref(detail.variantId, returnTo)} variant="ghost" size="sm"><ExternalLink aria-hidden className="size-4" />{t("openLots")}</ButtonLink>
               ) : null}
               {detail.canCorrect ? (
                 <Button
@@ -644,13 +644,13 @@ export function MovementInspectSheet({
                 </Button>
               ) : null}
               {!access.lead ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setMode("report")}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setMode("report")}>
                   <Flag aria-hidden className="size-4" />
                   Report a problem
                 </Button>
               ) : null}
               {access.lead && reportContext?.status === "open" ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setMode("resolve")}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setMode("resolve")}>
                   <CheckCircle2 aria-hidden className="size-4" />
                   Resolve report
                 </Button>
@@ -662,7 +662,7 @@ export function MovementInspectSheet({
                 <h3 className="text-sm font-semibold text-foreground">
                   All movements in this source ({relatedMovements.length})
                 </h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border border-y border-border">
                   {relatedMovements.map((rel) => (
                     <li key={rel._id} className="flex items-center justify-between gap-2 p-3 text-xs">
                       <span className="min-w-0 truncate font-medium text-foreground">
@@ -678,7 +678,7 @@ export function MovementInspectSheet({
                 {sourceActivityStatus === "CanLoadMore" ? (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => loadMoreSourceActivity(10)}
                   >
@@ -691,9 +691,9 @@ export function MovementInspectSheet({
             {detail.reports.length > 0 ? (
               <section aria-label="Your reports" className="grid gap-2">
                 <h3 className="text-sm font-semibold text-foreground">Your reports on this movement</h3>
-                <ul className="grid gap-2">
+                <ul className="grid divide-y divide-border border-y border-border">
                   {detail.reports.map((report) => (
-                    <li key={report._id} className="rounded-lg border border-border p-3 text-xs">
+                    <li key={report._id} className="py-3 text-xs">
                       <StatusBadge {...PROBLEM_STATUS_META[report.status]} />
                       {report.resolution ? (
                         <p className="mt-1.5 text-muted-foreground">Resolution: {report.resolution}</p>
@@ -707,7 +707,7 @@ export function MovementInspectSheet({
             {lotEvidence && lotEvidence.allocations.length > 0 ? (
               <section aria-label="Lot allocations" className="grid gap-2">
                 <h3 className="text-sm font-semibold text-foreground">Lot allocations</h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border border-y border-border">
                   {lotEvidence.allocations.map((alloc) => (
                     <li key={alloc.lotId} className="flex items-center justify-between gap-2 p-3 text-xs">
                       <ButtonLink href={stockLotHref(detail.variantId, returnTo, alloc.lotId)} variant="ghost" size="sm" className="min-h-11 max-w-full justify-start px-0 font-mono text-xs whitespace-normal wrap-anywhere hover:underline sm:min-h-8">
@@ -728,7 +728,7 @@ export function MovementInspectSheet({
                 <h3 className="text-sm font-semibold text-foreground">
                   Source stock operation ({operationDetail.kind})
                 </h3>
-                <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs">
+                <div className="rounded-lg bg-muted/60 p-3 text-xs">
                   <p className="text-muted-foreground">
                     Posted by <strong className="text-foreground">{operationDetail.actorLabel}</strong> ·{" "}
                     {staffDateTime(operationDetail.createdAt)} · {operationDetail.lines.length}{" "}
@@ -747,7 +747,7 @@ export function MovementInspectSheet({
             {corrections.length > 0 ? (
               <section aria-label="Linked corrections" className="grid gap-2">
                 <h3 className="text-sm font-semibold text-foreground">Linked corrections</h3>
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border border-y border-border">
                   {corrections.map((corr) => (
                     <li key={corr._id} className="grid gap-1 p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
@@ -768,7 +768,7 @@ export function MovementInspectSheet({
           </div>
 
           <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={onClose}>
               Close
             </Button>
           </div>

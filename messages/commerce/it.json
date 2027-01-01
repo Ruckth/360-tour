@@ -1270,7 +1270,9 @@
         "partSaved": "{branch}: le altre modifiche sono salvate, ma il riepilogo scorte del mattino no. Riprova.",
         "ruleAndDigestUnsaved": "{branch}: {state} è salvato. La regola di riconteggio e il riepilogo scorte del mattino non sono stati salvati. Riprova.",
         "linkBranchRefused": "Quel link è di una sede che non puoi aprire; viene mostrata {branch}.",
-        "dismiss": "Chiudi"
+        "dismiss": "Chiudi",
+        "today": "Vedi il messaggio di oggi",
+        "todayNone": "Oggi non c'è nulla da inviare."
       },
       "goLive": {
         "open": "Configura la vendita da magazzino",
@@ -1429,7 +1431,13 @@
           "submitWith": "Avvia inventario · {count, plural, one {# articolo} other {# articoli}}",
           "leadsOnly": "Solo i responsabili di magazzino possono avviare un inventario.",
           "leadsOnlyHint": "Puoi contare quando c'è un giro aperto.",
-          "continue": "Vai a quell'inventario"
+          "continue": "Vai a quell'inventario",
+          "sale": "Vendita −{count}",
+          "youCount": "Lei conta {count}",
+          "example": "Olio di cocco",
+          "counterSees": "Cosa vede chi conta",
+          "blindLead": "I responsabili vedono la quantità di sistema alla verifica.",
+          "openHint": "Chi conta vede la quantità di sistema."
         },
         "sheet": {
           "title": "Inventario · {branch}",
@@ -2642,7 +2650,8 @@
           "failed": "Impossibile salvare la bozza.",
           "requested": "Richiesto",
           "onOrder": "Già ordinato"
-        }
+        },
+        "thisOrder": "{quantity} questo ordine"
       },
       "scan": {
         "button": "Scansiona un codice a barre",

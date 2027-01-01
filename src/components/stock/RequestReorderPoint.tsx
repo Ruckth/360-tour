@@ -61,7 +61,7 @@ export function RequestReorderPoint({
   );
 
   return (
-    <div className="grid gap-2 rounded-md border p-2.5">
+    <div className="grid gap-2">
       <Label htmlFor={fieldId}>Branch reorder point</Label>
       <NumberField id={fieldId} value={draft.text} disabled={busy || disabled} placeholder="Unset"
         aria-describedby={`${fieldId}-hint ${fieldId}-error`}

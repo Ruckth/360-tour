@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { formatNumber } from "@/shared/format";
 import type { BalanceRow } from "./StockBalanceRow";
+import { ShelfBar } from "./ShelfBar";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { parseStockError, parseWholeQuantity } from "./stock-format";
 import { SheetScanCheck } from "./scan/SheetScanCheck";
@@ -102,6 +103,7 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
             <p id="reorder-point-hint" className="text-xs text-muted-foreground">{t("hint")}</p>
             <FieldError id="reorder-point-error">{error || (parsed.ok ? "" : parsed.error)}</FieldError>
           </div>
+          <ShelfBar onHand={live.onHand} onOrder={live.onOrder} reorderPoint={parsed.ok ? next : reviewed.point} line={live} words />
           {use && use.days > 0 ? (
             <p className="flex flex-wrap items-center gap-x-2 text-sm">
               <span className="tabular-nums">{t(use.used > 0 ? "used" : "notUsed", { used: use.used, days: use.days })}</span>
@@ -112,7 +114,7 @@ export function ReorderPointDialog({ branchId, item, liveItem, onClose, onSaved 
             </p>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={requestClose}>{t("cancel")}</Button>
+            <Button type="button" variant="ghost" onClick={requestClose}>{t("cancel")}</Button>
             <Button type="submit" disabled={saving || stale || unchanged}>
               {saving ? <Spinner label={t("saving")} className="text-current" /> : null}
               {next !== undefined ? t("save", { quantity: formatNumber(next) }) : parsed.ok && reviewed.point !== undefined ? t("clear") : t("set")}

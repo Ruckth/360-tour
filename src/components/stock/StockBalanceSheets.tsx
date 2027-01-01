@@ -48,7 +48,7 @@ function LotItemsCallout({ title, lead, items, returnTo }: { title: string; lead
     <Callout tone="info" title={title}>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {items.map((row) => (
-          <ButtonLink key={row.variantId} href={stockLotHref(row.variantId, returnTo)} size="sm" variant="outline" className="h-auto min-h-11 whitespace-normal py-1.5 text-left sm:min-h-9">
+          <ButtonLink key={row.variantId} href={stockLotHref(row.variantId, returnTo)} size="sm" variant="ghost" className="h-auto min-h-11 whitespace-normal py-1.5 text-left sm:min-h-9">
             {lead ? t("openLots") : t("viewLots")}: {row.productName} · {row.label}
           </ButtonLink>
         ))}
@@ -405,7 +405,7 @@ export function StockCountSheet({
           {countableItems.length > 0 ? (
             <Button
               type="button"
-              variant={blindCount ? "secondary" : "outline"}
+              variant={blindCount ? "secondary" : "ghost"}
               size="sm"
               aria-pressed={blindCount}
               onClick={toggleBlindCount}
@@ -475,7 +475,7 @@ export function StockCountSheet({
           {countableItems.length > 0 ? (
             <>
               {useCompactGrid ? (
-                <div className="overflow-hidden rounded-lg border border-border">
+                <div className="overflow-hidden border-y border-border">
                   <table role="table" className="block w-full text-left text-sm sm:table">
                     <thead className="hidden border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground sm:table-header-group">
                       <tr>
@@ -557,7 +557,7 @@ export function StockCountSheet({
                   </table>
                 </div>
               ) : (
-                <ul className="grid gap-3">
+                <ul className="grid divide-y divide-border border-y border-border">
                   {countableItems.map((item, idx) => {
                     const reviewed = reviewedByVariant[item.variantId] ?? { revision: item.revision, onHand: item.onHand };
                     const live = liveByVariant.get(item.variantId);
@@ -575,10 +575,7 @@ export function StockCountSheet({
                     return (
                       <li
                         key={item.variantId}
-                        className={cn(
-                          "grid gap-2.5 rounded-lg border border-border bg-card p-3.5",
-                          fieldError && "border-destructive/60",
-                        )}
+                        className="grid gap-2.5 py-3.5"
                       >
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <div>

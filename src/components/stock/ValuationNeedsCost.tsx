@@ -17,12 +17,14 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatMoney } from "@/shared/format";
+import { PHONE_LIST } from "./phone-list";
 import { formatPackQuantity, formatStockCost, formatValuationUnitCost, packOf, stockUnitOf } from "./purchase-pack";
 import { extendQueue, nextInQueue } from "./needs-cost-queue";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { movementReference, parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import { useRowDate, useStockWords } from "./stock-words";
 import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
+import { cn } from "@/lib/utils";
 
 type NeedsCostRow = FunctionReturnType<typeof api.commerce.stockValuation.listNeedsCost>["page"][number];
 export type ValuationScope = { branchId: Id<"branches">; allBranches?: boolean };
@@ -136,7 +138,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
   return (
     <div {...tabPanelProps("valuation-view", "needsCost")} className="grid gap-3">
       <p className="text-sm text-muted-foreground">{t("intro")} <InfoTip label={t("aboutIntro")}>{t("introInfo")}</InfoTip></p>
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label={t("loading")} rows={4} />
         ) : results.length === 0 ? (
@@ -153,7 +155,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
                   </span>
                   <span className="text-xs">{rowState(row)}</span>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-label={t("enterFor", { item: row.itemLabel })} onClick={() => open(row)}>{t("enter")}</Button>
+                <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" aria-label={t("enterFor", { item: row.itemLabel })} onClick={() => open(row)}>{t("enter")}</Button>
               </li>
             ))}
           </ul>
@@ -161,7 +163,7 @@ export function ValuationNeedsCost({ scope, showBranch, onSaved }: { scope: Valu
       </Card>
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button>
+          <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button>
         </div>
       ) : null}
       {active ? (
@@ -289,7 +291,7 @@ function EnterCostSheet({ row, context, hasNext, waiting, held, passed, onAdvanc
       <SheetForm onSubmit={submit} onCancel={requestClose} saving={saving} error={error} submitLabel={submitLabel} cancelLabel={t("cancel")} savingLabel={t("saving")}
         submitDisabled={waiting} footerSummary={waiting ? <span role="status">{t("loadingNext")}</span>
           : preview !== null ? <span className="text-sm">{t("newValue", { value: formatStockCost(preview) })}</span> : undefined}>
-        {passed > 0 ? <p role="status" className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{t("skipped", { count: passed })}</p> : null}
+        {passed > 0 ? <p role="status" className="text-sm">{t("skipped", { count: passed })}</p> : null}
         <div className="grid gap-1 text-sm">
           <p className="text-muted-foreground wrap-anywhere">{context}</p>
           <p>{inUse}</p>

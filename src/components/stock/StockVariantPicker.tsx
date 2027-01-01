@@ -76,7 +76,7 @@ export function StockVariantPickerDialog({
             placeholder="Search product name or SKU…"
           />
 
-          <div className="max-h-80 overflow-y-auto rounded-lg border border-border">
+          <div className="max-h-80 overflow-y-auto border-y border-border">
             {status === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading catalog items" rows={4} />
             ) : results.length === 0 ? (
@@ -137,7 +137,7 @@ export function StockVariantPickerDialog({
           </div>
 
           {status === "CanLoadMore" ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
               Load more items
             </Button>
           ) : null}

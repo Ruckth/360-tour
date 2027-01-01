@@ -100,7 +100,7 @@ export function OpenCountCallout({ round, items }: { round: OpenRound; items: re
   const t = useTranslations("Commerce.stock.balances.count");
   return (
     <Callout tone="warning" role="status" title={t("inRound", { scope: round.scopeLabel })}
-      action={<ButtonLink href={countsToReviewHref(round.sessionId)} size="sm" variant="outline" className="min-h-11 sm:min-h-9">{t("openRound")}</ButtonLink>}>
+      action={<ButtonLink href={countsToReviewHref(round.sessionId)} size="sm" variant="ghost" className="min-h-11 sm:min-h-9">{t("openRound")}</ButtonLink>}>
       {names(items)}
     </Callout>
   );
