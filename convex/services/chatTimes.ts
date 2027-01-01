@@ -3,6 +3,7 @@ import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { adminQuery, canAccessResortDesk, requireListed, type StaffAccess } from '../auth/model';
 import { chatGuestDetails } from '../notifications/model';
+import { erasingProfiles } from '../pos/model';
 import { addDays } from '../shared/dates';
 import { offeredTimes, TIMES_OFFERED } from '../shared/offeredTimes';
 import { MAX_TOGETHER, startsIn } from '../shared/places';
@@ -53,12 +54,12 @@ export const offer = adminQuery({
 	},
 });
 
-/** Who a massage booked beside a chat is for, as the chat shows them. */
+/** Who a massage booked beside a chat is for, as the chat shows them. Null: the chat is gone, or the customer is being erased. */
 export const guest = adminQuery({
 	args: { sessionId: v.id('conversations') },
 	handler: async (ctx, { sessionId }) => {
 		const chat = await bookingChat(ctx, sessionId);
-		if (!chat) return null;
+		if (!chat || (await erasingProfiles(ctx, [chat.customerId])).size) return null;
 		const { locale } = await chatGuestDetails(ctx, sessionId);
 		return {
 			name: chat.visitorName ?? '', email: chat.visitorEmail ?? '', ...(locale ? { language: locale } : {}),

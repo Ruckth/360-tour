@@ -154,6 +154,14 @@ describe('booked from a chat', () => {
 		expect(await guest({ channel: 'whatsapp', visitorContactHandle: '+66810000022' })).toEqual({ name: '', email: '', phone: '+66810000022' });
 		expect(await guest({ channel: 'instagram', visitorContactHandle: 'maya.lin' })).toEqual({ name: '', email: '', phone: '' });
 	});
+	it('says nothing of a guest who is being erased', async () => {
+		const s = await world({ visitorName: 'Maya Lin', visitorPhone: '+66810000021' }), guest = () => s.admin.query(api.services.chatTimes.guest, { sessionId: s.sessionId });
+		const customerId = await s.t.run(ctx => ctx.db.insert('customers', { name: 'Maya Lin', createdBy: 'test', createdAt: NOW, updatedAt: NOW }));
+		await s.t.run(ctx => ctx.db.patch(s.sessionId, { customerId }));
+		expect(await guest()).toMatchObject({ name: 'Maya Lin', phone: '+66810000021' });
+		await s.t.run(ctx => ctx.db.patch(customerId, { erasingAt: NOW }));
+		expect(await guest()).toBeNull();
+	});
 	it('the booking keeps the chat where there is a name and a phone; the others are booked without it; once, however often it is asked', async () => {
 		const s = await world(), mali = await s.therapist('Mali', '12:00', '18:00');
 		await s.t.run(ctx => ctx.db.patch(s.serviceId, { staffIds: [s.dao, mali] }));
