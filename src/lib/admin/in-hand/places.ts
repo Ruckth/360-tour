@@ -1,7 +1,7 @@
 import { bedsShortText, type BedsShort } from "convex/shared/beds";
 import { firstPlace, openRanges, START_STEP_MS, startsIn, teamAt, type Choosing, type OpenRange, type Person, type Team, type Therapist } from "convex/shared/places";
 import { DAY_MS, resortMidnight, resortTime24 } from "convex/shared/time";
-import { TIMES, type TimeWish } from "convex/shared/timeWish";
+import { comesAt, TIMES, type TimeWish } from "convex/shared/timeWish";
 
 export { TIMES, type TimeWish };
 
@@ -27,17 +27,14 @@ export type Wanted<Id extends string = string> = { start: number; staffId?: Id }
 export type Piece<Id extends string = string> = { person: number; staffId: Id; start: number; end: number; until: number };
 export type Place<Id extends string = string> = Team<Id> & { pieces: Piece<Id>[]; short: BedsShort | null };
 
-const HOUR = 3_600_000;
-
 /** Who can take whom once each person's wish for a therapist counts. */
 export const withWishes = <Id extends string>(people: readonly HandPerson<Id>[], wishes: readonly (Id | undefined)[]): HandPerson<Id>[] =>
   people.map((person, i) => wishes[i] ? { ...person, can: person.can.filter((id) => id === wishes[i]) } : person);
 
 /** The day's open starts that are still ahead, inside the time asked for and fit for these people. In time order. */
 function openStarts<Id extends string>(day: HandDay<Id>, time: TimeWish, since: number): number[] {
-  const midnight = resortMidnight(day.date), { from, to } = TIMES[time];
-  return startsIn(day.therapists.flatMap(({ open }) => open), since)
-    .filter((start) => start >= midnight + from * HOUR && (to === 24 || start < midnight + to * HOUR));
+  const midnight = resortMidnight(day.date);
+  return startsIn(day.therapists.flatMap(({ open }) => open), since).filter((start) => comesAt(start, midnight, TIMES[time]));
 }
 
 /** One held massage (or group) on one day: everything the screen asks about it. */
@@ -240,8 +237,7 @@ export function whyNot<Id extends string>(plan: HandDayPlan<Id>, { start, staffI
   const size = Math.min(...lengths), blocked = here.find((one) => one.from > start && one.from < start + size);
   if (blocked) return blocked.what === "turnaround" ? said(blocked) : `Only ${minutes(blocked.from - start)} free with ${name} here.`;
   if (start + size > shift.end) return `${name} finishes at ${resortTime24(shift.end)}.`;
-  const { from, to } = TIMES[time];
-  if (start < midnight + from * HOUR || to < 24 && start >= midnight + to * HOUR) return "Outside the time the guest asked for.";
+  if (!comesAt(start, midnight, TIMES[time])) return "Outside the time the guest asked for.";
   const short = day.short.find((one) => one.start === start);
   if (short && !plan.starts.includes(start)) return bedsShortText(short);
   return people.length > 1 ? `Not enough people are free at ${resortTime24(start)}.` : `${name} can’t take this at ${resortTime24(start)}.`;

@@ -11,8 +11,9 @@ import { appointmentAddOnsMinutes } from '../../shared/serviceAddOns';
 import { serviceOptions } from '../../shared/serviceOptions';
 import { appointmentTermsLock } from '../../shared/serviceRange';
 import { resortMidnight } from '../../shared/time';
+import { comesAt } from '../../shared/timeWish';
 import { appointmentsAround } from './beds';
-import { askedForTheirs, paysNow } from './cover';
+import { askedForTheirs, freedBy, othersWhoDo, paysNow } from './cover';
 import { placeDays, type PlaceAsk, type PlaceDay, type PlacePerson } from './places';
 import { activeStaff } from './rosterCells';
 import { findServiceOption } from './serviceCatalog';
@@ -23,7 +24,7 @@ import { readDays } from './serviceSlots';
  * somebody is there already, by the rules the save checks with.
  */
 
-const MINUTE = 60_000, HOUR = 60 * MINUTE;
+const MINUTE = 60_000;
 /** How far ahead a next day is looked for: two reads of a week. */
 const WEEKS = 2;
 /** Bookings of one day that are tried. */
@@ -33,10 +34,7 @@ type StaffId = Id<'staff'>;
 /** `from`, `to`: the hours of the day the guest can come. */
 export type Wish = { date: string; from: number; to: number };
 
-const inside = ({ date, from, to }: Wish, start: number) => {
-	const midnight = resortMidnight(date);
-	return start >= midnight + from * HOUR && (to >= 24 || start < midnight + to * HOUR);
-};
+const inside = (wish: Wish, start: number) => comesAt(start, resortMidnight(wish.date), wish);
 
 export type Room = { start: number; staffIds: StaffId[]; appointmentId: Id<'appointments'>; revision: number; guestName: string; at: number; from: StaffId; to: StaffId };
 
@@ -48,7 +46,7 @@ export async function roomFor(ctx: QueryCtx, ask: PlaceAsk, wish: Wish, { near, 
 	for (const row of await appointmentsAround(ctx, from, to)) {
 		// Who has come, asked for their therapist or is paying online now stays.
 		if (row.start < from || row.start <= now || (row.status !== 'booked' && row.status !== 'arrived') || moving.has(row._id) || !usable.has(row.staffId) || askedForTheirs(row) || paysNow(row, now)) continue;
-		const does = await service(row.serviceId), can = does?.status === 'active' ? does.staffIds.filter(id => id !== row.staffId) : [];
+		const can = othersWhoDo(await service(row.serviceId), row.staffId);
 		if (can.length) others.push({ row, can });
 	}
 	if (!others.length || others.length > MOST) return null;
@@ -60,8 +58,7 @@ export async function roomFor(ctx: QueryCtx, ask: PlaceAsk, wish: Wish, { near, 
 		&& bedsShort(ask.beds.have, as.inUse, ask.people.filter((_, i) => ask.bed[i]).map((person): Range => [start, start + person.occupyMs]), as.held)));
 	if (near !== undefined) starts.sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b);
 	const found = oneMove(ask.people, as.therapists, others.map(({ row, can }): Movable<StaffId> => ({
-		key: row._id, start: row.start, occupyMs: row.blockedUntil - row.start, can, from: row.staffId,
-		frees: (without.therapists.find(one => one.id === row.staffId)?.free ?? []).flatMap(([a, b]): Range[] => Math.max(a, row.start) < Math.min(b, row.blockedUntil) ? [[Math.max(a, row.start), Math.min(b, row.blockedUntil)]] : []),
+		key: row._id, start: row.start, occupyMs: row.blockedUntil - row.start, can, from: row.staffId, frees: freedBy(without.therapists, row),
 	})), starts, ask.choosing);
 	const row = found && others.find(one => one.row._id === found.key)!.row;
 	return found && row && { start: found.start, staffIds: found.staffIds, appointmentId: row._id, revision: appointmentRevision(row), guestName: row.guestName, at: row.start, from: row.staffId, to: found.to };

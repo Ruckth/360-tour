@@ -75,6 +75,13 @@ function grouped<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, 
 
 const overlap = ([a, b]: Range, [from, to]: Range): Range[] => Math.max(a, from) < Math.min(b, to) ? [[Math.max(a, from), Math.min(b, to)]] : [];
 
+/** Who else does this massage: nobody once it isn't sold any more. */
+export const othersWhoDo = (service: Doc<'services'> | null, staffId: Id<'staff'>) => service?.status === 'active' ? service.staffIds.filter(id => id !== staffId) : [];
+
+/** What its therapist has free once this booking is with somebody else. `without`: the day without it. */
+export const freedBy = (without: readonly Therapist<Id<'staff'>>[], { staffId, start, blockedUntil }: Doc<'appointments'>): Range[] =>
+	(without.find(one => one.id === staffId)?.free ?? []).flatMap(stretch => overlap(stretch, [start, blockedUntil]));
+
 /**
  * Who takes over each of these bookings at its own time (`gives`, null: nobody in one press), and who else is free then
  * (`could`). Left out of the one press, with whoever came along: a guest who asked for their therapist, and one who is paying online now.
@@ -83,10 +90,7 @@ export async function planCover(ctx: QueryCtx, rows: readonly Doc<'appointments'
 	const plan = new Map<Id<'appointments'>, { gives: Id<'staff'> | null; could: Id<'staff'>[] }>();
 	if (!rows.length) return plan;
 	const visits = rows.slice(0, MAX_GIVEN), service = readOnce((id: Id<'services'>) => ctx.db.get(id));
-	const does = new Map(await Promise.all(visits.map(async ({ _id, serviceId, staffId }) => {
-		const one = await service(serviceId);
-		return [_id, one?.status === 'active' ? one.staffIds.filter(id => id !== staffId) : []] as const;
-	})));
+	const does = new Map(await Promise.all(visits.map(async ({ _id, serviceId, staffId }) => [_id, othersWhoDo(await service(serviceId), staffId)] as const)));
 	const wanted = new Set([...visits.map(visit => visit.staffId), ...[...does.values()].flat()]);
 	const staff = (await activeStaff(ctx)).filter(one => wanted.has(one._id)), here = new Set<string>(staff.map(one => one._id)), choosing = await choosingFor(ctx);
 	const days = grouped(visits, visit => resortLocalParts(visit.start).date);
@@ -101,8 +105,7 @@ export async function planCover(ctx: QueryCtx, rows: readonly Doc<'appointments'
 		const units = [...grouped(those, unitOf)].filter(([, people]) => !people.some(visit => askedForTheirs(visit) || paysNow(visit, now))).map(([key, people]): { unit: GiveUnit<Id<'staff'>>; ids: Id<'appointments'>[] } => ({
 			ids: people.map(visit => visit._id),
 			unit: { key, start: people[0].start, people: people.map(visit => ({
-				occupyMs: visit.blockedUntil - visit.start, can: does.get(visit._id)!.filter(id => here.has(id)), from: visit.staffId,
-				frees: (therapists.find(one => one.id === visit.staffId)?.free ?? []).flatMap(stretch => overlap(stretch, [visit.start, visit.blockedUntil])),
+				occupyMs: visit.blockedUntil - visit.start, can: does.get(visit._id)!.filter(id => here.has(id)), from: visit.staffId, frees: freedBy(therapists, visit),
 			})) },
 		}));
 		const teams = giveAway(units.map(({ unit }) => unit), day, choosing);

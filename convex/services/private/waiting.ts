@@ -6,7 +6,7 @@ import { MAX_TOGETHER, startsIn } from '../../shared/places';
 import { refuse } from '../../shared/refuse';
 import { localDayRange } from '../../shared/schedule';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
-import { TIMES } from '../../shared/timeWish';
+import { comesAt, TIMES } from '../../shared/timeWish';
 import { assertValidIsoDate } from '../../shared/validation';
 import { placeAsk, placeDays, type PlaceAsk } from './places';
 import { findServiceOption } from './serviceCatalog';
@@ -102,10 +102,10 @@ type Fit = { waitingId: Id<'spaWaiting'>; guestName: string; start: number; staf
 
 /** Where one of them fits in the time that came free: the start closest to its beginning that they can come at, with a bed. */
 async function fitFor(ctx: QueryCtx, row: Waiting, ask: PlaceAsk, freed: readonly Freed[], now: number): Promise<Fit | null> {
-	const day = localDayRange(row.date), { from, to } = TIMES[row.time ?? 'any'], occupyMs = Math.max(...ask.people.map(person => person.occupyMs));
+	const day = localDayRange(row.date), occupyMs = Math.max(...ask.people.map(person => person.occupyMs));
 	const [{ therapists, short }] = await placeDays(ctx, ask, [day], now), noBed = new Set(short.map(one => one.start));
 	const starts = freed.flatMap(one => startsIn(therapists.find(person => person.id === one.staffId)?.open ?? [])
-		.filter(start => start < one.to && start + occupyMs > one.from && start >= day[0] + from * HOUR && start < day[0] + to * HOUR && !noBed.has(start))
+		.filter(start => start < one.to && start + occupyMs > one.from && comesAt(start, day[0], TIMES[row.time ?? 'any']) && !noBed.has(start))
 		.map(start => ({ start, staffId: one.staffId, far: Math.abs(start - Math.max(one.from, day[0])) })));
 	const [best] = starts.sort((a, b) => a.far - b.far || a.start - b.start);
 	return best ? { waitingId: row._id, guestName: row.guestName, start: best.start, staffId: best.staffId } : null;
