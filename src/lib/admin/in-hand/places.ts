@@ -62,7 +62,8 @@ export function planDay<Id extends string>(day: HandDay<Id>, people: readonly Ha
   return { day, people, choosing, starts, open: openRanges(people, day.therapists, starts) };
 }
 
-function placeFor<Id extends string>({ day, people }: HandDayPlan<Id>, team: Team<Id> | null): Place<Id> | null {
+/** What these therapists' time looks like with these people in it. */
+export function placeFor<Id extends string>({ day, people }: Pick<HandDayPlan<Id>, "day" | "people">, team: Team<Id> | null): Place<Id> | null {
   return team && {
     ...team,
     pieces: team.staffIds.map((staffId, person) => {

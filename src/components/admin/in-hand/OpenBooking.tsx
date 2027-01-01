@@ -44,8 +44,10 @@ type Appointment = Doc<"appointments"> & { contactHidden?: true };
 type Service = Doc<"services">;
 
 /** A booking that was tapped: who, when and what is to pay, its next step, and what else can be done with it. */
-export function OpenBooking({ appointment, mates, services, serviceById, staffById, mayBook, onMove, onStart, onOpen, onPage, onClose, onSize, onSaid, onCancelled }: {
+export function OpenBooking({ appointment, cancelling = false, mates, services, serviceById, staffById, mayBook, onMove, onStart, onOpen, onPage, onClose, onSize, onSaid, onCancelled }: {
   appointment: Appointment;
+  /** Opens at why it is cancelled. */
+  cancelling?: boolean;
   /** Who came along, or was cancelled together with it. */
   mates: readonly Appointment[];
   /** Active ones. */
@@ -73,7 +75,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   const catalogue = useQuery(api.services.addOns.listAddOns, {});
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const correct = useMutation(api.services.commands.correctAppointmentStatus.correctAppointmentStatus);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [tray, setTray] = useState<"more" | "cancel" | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [tray, setTray] = useState<"more" | "cancel" | null>(cancelling && canCancel(appointment) ? "cancel" : null);
   const [dialog, setDialog] = useState<{ kind: "addons" | "money" | "return" } | { kind: "cancel"; reason: string; tell: boolean } | null>(null);
 
   // Asked when More opens, so it is known by the time somebody cancels.

@@ -341,6 +341,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
   // Nothing booked on the stay, no visit left open, no money to show.
   if (name === "services/admin:stayVisits") return { more: false, visits: [] };
+  if (name === "services/cover:needsCover") return { rows: [], more: false };
   if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
   if (name === "marketing/report:dayMoney") return null;
   if (name === "pos/customerValue:notBackCounts") return { 3: { count: 0, more: false }, 6: { count: 0, more: false }, 12: { count: 0, more: false } };

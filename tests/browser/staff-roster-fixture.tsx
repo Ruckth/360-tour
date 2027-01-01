@@ -50,6 +50,7 @@ const services = [layoutMode ? LONG.title : "Thai massage", "Aromatherapy"].map(
 
 registerFixtureFunctions({
   queries: {
+    "services/cover:needsCover": () => ({ more: false, rows: layoutMode ? [] : [10, 14].map((at, i) => ({ appointmentId: `fxaway${i}`, staffId: staff[0]!._id, start: resortDateTime("2026-11-13", `${at}:00`), until: resortDateTime("2026-11-13", `${at + 1}:00`) })) }),
     "services/roster:getWeek": (args) => {
       const { weekStart } = args as { weekStart: string };
       const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));

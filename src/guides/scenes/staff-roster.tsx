@@ -46,6 +46,7 @@ export const staffRoster: SceneMaker = () => {
   const client = createFakeConvex([
     answer(api.services.roster.getWeek)(() => ({ dates, staff, cells, lastBatch, time: time() })),
     answer(api.services.admin.listStaff)(() => []),
+    answer(api.services.cover.needsCover)(() => ({ rows: [], more: false })),
   ], [
     write(api.services.roster.applyCells)(({ cells: chosen, shifts, breaks }) => {
       const hit = (cell: Week["cells"][number]) => chosen.some(({ staffId, date }) => staffId === cell.staffId && date === cell.date);

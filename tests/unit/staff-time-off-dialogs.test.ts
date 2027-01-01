@@ -211,9 +211,22 @@ describe("adding time off", () => {
     await flush();
 
     expect(mutations.addTimeOff).toHaveBeenCalledWith({
-      staffIds: [staff._id], start: at("2026-10-27", "00:00"), end: at(TODAY, "00:00"), label: "Sick",
+      key: expect.any(String), staffIds: [staff._id], start: at("2026-10-27", "00:00"), end: at(TODAY, "00:00"), label: "Sick",
     });
     expect(document.body.textContent).toContain("Time off saved.");
+  });
+
+  it("opens with who and when it is about, and sends the same time off again with the same key after a lost answer", async () => {
+    mutations.addTimeOff.mockRejectedValueOnce(new Error("The connection dropped.")).mockResolvedValueOnce([{ staffId: staff._id, name: "Nok", timeOffId: "off2", conflicts: [] }]);
+    await render(createElement(BulkTimeOffDialog, { staff: [staff], initial: { staffIds: [staff._id], from: "2026-11-02", to: "2026-11-08" }, onClose: vi.fn() }));
+    await click(button("Add time off"));
+    await flush();
+    expect(errorAlert()).toContain("The connection dropped.");
+    await click(button("Add time off"));
+    await flush();
+    const [[first], [second]] = mutations.addTimeOff.mock.calls;
+    expect(first).toMatchObject({ staffIds: [staff._id], start: at("2026-11-02", "00:00"), end: at("2026-11-09", "00:00") });
+    expect(second).toEqual(first);
   });
 
   it("refuses an end before the start without sending it", async () => {

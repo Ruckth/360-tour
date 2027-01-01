@@ -27,6 +27,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/guestEmailDelivery:failed") return [];
   if (name === "bookings/payments/stripe:hostedPaymentIssues") return { waiting: [], review: [] };
   if (name.endsWith("payments/stripe:pendingCaptureReviews")) return { page: [], isDone: true, continueCursor: "" };
+  if (name === "services/cover:needsCover") return { rows: [], more: false };
   if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
   if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
@@ -254,6 +255,26 @@ describe("Today home (D01)", () => {
     expect(host.querySelector('a[href="/admin/hotel?stripe=ev2"]')).toBeNull();
     expect(host.querySelector('a[href="/admin/transfers?check=c1"] .text-destructive')).not.toBeNull();
     expect(host.querySelector('a[href="/admin/transfers?check=c2"] .text-destructive')).toBeNull();
+  });
+
+  it("says how many need cover and opens that day, asked after the spa's own line and never of somebody who can't see the spa", async () => {
+    const DAY = 86_400_000, start = resortMidnight(today), asked = () => mocks.calls.filter(([name, args]) => name === "services/cover:needsCover" && args !== "skip");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start + 12 * 3_600_000);
+    const row = (appointmentId: string, at: number) => ({ appointmentId, staffId: "s", start: at, until: at + 3_600_000 });
+    // The one of this morning is over, so it is counted no more.
+    mocks.reads["services/cover:needsCover"] = { more: false, rows: [row("a", start + 9 * 3_600_000), row("b", start + 15 * 3_600_000), row("c", start + DAY + 10 * 3_600_000)] };
+    mocks.reads["services/admin:unclosedVisits"] = undefined;
+    await show(staffAccessFor("owner"));
+    expect(asked()).toEqual([]);
+    mocks.reads["services/admin:unclosedVisits"] = { count: 0, more: false, since: null, days: 60 };
+    await show(staffAccessFor("owner"));
+    expect(asked()[0]).toEqual(["services/cover:needsCover", { today }]);
+    expect(lines()[0]).toBe("2 need coverTherapist is off");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&cover=all`)).toContain("2 need cover");
+    mocks.calls = [];
+    await show(staffAccessFor("cashier"));
+    expect(asked()).toEqual([]);
   });
 
   it("closes visits left open: Done picked only where paid, one Confirm, a changed one left out and named", async () => {

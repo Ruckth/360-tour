@@ -8,7 +8,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
-import { BulkTimeOffDialog, TimeOffFields, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
+import { BulkTimeOffDialog, TimeOffFields, TimeOffSaved, readTimeOff, useSaveTimeOff, type SavedTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -512,7 +512,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
   const [signIn, setSignIn] = useState("");
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  const saveTimeOff = useSaveTimeOff();
   // What the form opened with: the time pickers keep its minute steps.
   const [opened] = useState(() => staffFields(staff));
   const [openedWeek] = useState(() => planWeek(openWeek(staff ?? NEW_WEEK), staff ?? NEW_WEEK));
@@ -543,13 +543,15 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [offTyped, setOffTyped] = useState(false);
+  // Time off saved over bookings: who takes them over, before the window closes.
+  const [offSaved, setOffSaved] = useState<SavedTimeOff | null>(null);
   const calendarT = useTranslations("Commerce.calendar");
 
   // Closing mid-save would hide whether the save (and its photo upload) went through.
   const busy = saving || photoBusy;
   const typed = JSON.stringify([draft, plan.week]);
   const unsaved = createdAs ? typed !== createdAs : form.mine.length > 0 || weekChanged || photo.changed;
-  const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
+  const { confirmDiscard } = useUnsavedGuard(!offSaved && (unsaved || signIn !== "" || offTyped));
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
 
   const say = (key: StaffField, values: StaffFields) => {
@@ -591,7 +593,9 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       return;
     }
     const timeOff = async (staffId: Id<"staff">) => {
-      await addTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
+      const saved = await saveTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
+      if (saved.people.some((one) => one.conflicts.length)) setOffSaved(saved);
+      else onClose();
     };
     setSaving(true);
     setError("");
@@ -635,7 +639,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       const staffId = await photo.save(saveStaff);
       if (!staff && signIn) await linkSignIn({ staffId, email: signIn });
       if (offFrom) await timeOff(staffId);
-      onClose();
+      else onClose();
     } catch (err) {
       setError(errorText(err, "Could not save."));
       showClash();
@@ -651,7 +655,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogTitle>{staff ? `Edit ${staff.name}` : "Add staff"}</DialogTitle>
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        {offSaved ? <TimeOffSaved saved={offSaved} staff={staff ? [staff] : []} onClose={onClose} /> : <form onSubmit={submit} className="grid gap-4">
           {differences.length && !saving ? (
             <ConflictNotice onReload={() => { form.keepMine(); settle("mine"); setError(""); }} onTakeTheirs={useTheirs} differences={differences}>
               Someone else changed this while you were editing. Choose which to keep.
@@ -781,7 +785,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               Save
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );

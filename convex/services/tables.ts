@@ -13,6 +13,7 @@ import { payProgrammeValidator, rateValidator, saleTypeValidator } from '../shar
 import { planChangeValidator } from '../shared/staffPay/plans';
 
 const timeOffTimes = v.object({ start: v.number(), end: v.number(), label: v.string() });
+const busyTimes = v.array(v.object({ from: v.number(), to: v.number() }));
 
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
@@ -45,7 +46,13 @@ export const servicesTables = {
 			 * Where a moved or cancelled booking was, and what of that time its therapist was not free for even then; `booked`: what of it
 			 * was with another guest, which time off must not hide. Missing: it was booked.
 			 */
-			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })), booked: v.optional(v.array(v.object({ from: v.number(), to: v.number() }))) })),
+			before: v.optional(v.object({
+				start: v.number(), staffId: v.id('staff'), busy: busyTimes, booked: v.optional(busyTimes),
+				/** Its length and price, when the save made it shorter. */
+				terms: v.optional(v.object({ end: v.number(), blockedUntil: v.number(), price: v.number(), serviceDurationMin: v.optional(v.number()), serviceNameSnapshot: v.optional(v.string()) })),
+			})),
+			/** Whether this guest is told, where it is not as for the others of the save (`told`): the one booking that made room. */
+			told: v.optional(v.boolean()),
 			/** What it was before it was cancelled. */
 			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
 			/** Whether the guest knew of it then, so taking the cancellation back is no news to them. */

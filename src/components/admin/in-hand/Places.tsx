@@ -11,6 +11,9 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useConnected } from "@/shared/convex/use-connected";
 import { dateToIso, formatDate, isoToDate } from "@/shared/format/dates";
+import { firstName } from "@/lib/admin/in-hand/calendar";
+import { resortTime24 } from "convex/shared/time";
+import { formatMoney } from "@/shared/format";
 import { Lines, type Line } from "./Choice";
 import type { Places } from "./use-places";
 
@@ -43,8 +46,14 @@ export function therapistLines(staff: readonly Doc<"staff">[], service: Doc<"ser
 }
 
 /** One line about the place in the hand, and the way to the next one. What others say about it comes first. */
-export function PlaceLine({ places, error, saving, savingText, mayChangeBeds, children }: {
+export function PlaceLine({ places, error, saving, savingText, mayChangeBeds, nameOf, onShorter, onWait, children }: {
   places: Places;
+  /** The therapists by name, for who could go to whom. Left out for a break: nobody makes room for one. */
+  nameOf?: (id: string) => string;
+  /** Takes a shorter length of the same massage. */
+  onShorter?: (durationMin: number) => void;
+  /** Keeps the guest on the waiting list instead. */
+  onWait?: () => void;
   error: string;
   saving: boolean;
   /** While it is being saved and there is no connection. */
@@ -53,17 +62,32 @@ export function PlaceLine({ places, error, saving, savingText, mayChangeBeds, ch
   /** Said while nothing more pressing is, with what follows it. */
   children: ReactNode;
 }) {
-  const { plan, place, day, time, note, problem, canStep, step } = places;
-  const none = plan && !place ? plan.day.rostered ? `No place ${time === "any" ? "left" : TIMES[time].label.toLowerCase()} on ${formatDate(day, { style: "short", weekday: true })}.` : `Nobody who does this works on ${formatDate(day, { style: "short", weekday: true })}.` : "";
+  const { plan, place, day, time, note, problem, canStep, step, room, makes, shorter } = places;
+  const moves = room && nameOf ? `${firstName(room.guestName) || "Another guest"} ${makes ? "goes" : "can go"} to ${nameOf(room.to)}` : "";
+  const none = plan && !place && !places.waiting ? plan.day.rostered ? `No place ${time === "any" ? "left" : TIMES[time].label.toLowerCase()} on ${formatDate(day, { style: "short", weekday: true })}.` : `Nobody who does this works on ${formatDate(day, { style: "short", weekday: true })}.` : "";
+  const ways = [
+    room && !makes && nameOf ? { label: `Move ${firstName(room.guestName) || "the other guest"} to ${nameOf(room.to)}, then ${resortTime24(room.start)} is free`, run: places.makeRoom } : null,
+    shorter && onShorter ? { label: `${shorter.durationMin} min, ${formatMoney(shorter.price, shorter.currency)}: ${shorter.left} free`, run: () => onShorter(shorter.durationMin) } : null,
+    // With a move that makes room the button books it, so the next day is one of the other ways.
+    makes && places.none && places.nextDay ? { label: `See ${formatDate(places.nextDay, { style: "short", weekday: true })}`, run: () => places.goTo(places.nextDay!) } : null,
+    places.none && onWait ? { label: "Keep on the waiting list", run: onWait } : null,
+  ].filter((one) => one !== null).slice(0, 3);
   return (
+    <>
     <SayLine
-      error={error || problem} note={note || none} noted={Boolean(note)} saving={saving} savingText={savingText}
+      error={error || problem} note={note || none || (makes && room ? `One move makes room: ${moves}, still at ${resortTime24(room.at)}.` : "")} noted={Boolean(note)} saving={saving} savingText={savingText}
       warning={place?.short ? <>
         {bedsShortText(place.short)} Got a spare? Just book.
         {mayChangeBeds ? <> <Link href={adminSettingsTabPath("bookingRules")} target="_blank" className="underline underline-offset-2">Change beds</Link></> : null}
       </> : null}
-      steps={place ? { canStep, step, icons: [ChevronUp, ChevronDown] } : null}
+      steps={place && !makes ? { canStep, step, icons: [ChevronUp, ChevronDown] } : null}
     >{children}</SayLine>
+    {ways.length && !error && !problem ? (
+      <p className="-mx-2 flex flex-wrap items-center">
+        {ways.map(({ label, run }) => <button key={label} type="button" disabled={saving} onClick={run} className="min-h-9 rounded-lg px-2 text-start text-sm underline decoration-muted-foreground/50 underline-offset-4 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{label}</button>)}
+      </p>
+    ) : null}
+    </>
   );
 }
 

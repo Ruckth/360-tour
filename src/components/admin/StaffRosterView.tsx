@@ -5,11 +5,13 @@ import { cellKey, fullDay, plural, weekRange } from "./roster-format";
 import { addDays } from 'convex/shared/dates';
 import { RecordHistoryPanel } from "./RecordHistoryPanel";
 import { RosterTimeUse } from "./RosterTimeUse";
+import { BulkTimeOffDialog } from "./AdminStaffTimeOff";
+import { coverWords, useNeedsCover } from "./cover/use-needs-cover";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
 import { useSearchParams } from "@/platform/navigation";
-import { parseStaffRosterLink } from "@/lib/staff-links";
+import { parseStaffRosterLink, staffCalendarHref } from "@/lib/staff-links";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -113,6 +115,7 @@ export function StaffRosterView() {
   const [conflicts, setConflicts] = useState<ConflictState | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [offOpen, setOffOpen] = useState(false);
   const dayListRef = useRef<HTMLUListElement>(null);
   const previousWeekRef = useRef<HTMLButtonElement>(null);
   const weekMenuButton = useRef<HTMLButtonElement>(null);
@@ -145,6 +148,7 @@ export function StaffRosterView() {
   const [dayCol, setDayCol] = useState(() => (new Date(utcDay(link.date ?? today)).getUTCDay() + 6) % 7);
 
   const data = useQuery(api.services.roster.getWeek, { weekStart });
+  const cover = useNeedsCover(data !== undefined);
   const historyStaff = useQuery(api.services.admin.listStaff, { includeArchived: true }) ?? [];
   const applyCells = useMutation(api.services.roster.applyCells);
   const resetCells = useMutation(api.services.roster.resetCells);
@@ -452,6 +456,7 @@ export function StaffRosterView() {
             aria-label={`Week of ${weekRange(weekStart, weekEnd)}. Choose another week`}
           />
         </div>
+        {cover.first ? <ButtonLink size="sm" variant="ghost" className={cn("font-semibold", TONES.warning.text)} href={staffCalendarHref({ date: cover.first, cover: "all" })}>{coverWords(cover.count, cover.more)}</ButtonLink> : null}
         {/* Phones: Day/Week and one ⋯ for the week's own actions share the second row. */}
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:ms-auto">
           {offerDay ? (
@@ -519,6 +524,7 @@ export function StaffRosterView() {
         >
           Off
         </Button>
+        <Button size="sm" variant="ghost" disabled={!data || busy} onClick={() => setOffOpen(true)}>Time off…</Button>
         <Button size="sm" variant="ghost" disabled={!selectedKeys.length || busy} onClick={() => applyPlan("reset", "Reset to default")}>
           <RotateCcw aria-hidden className="size-4" />
           Reset to default
@@ -821,6 +827,7 @@ export function StaffRosterView() {
           }}
         />
       ) : null}
+      {offOpen ? <BulkTimeOffDialog staff={staff} initial={offFor(selectedKeys, shownDay && dayView ? shownDay : undefined)} onClose={() => setOffOpen(false)} /> : null}
       {copyOpen ? (
         <CopyWeekDialog weekStart={weekStart} returnFocusTo={shownWeekMenu} onClose={() => setCopyOpen(false)} onDone={onCopied} />
       ) : null}
@@ -828,6 +835,13 @@ export function StaffRosterView() {
       <Toast {...toast} />
     </section>
   );
+}
+
+/** Whose time off the picked cells mean: their days as well, when everybody has the same days in a row. */
+function offFor(keys: readonly string[], shownDay?: string) {
+  const picked = keys.map((key) => key.split("|")), staffIds = [...new Set(picked.map(([id]) => id))] as Id<"staff">[], days = [...new Set(picked.map(([, date]) => date))].sort();
+  const whole = days.length > 0 && keys.length === staffIds.length * days.length && addDays(days[0], days.length - 1) === days[days.length - 1];
+  return { staffIds, from: whole ? days[0] : shownDay, to: whole && days.length > 1 ? days[days.length - 1] : undefined };
 }
 
 function planOf(cell: Cell): Plan & { note?: string } {

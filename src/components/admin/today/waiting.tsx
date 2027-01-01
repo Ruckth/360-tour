@@ -5,6 +5,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { dueSoon, REFUNDS_TO_PAY_PATH } from "@/components/checkout/refunds-to-pay";
 import { Skeleton } from "@/components/ui/skeleton";
+import { staffCalendarHref } from "@/lib/staff-links";
 import type { AppHref } from "@/platform/href";
 import { firstPage } from "@/shared/convex/first-page";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -13,6 +14,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { canOpenCustomers, canOpenResortDesk } from "../admin-access";
 import { displayDate, stayRange } from "../admin-bookings-shared";
 import { adminMarketingPath } from "../admin-routes";
+import { coverWords, stillOpen } from "../cover/use-needs-cover";
 import { chasePath } from "../customers/customer-chase";
 import { sourceLabel } from "../labels";
 import { couponsEndingText, referralsText } from "../share/marketing-words";
@@ -81,6 +83,8 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
   const lowRead = { failed: low.status === "error", pending: holdsStockRole && low.status === "pending", again: askLow };
   const share = useRead(api.marketing.touchpoints.todayLine, marketing ? { today } : "skip");
   const unclosed = useRead(api.services.admin.unclosedVisits, spa ? { today } : "skip");
+  // Asked after the spa's own line, so the page never waits for it.
+  const away = useRead(api.services.cover.needsCover, spa && unclosed.data ? { today } : "skip");
   const [chatsAsked, setChatsAsked] = useState(0);
   const queue = useSafeQueueCounts(chats, chatsAsked);
   const [notice, setNotice] = useState("");
@@ -170,6 +174,13 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
     jobs.push({ key: "news", at: null, text: `${news.length} ${news.length === 1 ? "change" : "changes"} on other booking sites`, detail: () => <News news={news} /> });
   }
 
+  const cover = stillOpen(away.data?.rows ?? [], now);
+  if (cover.first) {
+    jobs.push({
+      key: "cover", at: cover.rows[0].start, urgent: cover.first === today, text: coverWords(cover.count, away.data!.more),
+      note: cover.first === today ? "Therapist is off" : `Therapist is off, from ${displayDate(cover.first)}`, href: staffCalendarHref({ date: cover.first, cover: "all" }),
+    });
+  }
   const unclosedCount = unclosed.data?.count ?? 0;
   if (unclosedCount) {
     jobs.push({
@@ -194,7 +205,7 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
   const sources: [string, Pick<Read<unknown>, "failed" | "pending" | "again">[]][] = [
     ["who did not arrive", [stays]],
     ["transfers", [transfers]], ["refunds", [refunds]], ["customers to chase", [chase]], ["messages", [problems, emails]],
-    ["Stripe payments", [stripe, stayCaptures, spaCaptures]], ["other booking sites", [sites]], ["stock", [stock, lowRead]], ["marketing", [share]], ["visits not closed", [unclosed]],
+    ["Stripe payments", [stripe, stayCaptures, spaCaptures]], ["other booking sites", [sites]], ["stock", [stock, lowRead]], ["marketing", [share]], ["visits not closed", [unclosed]], ["who needs cover", [away]],
   ];
   const failed: Waiting["failed"] = sources.flatMap(([what, reads]) => reads.some((read) => read.failed)
     ? [{ what, again: () => reads.forEach((read) => { if (read.failed) read.again(); }) }] : []);

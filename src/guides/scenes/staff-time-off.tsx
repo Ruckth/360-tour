@@ -28,6 +28,10 @@ export const staffTimeOff: SceneMaker = () => {
   const client = createFakeConvex([
     answer(api.services.admin.listStaff)(() => staff),
     answer(api.services.admin.listServices)(() => []),
+    answer(api.services.cover.coverPlan)(() => ({ more: false, rows: [{
+      appointmentId: "gappointment-1" as Id<"appointments">, revision: 1, staffId: "gstaff-narin" as Id<"staff">, start: resortDateTime("2026-12-25", "15:00"), until: resortDateTime("2026-12-25", "16:00"),
+      guestName: "Sample guest", service: "Thai massage", minutes: 60, togetherId: undefined, gives: "gstaff-mali" as Id<"staff">, could: ["gstaff-mali" as Id<"staff">], asked: false, paying: false, phone: undefined,
+    }] })),
   ], [
     write(api.services.commands.addTimeOff.addTimeOff)(({ staffIds = [] }) => staffIds.map((staffId) => {
       const { name } = staff.find(({ _id }) => _id === staffId)!;

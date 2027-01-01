@@ -31,6 +31,9 @@ export const deskAppointmentFields = {
   bookingId: v.optional(v.id('bookings')), rebookedFromId: v.optional(v.id('appointments')),
 };
 
+/** The one other booking that goes to this therapist at its own time, in the same save, so there is a place. */
+export const roomValidator = v.object({ appointmentId: v.id('appointments'), expectedRevision: v.number(), staffId: v.id('staff') });
+
 export const publicServiceFields = {
 "imageUrl": v.optional(v.string()),
 "slug": v.string(),

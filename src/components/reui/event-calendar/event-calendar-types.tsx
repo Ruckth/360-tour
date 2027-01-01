@@ -64,6 +64,8 @@ interface CalendarEvent<TData = unknown> {
   priority?: number
   /** Verbatim stacking override; replaces the computed 10 + column. */
   zIndex?: number
+  /** Drawn across the whole column behind the others, which are packed as if it weren't there. */
+  behind?: boolean
   resourceId?: string
   data?: TData
 }

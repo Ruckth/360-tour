@@ -278,7 +278,12 @@ function packTimedSegments<TData>(
     effEnd: number
   }
 
+  for (const seg of segments)
+    if (seg.occurrence.event.behind)
+      Object.assign(seg, { column: 0, columnCount: 1, columnSpan: 1 })
+
   const items: Working[] = segments
+    .filter((seg) => !seg.occurrence.event.behind)
     .map((seg) => {
       const startMin = seg.startMin ?? 0
       const endMin = seg.endMin ?? startMin

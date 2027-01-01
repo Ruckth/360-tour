@@ -66,7 +66,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
     massage: new Set(names).size === 1 ? names[0] : undefined, titles: useSame(titles), date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), []),
     first: start.back ? start.back.wanted && { ...start.back.wanted, keep: "time" } : start.wanted ? { ...start.wanted, keep: start.wanted.staffId ? "therapist" : "time" } : null,
   });
-  const { now, today, day, place, waiting, setChosen, wanted } = places;
+  const { now, today, day, place, waiting, setChosen, wanted, room, makes } = places;
 
   const change = useCallback((next: HandBooking | ((booking: HandBooking) => HandBooking)) => {
     setBooking(next);
@@ -89,7 +89,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   const [key] = useState(() => crypto.randomUUID()), busy = useRef(false);
   async function submit() {
     if (!place || waiting || busy.current) return;
-    const args = bookArgs(booking, place, serviceById, addOnById, intakes);
+    const args = { ...bookArgs(booking, place, serviceById, addOnById, intakes), ...(makes && room ? { makeRoom: { appointmentId: room.appointmentId, expectedRevision: room.revision, staffId: room.to } } : {}) };
     busy.current = true;
     setSaving(true);
     setError("");
@@ -98,7 +98,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       for (const person of booking.people) rememberMassage(person.serviceId, person.durationMin);
       const who = booking.people.length > 1 ? `${guest || "Walk-in"} and ${booking.people.length - 1} more are booked` : !guest || booking.guest?.kind === "walkin" ? "Walk-in is booked" : `${guest} is booked`;
       const day = resortTodayIso(place.start), when = day === today ? resortTime24(place.start) : `${formatDate(day, { style: "short", weekday: true })}, ${resortTime24(place.start)}`;
-      const rules = [...new Set(saved.flatMap(({ rule }) => rule ? [RULE_TEXT[rule]] : []))], message = `${who}, ${when} with ${and(place.staffIds.map(nameOf))}`;
+      const rules = [...new Set(saved.flatMap(({ rule }) => rule ? [RULE_TEXT[rule]] : []))], message = `${who}, ${when} with ${and(place.staffIds.map(nameOf))}${makes && room ? `. ${firstName(room.guestName) || "The other guest"} is with ${nameOf(room.to)} now` : ""}`;
       onSaved({ key, start: saved[0].start, appointmentId: saved[0].appointmentId, message: rules.length ? `${message}. ${rules.join(" ")}` : message, stays: rules.length > 0, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
     } catch (failure) {
       busy.current = false;

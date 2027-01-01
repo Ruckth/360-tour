@@ -3,6 +3,7 @@ import { adminQuery } from '../auth/model';
 import { reachReader } from '../pos/model';
 import { appointmentRevision } from '../shared/appointmentWindow';
 import { COVER_AHEAD_MS } from '../shared/cover';
+import { seenOnArg } from '../shared/customerToday';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
@@ -30,7 +31,7 @@ export const needsCover = adminQuery({
  * first; their phone is for whoever may see it. `paying`: online, now.
  */
 export const coverPlan = adminQuery({
-	args: { from: v.string(), to: v.string(), staffIds: v.optional(v.array(v.id('staff'))) },
+	args: { from: v.string(), to: v.string(), staffIds: v.optional(v.array(v.id('staff'))), ...seenOnArg },
 	handler: async (ctx, { from, to, staffIds }) => {
 		assertValidIsoDate(from, 'Day');
 		assertValidIsoDate(to, 'Day');

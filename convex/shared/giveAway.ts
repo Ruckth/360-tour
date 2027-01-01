@@ -1,4 +1,4 @@
-import { teamsAt, type Choosing, type Person, type Therapist } from './places';
+import { teamAt, teamsAt, type Choosing, type Person, type Team, type Therapist } from './places';
 import { mergeRanges, type Range } from './schedule';
 
 /**
@@ -54,4 +54,25 @@ export function giveAway<Id extends string>(units: readonly GiveUnit<Id>[], day:
 		now = best.day;
 	}
 	return answer;
+}
+
+/** A booking that could go to somebody else at its own time; `frees` as in a unit. */
+export type Movable<Id extends string = string> = Person<Id> & { key: string; start: number; from: Id; frees: readonly Range[] };
+
+/**
+ * The first of `starts` where these people fit once one other booking is with another free therapist: `to`, chosen by the
+ * same rule, and the people with their therapists. One booking goes, never two, and no time changes.
+ */
+export function oneMove<Id extends string>(people: readonly Person<Id>[], day: readonly Therapist<Id>[], others: readonly Movable<Id>[], starts: readonly number[], choosing: Choosing): (Team<Id> & { key: string; to: Id }) | null {
+	const longest = Math.max(...people.map(person => person.occupyMs)), sorted = [...others].sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : 1));
+	for (const start of starts) {
+		for (const other of sorted) {
+			if (other.start >= start + longest || other.start + other.occupyMs <= start) continue;
+			for (const { staffIds: [to] } of teamsAt([other], day, other.start, choosing)) {
+				const team = teamAt(people, given(day, { key: other.key, start: other.start, people: [other] }, [to]), start, choosing, other.from);
+				if (team) return { ...team, key: other.key, to };
+			}
+		}
+	}
+	return null;
 }

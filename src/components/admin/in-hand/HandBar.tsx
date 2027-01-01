@@ -60,6 +60,8 @@ export type HandBarProps = {
   onForm: () => void;
   /** A break for a therapist takes the place of this booking. */
   onBreak: () => void;
+  /** Keeps the guest on the waiting list instead. */
+  onWait?: () => void;
   onSave: () => void;
   onClose: () => void;
 };
@@ -70,7 +72,7 @@ export type HandBarProps = {
  */
 export function HandBar(props: HandBarProps) {
   const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onBreak, onSave, onClose } = props;
-  const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen } = places;
+  const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen, room, makes, waiting } = places;
   const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null);
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
   // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
@@ -87,11 +89,11 @@ export function HandBar(props: HandBarProps) {
   const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
   const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
   const asks = booking.people.some((person) => asksWhenBooked(intakes.get(person.serviceId))), missing = unanswered(booking, intakes);
-  const cost = [day !== today && formatDate(day, { style: "short", weekday: true }), price && (price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`), payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ");
+  const cost = [day !== today && formatDate(day, { style: "short", weekday: true }), price && (price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`), payPlan && PAY_PLANS[payPlan], makes && room && `${firstName(room.guestName) || "The other guest"} goes to ${nameOf(room.to)}`].filter(Boolean).join(" · ");
   const where = place && `${resortTime24(place.start)} with ${and(names)}`;
   const next: Main = saving ? { label: "Saving…", run: onSave, off: true }
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
-    : !plan ? { label: "Looking for places…", run: onSave, off: true }
+    : !plan || (!place && waiting) ? { label: "Looking for places…", run: onSave, off: true }
     : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) } : { label: "No place this day", run: onSave, off: true }
     // Nobody asks who a walk-in is. For a later time the guest is the first thing missing, and so is one who was typed and not chosen.
     : !booking.guest && booking.search.trim() ? { label: "Choose guest", detail: `You typed “${booking.search.trim()}”`, run: () => setTray("guest") }
@@ -113,7 +115,7 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         </div>
       )}
-      line={<PlaceLine places={places} error={error} saving={saving} savingText="No connection. This is booked as soon as you are back online, so don’t book it again." mayChangeBeds={mayChangeBeds}><Said booking={booking} places={places} nameOf={nameOf} /></PlaceLine>}
+      line={<PlaceLine places={places} nameOf={nameOf} onShorter={service && hasDurations(service) && allSame(booking, "serviceId", "durationMin") ? (durationMin) => onEverybody((person) => ({ ...person, durationMin })) : undefined} onWait={props.onWait} error={error} saving={saving} savingText="No connection. This is booked as soon as you are back online, so don’t book it again." mayChangeBeds={mayChangeBeds}><Said booking={booking} places={places} nameOf={nameOf} /></PlaceLine>}
       choices={<>
         {/* With several people a choice here is for all of them; where they differ, each has their own. */}
         {allSame(booking, "serviceId") ? (

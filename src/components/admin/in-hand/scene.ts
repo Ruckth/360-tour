@@ -24,6 +24,8 @@ export type HandScene = {
   /** The empty places of that day, one by one. */
   tiles: readonly HandTile[];
   held: readonly HandPiece[];
+  /** Another booking that makes room: it goes to this therapist in the same save, and is drawn there. */
+  room: { appointmentId: Id<"appointments">; staffId: StaffId } | null;
   dates: readonly HandDate[];
   /** Minutes the shortest of them takes, so the day can be drawn high enough for a finger. */
   shortest: number;

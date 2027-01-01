@@ -10,7 +10,7 @@ import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { resortLocalParts } from '../../shared/time';
 import { phoneChanged } from '../../shared/notifications/details';
 import { loadAppointment } from './administration';
-import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked } from './appointmentChanges';
+import { assertFresh, cleanReason, recordAppointmentChange, recordRebooked, type AppointmentPatch } from './appointmentChanges';
 import { assertBedsFreeFor } from './beds';
 import { setAnswersAside } from './intake';
 import { assertAppointmentStart, assertStaffFree, createAppointmentRecord, heldTime, historicalWarnings, pastShiftEnd, type AppointmentInput } from './serviceSlots';
@@ -96,7 +96,11 @@ type MoveTo = {
 };
 
 /** A checked move, ready to record (`recordMove`). Beds are counted by the caller, for all that move together. */
-export type CheckedMove = { appointment: Doc<'appointments'>; staff: Doc<'staff'>; service: Doc<'services'>; window: ReturnType<typeof movedWindow>; reason?: string; warnings: string[] };
+export type CheckedMove = {
+	appointment: Doc<'appointments'>; staff: Doc<'staff'>; service: Doc<'services'>; window: ReturnType<typeof movedWindow>; reason?: string; warnings: string[];
+	/** What changes with the move: another length of the same massage, with its price. */
+	terms?: Omit<AppointmentPatch, 'start' | 'end' | 'blockedUntil' | 'staffId'>;
+};
 
 /** Refuses a move that can't be: the one set of rules, for one booking and for people who move together. */
 export async function checkMove(ctx: MutationCtx, appointment: Doc<'appointments'>, to: MoveTo): Promise<CheckedMove> {
@@ -132,9 +136,9 @@ export async function checkMove(ctx: MutationCtx, appointment: Doc<'appointments
 }
 
 /** `tellGuest` false: staff moved it to put a mistake right, or told nobody, and the guest gets no message about it. */
-export async function recordMove(ctx: MutationCtx, { appointment, staff, window, reason, warnings }: Omit<CheckedMove, 'service'>, actor: string, tellGuest?: boolean): Promise<void> {
+export async function recordMove(ctx: MutationCtx, { appointment, staff, window, reason, warnings, terms }: Omit<CheckedMove, 'service'>, actor: string, tellGuest?: boolean): Promise<void> {
 	const staffNameSnapshot = staff._id === appointment.staffId ? appointment.staffNameSnapshot ?? staff.name : staff.name;
-	await recordAppointmentChange(ctx, appointment, { staffId: staff._id, staffNameSnapshot, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest });
+	await recordAppointmentChange(ctx, appointment, { ...terms, staffId: staff._id, staffNameSnapshot, ...window }, { actor, kind: 'rescheduled', reason, effectiveAt: window.start, warnings, tellGuest });
 }
 
 export const NOTHING_MOVED = 'Nothing to change: choose another time or staff member';
