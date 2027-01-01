@@ -248,6 +248,8 @@ describe('whose it is', () => {
 		const [{ _id }] = await s.list();
 		await s.t.run(ctx => ctx.db.patch(anna, { erasingAt: NOW }));
 		expect([await s.names(), await s.admin.query(api.services.guests.waitingGuest, { waitingId: _id })]).toEqual([[], null]);
+		// Nor is anybody told to book them when time comes free.
+		expect(await s.fits([s.mali, '09:00', '12:00'])).toEqual([]);
 		await expect(s.wait('Anna', { customerId: anna })).rejects.toThrow();
 	});
 });

@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { withoutErasing } from '../../pos/model';
 import { addDays } from '../../shared/dates';
 import { MAX_TOGETHER, startsIn } from '../../shared/places';
 import { refuse } from '../../shared/refuse';
@@ -114,7 +115,7 @@ async function fitFor(ctx: QueryCtx, row: Waiting, ask: PlaceAsk, freed: readonl
 export async function whoFits(ctx: QueryCtx, freed: readonly Freed[], now: number): Promise<Fit[]> {
 	const days = new Set<string>();
 	for (const { from, to } of freed) for (let date = resortTodayIso(Math.max(from, now)); resortMidnight(date) < to && days.size < FREED_DAYS; date = addDays(date, 1)) days.add(date);
-	const rows = (await Promise.all([...days].map(date => ctx.db.query('spaWaiting').withIndex('by_goneAt_and_date', q => q.eq('goneAt', undefined).eq('date', date)).take(LOOKED_AT)))).flat()
+	const rows = (await withoutErasing(ctx, (await Promise.all([...days].map(date => ctx.db.query('spaWaiting').withIndex('by_goneAt_and_date', q => q.eq('goneAt', undefined).eq('date', date)).take(LOOKED_AT)))).flat(), row => row.customerId))
 		.sort((a, b) => a.createdAt - b.createdAt);
 	const fits: Fit[] = [];
 	for (const row of rows.slice(0, LOOKED_AT)) {
