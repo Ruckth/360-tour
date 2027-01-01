@@ -58,8 +58,8 @@ export default function LoadFailed({ retry, retried, close }: PartFailure & { cl
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm print:hidden">
       <span className="min-w-0 text-destructive">Couldn’t load this. Check your connection.</span>
-      <Button type="button" variant="outline" className="min-h-11" onClick={retry}>Try again</Button>
-      {retried && !waiting && !offline() ? <Button type="button" variant="outline" className="min-h-11" onClick={() => window.location.reload()}>Reload page</Button> : null}
+      <Button type="button" variant="ghost" className="min-h-11" onClick={retry}>Try again</Button>
+      {retried && !waiting && !offline() ? <Button type="button" variant="ghost" className="min-h-11" onClick={() => window.location.reload()}>Reload page</Button> : null}
       {close ? <Button type="button" variant="ghost" className="min-h-11" onClick={close}>Close</Button> : null}
       {retried && waiting ? <span className="min-w-0 basis-full">Keep this page open: photos are still waiting to upload.</span> : null}
     </div>

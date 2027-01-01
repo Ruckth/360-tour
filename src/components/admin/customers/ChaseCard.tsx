@@ -36,7 +36,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
     <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">To chase</h3>
-        {canAdd ? <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden className="size-4" /> Add follow-up</Button> : null}
+        {canAdd ? <Button ref={addButton} variant="ghost" className="-mr-4" onClick={() => setAdding(true)}><Plus aria-hidden className="size-4" /> Add follow-up</Button> : null}
       </div>
       {chase === undefined ? <SkeletonRows label="Loading To chase" rows={2} /> : <ChaseList data={chase} customerId={customerId} name={name} onSaved={onSaved} onViewLedger={onViewLedger} />}
       <Dialog open={adding} onOpenChange={setAdding}>
@@ -73,7 +73,7 @@ function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: Ch
                 {consent ? <span className="text-xs text-muted-foreground">{consent}</span> : null}
                 {outcome ? <span className="text-xs text-muted-foreground">Last: {outcome}</span> : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className={cn("flex flex-wrap items-center gap-1", !action.href && "max-sm:-ml-4")}>
                 {(action.label === "View ledger" || action.label === "See unpaid") && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={() => onViewLedger(action.label === "See unpaid" ? "unpaid" : "packages")}>{action.label}</Button>
                   : action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
                 <ChaseShareAction item={item} name={name} onCopied={onSaved} offer={offer} onOffer={setOffer} />

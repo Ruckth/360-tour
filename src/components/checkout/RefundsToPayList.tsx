@@ -26,7 +26,7 @@ export default function RefundsToPayList({ rows, more, paying, onPay, onClose }:
           <DialogTitle>Refunds to pay</DialogTitle>
           <DialogDescription>{rows.length ? "Soonest first. Tap one to give it back." : "Nothing is waiting."}</DialogDescription>
         </DialogHeader>
-        <ul className="grid gap-2">{rows.map((row) => <li key={row.returnId}><RefundRow row={row} onOpen={() => { onClose(); onPay(row.orderId); }} /></li>)}</ul>
+        <ul className="grid divide-y divide-border">{rows.map((row) => <li key={row.returnId}><RefundRow row={row} onOpen={() => { onClose(); onPay(row.orderId); }} /></li>)}</ul>
         {more ? <p className="text-sm text-muted-foreground">There are more. Pay these first.</p> : null}
       </CheckoutDialogContent>
     </Dialog>
@@ -36,7 +36,7 @@ export default function RefundsToPayList({ rows, more, paying, onPay, onClose }:
 function RefundRow({ row, onOpen }: { row: RefundToPay; onOpen: () => void }) {
   const late = row.dueAt < useNow(60_000);
   return (
-    <button type="button" onClick={onOpen} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border px-3 py-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <button type="button" onClick={onOpen} className="flex min-h-14 w-full items-center gap-3 rounded-md py-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="font-semibold tabular-nums">{row.methods.map(({ method, amount }) => `${formatMoney(amount)} ${MONEY_METHOD_LABELS[method]}`).join(" · ")}</span>
         <span className="text-muted-foreground">{row.title}</span>

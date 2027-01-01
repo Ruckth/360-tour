@@ -11,6 +11,7 @@ import { visitKey } from "convex/shared/visitKey";
 import { CreditCard, MoreHorizontal, Move, UserPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AppointmentMoneyDialog } from "@/components/admin/AppointmentFinancials";
+import { AskedHeart, hasAskedFor } from "@/components/admin/AskedFor";
 import { addOnsLock } from "@/components/admin/appointment-terms";
 import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDialog";
 import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
@@ -30,6 +31,7 @@ import { firstName as tabName, useTabTitle } from "@/lib/react/use-tab-title";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { appointmentStatus, displayStatus, useNow } from "@/lib/staff-bookings";
 import { useRouter } from "@/platform/navigation";
+import type { TimeWish } from "@/lib/admin/in-hand/places";
 import { useConnected } from "@/shared/convex/use-connected";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -44,8 +46,12 @@ type Appointment = Doc<"appointments"> & { contactHidden?: true };
 type Service = Doc<"services">;
 
 /** A booking that was tapped: who, when and what is to pay, its next step, and what else can be done with it. */
-export function OpenBooking({ appointment, mates, services, serviceById, staffById, mayBook, onMove, onStart, onOpen, onPage, onClose, onSize, onSaid, onCancelled }: {
+export function OpenBooking({ appointment, cancelling = false, waits, mates, services, serviceById, staffById, mayBook, onMove, onStart, onOpen, onPage, onClose, onSize, onSaid, onCancelled }: {
   appointment: Appointment;
+  /** Opens at why it is cancelled. */
+  cancelling?: boolean;
+  /** Cancelled for the waiting list: they wait for this time of day. */
+  waits?: TimeWish;
   /** Who came along, or was cancelled together with it. */
   mates: readonly Appointment[];
   /** Active ones. */
@@ -73,8 +79,9 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   const catalogue = useQuery(api.services.addOns.listAddOns, {});
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const correct = useMutation(api.services.commands.correctAppointmentStatus.correctAppointmentStatus);
+  const setAsked = useMutation(api.services.commands.setAskedFor.setAskedFor), nameOf = (id: Id<"staff">) => staffById.get(id)?.name ?? "a former staff member";
   const takeBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [tray, setTray] = useState<"more" | "cancel" | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [tray, setTray] = useState<"more" | "cancel" | null>(cancelling && canCancel(appointment) ? "cancel" : null);
   const [dialog, setDialog] = useState<{ kind: "addons" | "money" | "return" } | { kind: "cancel"; reason: string; tell: boolean } | null>(null);
 
   // Asked when More opens, so it is known by the time somebody cancels.
@@ -103,6 +110,20 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
       setBusy(false);
     }
   }
+  async function ask(staffId: Id<"staff"> | null) {
+    if (busy) return;
+    const { _id: appointmentId, askedStaffId: before } = appointment, expectedRevision = appointmentRevision(appointment);
+    setBusy(true);
+    setError("");
+    try {
+      await setAsked({ appointmentId, expectedRevision, staffId });
+      onSaid(staffId ? `${name} asked for ${nameOf(staffId)}` : `“Asked for ${before ? nameOf(before) : ""}” is off`, () => setAsked({ appointmentId, expectedRevision: expectedRevision + 1, staffId: before ?? null }));
+    } catch (failure) {
+      setError(errorText(failure, "Couldn’t save this. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
   const again = () => { if (service) onStart({ date: resortTodayIso(Math.max(now, appointment.start)), booking: bookAgain(appointment, service, stay), wanted: { start: Math.max(now, appointment.start), staffId: appointment.staffId } }); };
   const checkout = `/admin/checkout?appointment=${appointment._id}` as const;
   const main = ((): Main | null => {
@@ -116,8 +137,10 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   })();
 
   // Pressed on the calendar with the keyboard or the mouse: Enter goes on with the button, Escape goes back.
-  const close = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null), asksWhy = useRef(tray === "cancel");
   useEffect(() => {
+    // Opened at why it is cancelled, the focus is in there: taken out of it, that list would close.
+    if (asksWhy.current) return;
     const frame = requestAnimationFrame(() => { focusMain(); if (!document.activeElement?.closest("[data-in-hand]")) close.current?.focus({ preventScroll: true }); });
     return () => cancelAnimationFrame(frame);
   }, [appointment._id]);
@@ -130,13 +153,14 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
   return (
     <>
       <Frame
-        label={`Booking of ${appointment.guestName || "an unnamed guest"}`} testid="open-booking" wide escapes={tray === null && dialog === null} main={main} busy={busy} closeLabel="Close" closeRef={close} onClose={onClose} onSize={onSize}
+        label={`Booking of ${appointment.guestName || "an unnamed guest"}`} testid="open-booking" wide main={main} busy={busy} closeLabel="Close" closeRef={close} onClose={onClose} onSize={onSize}
         who={<>
           <p className="text-base leading-tight font-semibold break-words">{appointment.guestName || "Unnamed guest"}</p>
           <p className="text-sm text-muted-foreground tabular-nums">
             {other ? `${formatDate(day, { style: "short", weekday: true })}, ` : ""}{resortTime24(appointment.start)}–{resortTime24(appointment.end)} · {appointmentServiceLabel(service, appointment)} · {staffById.get(appointment.staffId)?.name ?? "Former staff member"}{stay ? ` · ${stay.villaName}` : ""}
           </p>
           <p className="text-sm font-medium">{[status.label, moneyWords(appointment)].filter(Boolean).join(" · ")}</p>
+          {appointment.askedStaffId ? <p className="flex items-center gap-1 text-sm text-muted-foreground">{hasAskedFor(appointment) ? <AskedHeart /> : null}Asked for {nameOf(appointment.askedStaffId)}</p> : null}
           {appointment.contactHidden ? <p className="text-sm text-muted-foreground">{CONTACT_NOT_SHOWN}</p> : appointment.guestPhone ? (
             <a href={`tel:${appointment.guestPhone}`} className="inline-flex min-h-6 items-center rounded-sm text-sm tabular-nums underline decoration-muted-foreground/40 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">{appointment.guestPhone}</a>
           ) : null}
@@ -153,7 +177,7 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
               <PopoverContent side="top" align="end" collisionPadding={8} aria-label={tray === "cancel" ? "Cancel this booking" : "More"} className="w-80 p-1.5">
                 {tray === "cancel" ? (
                   <CancelTray
-                    people={[appointment, ...together.filter(canCancel)]} back={back} heard={heard}
+                    people={[appointment, ...together.filter(canCancel)]} waits={waits} back={back} heard={heard}
                     onDialog={(reason, tell) => { setTray(null); setDialog({ kind: "cancel", reason, tell }); }}
                     onCancelled={(cancelled) => { setTray(null); onCancelled(cancelled); }}
                   />
@@ -162,6 +186,9 @@ export function OpenBooking({ appointment, mates, services, serviceById, staffBy
                     <TrayLine onClick={choose(() => onPage(true))}>Change massage, guest or note</TrayLine>
                     {extras && !lock && (extras.length || appointment.addOns?.length) ? <TrayLine onClick={choose(() => setDialog({ kind: "addons" }))}>Change add-ons</TrayLine> : null}
                     {offered && mayBook && main?.run !== again ? <TrayLine disabled={finding} onClick={choose(again)}>Book again</TrayLine> : null}
+                    {!mayBook || isOver(appointment) ? null : appointment.askedStaffId
+                      ? <TrayLine onClick={choose(() => void ask(null))}>Take off “asked for {nameOf(appointment.askedStaffId)}”</TrayLine>
+                      : <TrayLine onClick={choose(() => void ask(appointment.staffId))}>{name} asked for {nameOf(appointment.staffId)}</TrayLine>}
                     {canCancel(appointment) && appointment.start <= now ? <TrayLine onClick={choose(() => void mark("no_show"))}>No-show</TrayLine> : null}
                     <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }}
                       // With the visit page off, the guest's own page is the way to them.

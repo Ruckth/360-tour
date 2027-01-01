@@ -26,7 +26,7 @@ export function ShiftHoursLink({ name, staffId, date }: { name: string; staffId:
 }
 
 /** A minute of the day as the rail writes it: a day that ends at midnight ends at 24:00. */
-function railTime(date: string, minute: number) {
+export function railTime(date: string, minute: number) {
   return minute === 1440 ? "24:00" : resortTime24(resortMidnight(date) + minute * 60_000);
 }
 

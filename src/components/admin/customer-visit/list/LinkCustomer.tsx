@@ -36,7 +36,7 @@ export default function LinkCustomer({ visit, name, what, className, onLinked }:
   const madeRef = useRef<Made>(null);
   return (
     <>
-      <Button type="button" variant="outline" size="sm" className={cn("justify-self-start pointer-coarse:min-h-11", className)} onClick={() => setOpen(true)}>
+      <Button type="button" variant="ghost" size="sm" className={cn("-ml-3 justify-self-start pointer-coarse:min-h-11", className)} onClick={() => setOpen(true)}>
         Link customer{name ? <span className="sr-only"> to {name}</span> : null}
       </Button>
       {open ? <LinkForm madeRef={madeRef} visit={visit} name={name} what={what} onLinked={onLinked} onClose={() => setOpen(false)} /> : null}
@@ -102,7 +102,7 @@ function LinkForm({ madeRef, visit, name, what, onClose, onLinked }: LinkCustome
               </InlineErrorBoundary>
             ) : null}
             {failed}
-            <Button variant="outline" className="min-h-11" onClick={() => { setAdding(true); setError(""); }}>New customer</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => { setAdding(true); setError(""); }}>New customer</Button>
           </div>
         )}
       </DialogContent>
@@ -118,7 +118,7 @@ function Found({ query, busy, onPick }: { query: string; busy: boolean; onPick: 
     <ul className="grid gap-1">
       {found.customers.map((customer) => (
         <li key={customer._id}>
-          <Button variant="outline" disabled={busy} className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" onClick={() => onPick(customer._id)}>
+          <Button variant="ghost" disabled={busy} className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" onClick={() => onPick(customer._id)}>
             Link {customer.name}
           </Button>
         </li>

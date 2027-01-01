@@ -281,6 +281,12 @@ if (scenario === "cancel") {
   addAppointment({ serviceId: services[0]._id, staffId: staff[2]._id, start: at(day(2), "11:00"), guestName: "Maya Lin", guestPhone: "+66 81 234 5678", bookingId: desk.stays[1]._id, code: "SVC-0022" });
 }
 
+// ?sick: Nok is off today over two bookings; Ken's massage has begun, so she is with him.
+if (params.has("sick")) {
+  desk.appointments.at(-1)!.status = "in_service";
+  for (const [time, name] of [["12:00", "Ines Calder"], ["16:00", "Kaia Brook"]]) addAppointment({ serviceId: services[0]._id, staffId: staff[0]._id, start: at(today, time), guestName: name, guestPhone: "" });
+}
+
 // ?busy: a full week, with breaks.
 if (params.has("busy")) for (let ahead = 0; ahead < 7; ahead++) for (const [i, one] of staff.entries()) for (const [slot, time] of ["10:30", "13:00", "15:15", "17:30"].entries()) {
   if ((i * 7 + slot * 3 + ahead * 5) % 4 === 0 || (ahead === 0 && i < 4 && slot !== 1)) continue;
@@ -315,6 +321,8 @@ let placesHeld = params.has("holdPlaces"), saveHeld: (() => void)[] | null = nul
 const spa: SpaDesk = {
   appointments: desk.appointments, staff, services, addOns: params.has("addOns") ? [addOn(1, "Herbal compress", 30, 400, [0, 1]), addOn(2, "Foot scrub", 0, 300, [0])] : [],
   hours: { from: "09:00", to: "20:00" }, breaks: params.has("busy") ? [0, 1, 2, 3, 4, 5, 6].flatMap((ahead) => [1, 2].map((n) => ({ staffId: staff[n]._id, start: at(day(ahead), "12:00"), end: at(day(ahead), "12:30") }))) : [],
+  off: params.has("sick") ? [{ _id: fid<"staffTimeOff">("off", 999) as Id<"staffTimeOff">, _creationTime: 0, staffId: staff[0]._id, start: resortMidnight(today), end: resortMidnight(today) + DAY_MS, label: "Sick" }] : [],
+  waiting: [],
   beds: { have: Number(params.get("beds") ?? 0), whenFull: (params.get("whenFull") ?? "warn") as SpaDesk["beds"]["whenFull"] },
   rule: (params.get("firstPlace") ?? "soonest") as SpaDesk["rule"],
   held: () => placesHeld,
@@ -324,7 +332,7 @@ const spa: SpaDesk = {
     { name: "Ruth Sample", phone: "+44 20 5555 7777", email: "ruth@example.com", customerId: "fxcust000002" as Id<"customers">, last: lastMassage(0, 2, 60, 9), sessions: [{ serviceIds: [services[0]._id], minutes: [60], left: 3 }] },
   ],
   rules: {}, offBill: [], tells: params.has("tells"), asksPressure: params.has("pressure") ? [services[0]._id] : [],
-  add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
+  add: (fields) => Object.assign(addAppointment(fields), { notes: fields.notes, payPlan: fields.payPlan, askedStaffId: fields.askedStaffId, ...(fields.durationMin ? timesFor(fields.start, fields.durationMin) : {}) }),
 };
 const breakBlock = ({ staffId, start, end }: SpaDesk["breaks"][number]) => {
   const original = { start: resortTime24(start), end: resortTime24(end), label: "Break" };
@@ -475,7 +483,10 @@ registerFixtureFunctions({
         for (const p of staff) shifts.push({ staffId: p._id, start: Math.max(from, at(date, "09:00")), end: Math.min(to, at(date, "20:00")) });
       }
       return {
-        ...(lists === false ? { staff: [], services: [] } : { staff, services }), blocks: spa.breaks.filter((rest) => rest.start < to && rest.end > from).map(breakBlock), shifts: shifts.filter((s) => s.end > s.start),
+        ...(lists === false ? { staff: [], services: [] } : { staff, services }), blocks: [
+          ...spa.breaks.filter((rest) => rest.start < to && rest.end > from).map(breakBlock),
+          ...spa.off.filter((off) => off.start < to && off.end > from).map((off) => ({ staffId: off.staffId, start: off.start, end: off.end, label: off.label, kind: "time_off" as const, timeOff: off })),
+        ], shifts: shifts.filter((s) => s.end > s.start),
         appointments: desk.appointments.filter((a) => a.start < to && a.blockedUntil > from).sort((a, b) => a.start - b.start),
         beds: spa.beds.have ? { have: spa.beds.have, inUse: bedSteps(desk.appointments.filter((a) => blocksTime(a) && a.start < to && a.blockedUntil > from).map((a) => [a.start, a.blockedUntil])) } : undefined,
       };
@@ -486,6 +497,10 @@ registerFixtureFunctions({
       const a = desk.appointments.find((row) => row._id === appointmentId)!;
       const svc = services.find((s) => s._id === a.serviceId)!;
       return { staff: staff.filter((p) => svc.staffIds.includes(p._id)).map(({ _id, name }) => ({ _id, name })), slots: openSlots({ serviceId: svc._id, date }) };
+    },
+    "services/admin:dayForMove": ({ appointmentId, staffId, date }: { appointmentId: string; staffId: string; date: string }) => {
+      const midnight = at(date, "00:00"), minute = (time: number) => Math.round((time - midnight) / 60_000);
+      return { workStartMin: minute(at(date, spa.hours.from)), workEndMin: minute(at(date, spa.hours.to)), busyBlocks: desk.appointments.filter((one) => one._id !== appointmentId && one.staffId === staffId && one.status !== "cancelled" && one.status !== "no_show" && one.start >= midnight && one.start < midnight + DAY_MS).map((one) => ({ startMin: minute(one.start), endMin: minute(one.blockedUntil), label: "Booked" })) };
     },
     "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
     "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({

@@ -72,7 +72,7 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
   return (
     <div className="grid gap-3">
-      <section ref={section} tabIndex={-1} aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden rounded-xl border border-border bg-card outline-none" onClickCapture={back.onClickCapture}>
+      <section ref={section} tabIndex={-1} aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent rounded-xl border border-border bg-card outline-none" onClickCapture={back.onClickCapture}>
         <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>
         {shown === undefined || (loading && shown.page.length === 0) ? <SkeletonRows label="Loading To chase" rows={4} />
           : shown.page.length === 0 && first && !hasNext ? <EmptyState>{EMPTY[filter]}</EmptyState>
@@ -97,8 +97,8 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
               {!first || hasNext ? (
                 <nav aria-label="To chase pages" className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-3">
                   <span className="mr-auto text-xs text-muted-foreground">{loading ? "Loading…" : `Page ${cursors.length}`}</span>
-                  <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
-                  <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
+                  <Button variant="ghost" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
+                  <Button variant="ghost" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
                 </nav>
               ) : null}
             </div>
@@ -140,8 +140,8 @@ function QueueRow({ row, onSaved, offer, onOffer }: { row: ChaseRow; onSaved: (m
       </td>
       <td data-label="Owner" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !item.owner && "text-muted-foreground")}>{ownerText(item)}</td>
       <td className={STACKED_TABLE.cell}>
-        <div className="flex flex-wrap items-center gap-2">
-          {action.href ? <ButtonLink data-return-link href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
+        <div className="-ml-4 flex flex-wrap items-center gap-1">
+          {action.href ? <ButtonLink data-return-link href={action.href} variant="ghost" aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
           <ChaseShareAction item={item} name={row.name} onCopied={onSaved} offer={offer} onOffer={onOffer} />
           <ChaseItemActions customerId={row.customerId} item={item} name={row.name} onSaved={onSaved} outcomeButton={!action.href} />
         </div>

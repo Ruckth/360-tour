@@ -79,6 +79,12 @@ describe('DayRail', () => {
     expect(ticks[ticks.length - 1]!.className).not.toContain('max-sm:hidden');
   });
 
+  it('never shows an hour that would run into the first or the last one', async () => {
+    await renderRail({ workStartMin: 540, workEndMin: 1200 });
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-day-rail-ticks="true"] > span')].filter((tick) => !tick.classList.contains('hidden')).map((tick) => tick.textContent);
+    expect(shown).toEqual(['09:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '20:00']);
+  });
+
   it('splits the selected block proportionally using the shared calendar token and renders legend', async () => {
     await renderRail({
       selectedStartMin: 600,

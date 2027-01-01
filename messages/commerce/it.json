@@ -233,7 +233,17 @@
       "whoFor": "Chi usa le sedute?",
       "guestHint": "Scrivi nome, telefono o email, poi scegli l’ospite.",
       "servicesKept": "Servizi che valgono ancora",
-      "paysVisit": "{name} copre questa visita"
+      "paysVisit": "{name} copre questa visita",
+      "drawnUsed": "{count, plural, one {# usata} other {# usate}}",
+      "drawnPaid": "{count, plural, one {# pagata, non usata} other {# pagate, non usate}}",
+      "drawnGoodwill": "{count} in omaggio",
+      "drawnReturned": "{count, plural, one {# resa} other {# rese}}",
+      "moneyNow": "Ora si possono rimborsare {amount} per {count, plural, one {la seduta pagata} other {le # sedute pagate}}.",
+      "moneyStill": "Si possono ancora rimborsare {amount}, come sono stati pagati.",
+      "moneyEnds": "Ora si possono rimborsare {amount}. Dopo aver prolungato, non più.",
+      "afterThis": "Dopo aver prolungato",
+      "stays": "Resta",
+      "moves": "Passa"
     },
     "pay": {
       "cash": "Contanti",
@@ -3101,7 +3111,7 @@
         "firstDay": "Primo giorno di assenza",
         "lastDay": "Ultimo giorno di assenza",
         "hours": "Orario",
-        "appointmentsInWay": "Appuntamenti in conflitto",
+        "appointmentsInWay": "Appuntamenti da riassegnare",
         "timeOffState": "Assenza",
         "teamEmail": "Email di accesso",
         "teamName": "Nome",

@@ -30,7 +30,7 @@ export function ReceiptCommission({ line, bill, editable }: { line: OrderLine; b
         ) : null}
       </div>
       {editing ? (
-        <div className="rounded-lg border border-border p-3 text-sm text-foreground">
+        <div className="border-t border-border pt-3 text-sm text-foreground">
           <CommissionLineEditor line={line} bill={bill} team={team} paid initiallyOpen onDone={() => setEditing(false)} />
         </div>
       ) : null}

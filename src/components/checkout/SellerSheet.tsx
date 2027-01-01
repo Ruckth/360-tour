@@ -110,7 +110,7 @@ function SellerChooser({ staff, current, viewerStaffId, paid, onSave, onReset, o
         <div className="flex flex-wrap items-center gap-2">
           {onReset && current ? (
             <>
-              <Button variant="outline" size="sm" disabled={saving} onClick={() => void save(null)}>Use default</Button>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => void save(null)}>Use default</Button>
               <span className="text-xs text-muted-foreground">Till payments credit the cashier. Guest payments on desk bills credit the staff member who created the bill.</span>
             </>
           ) : null}

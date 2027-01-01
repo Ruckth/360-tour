@@ -9,7 +9,7 @@ import { appointmentAddOnsMinutes, notFreeForExtra } from '../shared/serviceAddO
 import { appointmentHistoryPage } from './private/appointmentChanges';
 import { appointmentFinancials } from './private/appointmentFinance';
 import { findServiceOption } from './private/serviceCatalog';
-import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff, assertAppointmentStart, boundedIntegrityRows, historicalWarnings, activeServiceStaff, serviceDayAvailability, scheduleDays, staffBusyRanges, heldTime, firstStaffBlocker, openStarts, staffDayRail, pastShiftEnd, choosingFor, therapistFor, type SlotAsk } from './private/serviceSlots';
 import { bedProblem, bedProblemFor, bedsFor, bedTimes } from './private/beds';
 import { TURNAROUND_STEP_MIN, blockMinutes, canEditTurnaround, serviceMinutes, turnaroundMinutes, turnaroundProblem, wasUndone, withTurnaround } from '../shared/appointmentWindow';
 import { bedSteps } from '../shared/beds';
@@ -520,8 +520,9 @@ export const previewAppointmentTime = adminQuery({
 			let problem: string | null = null;
 			let fix: StartFix | null = null;
 			let shiftDay: string | undefined;
+			const stays = args.start === appointment?.start && args.staffId === appointment.staffId;
 			if ((!appointment || args.staffId !== appointment.staffId) && (service.status !== 'active' || !service.staffIds.includes(args.staffId))) problem = 'Choose an active service and a currently assigned staff member for current or future work.';
-			if ((!appointment || blocksTime(appointment)) && (person.status !== 'active' || (await staffBusyRanges(ctx, person, args.start, args.start + occupied, appointment?._id)).length)) {
+			if ((!appointment || blocksTime(appointment)) && (person.status !== 'active' || (await staffBusyRanges(ctx, person, args.start, args.start + occupied, appointment?._id, stays && appointment ? heldTime(appointment) : undefined)).length)) {
 				// An archived service or a staff member who no longer performs it says so first.
 				const unassigned = problem !== null;
 				problem ??= 'The staff member is not available for the full service and turnaround. Choose another time or correct the conflicting schedule first.';
@@ -641,6 +642,18 @@ export const listTimeOffPage = adminQuery({
 		// eslint-disable-next-line convex-queries/no-clock -- past or coming time off, as of when the list was opened
 		const now = Date.now();
 		return { ...result, page: result.page.filter(row => args.range === 'all' || (args.range === 'past' ? row.end <= now : row.end > now)) };
+	}
+});
+
+/** A therapist's day for an appointment that is moved: their hours and what else is in them, in minutes from midnight. Null when they don't work that date. */
+export const dayForMove = adminQuery({
+	args: { appointmentId: v.id('appointments'), staffId: v.id('staff'), date: v.string() },
+	handler: async (ctx, { appointmentId, staffId, date }) => {
+		const { _id } = await loadAppointment(ctx, appointmentId), person = await ctx.db.get(staffId);
+		const rail = person && await staffDayRail(ctx, person, date, _id);
+		if (!rail) return null;
+		const [dayStart] = localDayRange(date), minutes = (at: number) => Math.round((at - dayStart) / MINUTE);
+		return { workStartMin: minutes(rail.workStart), workEndMin: minutes(rail.workEnd), busyBlocks: rail.blocks.map(block => ({ startMin: minutes(block.start), endMin: minutes(block.end), label: block.label })) };
 	}
 });
 

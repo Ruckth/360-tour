@@ -1,6 +1,9 @@
 import { bedsShortText, type BedsShort } from "convex/shared/beds";
 import { firstPlace, openRanges, START_STEP_MS, startsIn, teamAt, type Choosing, type OpenRange, type Person, type Team, type Therapist } from "convex/shared/places";
 import { DAY_MS, resortMidnight, resortTime24 } from "convex/shared/time";
+import { TIMES, type TimeWish } from "convex/shared/timeWish";
+
+export { TIMES, type TimeWish };
 
 /*
  * What the calendar draws while a massage is held: the empty places cut to its length, the one that is chosen, how
@@ -16,16 +19,6 @@ export type HandDay<Id extends string = string> = {
   therapists: readonly (Therapist<Id> & { open: readonly OpenRange[] })[];
   short: readonly (BedsShort & { start: number })[];
 };
-
-/** When the guest wants to come. */
-export const TIMES = {
-  any: { label: "Any time", from: 0, to: 24 },
-  before12: { label: "Before 12:00", from: 0, to: 12 },
-  after12: { label: "After 12:00", from: 12, to: 24 },
-  after15: { label: "After 15:00", from: 15, to: 24 },
-  after17: { label: "After 17:00", from: 17, to: 24 },
-} as const;
-export type TimeWish = keyof typeof TIMES;
 
 /** The therapist and, when somebody chose it, the start. */
 export type Wanted<Id extends string = string> = { start: number; staffId?: Id };
@@ -62,7 +55,8 @@ export function planDay<Id extends string>(day: HandDay<Id>, people: readonly Ha
   return { day, people, choosing, starts, open: openRanges(people, day.therapists, starts) };
 }
 
-function placeFor<Id extends string>({ day, people }: HandDayPlan<Id>, team: Team<Id> | null): Place<Id> | null {
+/** What these therapists' time looks like with these people in it. */
+export function placeFor<Id extends string>({ day, people }: Pick<HandDayPlan<Id>, "day" | "people">, team: Team<Id> | null): Place<Id> | null {
   return team && {
     ...team,
     pieces: team.staffIds.map((staffId, person) => {

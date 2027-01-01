@@ -11,6 +11,7 @@ import { waitedWords, waitsLong } from "@/components/admin/waiting-transfers";
 import { paymentDateInput, paymentDateValue } from "@/components/checkout/payment-time";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -20,7 +21,7 @@ import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/shared/format/errors";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 
 type Queue = FunctionReturnType<typeof api.bookings.transferChecks.queue>;
@@ -47,54 +48,81 @@ export function TransferChecksView({ linked }: { linked?: string }) {
   const access = useStaffAccess();
   const canRecord = access.capabilities.bookings;
   const toast = useToast();
+  // Folded, unless what was just answered stands there: that is where a slip is put right.
+  const [recentOpen, setRecentOpen] = useState<boolean | null>(null);
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
   // Switched off with nothing left over: say so, rather than show only empty lists.
   const idle = !queue.offered && !queue.waiting.length && !queue.notSent.length && !queue.exceptions.length;
+  const answered = (text: string) => { toast.show(text); setRecentOpen(true); };
   const gone = linked && ![...queue.waiting, ...queue.notSent].some(row => row.checkId === linked);
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
       <header className="space-y-1">
         {/* A till-only cashier has no navigation: this is their way back. */}
-        {adminTillOnly(access) ? <ButtonLink href={CASHIER_HOME} variant="outline" size="sm" className="mb-2">Back to the till</ButtonLink> : null}
+        {adminTillOnly(access) ? <ButtonLink href={CASHIER_HOME} variant="ghost" size="sm" className="-ms-3 mb-2">Back to the till</ButtonLink> : null}
         <h1 className="text-xl font-semibold">Guest transfers</h1>
-        <p className="text-sm text-muted-foreground">
-          Find each credit on the bank statement. Match by booking reference, amount and time; the QR carries no reference.
-        </p>
       </header>
       {idle ? (
         <p role="status" className="text-sm font-medium">Guest bank transfer is off. Nothing to check.</p>
       ) : null}
       {gone ? <p role="status" className="text-sm font-medium">This transfer is answered. See Recent.</p> : null}
-      <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>
-        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} linked={row.checkId === linked} report={toast.show} />)}
+      {idle || queue.waiting.length ? null : <p className="text-sm text-muted-foreground">No transfers waiting.</p>}
+      <Section title="To check" count={queue.waiting.length}>
+        {queue.waiting.map((row, index) => <WaitingRow key={row.checkId} row={row} next={index === 0} linked={row.checkId === linked} report={answered} />)}
       </Section>
-      <Section title="Not sent yet" empty="No guest has transfer details open." count={queue.notSent.length}>
-        {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} report={toast.show} />)}
+      <Section title="Not sent yet" count={queue.notSent.length}>
+        {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} report={answered} />)}
       </Section>
-      <Section title="Money to resolve" empty="Nothing to resolve." count={queue.exceptions.length} action={canRecord && <UnmatchedMoney />}>
+      <Section title="Money to resolve" count={queue.exceptions.length} action={canRecord && <UnmatchedMoney />}>
         {queue.exceptions.map(credit => <CreditRow key={credit.creditId} credit={credit} canResolve={canRecord} />)}
       </Section>
-      <Section title="Recent" empty="No recent outcomes." count={queue.recent.length}>
-        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} report={toast.show} />)}
-      </Section>
+      {queue.recent.length ? (
+        <Disclosure label={<span className="text-base font-semibold">Recent</span>} hint={queue.recent.length} lazy="first-open" open={recentOpen ?? Boolean(gone)} onOpenChange={setRecentOpen}>
+          <ul className="divide-y divide-border border-y border-border">{queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} report={toast.show} />)}</ul>
+        </Disclosure>
+      ) : null}
       <Toast {...toast} />
     </div>
   );
 }
 
-function Section({ title, empty, count, action, children }: { title: string; empty: string; count: number; action?: React.ReactNode; children: React.ReactNode }) {
+/** A list with its heading, or nothing without rows. Its `action` stays where it is either way, with what is typed in it. */
+function Section({ title, count, action, children }: { title: string; count: number; action?: React.ReactNode; children: React.ReactNode }) {
+  if (!count && !action) return null;
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{title} <span className="tabular-nums">({count})</span></h2>
+        {count ? <h2 className="text-base font-semibold">{title} <span className="tabular-nums">({count})</span></h2> : null}
         {action}
       </div>
-      {count ? <ul className="divide-y rounded-lg border">{children}</ul> : <p className="text-sm text-muted-foreground">{empty}</p>}
+      {count ? <ul className="divide-y divide-border border-y border-border">{children}</ul> : null}
     </section>
   );
 }
 
-function Summary({ row }: { row: Row }) {
+/** When the money can have arrived: not before the guest saw the details, and for a bill not after its check window. */
+function arrivalWindow(row: Row) {
+  const from = staffDateTime(row.createdAt), until = row.obligation === "order" ? row.deadlineAt ?? row.dueAt : null;
+  if (until === null) return `${from} or later`;
+  return `${from} – ${staffDate(until) === staffDate(row.createdAt) ? staffTime(until) : staffDateTime(until)}`;
+}
+
+/** The line to look for on the bank statement, drawn as one: when, what it can't say, and the exact amount. */
+function StatementLine({ row }: { row: Row }) {
+  return (
+    <div className="space-y-2 rounded-lg bg-muted/50 p-3 text-sm" data-statement-line="">
+      <p className="text-muted-foreground [overflow-wrap:anywhere]">Look for this line · {row.bank}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-dashed border-foreground/30 py-2">
+        <p><mark className="rounded bg-gold/20 px-1.5 py-0.5 font-medium text-foreground tabular-nums">{arrivalWindow(row)}</mark></p>
+        <p><mark className="rounded bg-gold/20 px-1.5 py-0.5 text-lg font-semibold whitespace-nowrap text-foreground tabular-nums">{baht(row.amountMinor)}</mark></p>
+        <p className="basis-full text-muted-foreground">No reference, unless the guest typed <span className="font-mono">{row.reference}</span></p>
+      </div>
+    </div>
+  );
+}
+
+/** `drawn`: its amount and bank stand in the statement line under it. */
+function Summary({ row, drawn }: { row: Row; drawn?: boolean }) {
   const now = useNow();
   const open = row.state === "reserved" || row.state === "submitted";
   const long = row.submittedAt !== null && waitsLong(row.submittedAt, now);
@@ -102,9 +130,9 @@ function Summary({ row }: { row: Row }) {
     <div className="min-w-0 space-y-0.5">
       <p className="font-medium"><span className="font-mono">{row.reference}</span> · {row.guestName}</p>
       <p className="text-sm text-muted-foreground">
-        {row.propertyName ?? "Villa"}{row.checkIn ? ` · ${row.checkIn} → ${row.checkOut}` : ""} · {row.bank}
+        {row.propertyName ?? "Villa"}{row.checkIn ? ` · ${row.checkIn} → ${row.checkOut}` : ""}{drawn ? "" : ` · ${row.bank}`}
       </p>
-      <p className="text-sm"><span className="font-semibold tabular-nums">{baht(row.amountMinor)}</span>{" "}
+      <p className="text-sm">{drawn ? null : <><span className="font-semibold tabular-nums">{baht(row.amountMinor)}</span>{" "}</>}
         {row.submittedAt ? <span className="text-muted-foreground">sent {staffDateTime(row.submittedAt)}
           {/* A stay waits until someone answers, whatever the clock says; a bill's transfer closes by itself. */}
           {row.state === "submitted" ? <> · <span data-waits-long={long ? "" : undefined} className={long ? "font-semibold text-destructive" : undefined}>{waitedWords(row.submittedAt, now)}</span></> : null}
@@ -156,7 +184,8 @@ function useReleaseCheck(report: (text: string) => void) {
   };
 }
 
-function WaitingRow({ row, linked, report }: { row: Row; linked: boolean; report: (text: string) => void }) {
+/** `next`: the one waited for longest, whose button is the page's next step. */
+function WaitingRow({ row, next, linked, report }: { row: Row; next: boolean; linked: boolean; report: (text: string) => void }) {
   const settle = useMutation(api.pos.commands.settleOrder.settleTransferCheck);
   const releaseCheck = useReleaseCheck(report);
   const [panel, setPanel] = useState<"found" | "notFound" | null>(null);
@@ -211,23 +240,24 @@ function WaitingRow({ row, linked, report }: { row: Row; linked: boolean; report
   }
 
   return (
-    <li ref={item} data-check="" data-linked={linked ? "" : undefined} className={cn("space-y-3 p-3", linked && "bg-gold/10")}>
+    <li ref={item} data-check="" data-linked={linked ? "" : undefined} className={cn("space-y-3 py-4", linked && "border-s-4 border-s-gold-text ps-3")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <Summary row={row} />
-        <div className="flex gap-2">
-          <Button size="sm" disabled={busy || !row.stayStillHeld} onClick={() => setPanel(panel === "found" ? null : "found")}>Money found</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setPanel(panel === "notFound" ? null : "notFound")}>Not found</Button>
+        <Summary row={row} drawn />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={next && !panel ? "default" : "secondary"} disabled={busy || !row.stayStillHeld} aria-expanded={panel === "found"} onClick={() => setPanel(panel === "found" ? null : "found")}>Money found</Button>
+          <Button size="sm" variant="ghost" disabled={busy} aria-expanded={panel === "notFound"} onClick={() => setPanel(panel === "notFound" ? null : "notFound")}>Not found</Button>
         </div>
       </div>
+      <StatementLine row={row} />
       {panel === "notFound" && (
-        <form onSubmit={notFound} className="flex flex-wrap items-end gap-2 rounded-md bg-muted/40 p-3">
+        <form onSubmit={notFound} className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 space-y-1"><Label htmlFor={`searched-${row.checkId}`}>What you checked (optional)</Label>
             <Input id={`searched-${row.checkId}`} value={searched} onChange={e => setSearched(e.target.value)} maxLength={500} placeholder="Statement and time range" /></div>
-          <Button type="submit" variant="outline" disabled={busy}>Release this transfer</Button>
+          <Button type="submit" variant="secondary" disabled={busy}>Release this transfer</Button>
         </form>
       )}
       {panel === "found" && (
-        <form onSubmit={confirm} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+        <form onSubmit={confirm} className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor={`credit-${row.checkId}`}>Bank reference of the credit</Label>
             <Input id={`credit-${row.checkId}`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
           <div className="space-y-1"><Label htmlFor={`amount-${row.checkId}`}>Amount received (THB)</Label>
@@ -257,10 +287,10 @@ function NotSentRow({ row, report }: { row: Row; report: (text: string) => void 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <li className="space-y-2 p-3">
+    <li className="space-y-2 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
-        <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+        <Button size="sm" variant="ghost" disabled={busy} onClick={async () => {
           setBusy(true);
           setMessage(null);
           try {
@@ -304,7 +334,7 @@ function CreditForm({ idPrefix, checkId, onDone }: { idPrefix: string; checkId?:
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1"><Label htmlFor={`${idPrefix}-credit`}>Bank reference of the credit</Label>
         <Input id={`${idPrefix}-credit`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
       <div className="space-y-1"><Label htmlFor={`${idPrefix}-amount`}>Amount received (THB)</Label>
@@ -323,7 +353,7 @@ function UnmatchedMoney() {
   const [open, setOpen] = useState(false);
   return (
     <div className="w-full space-y-2 sm:w-auto">
-      <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>Money with no check</Button>
+      <Button size="sm" variant="secondary" className="h-auto min-h-9 whitespace-normal" aria-expanded={open} onClick={() => setOpen(!open)}>Money with no check</Button>
       {open && <CreditForm idPrefix="unmatched" onDone={() => setOpen(false)} />}
     </div>
   );
@@ -359,7 +389,7 @@ function CorrectForm({ row, posted, onDone }: { row: Row; posted: number; onDone
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1"><Label htmlFor={`correct-${row.checkId}`}>Amount that really arrived (THB)</Label>
         <Input id={`correct-${row.checkId}`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required autoComplete="off" /></div>
       <div className="space-y-1"><Label htmlFor={`why-${row.checkId}`}>What was wrong</Label>
@@ -389,15 +419,15 @@ function RecentRow({ row, canRecord, report }: { row: Row; canRecord: boolean; r
   const [open, setOpen] = useState<"more" | "correct" | null>(null);
   const toggle = (panel: "more" | "correct") => setOpen(open === panel ? null : panel);
   return (
-    <li className="space-y-3 p-3">
+    <li className="space-y-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <div className="flex flex-wrap items-center gap-2">
           {row.state === "confirmed"
             ? <Badge variant={row.postedMinor === 0 ? "outline" : "secondary"}>{paidWords(row)}</Badge>
             : <Badge variant="outline">{row.closeReason ? CLOSED[row.closeReason] : "Closed"}</Badge>}
-          {row.postedMinor !== null && <Button size="sm" variant="outline" onClick={() => toggle("correct")}>Correct amount</Button>}
-          {canRecord && <Button size="sm" variant="outline" onClick={() => toggle("more")}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
+          {row.postedMinor !== null && <Button size="sm" variant="ghost" aria-expanded={open === "correct"} onClick={() => toggle("correct")}>Correct amount</Button>}
+          {canRecord && <Button size="sm" variant="ghost" aria-expanded={open === "more"} onClick={() => toggle("more")}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
         </div>
       </div>
       {open === "correct" && row.postedMinor !== null && <CorrectForm row={row} posted={row.postedMinor} onDone={said => { setOpen(null); report(said); }} />}
@@ -411,7 +441,7 @@ function CreditRow({ credit, canResolve }: { credit: Credit; canResolve: boolean
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <li className="space-y-2 p-3">
+    <li className="space-y-2 py-4">
       <p className="font-medium">
         {credit.checkReference ? <><span className="font-mono">{credit.checkReference}</span>{credit.guestName ? ` · ${credit.guestName}` : ""}</> : "No transfer check"}
       </p>
@@ -425,7 +455,7 @@ function CreditRow({ credit, canResolve }: { credit: Credit; canResolve: boolean
         try { await resolve({ creditId: credit.creditId, note }); } catch (error) { setMessage(errorText(error, "Could not resolve this.")); }
       }}>
         <Input aria-label="How it was resolved" placeholder="Refunded, or applied to a new booking…" value={note} onChange={e => setNote(e.target.value)} className="min-w-0 flex-1" required minLength={3} maxLength={500} />
-        <Button type="submit" size="sm">Resolved</Button>
+        <Button type="submit" size="sm" variant="secondary">Resolved</Button>
       </form>}
       {message && <p role="status" className="text-sm">{message}</p>}
     </li>

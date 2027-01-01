@@ -70,7 +70,7 @@ export function BreakHand({ from, store, date, onDate, schedule, staff, onClose,
   const room = (id: StaffId) => Boolean(plan?.open.get(id)?.length);
   return (
     <Frame
-      label="Add a break" testid="break-hand" escapes main={main} busy={saving} closeLabel="Close without a break" onClose={onClose}
+      label="Add a break" testid="break-hand" main={main} busy={saving} closeLabel="Close without a break" onClose={onClose}
       who={<>
         <p className="text-base leading-tight font-semibold">Break</p>
         <p className="text-xs text-muted-foreground">This day only</p>

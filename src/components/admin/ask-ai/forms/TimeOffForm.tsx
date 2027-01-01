@@ -8,7 +8,7 @@ import type { TaskFormProps } from "./task-forms";
 
 /**
  * Record a staff member's time off: the person, the first and last day, optional times (empty for whole days) and why.
- * The server refuses while booked appointments are in the way.
+ * Saved over booked appointments too: the card says how many then need somebody else.
  */
 export function TimeOffForm({ initial, onChange }: TaskFormProps) {
   const { t } = useCardFormat();

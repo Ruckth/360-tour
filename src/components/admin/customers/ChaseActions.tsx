@@ -13,6 +13,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
 import { itemRef, outcomesFor, type ChaseItem, type Outcome } from "./customer-chase";
+import { CHOICE } from "./customer-ui";
 import { resortDateLabel } from "./customer-value";
 
 type Dialogs = "outcome" | "snooze" | null;
@@ -66,7 +67,7 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
 
   return (
     <div className="flex items-center gap-1">
-      {outcomeButton ? <Button ref={outcomeRef} variant="outline" disabled={pending} onClick={() => open("outcome", outcomeRef)}>Log outcome</Button> : null}
+      {outcomeButton ? <Button ref={outcomeRef} variant="ghost" disabled={pending} onClick={() => open("outcome", outcomeRef)}>Log outcome</Button> : null}
       <MoreMenu
         buttonRef={menuButton}
         label={`More actions: ${item.reason}, ${name}`}
@@ -131,9 +132,9 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
           <fieldset aria-labelledby={channelLegendId} className="grid gap-2">
             <legend id={channelLegendId} className="text-sm font-medium">Channel used</legend>
             <p className="text-xs text-muted-foreground">Only channels this guest agreed to for marketing.</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-4">
               {channels.map((option) => (
-                <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+                <label key={option} className={CHOICE}>
                   <input type="radio" name="channel" value={option} checked={channel === option} onChange={() => setChannel(option)} className="size-4" />
                   {CHANNEL_LABELS[option]}
                 </label>
@@ -144,9 +145,9 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
       ) : null}
       <fieldset aria-labelledby={legendId} className="grid gap-2">
         <legend id={legendId} className="text-sm font-medium">What happened?</legend>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-4">
           {outcomesFor(item.kind).map((option) => (
-            <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+            <label key={option.value} className={CHOICE}>
               <input type="radio" name="outcome" value={option.value} checked={outcome === option.value} onChange={() => setOutcome(option.value)} className="size-4" />
               {option.label}
             </label>
@@ -159,7 +160,7 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
       </div>
       {shown ? <p role="alert" className="text-sm text-destructive">{shown}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save outcome"}</Button>
       </div>
     </form>
@@ -182,7 +183,7 @@ function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSav
         <DialogTitle>Snooze</DialogTitle>
         <DialogDescription>This can&apos;t be snoozed: its last useful day is {resortDateLabel(latest)}.</DialogDescription>
       </DialogHeader>
-      <div className="flex justify-end"><Button type="button" variant="outline" onClick={onCancel}>Close</Button></div>
+      <div className="flex justify-end"><Button type="button" variant="ghost" onClick={onCancel}>Close</Button></div>
     </div>
   );
   return (
@@ -198,7 +199,7 @@ function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSav
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={pending || !until}>{pending ? "Saving…" : "Move due date"}</Button>
       </div>
     </form>
@@ -235,7 +236,7 @@ export function AddFollowUpForm({ customerId, onCancel, onSaved }: { customerId:
       </label>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={pending || !title.trim()}>{pending ? "Adding…" : "Add follow-up"}</Button>
       </div>
     </form>

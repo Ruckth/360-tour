@@ -18,7 +18,7 @@ const states = ["reserved", "quoted", "cancelled", "fulfilled"] as const;
 export function RangePickups(props: Props) {
   const [open, setOpen] = useState(false);
   const { t } = useCommerceCopy();
-  return <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-md border p-3 text-sm">
+  return <details onToggle={event => setOpen(event.currentTarget.open)} className="border-b border-border pb-3 text-sm">
     <summary className="cursor-pointer font-medium">{t("range.pickupTitle")}</summary>
     {open && <PickupList key={props.branchId} {...props} />}
   </details>;
@@ -29,7 +29,7 @@ function PickupList({ branchId, onOpenOrder }: Props) {
   const rows = usePaginatedQuery(api.pos.retail.pickups, { branchId, state }, { initialNumItems: 10 });
   const { t, money, date } = useCommerceCopy();
   const now = useNow(1_000);
-  return <div className="mt-3 grid gap-3">
+  return <div className="mt-3 grid gap-1">
     <label>{t("range.reservations")} <SelectField value={state} onValueChange={chosen => {
       const next = states.find(key => key === chosen);
       if (next) setState(next);
@@ -39,7 +39,7 @@ function PickupList({ branchId, onOpenOrder }: Props) {
     {rows.status === "Exhausted" && !rows.results.length && <p>{t("range.noReservations")}</p>}
     {rows.results.map(row => {
       const unavailable = (state === "reserved" || state === "quoted") && (row.pickupExpiresAt ?? 0) <= now;
-      return <div className="grid gap-2 rounded border p-2" key={row.id}>
+      return <div className="grid gap-2 border-t border-border py-3" key={row.id}>
         <strong>{row.name} · #{row.orderNumber}</strong>
         <p>{t("range.units", { quantity: row.quantity, minimum: money(row.range.minimum), maximum: money(row.range.maximum) })} · {t("range.depositPaid", { amount: money(row.range.deposit * row.quantity) })}</p>
         <p>{row.range.conditions}</p>
@@ -49,15 +49,15 @@ function PickupList({ branchId, onOpenOrder }: Props) {
         {row.canOpenDeposit
           ? <button type="button" className="text-left underline" onClick={() => void onOpenOrder(row.orderId)}>{t("range.openDeposit")}</button>
           : row.refundDue > 0 && <p>{t("range.receiptAccessNeeded")}</p>}
-        {row.balanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.balanceOrderId!)}>{t("range.openBalance")}</Button>}
-        {row.draftBalanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.draftBalanceOrderId!)}>
+        {row.balanceOrderId && <Button type="button" variant="secondary" onClick={() => void onOpenOrder(row.balanceOrderId!)}>{t("range.openBalance")}</Button>}
+        {row.draftBalanceOrderId && <Button type="button" variant="secondary" onClick={() => void onOpenOrder(row.draftBalanceOrderId!)}>
           {t(unavailable ? "range.openBalanceForRemoval" : "range.openBalance")}
         </Button>}
         {state === "reserved" && <ReservationActions branchId={branchId} row={{ id: row.id, range: row.range, quantity: row.quantity, canQuote: row.canQuote && !unavailable }}
           onOpenOrder={id => id === row.orderId && !row.canOpenDeposit ? Promise.resolve(false) : onOpenOrder(id)} />}
       </div>;
     })}
-    {rows.status === "CanLoadMore" && <Button type="button" onClick={() => rows.loadMore(10)}>{t("range.more")}</Button>}
+    {rows.status === "CanLoadMore" && <Button type="button" variant="ghost" className="justify-self-start" onClick={() => rows.loadMore(10)}>{t("range.more")}</Button>}
   </div>;
 }
 
@@ -103,8 +103,8 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
   }
   if (!action) return <div className="flex flex-wrap gap-2">
     {unavailable && <p className="w-full">{t("range.unavailablePickup")}</p>}
-    <Button type="button" disabled={!canQuote} onClick={() => choose("quote")}>{t("range.setPrice")}</Button>
-    <Button type="button" variant="outline" onClick={() => choose("cancel")}>{t("range.cancelReservation")}</Button>
+    <Button type="button" variant="secondary" disabled={!canQuote} onClick={() => choose("quote")}>{t("range.setPrice")}</Button>
+    <Button type="button" variant="ghost" onClick={() => choose("cancel")}>{t("range.cancelReservation")}</Button>
   </div>;
   return <form className="grid gap-2" onSubmit={submit}>
     {action === "cancel" && <label>{t("range.requestedBy")}
@@ -119,6 +119,6 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
     {action === "cancel" && <p>{t("range.cancelHelp")}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2"><Button disabled={busy || action === "quote" && !canQuote}>{t(action === "quote" ? "range.reviewBalance" : "range.confirmCancel")}</Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => choose()}>{t("range.back")}</Button></div>
+      <Button type="button" variant="ghost" disabled={busy} onClick={() => choose()}>{t("range.back")}</Button></div>
   </form>;
 }

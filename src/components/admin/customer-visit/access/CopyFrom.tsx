@@ -12,7 +12,7 @@ export default function CopyFrom({ people, onCopy, disabled = false }: { people:
       <span id={id} className="text-xs font-semibold text-muted-foreground">Copy from</span>
       <div role="group" aria-labelledby={id} className="flex min-w-0 flex-wrap gap-2">
         {people.map((person) => (
-          <Button key={person.grantId} type="button" size="sm" variant="outline" className="max-w-full rounded-full whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-11" disabled={disabled} onClick={() => onCopy(person, [...person.permissions])}>
+          <Button key={person.grantId} type="button" size="sm" variant="secondary" className="max-w-full rounded-full whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-11" disabled={disabled} onClick={() => onCopy(person, [...person.permissions])}>
             {nameOf(person)}
           </Button>
         ))}

@@ -233,7 +233,17 @@
       "whoFor": "ใครเป็นคนใช้สิทธิ์",
       "guestHint": "พิมพ์ชื่อ เบอร์โทร หรืออีเมล แล้วเลือกแขก",
       "servicesKept": "บริการที่ยังใช้สิทธิ์ได้",
-      "paysVisit": "ใช้สิทธิ์จาก {name}"
+      "paysVisit": "ใช้สิทธิ์จาก {name}",
+      "drawnUsed": "ใช้แล้ว {count}",
+      "drawnPaid": "ซื้อแล้วยังไม่ใช้ {count}",
+      "drawnGoodwill": "แถมน้ำใจ {count}",
+      "drawnReturned": "คืนแล้ว {count}",
+      "moneyNow": "ตอนนี้คืนเงินได้ {amount} สำหรับสิทธิ์ที่ซื้อ {count} ครั้ง",
+      "moneyStill": "ยังคืนเงินได้ {amount} ตามวิธีที่จ่ายมา",
+      "moneyEnds": "ตอนนี้คืนเงินได้ {amount} ถ้าขยายเวลาแล้วจะคืนไม่ได้อีก",
+      "afterThis": "หลังขยายเวลา",
+      "stays": "อยู่กับคนเดิม",
+      "moves": "โอนไป"
     },
     "pay": {
       "cash": "เงินสด",
@@ -3101,7 +3111,7 @@
         "firstDay": "วันแรกที่ลา",
         "lastDay": "วันสุดท้ายที่ลา",
         "hours": "ช่วงเวลา",
-        "appointmentsInWay": "นัดหมายที่ชนกัน",
+        "appointmentsInWay": "นัดหมายที่ต้องหาคนแทน",
         "timeOffState": "วันลา",
         "teamEmail": "อีเมลเข้าสู่ระบบ",
         "teamName": "ชื่อ",

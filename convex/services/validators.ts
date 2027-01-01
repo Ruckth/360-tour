@@ -23,6 +23,8 @@ export const deskAppointmentFields = {
   serviceId: v.id('services'), durationMin: v.optional(v.number()),
   addOnIds: v.optional(v.array(v.id('serviceAddOns'))), expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })),
   staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(), guestEmail: v.optional(v.string()),
+  /** The therapist the guest asked for; left out, that isn't known. */
+  askedStaffId: v.optional(v.id('staff')),
   /** The language to write to the guest in. */
   guestLocale: v.optional(messageLanguage),
   notes: v.optional(v.string()), payPlan: v.optional(payPlanValidator),
@@ -30,6 +32,9 @@ export const deskAppointmentFields = {
   intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
   bookingId: v.optional(v.id('bookings')), rebookedFromId: v.optional(v.id('appointments')),
 };
+
+/** The one other booking that goes to this therapist at its own time, in the same save, so there is a place. */
+export const roomValidator = v.object({ appointmentId: v.id('appointments'), expectedRevision: v.number(), staffId: v.id('staff') });
 
 export const publicServiceFields = {
 "imageUrl": v.optional(v.string()),

@@ -2,7 +2,7 @@ import { syncServiceUse } from './serviceSupplies';
 import { deliveryCostVersion } from './costSchedule';
 import { MAX_TIME_OFF_DAYS } from '../../shared/timeOff';
 import type { DayPlan } from '../../shared/serviceScheduleTypes';
-import { type Range, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking } from '../../shared/schedule';
+import { type Range, blocksTime, localDateTimeUtc, localDayRange, mergeRanges, effectivePlan, planBusy, planWorking } from '../../shared/schedule';
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -124,7 +124,9 @@ async function staffAvailability(
 		to: number,
 		ignore: readonly Id<'appointments'>[] = [],
 		/** Everybody's appointments around this time, when they are read already. */
-		read?: readonly Doc<'appointments'>[]
+		read?: readonly Doc<'appointments'>[],
+		/** The time an appointment holds already: time off that came over it later is not in its way. */
+		held?: Range
 ) {
 	const days = await scheduleDays(ctx, staff, from, to);
 	const busy: Range[] = [];
@@ -140,7 +142,7 @@ async function staffAvailability(
 	}
 
 	for await (const row of overlappingTimeOff(ctx, staff._id, from, to)) {
-		busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
+		busy.push(...freeStretches(held ? [held] : [], [Math.max(row.start, from), Math.min(row.end, to)]));
 	}
 	const now = Date.now();
 	const add = (row: Doc<'appointments'>) => {
@@ -182,19 +184,27 @@ export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from:
 	return first;
 }
 
-/** All unavailable time within [from, to), including the gaps around working hours. */
-export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignore?: Id<'appointments'> | readonly Id<'appointments'>[]) {
-	return (await staffAvailability(ctx, staff, from, to, idList(ignore))).busy;
+/** All unavailable time within [from, to), including the gaps around working hours. `held`: as for `heldTime`. */
+export async function staffBusyRanges(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignore?: Id<'appointments'> | readonly Id<'appointments'>[], held?: Range) {
+	return (await staffAvailability(ctx, staff, from, to, idList(ignore), undefined, held)).busy;
 }
+
+/**
+ * The time a booking holds already, for a change that leaves it there. Time off is saved also over bookings: they
+ * stay until somebody gives them to others (private/cover), and their price, length or status can still be put
+ * right. A cancelled one holds nothing: to bring it back is to book somebody new.
+ */
+export const heldTime = (appointment: Doc<'appointments'>): Range | undefined => blocksTime(appointment) ? [appointment.start, appointment.blockedUntil] : undefined;
 
 export async function assertStaffFree(
 		ctx: ReadCtx,
 		staff: Doc<'staff'>,
 		start: number,
 		blockedUntil: number,
-		ignore?: Id<'appointments'> | readonly Id<'appointments'>[]
+		ignore?: Id<'appointments'> | readonly Id<'appointments'>[],
+		held?: Range
 ): Promise<void> {
-	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignore)).length) {
+	if (staff.status !== 'active' || (await staffBusyRanges(ctx, staff, start, blockedUntil, ignore, held)).length) {
 		refuse('refused', SLOT_CONFLICT);
 	}
 }
@@ -219,7 +229,7 @@ export type RailBlock = { start: number; end: number; label: string };
  * and what already fills it (gaps between shifts, breaks, time off and bookings with their turnaround),
  * each labelled. Null when they don't work that date.
  */
-export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: string): Promise<{ workStart: number; workEnd: number; blocks: RailBlock[] } | null> {
+export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: string, moving?: Id<'appointments'>): Promise<{ workStart: number; workEnd: number; blocks: RailBlock[] } | null> {
 	const [dayStart, dayEnd] = localDayRange(date);
 	const plan = (await scheduleDays(ctx, staff, dayStart, dayEnd))[0]?.plan;
 	const shifts = plan ? planWorking(date, plan) : [];
@@ -234,7 +244,7 @@ export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: stri
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', workStart - APPOINTMENT_LOOKBACK).lt('start', workEnd)
 	))) {
-		if (row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
+		if (row._id !== moving && row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
 	}
 	// Time off over several days and a late booking's turnaround stop at the working day's edges.
 	const clamped = blocks.filter(block => block.start < workEnd && block.end > workStart)
@@ -359,6 +369,8 @@ export type AppointmentInput = {
 	contactOnlyChatQuote?: boolean;
 	start: number;
 	staffId?: Id<'staff'>;
+	/** The therapist the guest asked for, which isn't always who was free. */
+	askedStaffId?: Id<'staff'>;
 	guestName: string;
 	guestPhone: string;
 	guestEmail?: string;
@@ -446,6 +458,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) refuse('refused', 'Remove answers for questions that do not apply.');
 	const audience = input.source === 'admin' ? 'desk' : 'chat';
 	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
+	if (input.askedStaffId && !await ctx.db.get(input.askedStaffId)) refuse('refused', 'Staff member not found');
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
 	if (input.staffId && !candidates.length) refuse('refused', 'Staff member is not available for this service');
@@ -509,6 +522,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		...(notes ? { notes } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),
 		...(payPlan ? { payPlan } : {}),
+		...(input.askedStaffId ? { askedStaffId: input.askedStaffId } : {}),
 		...(input.attendeeId ? { attendeeId: input.attendeeId } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
 		...(input.rebookedFromId ? { rebookedFromId: input.rebookedFromId } : {}),

@@ -67,7 +67,7 @@ function ReceiptHistoryDetails({ view, className }: { view: OrderView; className
       data-testid="receipt-history"
       label="History"
       lazy="first-open"
-      className={cn("rounded-xl border border-border bg-card px-5 print:hidden", className)}
+      className={cn("border-b border-border print:hidden", className)}
       contentClassName="pb-0"
     >
         <div className="pb-3">
@@ -99,7 +99,7 @@ function Page<T extends { _id: string }>({ page, label, render }: { page: Custom
     {page.status === "LoadingFirstPage" ? <Spinner label={`Loading ${label}`} /> : null}
     {!page.results.length && page.status === "Exhausted" ? <p className="text-xs text-muted-foreground">No entries recorded.</p> : null}
     <ol className="grid gap-3">{page.results.map(row => <li key={row._id} className="grid gap-1 border-b border-border pb-3 text-xs [overflow-wrap:anywhere]">{render(row)}</li>)}</ol>
-    {page.status === "CanLoadMore" || page.status === "LoadingMore" ? <Button variant="outline" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>{page.status === "LoadingMore" ? "Loading older entries…" : `Load older ${label}`}</Button> : null}
+    {page.status === "CanLoadMore" || page.status === "LoadingMore" ? <Button variant="ghost" className="justify-self-start" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>{page.status === "LoadingMore" ? "Loading older entries…" : `Load older ${label}`}</Button> : null}
   </>;
 }
 /** The row and booking reference from a link correction, now in the single paged history. */

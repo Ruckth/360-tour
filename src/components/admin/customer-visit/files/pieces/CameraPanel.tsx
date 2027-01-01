@@ -147,14 +147,14 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
             <img src={ghost.url} alt="" data-testid="outline" className="pointer-events-none absolute inset-0 size-full object-contain opacity-35" />
              ) : null}
         </div>
-        {camera === "off" ? <p role="status" className="rounded-lg border border-border p-3 text-sm">The camera can’t be used here. Choose photos instead.</p> : null}
+        {camera === "off" ? <p role="status" className="text-sm">The camera can’t be used here. Choose photos instead.</p> : null}
         {shots.length ? (
           <ul aria-label="Photos to save" className="flex gap-2 overflow-x-auto py-1">
             {shots.map(shot => (
               <li key={shot.key} className="grid w-24 shrink-0 gap-1">
                 {/* eslint-disable-next-line react-app/no-raw-img -- a private file held in memory (blob:), which no image service can read */}
                 <img src={shot.preview} alt={`New ${angleLabel(shot.angle)?.toLowerCase()} photo`} className="size-24 rounded-lg object-cover" />
-                <Button type="button" variant="outline" size="sm" aria-label={`Retake ${angleLabel(shot.angle)?.toLowerCase()} photo`} onClick={() => drop(shot.key)}><X aria-hidden className="size-4" />Retake</Button>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Retake ${angleLabel(shot.angle)?.toLowerCase()} photo`} onClick={() => drop(shot.key)}><X aria-hidden className="size-4" />Retake</Button>
               </li>
             ))}
           </ul>
@@ -163,8 +163,8 @@ export function CameraPanel({ customerId, earlier, area: startArea, visit, start
         {reading > 1 ? <p role="status" className="text-sm">Getting {reading} photos ready…</p> : null}
         {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
         <div className="sticky bottom-0 -mx-4 mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 pt-3">
-          {camera === "off" ? null : <Button type="button" disabled={camera !== "on" || full} onClick={() => void shoot()}><Camera aria-hidden className="size-4" />Take photo</Button>}
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-default has-disabled:opacity-50">
+          {camera === "off" ? null : <Button type="button" variant={shots.length ? "secondary" : "default"} disabled={camera !== "on" || full} onClick={() => void shoot()}><Camera aria-hidden className="size-4" />Take photo</Button>}
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-4 text-sm font-semibold hover:bg-muted focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-default has-disabled:opacity-50">
             <Images aria-hidden className="size-4" />From library
             <input type="file" accept="image/*" multiple disabled={reading > 0} className="sr-only" onChange={event => void pick(event)} />
           </label>

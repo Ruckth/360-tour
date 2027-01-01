@@ -93,7 +93,7 @@ export function OccasionsCard({ customerId, canEdit, className, onSaved }: { cus
     <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">Occasions</h3>
-        {canEdit && occasions ? <Button ref={editButton} variant="outline" onClick={() => setEditing(true)}>Edit occasions</Button> : null}
+        {canEdit && occasions ? <Button ref={editButton} variant="ghost" className="-mr-4" onClick={() => setEditing(true)}>Edit occasions</Button> : null}
       </div>
       {occasions === undefined ? <SkeletonRows label="Loading occasions" rows={1} /> : <p className={cn("text-sm", !text && "text-muted-foreground")}>{text ?? "No birthday or anniversary yet."}</p>}
       <Dialog open={editing} onOpenChange={setEditing}>
@@ -139,7 +139,7 @@ export function OccasionsForm({ customerId, saved, onCancel, onSaved }: {
       <OccasionFields value={draft} onChange={setDraft} disabled={pending} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save occasions"}</Button>
       </div>
     </form>

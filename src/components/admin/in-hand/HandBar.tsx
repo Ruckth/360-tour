@@ -2,7 +2,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { PAY_PLAN_TITLE, PAY_PLANS, type PayPlan } from "convex/shared/payPlan";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { resortTime24 } from "convex/shared/time";
-import { MoreHorizontal, Plus, RotateCcw } from "lucide-react";
+import { Heart, MoreHorizontal, Plus, RotateCcw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
@@ -14,7 +14,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { allSame, and, asksWhenBooked, asLastTime, handPrice, planFor, pressures, sessionsLeft, stayOf, stayOn, unanswered, withPeople, withService, type HandBooking, type HandGuest, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
+import { allSame, and, asksWhenBooked, canWait, asLastTime, handPrice, massageName, planFor, pressures, sessionsLeft, stayOf, stayOn, unanswered, waitsFor, withPeople, withService, type HandBooking, type HandGuest, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
 import { TIMES } from "@/lib/admin/in-hand/places";
 import { groupServices } from "@/lib/service-picker";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOptions } from "@/lib/service-options";
@@ -47,6 +47,8 @@ export type HandBarProps = {
   places: Places;
   error: string;
   saving: boolean;
+  /** Said while it is being saved without a connection. */
+  savingText?: string;
   /** Whether this place is for somebody standing here: a start within the hour. */
   walkIn: boolean;
   /** Opens with the guests, for a booking that starts here. */
@@ -60,6 +62,10 @@ export type HandBarProps = {
   onForm: () => void;
   /** A break for a therapist takes the place of this booking. */
   onBreak: () => void;
+  /** Keeps the guest on the waiting list instead. */
+  onWait?: () => void;
+  /** It was opened for the waiting list: the button puts them on it until a place is tapped. */
+  lists?: boolean;
   onSave: () => void;
   onClose: () => void;
 };
@@ -70,7 +76,7 @@ export type HandBarProps = {
  */
 export function HandBar(props: HandBarProps) {
   const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onBreak, onSave, onClose } = props;
-  const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen } = places;
+  const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen, room, makes, waiting } = places;
   const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null);
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
   // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
@@ -87,12 +93,18 @@ export function HandBar(props: HandBarProps) {
   const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
   const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
   const asks = booking.people.some((person) => asksWhenBooked(intakes.get(person.serviceId))), missing = unanswered(booking, intakes);
-  const cost = [day !== today && formatDate(day, { style: "short", weekday: true }), price && (price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`), payPlan && PAY_PLANS[payPlan]].filter(Boolean).join(" · ");
+  const cost = [day !== today && formatDate(day, { style: "short", weekday: true }), price && (price.from === price.to ? formatMoney(price.from, price.currency) : `${formatMoney(price.from, price.currency)}–${formatMoney(price.to, price.currency)}`), payPlan && PAY_PLANS[payPlan], makes && room && `${firstName(room.guestName) || "The other guest"} goes to ${nameOf(room.to)}`].filter(Boolean).join(" · ");
   const where = place && `${resortTime24(place.start)} with ${and(names)}`;
+  const waits = canWait(booking);
+  // The list needs a name: whoever has none yet is chosen first.
+  const wait = props.onWait && waits !== "no" ? () => { if (waits === "yes") { setTray(null); props.onWait!(); } else setTray("guest"); } : undefined;
   const next: Main = saving ? { label: "Saving…", run: onSave, off: true }
+    : props.lists && wait && !places.chosen ? { label: waits === "yes" ? "Put on the waiting list" : "Choose guest", detail: `${waits === "yes" ? "" : "For the waiting list: "}${waitsFor(day, time)}`, run: wait }
     : problem ? { label: "Can’t be booked", run: onSave, off: true }
-    : !plan ? { label: "Looking for places…", run: onSave, off: true }
-    : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) } : { label: "No place this day", run: onSave, off: true }
+    : !plan || (!place && waiting) ? { label: "Looking for places…", run: onSave, off: true }
+    : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) }
+      // Nor on another day: then the list is what is left.
+      : wait ? { label: "Keep on the waiting list", detail: waitsFor(day, time), run: wait } : { label: "No place this day", run: onSave, off: true }
     // Nobody asks who a walk-in is. For a later time the guest is the first thing missing, and so is one who was typed and not chosen.
     : !booking.guest && booking.search.trim() ? { label: "Choose guest", detail: `You typed “${booking.search.trim()}”`, run: () => setTray("guest") }
     : !booking.guest && walkIn && missing < 0 ? { label: "Book walk-in", detail: [where, cost].filter(Boolean).join(" · "), run: onSave }
@@ -113,7 +125,7 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         </div>
       )}
-      line={<PlaceLine places={places} error={error} saving={saving} savingText="No connection. This is booked as soon as you are back online, so don’t book it again." mayChangeBeds={mayChangeBeds}><Said booking={booking} places={places} nameOf={nameOf} /></PlaceLine>}
+      line={<PlaceLine places={places} nameOf={nameOf} onShorter={service && hasDurations(service) && allSame(booking, "serviceId", "durationMin") ? (durationMin) => onEverybody((person) => ({ ...person, durationMin })) : undefined} onWait={nextDay ? wait : undefined} error={error} saving={saving} savingText={props.savingText ?? "No connection. This is booked as soon as you are back online, so don’t book it again."} mayChangeBeds={mayChangeBeds}><Said booking={booking} places={places} nameOf={nameOf} /></PlaceLine>}
       choices={<>
         {/* With several people a choice here is for all of them; where they differ, each has their own. */}
         {allSame(booking, "serviceId") ? (
@@ -144,7 +156,7 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         ) : null}
         {several ? null : (
-          <Choice label="Therapist" value={first.staffId ? nameOf(first.staffId) : "Anyone"} quiet={!first.staffId} {...opens("therapist")}>
+          <Choice label="Therapist" value={first.staffId ? nameOf(first.staffId) : "Anyone"} quiet={!first.staffId} icon={first.staffId ? <Heart aria-hidden className="size-3.5 shrink-0 fill-current" /> : undefined} {...opens("therapist")}>
             <Lines label="Therapist" value={first.staffId ?? ""} lines={[{ value: "", label: "Anyone" }, ...therapistLines(staff, service, plan)]} onChoose={(id) => { onPerson(first.id, { staffId: id ? id as StaffId : undefined }); done(); }} />
           </Choice>
         )}
@@ -172,7 +184,7 @@ export function HandBar(props: HandBarProps) {
           </Choice>
         ) : null}
         <Choice label="How it’s paid, pressure and note" value={[several ? undefined : first.pressure, booking.notes.trim() && "Note"].filter(Boolean).join(", ")} icon={<MoreHorizontal aria-hidden className="size-4" />} quiet={!booking.payPlan && !booking.notes && !first.pressure} {...opens("more")} wide>
-          <MoreTray booking={booking} day={day} pressures={several ? [] : pressures(intakes.get(first.serviceId))} onBooking={onBooking} onPerson={onPerson} onForm={several ? undefined : () => { setTray(null); onForm(); }} onBreak={() => { setTray(null); onBreak(); }} />
+          <MoreTray booking={booking} day={day} pressures={several ? [] : pressures(intakes.get(first.serviceId))} onBooking={onBooking} onPerson={onPerson} onForm={several ? undefined : () => { setTray(null); onForm(); }} onBreak={() => { setTray(null); onBreak(); }} onWait={wait} />
         </Choice>
         {again ? (
           <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-9 border-0 px-2 text-start font-normal whitespace-normal pointer-coarse:min-h-11" onClick={() => { onPerson(first.id, again); setTray(null); focusMain(); }}>
@@ -237,9 +249,6 @@ function AddOnTicks({ addOns, chosen, currency, onChange }: { addOns: readonly A
   );
 }
 
-/** "Thai massage 90 min"; a massage with one length has it in its name. */
-const massageName = (service: Service | undefined, minutes: number | undefined) => service ? hasDurations(service) ? `${service.name} ${minutes} min` : service.name : "";
-
 /** "Maya Lin", or "Person 2" until somebody says a name. */
 const personName = (booking: HandBooking, i: number) => (i ? booking.people[i].name.trim() : guestName(booking.guest)) || `Person ${i + 1}`;
 
@@ -288,7 +297,7 @@ const COLOURS: { swatch: string; words: string }[] = [
 /** What the bar can do in place of this booking. */
 const INSTEAD = "min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring";
 
-function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBreak }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void; onBreak: () => void }) {
+function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBreak, onWait }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void; onBreak: () => void; onWait?: () => void }) {
   const [first] = booking.people, left = sessionsLeft(booking.guest, first);
   const plans = (Object.keys(PAY_PLANS) as PayPlan[]).filter((plan) => planFor({ ...booking, payPlan: plan }, day));
   return (
@@ -316,6 +325,7 @@ function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBrea
       </div>
       <div className="grid">
         {onForm ? <button type="button" onClick={onForm} className={INSTEAD}>Another start time, or work already done…</button> : null}
+        {onWait ? <button type="button" onClick={onWait} className={INSTEAD}>Keep on the waiting list instead</button> : null}
         <button type="button" onClick={onBreak} className={INSTEAD}>Add a break instead</button>
       </div>
       <details className="px-2.5 text-sm">

@@ -61,7 +61,7 @@ export function CommissionAside({ commission, lines }: { commission: BillCommiss
     for (const person of line.people) (unpicked.has(line.lineId) ? byDefault : picked).add(person.staffId);
   }
   return (
-    <section aria-label="Commission on this bill" data-testid="commission-aside" className="mx-3 my-3 grid gap-1 rounded-lg border border-border/70 px-3 py-2.5 text-sm">
+    <section aria-label="Commission on this bill" data-testid="commission-aside" className="grid gap-1 border-t border-border/70 px-4 py-2.5 text-sm">
       <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
         Commission on this bill
         <InfoTip label="Who sees this">Managers and the owner only. Counted when the bill is paid, on prices excluding VAT.</InfoTip>

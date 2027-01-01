@@ -110,6 +110,7 @@ async function seed(ctx: MutationCtx, person: Person, customerId: Id<'customers'
   await add('lineLinkCodes', { ownerType: 'booking', ownerId: bookingId, codeHash: person.words });
   await add('paperEvents', { documentId, customerId, 'event.kind': 'sent', 'event.channel': 'email', 'event.to': person.email });
   await add('paperRequests', { 'result.documentId': documentId, request: said(person) });
+  await add('spaWaiting', { customerId, ...contact('guestName', 'guestPhone', 'guestEmail'), notes: said(person) });
   await add('customerCompanies', { customerId, ...marks(['name', 'address', 'email', 'taxId'], person) });
 
   const tagId = await add('customerTags', { name: 'Regular', customers: 1 });
@@ -483,6 +484,19 @@ describe('erasing one of two people who share something', () => {
     expect(await at.get(herself)).toBeNull();
     expect(await at.texts([child, relative, unlinkedHers])).toEqual(before);
     expect(await at.listed()).toEqual({ [child]: 'anotherName', [relative]: 'numberNow', [unlinkedHers]: 'numberNow' });
+  });
+
+  it('the waiting list: hers goes; one that was only typed is listed, and goes whole when ticked', async () => {
+    const at = await pair();
+    const waits = (fields: Record<string, unknown>) => at.insert('spaWaiting', { date: '2026-11-13', goneAt: undefined, booked: undefined, ...fields });
+    const hers = await waits({ customerId: at.zelda, guestName: ZELDA.name, guestPhone: ZELDA.phone, notes: 'keepme' });
+    const typed = await waits({ guestName: ZELDA.name, guestPhone: ZELDA.phone, notes: 'keepme' }), his = await waits({ customerId: at.other, guestName: ORSON.name, guestPhone: ORSON.phone });
+    await at.look();
+    expect(await at.listed()).toEqual({ [typed]: 'numberNow' });
+    await at.tick(typed);
+    await at.start();
+    await at.finish();
+    expect([await at.get(hers), await at.get(typed), (await at.get(his))?._id]).toEqual([null, null, his]);
   });
 
   it('a friend keeps their invitation’s discount and, when ticked, loses only her name on it', async () => {

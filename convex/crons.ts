@@ -13,6 +13,8 @@ crons.cron('purge old messaging events', '40 20 * * *', internal.messaging.maint
 crons.cron('purge old provider message ids', '50 20 * * *', internal.messaging.maintenance.purgeProviderMessages, {});
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
 crons.interval('clean saves Undo no longer needs', { hours: 1 }, internal.services.maintenance.cleanAppointmentSaves, {});
+// 03:30 Asia/Bangkok: guests who waited for a place at the spa, 30 days after the day they wished for.
+crons.cron('clean the spa waiting list', '30 20 * * *', internal.services.maintenance.cleanWaiting, {});
 crons.interval('clean stay saves Undo no longer needs', { hours: 1 }, internal.bookings.maintenance.cleanStaySaves, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});

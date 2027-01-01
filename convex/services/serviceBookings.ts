@@ -364,6 +364,7 @@ const appointmentSourceValidator = v.union(v.literal('web'), v.literal('whatsapp
 
 const chatAppointmentInputValidator = v.object({
 	serviceId: v.id('services'), durationMin: v.number(), expectedPrice: v.number(), expectedRange: v.union(rangedPriceValidator, v.null()),
+	/** `staffId`: only when the guest asked for somebody (`staffPreference`), so it is kept as that too. */
 	start: v.number(), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(), guestEmail: v.optional(v.string()),
 	contactOnlyChatQuote: v.optional(v.boolean()), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
 	attendeeId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')), chatSessionId: v.id('conversations'), source: appointmentSourceValidator,
@@ -388,7 +389,7 @@ export const createChatServiceAppointments = internalMutation({
 		const appointmentIds: Id<'appointments'>[] = [];
 		for (const { input, index, service, staff } of plans) {
 			try {
-				appointmentIds[index] = (await createAppointmentRecord(ctx, input)).appointmentId;
+				appointmentIds[index] = (await createAppointmentRecord(ctx, { ...input, askedStaffId: input.staffId })).appointmentId;
 			} catch (error) {
 				if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
 				// Alternatives account for the items booked before this one, which roll back with this refusal.

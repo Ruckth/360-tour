@@ -3,7 +3,9 @@ import { adminQuery } from '../auth/model';
 import { addDays } from '../shared/dates';
 import { localDayRange } from '../shared/schedule';
 import { refuse } from '../shared/refuse';
+import { assertValidIsoDate } from '../shared/validation';
 import { placeAsk, placeDays, placePersonValidator } from './private/places';
+import { nextDayFor, roomFor, shorterFor } from './private/waysOut';
 
 /** A week, in one read. */
 const MAX_DAYS = 7;
@@ -32,5 +34,23 @@ export const openPlaces = adminQuery({
 			choosing: ask.choosing, beds: ask.beds,
 			days: await placeDays(ctx, ask, days, now),
 		};
+	},
+});
+
+/**
+ * What to do when these people fit nowhere at the time that was wanted (`near`), or with `all` nowhere that day at all: the one
+ * other booking that could make room (`makeRoom` of the save), a shorter length with its price, and the next day with places.
+ * `from`, `to`: the hours of the day they can come. Asked only once somebody is there, never while a calendar opens.
+ */
+export const waysOut = adminQuery({
+	args: { people: v.array(placePersonValidator), date: v.string(), near: v.optional(v.number()), from: v.number(), to: v.number(), all: v.boolean() },
+	handler: async (ctx, { people, date, near, from, to, all }) => {
+		assertValidIsoDate(date, 'Day');
+		const ask = await placeAsk(ctx, people);
+		if ('problem' in ask || ask.rest) return { room: null, shorter: null, next: null };
+		// eslint-disable-next-line convex-queries/no-clock -- availability: a time that is over can't be had, and an online payment that is running keeps its therapist
+		const now = Date.now(), wish = { date, from, to };
+		const room = near === undefined && !all ? null : await roomFor(ctx, ask, wish, { near, anyTime: all }, now);
+		return { room, shorter: all ? await shorterFor(ctx, ask, people, wish, now) : null, next: all ? await nextDayFor(ctx, ask, wish, now) : null };
 	},
 });

@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "@/platform/navigation";
@@ -9,8 +8,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
-import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
+import { BulkTimeOffDialog, TimeOffFields, TimeOffSaved, readTimeOff, useChangeTimeOff, useSaveTimeOff, type Person, type SavedTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
+import type { Freed } from "@/components/admin/waiting/freed";
 import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import Link from "@/platform/link";
@@ -367,7 +367,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <BulkTimeOffDialog staff={staff.filter((s) => s.status === "active")} onClose={() => setBulkTimeOff(false)} />
       ) : null}
       {editing?.kind === "staff" ? (
-        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} onClose={() => setEditing(null)} />
+        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} team={staff} onClose={() => setEditing(null)} />
       ) : null}
       {editing?.kind === "service" ? (
         <ServiceDialog
@@ -507,13 +507,14 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
-function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
+/** `team`: everybody, for the names of who takes bookings over. */
+function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly Person[]; onClose: () => void }) {
   const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
   const [signIn, setSignIn] = useState("");
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  const saveTimeOff = useSaveTimeOff();
   // What the form opened with: the time pickers keep its minute steps.
   const [opened] = useState(() => staffFields(staff));
   const [openedWeek] = useState(() => planWeek(openWeek(staff ?? NEW_WEEK), staff ?? NEW_WEEK));
@@ -544,13 +545,15 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [offTyped, setOffTyped] = useState(false);
+  // Time off saved over bookings: who takes them over, before the window closes.
+  const [offSaved, setOffSaved] = useState<SavedTimeOff | null>(null);
   const calendarT = useTranslations("Commerce.calendar");
 
   // Closing mid-save would hide whether the save (and its photo upload) went through.
   const busy = saving || photoBusy;
   const typed = JSON.stringify([draft, plan.week]);
   const unsaved = createdAs ? typed !== createdAs : form.mine.length > 0 || weekChanged || photo.changed;
-  const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
+  const { confirmDiscard } = useUnsavedGuard(!offSaved && (unsaved || signIn !== "" || offTyped));
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
 
   const say = (key: StaffField, values: StaffFields) => {
@@ -592,15 +595,16 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       return;
     }
     const timeOff = async (staffId: Id<"staff">) => {
-      const [result] = await addTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
-      if (result && !result.timeOffId) throw new Error(conflictText(result.conflicts));
+      const saved = await saveTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
+      if (saved.people.some((one) => one.conflicts.length)) setOffSaved(saved);
+      else onClose();
     };
     setSaving(true);
     setError("");
     try {
       const existingId = staff?._id ?? createdId;
       // Profile and hours first: saving them again is harmless, so a retry after a
-      // failed time-off insert (e.g. a clash with a booking) can't duplicate the time off.
+      // failed time-off insert can't duplicate the time off.
       // No photo argument keeps the current photo, including one set by URL.
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
         if (staff) {
@@ -637,7 +641,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       const staffId = await photo.save(saveStaff);
       if (!staff && signIn) await linkSignIn({ staffId, email: signIn });
       if (offFrom) await timeOff(staffId);
-      onClose();
+      else onClose();
     } catch (err) {
       setError(errorText(err, "Could not save."));
       showClash();
@@ -653,7 +657,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogTitle>{staff ? `Edit ${staff.name}` : "Add staff"}</DialogTitle>
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        {offSaved ? <TimeOffSaved saved={offSaved} staff={team} onClose={onClose} /> : <form onSubmit={submit} className="grid gap-4">
           {differences.length && !saving ? (
             <ConflictNotice onReload={() => { form.keepMine(); settle("mine"); setError(""); }} onTakeTheirs={useTheirs} differences={differences}>
               Someone else changed this while you were editing. Choose which to keep.
@@ -763,7 +767,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
             <HistoryDisclosure>
               <RecordHistoryPanel entityType="staff" entityId={staff._id} title={`${staff.name} history`} />
             </HistoryDisclosure>
-            <TimeOffList staff={staff} />
+            <TimeOffList staff={staff} team={team} />
           </> : null}
           <fieldset className="grid gap-3 border-t border-border pt-4">
             <legend className="text-sm font-medium">Add time off (optional)</legend>
@@ -783,13 +787,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               Save
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );
 }
 
-export function TimeOffList({ staff }: { staff: Staff }) {
+export function TimeOffList({ staff, team }: { staff: Staff; team: readonly Person[] }) {
   const [range, setRange] = useState<"upcoming" | "past">("upcoming");
   const { results: rows, status, loadMore } = usePaginatedQuery(
     api.services.admin.listTimeOffPage, { staffId: staff._id, range }, { initialNumItems: 20 },
@@ -798,14 +802,15 @@ export function TimeOffList({ staff }: { staff: Staff }) {
   const [editing, setEditing] = useState<TimeOff | null>(null);
   const [error, setError] = useState("");
   const toast = useToast();
-  const putBack = usePutBackTimeOff();
-  const removed = (row: TimeOff) => toast.show(`Removed “${row.label}” time off.`, { label: "Undo", run: () => putBack(row) });
+  const undoSave = useMutation(api.services.commands.undoTogether.undoTogether);
+  const say = ({ key, message }: Pick<TimeOffDone, "key" | "message">) => toast.show(message, { label: "Undo", run: () => undoSave({ key }) });
 
   async function remove(row: TimeOff) {
     setError("");
+    const key = crypto.randomUUID();
     try {
-      await removeTimeOff({ timeOffId: row._id, expected: seen(row) });
-      removed(row);
+      await removeTimeOff({ key, timeOffId: row._id, expected: seen(row) });
+      say({ key, message: removedWords(row) });
     } catch (err) {
       setError(errorText(err, "Could not remove time off."));
     }
@@ -851,7 +856,7 @@ export function TimeOffList({ staff }: { staff: Staff }) {
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <ToastLine {...toast} />
-      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} staffName={staff.name} onRemoved={removed} onClose={() => setEditing(null)} /> : null}
+      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} team={team} onDone={say} onClose={() => setEditing(null)} /> : null}
     </section>
   );
 }
@@ -859,35 +864,35 @@ export function TimeOffList({ staff }: { staff: Staff }) {
 /** What the screen shows of a time off, so the server refuses to change or remove a newer one. */
 const seen = ({ start, end, label }: TimeOff) => ({ start, end, label });
 
-/** Undo of a removal: the same days and name again, unless somebody was booked into them meanwhile. */
-export function usePutBackTimeOff() {
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
-  return async ({ staffId, start, end, label }: TimeOff) => {
-    const [result] = await addTimeOff({ staffId, start, end, label });
-    if (!result.timeOffId) throw new ConvexError("Can’t put it back: an appointment was booked in that time.");
-  };
-}
+/** What the window did, for the page it was over: says `message` with Undo of `key` (undoTogether), and who wanted the time that came free. */
+export type TimeOffDone = { key: string; message: string; freed: readonly Freed[] };
+const removedWords = (row: TimeOff) => `Removed “${row.label}” time off.`;
 
-export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, onClose }: { timeOff: TimeOff; staffName?: string; /** Says so where the dialog was, with Undo. */ onRemoved: (row: TimeOff) => void; onClose: () => void }) {
-  const [timeOff] = useState(initialTimeOff);
-  const updateTimeOff = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
+/** Changes or removes one time off. Changed over somebody's bookings, it stays open with who needs somebody else then, as after adding. */
+export function TimeOffDialog({ timeOff: initialTimeOff, team, onDone, onClose }: { timeOff: TimeOff; team: readonly Person[]; onDone: (done: TimeOffDone) => void; onClose: () => void }) {
+  const [timeOff] = useState(initialTimeOff), staff = team.find((one) => one._id === timeOff.staffId);
+  const change = useChangeTimeOff();
   const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
+  const [saved, setSaved] = useState<SavedTimeOff | null>(null);
   const [pending, setPending] = useState<"save" | "remove" | null>(null);
   // Set synchronously, so a double tap can't send two writes before `pending` re-renders.
   const busy = useRef(false);
   const [error, setError] = useState("");
   const [typed, setTyped] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(typed);
+  const { confirmDiscard } = useUnsavedGuard(typed && !saved);
   const close = async () => { if (!busy.current && await confirmDiscard()) onClose(); };
 
-  async function act(kind: "save" | "remove", action: () => Promise<unknown>) {
+  /** `action` answers what it did, or null when there is more to show in here. */
+  async function act(kind: "save" | "remove", action: () => Promise<Omit<TimeOffDone, "freed"> | null>) {
     if (busy.current) return;
     busy.current = true;
     setPending(kind);
     setError("");
     try {
-      await action();
+      const done = await action();
+      if (!done) return;
       onClose();
+      onDone({ ...done, freed: [{ staffId: timeOff.staffId, from: timeOff.start, to: timeOff.end }] });
     } catch (err) {
       // The dialog stays open with the edits in place, so Save can be tried again.
       setError(errorText(err, kind === "save" ? "Could not save." : "Could not remove time off."));
@@ -908,13 +913,19 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, o
     const next = { ...timeOffRange(input), label: input.label || "Time off" };
     const problem = timeOffRangeProblem(next);
     if (problem) { setError(problem); return; }
-    await act("save", () => updateTimeOff({ timeOffId: timeOff._id, ...next, expected: seen(timeOff) }));
+    await act("save", async () => {
+      const changed = await change({ timeOffId: timeOff._id, ...next, expected: seen(timeOff) });
+      if (!changed.people.some((one) => one.conflicts.length)) return { key: changed.key, message: `Changed “${next.label}” time off.` };
+      setSaved(changed);
+      return null;
+    });
   }
 
   async function remove() {
     await act("remove", async () => {
-      await removeTimeOff({ timeOffId: timeOff._id, expected: seen(timeOff) });
-      onRemoved(timeOff);
+      const key = crypto.randomUUID();
+      await removeTimeOff({ key, timeOffId: timeOff._id, expected: seen(timeOff) });
+      return { key, message: removedWords(timeOff) };
     });
   }
 
@@ -922,10 +933,10 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, o
     <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit time off{staffName ? ` · ${staffName}` : ""}</DialogTitle>
-          <DialogDescription>{formatTimeOff(timeOff)}</DialogDescription>
+          <DialogTitle>Edit time off{staff ? ` · ${staff.name}` : ""}</DialogTitle>
+          <DialogDescription className={saved ? "sr-only" : undefined}>{formatTimeOff(timeOff)}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        {saved ? <TimeOffSaved saved={saved} staff={team} onClose={onClose} /> : <form onSubmit={submit} className="grid gap-4">
           <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required onTyped={setTyped} />
           <HistoryDisclosure>
             <RecordHistoryPanel entityType="timeOff" entityId={timeOff._id} title="Time off history" />
@@ -946,7 +957,7 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, o
               </Button>
             </div>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );

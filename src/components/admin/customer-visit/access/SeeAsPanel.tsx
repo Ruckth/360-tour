@@ -74,7 +74,7 @@ export default function SeeAsPanel({ person, onClose }: { person: Person; onClos
               </Part>
             </>}
           </div>}
-        <div className="flex justify-end"><Button variant="outline" onClick={onClose}>Stop looking</Button></div>
+        <div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Stop looking</Button></div>
       </DialogContent>
     </Dialog>
   );

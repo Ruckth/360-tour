@@ -1,14 +1,17 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { appointmentRevision, movedWindow } from "convex/shared/appointmentWindow";
+import { appointmentRevision, movedWindow, serviceMinutes, turnaroundMinutes } from "convex/shared/appointmentWindow";
+import { appointmentAddOnsMinutes } from "convex/shared/serviceAddOns";
 import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
-import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { railTime, ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { useFreedTime } from "@/components/admin/waiting/freed";
 import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { VisitNews } from "@/components/admin/guest-news";
+import { DayRail } from "@/components/ui/day-rail";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +23,7 @@ import {
   appointmentGuestLabel,
   useNow,
 } from "@/lib/staff-bookings";
-import { resortDateTime, resortTodayIso, resortTime24 } from "convex/shared/time";
+import { resortDateTime, resortMidnight, resortTodayIso, resortTime24 } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/shared/format/dates";
 
@@ -47,7 +50,7 @@ export function RescheduleDialog({
   onClose: () => void;
   onFailed?: (message: string) => void;
 }) {
-  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment);
+  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment), freed = useFreedTime();
   // The comparison and the stale check use the appointment as it was when this opened.
   const [original] = useState(appointment);
   const [staffId, setStaffId] = useState<Id<"staff">>(initial?.staffId ?? original.staffId);
@@ -60,6 +63,7 @@ export function RescheduleDialog({
   const [recordPast, setRecordPast] = useState(() => (initial?.start ?? original.start) + length <= Date.now());
   const past = date < today || recordPast;
   const options = useQuery(api.services.admin.rescheduleOptions, { appointmentId: original._id, date, ...(past && date === today ? { past: true } : {}) });
+  const day = useQuery(api.services.admin.dayForMove, { appointmentId: original._id, staffId, date }), minute = (at: number) => Math.round((at - resortMidnight(date)) / 60_000);
 
   const staffName = (id: Id<"staff">) => staffById.get(id)?.name ?? options?.staff.find((s) => s._id === id)?.name ?? "Staff";
   const staffChoices = options?.staff ?? [];
@@ -110,6 +114,7 @@ export function RescheduleDialog({
     if (!proposal) return false;
     try {
       await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }) });
+      freed([{ staffId: original.staffId, from: original.start, to: original.blockedUntil }]);
     } catch (err) {
       if (!onFailed) throw err;
       onFailed(errorText(err, "Could not reschedule the appointment."));
@@ -148,6 +153,21 @@ export function RescheduleDialog({
           />
         </div>
       </div>
+      {day === undefined ? <Skeleton className="h-28" /> : day && (
+        <DayRail
+          headerLabel={`${staffName(staffId)}’s day`}
+          workHoursLabel={`Works ${railTime(date, day.workStartMin)}–${railTime(date, day.workEndMin)}`}
+          {...day}
+          selectedStartMin={minute(start)}
+          movedFrom={proposal && booked.length ? { startMin: minute(original.start), endMin: minute(original.blockedUntil) } : null}
+          serviceDurationMin={serviceMinutes(original)}
+          addOnsDurationMin={appointmentAddOnsMinutes(original)}
+          turnaroundMin={turnaroundMinutes(original)}
+          hasClash={problem !== null && proposal !== null}
+          clashReason={problem ?? undefined}
+          serviceLabel={serviceName}
+        />
+      )}
       {historical ? (
         <div className="grid gap-2">
           <Label htmlFor="rs-time">Time</Label>

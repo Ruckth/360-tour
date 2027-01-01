@@ -90,7 +90,7 @@ import type { MonthMarkData } from "@/lib/admin/in-hand/stay-month";
 import type { Standing } from "@/lib/admin/in-hand/villas";
 import { paidOnText } from "./site-guests/paid-on";
 import { hasArrived, isAhead, MOST_NIGHTS, nightsText } from "@/lib/admin/in-hand/nights";
-import { useNewShortcut } from "./use-new-shortcut";
+import { CALENDAR_KEYS, useCalendarKeys } from "./calendar-keys";
 import { useOpenNewFromLink } from "./use-open-from-link";
 import type { NewBookingPrefill } from "./NewBookingDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -417,7 +417,7 @@ function HotelBookings() {
     held.take({ kind: "new", stay: selectedVilla ? { villaId: selectedVilla._id } : undefined });
   };
   useOpenNewFromLink(Boolean(data), startNew);
-  useNewShortcut(startNew, Boolean(data));
+  useCalendarKeys(data && startNew, toast);
   useDeskDialogs(Boolean(data));
   const openStay = stay.id as Id<"bookings"> | null;
   // A link that brings a stay without a day goes to the stay's own, once it is read (the sheet asks the same).
@@ -630,6 +630,7 @@ function HotelBookings() {
               />
               <MoreMenu
                 label="More calendar tools"
+                note={CALENDAR_KEYS}
                 buttonRef={toolsTrigger}
                 disabled={!properties}
                 onOpen={operations ? fetchToolDialogs : undefined}

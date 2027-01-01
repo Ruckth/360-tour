@@ -79,6 +79,8 @@ registerFixtureFunctions({
     "services/payments/stripe:pendingCaptureReviews": empty,
     "marketing/touchpoints:todayLine": () => ({ referralsToDecide: full ? 2 : 0, referralsCapped: false, couponsEnding: full ? 1 : 0, couponsCapped: false }),
     "services/admin:unclosedVisits": (args) => ({ count: unclosed.length, more: false, since: unclosed[0]?.start ?? null, days: 60, ...((args as { list?: boolean }).list ? { rows: unclosed } : {}) }),
+    // `?cover`: a therapist is off over two bookings of this afternoon.
+    "services/cover:needsCover": () => ({ more: false, rows: params.has("cover") ? [15, 17].map((hour, n) => ({ appointmentId: `fxaway${n}`, staffId: "fxstaff1", start: start + hour * HOUR, until: start + (hour + 1) * HOUR })) : [] }),
     "marketing/report:dayMoney": () => money,
     "marketing/monthEnd:left": (): FunctionReturnType<typeof api.marketing.monthEnd.left> => {
       const row = (key: "visits" | "bills" | "sellers" | "payClosed" | "payPaid" | "partners" | "stock" | "costs" | "papers" | "counts", left = 0, more: object = {}) => ({ key, left: monthLeft ? left : 0, more: false, ...more });

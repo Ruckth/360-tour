@@ -22,6 +22,8 @@ export interface DayRailProps {
   busyBlocks: readonly DayRailBusyBlock[];
   /** Currently selected start time in minutes from midnight, or `null` when none is selected. */
   selectedStartMin: number | null;
+  /** Where a booking that is moved is now, with its turnaround: drawn faded behind the selected place. */
+  movedFrom?: { startMin: number; endMin: number } | null;
   /** Core service duration in minutes. */
   serviceDurationMin: number;
   /** Extra duration contributed by selected add-ons in minutes. Default: 0. */
@@ -32,10 +34,10 @@ export interface DayRailProps {
   hasClash?: boolean;
   /** Optional explanation announced to screen readers when the selected time clashes. */
   clashReason?: string;
-  /** Candidate start times rendered in the picker grid. */
-  startTimes: readonly DayRailStartTime[];
+  /** Candidate start times rendered in the picker grid. Left out where the times are chosen elsewhere. */
+  startTimes?: readonly DayRailStartTime[];
   /** Called when a start-time button is clicked (both available and unavailable). Arrow keys only move focus. */
-  onSelectStart: (startMin: number) => void;
+  onSelectStart?: (startMin: number) => void;
   /** Optional header label on the left above the rail (e.g. "Open times · Nok"). */
   headerLabel?: ReactNode;
   /** Optional working hours label on the right above the rail (e.g. "Works 10:00–17:00"). */
@@ -124,12 +126,13 @@ export function DayRail({
   workEndMin,
   busyBlocks,
   selectedStartMin,
+  movedFrom = null,
   serviceDurationMin,
   addOnsDurationMin = 0,
   turnaroundMin = 0,
   hasClash = false,
   clashReason,
-  startTimes,
+  startTimes = [],
   onSelectStart,
   headerLabel,
   workHoursLabel,
@@ -250,11 +253,20 @@ export function DayRail({
                   left: `${block.leftPct}%`,
                   width: `${block.widthPct}%`,
                 }}
-                className="absolute inset-y-0 grid place-items-center overflow-hidden border-x border-border bg-muted px-1 text-xs font-semibold whitespace-nowrap text-muted-foreground"
+                className="@container absolute inset-y-0 grid place-items-center overflow-hidden border-x border-border bg-muted text-xs font-semibold whitespace-nowrap text-muted-foreground"
               >
-                {block.label}
+                {/* Too narrow for a word: the hatching and the legend say it, never half a word. */}
+                <span className="hidden max-w-full truncate px-0.5 @[3rem]:block">{block.label}</span>
               </div>
             ))}
+
+            {movedFrom ? (
+              <div
+                data-day-rail-moved-from="true"
+                style={{ left: `${toPct(movedFrom.startMin)}%`, width: `${((movedFrom.endMin - movedFrom.startMin) / span) * 100}%` }}
+                className="absolute inset-y-1.5 rounded-md border border-dashed border-[var(--calendar-teal)] bg-[var(--calendar-teal)]/15"
+              />
+            ) : null}
 
             {hasSelectedBlock && selectedStartMin !== null ? (
               <div
@@ -271,13 +283,13 @@ export function DayRail({
                     data-segment="service"
                     style={{ flex: `${svcMin} 1 0px` }}
                     className={cn(
-                      "flex min-w-0 items-center overflow-hidden px-1.5 text-xs font-semibold whitespace-nowrap tabular-nums",
+                      "@container flex min-w-0 items-center overflow-hidden text-xs font-semibold whitespace-nowrap tabular-nums",
                       hasClash
                         ? "bg-destructive text-destructive-foreground"
                         : "bg-[var(--calendar-teal)] text-white",
                     )}
                   >
-                    {selectedRangeLabel}
+                    <span className="hidden px-1 @[2.5rem]:block">{formatMinutes(selectedStartMin)}<span className="hidden @[5.25rem]:inline">–{formatMinutes(selectedStartMin + svcMin + addMin)}</span></span>
                   </span>
                 ) : null}
 
@@ -316,7 +328,9 @@ export function DayRail({
                     : tick.pct >= 96
                       ? "-translate-x-full"
                       : "-translate-x-1/2";
-                const hideOnPhone = thinTicksOnPhone && !isEdge && index % 2 === 1;
+                // The first and last hour stand inside the strip: an hour right beside one would run into it.
+                const fromEdge = Math.min(tick.pct, 100 - tick.pct);
+                const hideOnPhone = !isEdge && ((thinTicksOnPhone && index % 2 === 1) || fromEdge < 16);
                 return (
                   <span
                     key={tick.minute}
@@ -324,7 +338,8 @@ export function DayRail({
                     className={cn(
                       "absolute whitespace-nowrap tabular-nums",
                       alignClass,
-                      hideOnPhone ? "max-sm:hidden" : undefined,
+                      hideOnPhone && "max-sm:hidden",
+                      !isEdge && fromEdge < 12 && "hidden",
                     )}
                   >
                     {formatMinutes(tick.minute)}
@@ -367,6 +382,13 @@ export function DayRail({
               </span>
             ) : null}
 
+            {movedFrom ? (
+              <span className="inline-flex items-center gap-1.5" data-legend="moved-from">
+                <span className="h-2.5 w-3.5 shrink-0 rounded-[3px] border border-dashed border-[var(--calendar-teal)] bg-[var(--calendar-teal)]/15" />
+                <span>Where it is now</span>
+              </span>
+            ) : null}
+
             <span className="inline-flex items-center gap-1.5" data-legend="booked">
               <span
                 style={BUSY_LEGEND_STYLE}
@@ -396,7 +418,7 @@ export function DayRail({
                 aria-label={`${label}, ${slot.available ? availableHint : unavailableHint}`}
                 tabIndex={index === focusIndex ? 0 : -1}
                 data-available={slot.available ? "true" : "false"}
-                onClick={() => onSelectStart(slot.startMin)}
+                onClick={() => onSelectStart?.(slot.startMin)}
                 onKeyDown={(event) => moveFocus(event, index)}
                 className={cn(
                   "min-h-10 min-w-16 cursor-pointer rounded-lg border px-2.5 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-11",

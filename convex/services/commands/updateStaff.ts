@@ -3,7 +3,7 @@ import type { Id } from '../../_generated/dataModel';
 import { adminMutation } from '../../auth/model';
 import { deleteUnreferencedPhoto } from '../private/photos';
 import { initializeWeeklyPattern, writeWeeklyPattern } from '../private/rosterHistory';
-import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, staffBusyRanges } from '../private/serviceSlots';
+import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, heldTime, staffBusyRanges } from '../private/serviceSlots';
 import { blocksTime } from '../../shared/schedule';
 import { archiveStaffRecord, attachAvatarUpload, hour, logService, logStaff, required, rest, staffColor, staffStatus, validateHours } from '../private/administration';
 import { refuse, refuseOlderSave } from '../../shared/refuse';
@@ -48,7 +48,7 @@ export const updateStaff = adminMutation({
 				q.eq('staffId', staffId).gte('start', now - APPOINTMENT_LOOKBACK)
 			))) {
 				if (appointment.blockedUntil <= now || !blocksTime(appointment)) continue;
-				if ((await staffBusyRanges(ctx, next, appointment.start, appointment.blockedUntil, appointment._id)).length) {
+				if ((await staffBusyRanges(ctx, next, appointment.start, appointment.blockedUntil, appointment._id, heldTime(appointment))).length) {
 					refuse('refused', 'Reassign or cancel the appointments outside the new hours first');
 				}
 			}

@@ -1,10 +1,9 @@
-import { Disclosure } from "@/components/ui/disclosure";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { FunctionReturnType } from "convex/server";
-import { CircleAlert, CircleCheck } from "lucide-react";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { CircleCheck } from "lucide-react";
+import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
 import { Button } from "@/components/ui/button";
@@ -26,10 +25,8 @@ import { timeOffRange, timeOffRangeProblem, type TimeOffInput } from "convex/sha
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
-import { staffDate, staffTime } from "@/shared/format/dates";
+import { addDaysIso } from "convex/shared/dates";
 import { cn } from "@/lib/utils";
-import Link from "@/platform/link";
-import { staffCalendarHref } from "@/lib/staff-links";
 
 const PRESETS = ["Leave", "Sick", "Training"] as const;
 type TimeOffResults = FunctionReturnType<typeof api.services.commands.addTimeOff.addTimeOff>;
@@ -131,48 +128,78 @@ export function TimeOffFields({
   );
 }
 
-/** One line per blocked person, e.g. "2 booked appointments in the way: Mon, Sep 28 10:00 AM, …". */
-export function conflictText(conflicts: TimeOffResults[number]["conflicts"]) {
-  const times = conflicts.slice(0, 3).map((c) => `${staffDate(c.start, { weekday: true })} ${staffTime(c.start)}`);
-  const more = conflicts.length > 3 ? `, +${conflicts.length - 3} more` : "";
-  const count = conflicts.length === 1 ? "1 booked appointment" : `${conflicts.length} booked appointments`;
-  return `${count} in the way: ${times.join(", ")}${more}. Reassign or cancel them first.`;
+/** Who could take the bookings over: loads with the first time off that is saved over some. */
+const CoverAfterOff = lazy(() => import("@/components/admin/cover/CoverAfterOff").then((module) => ({ default: module.CoverAfterOff })));
+/** One list of bookings covers a month; the calendar goes on from there. */
+const LIST_DAYS = 30;
+
+export type SavedTimeOff = { key: string; people: TimeOffResults };
+export type Person = Pick<Doc<"staff">, "_id" | "name" | "color" | "avatarUrl">;
+
+/** Saves once: the same change goes out with the same key when it is sent again after a lost answer, and Undo takes it back by that key. */
+function useSaveOnce<Args extends object>(send: (key: string, args: Args) => Promise<TimeOffResults>) {
+  const attempt = useRef<{ what: string; key: string } | null>(null);
+  return async (args: Args): Promise<SavedTimeOff> => {
+    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
+    attempt.current = { what, key };
+    return { key, people: await send(key, args) };
+  };
 }
 
-/** Every returned conflict opens its appointment in the calendar; past the first three the rest stay under a disclosure. */
-export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: Id<"staff">; conflicts: TimeOffResults[number]["conflicts"]; onOpen?: () => void }) {
-  const link = (c: TimeOffResults[number]["conflicts"][number]) => (
-    <li key={c.appointmentId}>
-      <Link className="underline underline-offset-2" onClick={(event) => {
-        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpen?.();
-      }} href={staffCalendarHref({ date: resortTodayIso(c.start), staffId, appointmentId: c.appointmentId })}>
-        {staffDate(c.start, { weekday: true })} {staffTime(c.start)}
-      </Link>
-    </li>
-  );
+export function useSaveTimeOff() {
+  const add = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  return useSaveOnce((key, args: { staffIds: Id<"staff">[]; start: number; end: number; label: string }) => add({ key, ...args }));
+}
+
+export function useChangeTimeOff() {
+  const change = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
+  return useSaveOnce((key, args: Omit<FunctionArgs<typeof api.services.commands.updateTimeOff.updateTimeOff>, "key">) => change({ key, ...args } as FunctionArgs<typeof api.services.commands.updateTimeOff.updateTimeOff>));
+}
+
+/** What was saved, for the window it was saved in: who is off, and who needs somebody else then. */
+export function TimeOffSaved({ saved: { key, people }, staff, onClose }: { saved: SavedTimeOff; staff: readonly Person[]; onClose: () => void }) {
+  const booked = people.flatMap((one) => one.conflicts.map((row) => resortTodayIso(row.start))).sort();
+  const nameOf = (id: string) => staff.find((one) => one._id === id)?.name ?? "Somebody";
   return (
-    <div className="grid gap-1 text-xs">
-      <p className="text-destructive">{conflicts.length === 1 ? "1 booked appointment" : `${conflicts.length} booked appointments`} in the way. Reassign or cancel them first:</p>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1">{conflicts.slice(0, 3).map(link)}</ul>
-      {conflicts.length > 3 ? (
-        <Disclosure label={`Show ${conflicts.length - 3} more`}>
-          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{conflicts.slice(3).map(link)}</ul>
-        </Disclosure>
-      ) : null}
+    <div className="grid min-w-0 gap-3">
+      <ul className="divide-y divide-border">
+        {people.map((result) => {
+          const person = staff.find((one) => one._id === result.staffId);
+          return (
+            <li key={result.staffId} className="flex items-center gap-3 py-2">
+              {person ? <StaffAvatar staff={person} className="size-7" /> : null}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{result.name}</p>
+                <p className="text-xs text-muted-foreground">Time off saved.</p>
+              </div>
+              <CircleCheck aria-hidden className={cn("size-4 shrink-0", TONES.success.text)} />
+            </li>
+          );
+        })}
+      </ul>
+      {booked.length ? (
+        <Suspense fallback={<Spinner label="Looking who can take over" />}>
+          <CoverAfterOff
+            scope={{ from: booked[0], to: [booked[booked.length - 1], addDaysIso(booked[0], LIST_DAYS)].sort()[0], staffIds: people.flatMap((one) => one.conflicts.length ? [one.staffId] : []) }}
+            offKey={key} several={people.length > 1} nameOf={nameOf} onUndone={onClose} onClose={onClose}
+          />
+        </Suspense>
+      ) : <DialogFooter><Button type="button" onClick={onClose}>Done</Button></DialogFooter>}
     </div>
   );
 }
 
-/** Same time off for several people at once; anyone with bookings in the way is skipped and listed. */
-export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; onClose: () => void }) {
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
-  const [selected, setSelected] = useState<Set<Id<"staff">>>(() => new Set());
-  const [results, setResults] = useState<TimeOffResults | null>(null);
+/** Same time off for several people at once, saved over their bookings too; who needs somebody else then is given away right after, in here. */
+export function BulkTimeOffDialog({ staff, initial, onClose }: { staff: readonly Person[]; /** Who and when it opens with. */ initial?: { staffIds: Id<"staff">[]; from?: string; to?: string }; onClose: () => void }) {
+  const save = useSaveTimeOff();
+  const [selected, setSelected] = useState<Set<Id<"staff">>>(() => new Set(initial?.staffIds));
+  const [opened] = useState(selected), changed = selected.size !== opened.size || [...selected].some((id) => !opened.has(id));
+  const [results, setResults] = useState<SavedTimeOff | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const today = resortTodayIso(useNow());
   const [typed, setTyped] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(!results && (selected.size > 0 || typed));
+  const { confirmDiscard } = useUnsavedGuard(!results && (changed || typed));
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
   const allSelected = staff.length > 0 && selected.size === staff.length;
 
@@ -198,7 +225,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
     setSaving(true);
     setError("");
     try {
-      setResults(await addTimeOff({ staffIds: [...selected], ...range, label: input.label || "Leave" }));
+      setResults(await save({ staffIds: [...selected], ...range, label: input.label || "Leave" }));
     } catch (err) {
       setError(errorText(err, "Could not add time off."));
     } finally {
@@ -206,7 +233,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
     }
   }
 
-  const saved = results?.filter((r) => r.timeOffId).length ?? 0;
+  const cover = results?.people.some((one) => one.conflicts.length);
 
   return (
     <Dialog open onOpenChange={(open) => !open && void close()}>
@@ -215,41 +242,12 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
           <DialogTitle>Add time off</DialogTitle>
           <DialogDescription>
             {results
-              ? `Saved for ${saved} of ${results.length}. People with booked appointments in the way were skipped.`
-              : "Pick everyone who's off. Anyone with booked appointments in the way is skipped and listed."}
+              ? cover ? "Saved. Nobody new can book them then. Those already booked keep their time until somebody takes over." : "Saved. Nobody can book them then."
+              : "Pick everyone who's off. Bookings they have already are listed, to give to somebody else."}
           </DialogDescription>
         </DialogHeader>
         {results ? (
-          <div className="grid gap-4">
-            <ul className="divide-y divide-border rounded-lg border border-border">
-              {results.map((result) => {
-                const person = staff.find((s) => s._id === result.staffId);
-                return (
-                  <li key={result.staffId} className="flex items-start gap-3 px-3 py-2.5">
-                    {person ? <StaffAvatar staff={person} className="size-7" /> : null}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{result.name}</p>
-                      {result.timeOffId ? (
-                        <p className="text-xs text-muted-foreground">Time off saved.</p>
-                      ) : (
-                        <TimeOffConflictLinks staffId={result.staffId} conflicts={result.conflicts} onOpen={onClose} />
-                      )}
-                    </div>
-                    {result.timeOffId ? (
-                      <CircleCheck aria-label="Saved" className={cn("size-4 shrink-0", TONES.success.text)} />
-                    ) : (
-                      <CircleAlert aria-label="Not saved" className="size-4 shrink-0 text-destructive" />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <DialogFooter>
-              <Button type="button" onClick={onClose}>
-                Done
-              </Button>
-            </DialogFooter>
-          </div>
+          <TimeOffSaved saved={results} staff={staff} onClose={onClose} />
         ) : (
           <form onSubmit={submit} className="grid gap-4">
             <div role="group" aria-labelledby="bulk-off-staff" className="grid gap-1">
@@ -285,7 +283,7 @@ export function BulkTimeOffDialog({ staff, onClose }: { staff: Doc<"staff">[]; o
                 ))}
               </div>
             </div>
-            <TimeOffFields idPrefix="bulk-off" defaults={{ from: today }} required onTyped={setTyped} />
+            <TimeOffFields idPrefix="bulk-off" defaults={{ from: initial?.from ?? today, to: initial?.to }} required onTyped={setTyped} />
             {selected.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one person.</p> : null}
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <DialogFooter>

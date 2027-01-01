@@ -17,6 +17,7 @@ import { Thumb } from "./pieces/Thumb";
 import { useNoFilesWords } from "./pieces/useNoFilesWords";
 import { useDeleteFiles } from "./useDelete";
 import { fileDay, fileTitle, useOpenedFiles } from "./use-files";
+import { PART } from "../look";
 
 /** Without one of these, no file can be opened or added, so there is no card. */
 const FILE_PERMISSIONS: readonly string[] = ["photoSee", "photoAdd", "healthSee", "healthAdd", "forms"];
@@ -25,7 +26,7 @@ const SHOWN = 6;
 
 /** Photos and forms of this kind of visit: the newest six. */
 const FilesCard: VisitCardComponent = ({ visit, customerId, permissions }) => !permissions.some(permission => FILE_PERMISSIONS.includes(permission)) ? null : (
-  <section aria-label="Photos and files" className="grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4">
+  <section aria-label="Photos and files" className={PART}>
     <h2 className="text-base font-semibold">Photos and files</h2>
     {customerId ? (
       <InlineErrorBoundary message="Couldn't show the files." resetKey={`${customerId}:${visit.key}`}>
@@ -71,7 +72,7 @@ function Recent({ visit, customerId, permissions }: Pick<VisitCardProps, "visit"
           </ul>
         ) : <p className="text-sm text-muted-foreground">{noFiles}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {permissions.includes("photoAdd") ? <Button type="button" variant="outline" data-add onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button> : null}
+        {permissions.includes("photoAdd") ? <Button type="button" variant="ghost" className="-ml-4" data-add onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button> : null}
         <Link href={customerVisitPath(customerId, { tab: "files", visit: visit.key })} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">All files</Link>
       </div>
       {viewing ? <FileViewer customerId={customerId} files={files} fileId={viewing} permissions={permissions} onShow={id => { returnToRef.current = id; setViewing(id); }} onClose={() => setViewing(null)} returnFocus={tile}

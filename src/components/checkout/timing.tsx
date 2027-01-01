@@ -100,7 +100,7 @@ export function TimingReadout() {
   const readout = (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-11 shrink-0 px-3" data-testid="checkout-timing" aria-label="Checkout timing">
+        <Button type="button" variant="ghost" className="h-11 shrink-0 px-3" data-testid="checkout-timing" aria-label="Checkout timing">
           <Timer aria-hidden className="size-4" />
           <span className="max-sm:sr-only">Timing</span>
         </Button>

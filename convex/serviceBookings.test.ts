@@ -612,9 +612,14 @@ describe('AI service booking', () => {
 		expect(preferred).toMatchObject({ staff: 'Nok' });
 		const confirmed = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
 		expect(confirmed).toMatchObject({ staff: 'Nok' });
-		expect((await appointments(s.t))[0].source).toBe('messenger');
+		// They asked for Nok by name: that is kept on the booking.
+		const [kept] = await appointments(s.t);
+		expect(kept).toMatchObject({ source: 'messenger', staffNameSnapshot: 'Nok Chan', askedStaffId: kept.staffId });
 		const ignored = await prepare(s, { guestPhone: '0812345678', time: '16:00', staffPreference: 'Unknown' });
 		expect(ignored).toMatchObject({ staff: 'any available therapist/staff', staffPreferenceIgnored: expect.stringContaining('Unknown') });
+		// Nobody they could have: whoever it is with then was not asked for.
+		await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
+		expect((await appointments(s.t)).map(one => one.askedStaffId)).toEqual([kept.staffId, undefined]);
 	});
 
 	it('prevents prepare and confirm in one AI turn, and get_my_bookings shows the service', async () => {

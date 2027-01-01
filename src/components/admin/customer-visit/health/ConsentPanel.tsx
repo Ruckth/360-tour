@@ -12,11 +12,13 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { localeLabels, locales, type Locale } from "@/i18n/routing";
 import { loadHealthMessages, type HealthMessages } from "@/lib/health-messages";
 import { refusalData } from "@/shared/format/errors";
+import { cn } from "@/lib/utils";
 import { errorText } from "./ui/error-text";
 import { useUploadCustomerFile } from "../files/upload";
 import { lockedWhile } from "../locked";
 import { useOperationKey } from "../use-operation-key";
 import SignaturePad, { type SignatureHandle } from "../forms/SignaturePad";
+import { PICK } from "../look";
 
 type How = "said_in_person" | "signed" | "written_form";
 const HOW: Record<How, string> = { said_in_person: "said in person", signed: "signed", written_form: "signed on paper" };
@@ -68,7 +70,7 @@ export default function ConsentPanel({ customerId, status, permissions }: { cust
       {add ? (
         <div className="flex flex-wrap gap-2">
           {status.on && !agreed ? <Button size="sm" onClick={() => setAsking(true)}>Ask the customer</Button> : null}
-          {agreed ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void withdraw()}>Withdraw agreement</Button> : null}
+          {agreed ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void withdraw()}>Withdraw agreement</Button> : null}
         </div>
       ) : status.on && !agreed ? <p className="text-muted-foreground">Someone who adds health results records it.</p> : null}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
@@ -188,7 +190,7 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
         <div role="group" aria-labelledby={languageLabel} className="grid gap-1.5">
           <p id={languageLabel} className="text-sm font-medium">Customer’s language</p>
           <div className="flex flex-wrap gap-2">
-            {locales.map((value) => <Button key={value} type="button" lang={value} variant={value === language ? "default" : "outline"} aria-pressed={value === language} disabled={busy} className="min-h-11 min-w-11" onClick={() => choose(value)}>{localeLabels[value]}</Button>)}
+            {locales.map((value) => <Button key={value} type="button" lang={value} variant="ghost" aria-pressed={value === language} disabled={busy} className={cn(PICK, "min-h-11 min-w-11")} onClick={() => choose(value)}>{localeLabels[value]}</Button>)}
           </div>
         </div>
         {text ? (
@@ -205,13 +207,13 @@ export function AskSheet({ customerId, preferred, standing, canSign, onClose }: 
           {signing ? (
             <>
               <Button disabled={busy || !text || !ink} onClick={() => void agree("signed")}>Save signature</Button>
-              <Button variant="outline" disabled={busy} onClick={() => { setSigning(false); clearSignature(); }}>Back</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => { setSigning(false); clearSignature(); }}>Back</Button>
             </>
           ) : (
             <>
               <Button disabled={busy || !text} onClick={() => void agree("said_in_person")}>Customer agreed in person</Button>
-              {canSign ? <Button variant="outline" disabled={!text || busy} onClick={() => setSigning(true)}>Sign here</Button> : null}
-              <Button variant="outline" disabled={!text || busy} onClick={() => void agree("written_form")}>Signed on paper</Button>
+              {canSign ? <Button variant="ghost" disabled={!text || busy} onClick={() => setSigning(true)}>Sign here</Button> : null}
+              <Button variant="ghost" disabled={!text || busy} onClick={() => void agree("written_form")}>Signed on paper</Button>
             </>
           )}
         </div>

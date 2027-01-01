@@ -28,13 +28,15 @@ export const staffTimeOff: SceneMaker = () => {
   const client = createFakeConvex([
     answer(api.services.admin.listStaff)(() => staff),
     answer(api.services.admin.listServices)(() => []),
+    answer(api.services.cover.coverPlan)(() => ({ more: false, rows: [{
+      appointmentId: "gappointment-1" as Id<"appointments">, revision: 1, staffId: "gstaff-narin" as Id<"staff">, start: resortDateTime("2026-12-25", "15:00"), until: resortDateTime("2026-12-25", "16:00"),
+      guestName: "Sample guest", service: "Thai massage", minutes: 60, togetherId: undefined, gives: "gstaff-mali" as Id<"staff">, could: ["gstaff-mali" as Id<"staff">], asked: false, paying: false, phone: undefined,
+    }] })),
   ], [
     write(api.services.commands.addTimeOff.addTimeOff)(({ staffIds = [] }) => staffIds.map((staffId) => {
       const { name } = staff.find(({ _id }) => _id === staffId)!;
-      // Narin's massage at 15:00 is in the way, as the server would report it.
-      return name === "Narin"
-        ? { staffId, name, conflicts: [{ appointmentId: "gappointment-1" as Id<"appointments">, start: resortDateTime("2026-12-25", "15:00") }] }
-        : { staffId, name, timeOffId: "gtimeoff-1" as Id<"staffTimeOff">, conflicts: [] };
+      // Narin's massage at 15:00 now needs somebody else, as the server would report it.
+      return { staffId, name, timeOffId: `gtimeoff-${name}` as Id<"staffTimeOff">, conflicts: name === "Narin" ? [{ appointmentId: "gappointment-1" as Id<"appointments">, start: resortDateTime("2026-12-25", "15:00") }] : [] };
     })),
   ]);
   return { client, role: "manager", start: "/admin/staff/staff", pages: { "/admin/staff/staff": <Therapists /> } };

@@ -56,8 +56,8 @@ export function handLoader<Hand>(file: () => Promise<Hand>) {
       return useHandScene(store) && hand ? children(hand) : before;
     },
 
-    /** Something small of the same file outside the bar. Until it is here, or when it doesn't come, there is nothing: what is around it goes on. */
-    WhenHere: function WhenHere({ children }: { children: (hand: Hand) => ReactNode }) {
+    /** Something small of the same file outside the bar. Until it is here, or when it doesn't come, there is `before`: what is around it goes on. */
+    WhenHere: function WhenHere({ before = null, children }: { before?: ReactNode; children: (hand: Hand) => ReactNode }) {
       const [parts, setParts] = useState(() => hand);
       useEffect(() => {
         if (parts) return;
@@ -65,7 +65,7 @@ export function handLoader<Hand>(file: () => Promise<Hand>) {
         load().then((arrived) => { if (!gone) setParts(() => arrived); }, () => {});
         return () => { gone = true; };
       }, [parts]);
-      return parts ? children(parts) : null;
+      return parts ? children(parts) : before;
     },
   };
 }

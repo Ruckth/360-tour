@@ -107,6 +107,18 @@ export function teamAt<Id extends string>(people: readonly Person<Id>[], therapi
 	return team && { start, staffIds: team.ids };
 }
 
+/** Every way to give each of them their own therapist at `start`, the one `teamAt` picks first; of many people the best few for each. */
+export function teamsAt<Id extends string>(people: readonly Person<Id>[], therapists: readonly Therapist<Id>[], start: number, { rule, shortestMs }: Choosing): Team<Id>[] {
+	const few = people.length > 2 ? 5 : people.length > 1 ? 8 : therapists.length;
+	const choices = people.map(person => therapists.filter(one => person.can.includes(one.id) && fitsAt(one, start, person.occupyMs))
+		.map((one): Scored<Id> => ({ ids: [one.id], names: [one.name], useless: uselessMs(one.free, start, person.occupyMs, shortestMs), massages: one.massages }))
+		.sort((a, b) => better(a, b, rule)).slice(0, few));
+	let teams: Scored<Id>[] = [{ ids: [], names: [], useless: 0, massages: 0 }];
+	for (const choice of choices) teams = teams.flatMap(team => choice.filter(one => !team.ids.includes(one.ids[0]))
+		.map(one => ({ ids: [...team.ids, ...one.ids], names: [...team.names, ...one.names], useless: team.useless + one.useless, massages: team.massages + one.massages })));
+	return teams.sort((a, b) => better(a, b, rule)).map(team => ({ start, staffIds: team.ids }));
+}
+
 /**
  * The place offered first among `starts` (in time order).
  * - `soonest`: the first free time.

@@ -117,12 +117,12 @@ function CustomerChoice({ customer, guestName, disabled, onLink }: {
     </a>
   );
   return (
-    <li className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm">
+    <li className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
       <span className="grid min-w-0 flex-1">
         <PageLink target={{ customerId: customer._id }} closed={<span className="truncate font-medium">{customer.name}</span>} off={view(customerPath(customer._id))}>{view}</PageLink>
         <span className="truncate text-xs text-muted-foreground">{contactLabel(customer.contact)}</span>
       </span>
-      <Button size="sm" variant="outline" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={onLink}>Link</Button>
+      <Button size="sm" variant="ghost" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={onLink}>Link</Button>
     </li>
   );
 }
@@ -133,7 +133,7 @@ export function CandidateList({ candidates, guestName, disabled, onLink }: {
 }) {
   if (!candidates.length) return null;
   return (
-    <ul aria-label={`Customers with ${guestName}'s contact`} className="grid gap-1">
+    <ul aria-label={`Customers with ${guestName}'s contact`} className="grid divide-y divide-border">
       {candidates.map((candidate) => <CustomerChoice key={candidate._id} customer={candidate} guestName={guestName} disabled={disabled} onLink={() => onLink(candidate)} />)}
     </ul>
   );
@@ -178,7 +178,7 @@ export function FindCustomerDialog({ open, guest, opener, onClose, onLink }: {
               <DialogDescription>Link the staying guest {guest.name} ({guestContact(guest)}) to a customer profile. The payer at Checkout can be someone else.</DialogDescription>
             </DialogHeader>
             {open ? <CustomerSearch guestName={guest.name} onLink={linkAndClose} /> : null}
-            <Button variant="outline" className="justify-self-start" onClick={() => setCreating(true)}>New customer from guest details…</Button>
+            <Button variant="ghost" className="-ml-4 justify-self-start" onClick={() => setCreating(true)}>New customer from guest details…</Button>
           </>
         )}
       </DialogContent>
@@ -214,15 +214,15 @@ function CustomerSearch({ guestName, onLink }: { guestName: string; onLink: (cus
         : results === undefined ? <Spinner label="Searching customers" />
         : results.page.length === 0 && cursors.length === 1 ? <p className="text-sm text-muted-foreground">No active customers match “{search}”.</p>
         : (
-          <ul className="grid max-h-72 gap-1 overflow-y-auto">
+          <ul className="grid max-h-72 divide-y divide-border overflow-y-auto">
             {results.page.map((customer) => <CustomerChoice key={customer._id} customer={customer} guestName={guestName} disabled={pending} onLink={() => void choose(customer._id)} />)}
           </ul>
         )}
       {hasNext ? <p className="text-xs text-muted-foreground">More customers match. Use Next, or type more of the name, phone or email.</p> : null}
       {cursors.length > 1 || hasNext ? (
         <nav aria-label="Customer search pages" className="flex justify-end gap-2">
-          <Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setPaging({ search, cursors: cursors.slice(0, -1) })}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
-          <Button size="sm" variant="outline" disabled={!hasNext} onClick={() => setPaging({ search, cursors: [...cursors, results!.continueCursor] })}>Next <ChevronRight aria-hidden className="size-4" /></Button>
+          <Button size="sm" variant="ghost" disabled={cursors.length === 1} onClick={() => setPaging({ search, cursors: cursors.slice(0, -1) })}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
+          <Button size="sm" variant="ghost" disabled={!hasNext} onClick={() => setPaging({ search, cursors: [...cursors, results!.continueCursor] })}>Next <ChevronRight aria-hidden className="size-4" /></Button>
         </nav>
       ) : null}
     </div>
@@ -250,7 +250,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
   if (data === null) return null;
   const { state } = data;
   const linked = data.customer;
-  const view = (href: AppHref) => <ButtonLink href={href} size="sm" variant="outline" aria-label={`View customer ${linked?.name}`}>View customer</ButtonLink>;
+  const view = (href: AppHref) => <ButtonLink href={href} size="sm" variant="ghost" aria-label={`View customer ${linked?.name}`}>View customer</ButtonLink>;
   const onUndone = () => { refocus.current = true; };
   /** Runs a write; on success focus moves once the card shows the new state. */
   const run = async (task: () => Promise<string | null>) => {
@@ -284,7 +284,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
       )}
       {!linked ? <CandidateList candidates={data.candidates} guestName={guest.name} disabled={write.busy} onLink={(candidate) => void linkTo(candidate._id)} /> : null}
       <div className="flex flex-wrap gap-2">
-        <Button ref={choose} size="sm" variant="outline" disabled={write.busy} onClick={() => setFinding(true)}>{linked ? "Change customer…" : "Choose customer…"}</Button>
+        <Button ref={choose} size="sm" variant="ghost" disabled={write.busy} onClick={() => setFinding(true)}>{linked ? "Change customer…" : "Choose customer…"}</Button>
         {linked ? <Button size="sm" variant="ghost" disabled={write.busy} aria-label={`Unlink ${guest.name} from ${linked.name}`}
           onClick={() => void run(() => write.unlink(bookingId, state, `${guest.name} unlinked from ${customerLabel(linked)}.`, { onUndone }))}>Unlink</Button> : null}
         {!linked && state.review ? <Button size="sm" variant="ghost" disabled={write.busy} aria-label={`Leave ${guest.name} unlinked`}

@@ -64,7 +64,7 @@ function Closed({ message, onClose }: { message: string; onClose?: () => void })
   return (
     <div className="grid gap-3 p-1 text-sm">
       <p role="status">{message}</p>
-      {onClose && <Button type="button" variant="outline" className="justify-self-start" onClick={onClose}>Close</Button>}
+      {onClose && <Button type="button" variant="ghost" className="-ml-4 justify-self-start" onClick={onClose}>Close</Button>}
     </div>
   );
 }
@@ -384,9 +384,9 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
         )}
       </div>
       {onLoad && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <p>This form has new questions.</p>
-          <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => onLoad({ boxes, carried })}>Load the new questions</Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => onLoad({ boxes, carried })}>Load the new questions</Button>
         </div>
       )}
       {!handedOver && (
@@ -401,9 +401,9 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
           )}
           {meanwhile && <Meanwhile answers={meanwhile} />}
           {last && readable && !replaces && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p>{sameDay && last.at !== null ? `Answered today at ${staffTime(last.at)} by ${last.by}.` : last.at !== null ? `Last answered on ${staffDate(last.at)}.` : "Answered before."}{inline && !sameDay ? " Tap when they say nothing has changed." : ""}</p>
-              <Button type="button" size="sm" variant="outline" className={inline ? "min-h-11" : undefined} onClick={() => sameAnswers(last, !!inline)}>{sameDay ? "Change these answers" : inline ? "Same as last time" : "Same answers"}</Button>
+              <Button type="button" size="sm" variant="secondary" className={inline ? "min-h-11" : undefined} onClick={() => sameAnswers(last, !!inline)}>{sameDay ? "Change these answers" : inline ? "Same as last time" : "Same answers"}</Button>
             </div>
           )}
           {last && !readable && <p className="text-sm text-muted-foreground">Answered{last.at !== null ? ` on ${staffDate(last.at)}` : " before"}{last.outcome ? last.outcome === "clear" ? ": all clear" : ": needs care" : ""}.</p>}
@@ -436,7 +436,7 @@ function FormBody({ visitKey, visitRevision, booking: onPage, customerId, formKe
         <div data-problem={tried || undefined} role="group" aria-label="Safety answers from last time"
           className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm ${tried ? "border-destructive" : "border-border"}`}>
           <p>Ask the safety questions again.</p>
-          <Button type="button" size="sm" onClick={() => { operation.current = null; setKept(false); setCarried(current => ({ waiting: [], confirmed: current.waiting })); }}>Still true today</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => { operation.current = null; setKept(false); setCarried(current => ({ waiting: [], confirmed: current.waiting })); }}>Still true today</Button>
         </div>
       )}
       {!handedOver && (closingTexts.length > 0 || mayClose) && (

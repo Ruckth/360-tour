@@ -67,7 +67,7 @@ export default function FormsTab() {
       <p className="text-sm text-muted-foreground lg:col-span-2">Handing a form to a customer locks the staff pages in this browser until you unlock them. It does not lock the device or its other apps.</p>
       <ItemList label="Forms" selected={current?.key ?? null} onSelect={key => void pick(key)}
         items={live.map(form => ({ key: form.key, name: form.name, note: activityNames(form.activityKeys) || "Not used" }))}>
-        <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => void pick("")}><Plus aria-hidden className="size-4" />New form</Button>
+        <Button type="button" size="sm" variant="ghost" className="-ml-3 justify-self-start" onClick={() => void pick("")}><Plus aria-hidden className="size-4" />New form</Button>
         {removed.length > 0 && (
           <div className="grid gap-1 pt-2">
             <p className="text-xs font-medium text-muted-foreground">Removed</p>
@@ -146,7 +146,7 @@ function FormEditor({ form, initial, activities, discardRef, onSave, onRemove }:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">{form?.name ?? "New form"}</h3>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={!draft.questions.length} onClick={() => setTrying(true)}>Try it</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={!draft.questions.length} onClick={() => setTrying(true)}>Try it</Button>
           {added && <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={async () => {
             if (dirty && !await confirmDiscard()) return;
             void run(async () => { flushSync(reset); await onRemove(); });
@@ -163,7 +163,7 @@ function FormEditor({ form, initial, activities, discardRef, onSave, onRemove }:
           </div>
           <div className="grid gap-1.5">
             <p className="text-sm font-medium">Who can fill it in</p>
-            <ToggleGroup aria-label="Who can fill it in" sizing="fit" value={draft.need} disabled={locked} onValueChange={need => change({ need })}>
+            <ToggleGroup variant="segmented" aria-label="Who can fill it in" sizing="fit" value={draft.need} disabled={locked} onValueChange={need => change({ need })}>
               <ToggleGroupItem value="forms">People with forms</ToggleGroupItem>
               <ToggleGroupItem value="healthAdd">Only people who add health results</ToggleGroupItem>
             </ToggleGroup>
@@ -172,7 +172,7 @@ function FormEditor({ form, initial, activities, discardRef, onSave, onRemove }:
             <>
               <div className="grid gap-1.5">
                 <p className="text-sm font-medium">Remind staff</p>
-                <ToggleGroup aria-label="Remind staff" sizing="fit" value={draft.again} onValueChange={again => change({ again })}>
+                <ToggleGroup variant="segmented" aria-label="Remind staff" sizing="fit" value={draft.again} onValueChange={again => change({ again })}>
                   {AGAIN.map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
                 </ToggleGroup>
               </div>
@@ -244,10 +244,10 @@ function FormEditor({ form, initial, activities, discardRef, onSave, onRemove }:
               <p className="text-xs font-semibold text-muted-foreground">Add a question</p>
               <div className="flex flex-wrap gap-2">
                 {(Object.keys(TYPE_WORDS) as Question["type"][]).filter(type => type !== "signature" || !signed && !draft.staffOnly).map(type => (
-                  <Button key={type} type="button" size="sm" variant="outline" onClick={() => change({ questions: [...draft.questions, newQuestion(type)] })}>{TYPE_WORDS[type]}</Button>
+                  <Button key={type} type="button" size="sm" variant="secondary" onClick={() => change({ questions: [...draft.questions, newQuestion(type)] })}>{TYPE_WORDS[type]}</Button>
                 ))}
                 {removedBuiltIns.map(item => (
-                  <Button key={item.key} type="button" size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" onClick={() => change({ questions: [...draft.questions, item] })}>
+                  <Button key={item.key} type="button" size="sm" variant="secondary" className="h-auto min-h-9 whitespace-normal" onClick={() => change({ questions: [...draft.questions, item] })}>
                     Add back: {item.type === "info" ? "Text to read" : item.label}
                   </Button>
                 ))}

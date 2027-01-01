@@ -24,7 +24,7 @@ export default function BillPapers({ orderId }: { orderId: Id<"orders"> }) {
       <p className="text-sm text-muted-foreground">Nobody was named on this sale, so these are on no customer’s page.</p>
       <div className="flex flex-wrap gap-2">
         {papers.map((paper) => (
-          <Button key={JSON.stringify(paper.ref)} type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal text-left" onClick={() => setShown(paper.ref)}>
+          <Button key={JSON.stringify(paper.ref)} type="button" variant="secondary" className="h-auto min-h-11 max-w-full whitespace-normal text-left" onClick={() => setShown(paper.ref)}>
             {PAPER_TITLES[paper.kind][0]} {paper.number}{paper.status === "issued" ? null : <span className="text-muted-foreground">{paper.status}</span>}
           </Button>
         ))}

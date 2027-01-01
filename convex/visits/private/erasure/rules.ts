@@ -97,6 +97,8 @@ export const ERASURE_RULES = {
   visitCareEdits: { ...byCustomer, drop: true },
   careReads: { ...byCustomer, drop: true },
   visits: { ...byCustomer, parents: [['appointmentId', 'appointments'], ['bookingId', 'bookings']], drop: true },
+  // Nobody waits for a guest who is erased. One that was typed and not linked is on the owner's list, and a tick takes it off whole.
+  spaWaiting: { ...byCustomer, ...byBooking, drop: true },
   // One of an appointment that isn't over keeps its questions, and so does one they left with their answers on it (apply.ts).
   appointmentIntakeAnswers: { ...byAppointment, drop: true },
   // What is left says only when answers were set aside, which the next customer's still count from.
@@ -169,7 +171,7 @@ export const ERASURE_RULES = {
   commerceSettings: { text: ['stockCosting.changes[].reason'] },
   rosterBatches: { text: ['label'] },
   rosterBatchItems: { text: ['previous.note'] },
-  appointmentSaves: { text: ['rows[].bill.rows[].priceOverride.note'] },
+  appointmentSaves: { text: ['rows[].bill.rows[].priceOverride.note', 'timeOff[].was.label', 'timeOff[].now.label'] },
   appointmentFeeAttempts: { ...byOrder, spent: ['fingerprint'] },
   retailCartAdds: { ...byOrder, spent: ['fingerprint'] },
   serviceCostSchedules: { text: ['reason'] },

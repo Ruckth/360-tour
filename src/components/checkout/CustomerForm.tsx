@@ -131,7 +131,7 @@ export function CustomerForm({
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>{cancelLabel}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>{cancelLabel}</Button>
         <Button type="submit" disabled={pending || !form.name.trim()}>
           {pending ? <Spinner label="Saving customer" className="text-current" /> : null}
           {savedId ? "Link customer" : submitLabel}
@@ -160,7 +160,7 @@ function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
           <CustomerLabel customer={customer} />
         </button>
       ))}
-      {more.length ? <Button type="button" variant="outline" disabled={disabled || more.some((page) => page.status === "LoadingMore")} onClick={() => more.forEach((page) => page.loadMore(20))}>Load more contact matches</Button> : null}
+      {more.length ? <Button type="button" variant="ghost" disabled={disabled || more.some((page) => page.status === "LoadingMore")} onClick={() => more.forEach((page) => page.loadMore(20))}>Load more contact matches</Button> : null}
     </div>
   );
 }

@@ -19,7 +19,7 @@ export default function BloodTestCard(props: VisitCardProps) {
   if (!open) return open === undefined ? <RecordsComing /> : null;
   return (
     <div ref={focusRoot} className="contents">
-    <CardShell title="Blood test" actions={add && customerId && !adding ? <Button size="sm" variant="outline" data-focus="add" onClick={() => { remember("add"); setAdding({}); }}>Add blood test</Button> : null}>
+    <CardShell title="Blood test" actions={add && customerId && !adding ? <Button size="sm" variant="ghost" data-focus="add" onClick={() => { remember("add"); setAdding({}); }}>Add blood test</Button> : null}>
       <HealthGate customerId={customerId} permissions={permissions}>
         {() => adding ? (
           <HealthEntry ask={false} kind="lab" replaces={adding.replaces} customerId={customerId} visit={visit} permissions={permissions} onDone={() => setAdding(null)} onCancel={() => setAdding(null)} />

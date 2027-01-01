@@ -29,7 +29,7 @@ export function MoveCustomer({ customerId, mayOpenAll, target, onChange }: { cus
         <Input value={search} onChange={event => setSearch(event.target.value)} maxLength={200} placeholder="Name, phone or email" autoComplete="off" />
       </label>
       {found?.map(customer => (
-        <Button key={customer.id} type="button" variant="outline" className="h-auto min-h-11 justify-start gap-2 whitespace-normal" onClick={() => onChange({ id: customer.id, name: customer.name })}>
+        <Button key={customer.id} type="button" variant="ghost" className="h-auto min-h-11 justify-start gap-2 whitespace-normal" onClick={() => onChange({ id: customer.id, name: customer.name })}>
           {customer.name}<span className="text-muted-foreground">{customer.hint}</span>
         </Button>
       ))}

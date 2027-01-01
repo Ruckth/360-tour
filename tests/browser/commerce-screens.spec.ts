@@ -101,6 +101,20 @@ for (const size of WIDTHS) {
       if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/history-guest-${size.name}.png` });
     });
 
+    test("thirty package sessions are drawn in one or two lines, each kind in its own shape", async ({ page }) => {
+      await open(page, "commerce=live&receipt=1&package=mixed");
+      await page.getByRole("button", { name: /^Edit · History: Gold Wellness · 5 ×/ }).click();
+      const panel = page.getByTestId("package-panel"), row = panel.locator("[data-session-row]");
+      await expect(row.locator("svg")).toHaveCount(30);
+      expect(await row.locator("svg").evaluateAll((all) => new Set(all.map((mark) => Math.round(mark.getBoundingClientRect().top))).size), "lines of dots").toBeLessThanOrEqual(2);
+      expect(new Set(await row.locator("svg").evaluateAll((all) => all.map((mark) => mark.innerHTML))).size, "shapes").toBe(4);
+      await panel.getByRole("button", { name: "Pass sessions on" }).click();
+      await expect(page.getByTestId("pass-on-drawn")).toContainText("฿21,240 can still go back");
+      expect.soft(await overflowX(page), "sideways scroll").toBeLessThanOrEqual(0);
+      if (size.touch) expect.soft(await smallTargets(page), "targets under 44 × 44 px").toEqual([]);
+      if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/package-pass-on-${size.name}.png` });
+    });
+
     test("Approvals lists both shapes of request and marks the stale one", async ({ page }) => {
       await open(page, "commerce=live");
       await page.getByTestId("approvals-button").click();

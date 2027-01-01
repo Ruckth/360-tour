@@ -171,7 +171,7 @@ function Review({ customerId, visit, data, correct, standing, onDone, onCancel }
           <div role="alert" className="grid gap-2 rounded-lg border border-border p-3 text-sm">
             <p className="font-semibold">Someone changed the doctor’s rule or review since you opened this.</p>
             <p>Now: {standing.rules.length ? standing.rules.map(described).join("; ") : "no rule"}.</p>
-            <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={lookAgain}>Use what is there now, keep my words</Button>
+            <Button type="button" variant="ghost" size="sm" className="-ml-3 justify-self-start" onClick={lookAgain}>Use what is there now, keep my words</Button>
           </div>
         ) : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

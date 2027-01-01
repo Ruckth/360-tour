@@ -49,7 +49,7 @@ export function DeskQuickView({ view: data, headingId, lens, onOpenBill, onOpenC
   if (data === null) return <EmptyState compact>Customer not found. It may have been removed.</EmptyState>;
   if (data.status === "merged") {
     return (
-      <section className="grid gap-3 rounded-xl border border-border p-4">
+      <section className="grid gap-3 border-y border-border py-4">
         <h2 id={headingId} className="text-xl font-semibold [overflow-wrap:anywhere]">{data.name}</h2>
         <p className="text-sm">This profile was merged into another customer.</p>
         {data.keptId && onOpenCustomer ? <Button className="justify-self-start" onClick={() => onOpenCustomer(data.keptId!)}>Open kept customer</Button>
@@ -59,7 +59,7 @@ export function DeskQuickView({ view: data, headingId, lens, onOpenBill, onOpenC
   }
   if (data.status === "archived") {
     return (
-      <section className="grid gap-2 rounded-xl border border-border p-4">
+      <section className="grid gap-2 border-y border-border py-4">
         <div className="flex flex-wrap items-center gap-2"><h2 id={headingId} className="text-xl font-semibold [overflow-wrap:anywhere]">{data.name}</h2><Badge variant="muted">Archived</Badge></div>
         <p className="text-sm text-muted-foreground">Archived customers can&apos;t be linked to a sale. A manager can restore them.</p>
       </section>
@@ -157,7 +157,7 @@ function Bills({ bills, onOpenBill }: { bills: NonNullable<Active["bills"]>; onO
           <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{bill.title}</span>{text.note ? <span className="text-muted-foreground"> · {text.note}</span> : null}</span>
           <span className="flex items-center gap-2">
             <span className="tabular-nums">{bill.due === null ? text.amount : <>Due {text.amount}</>}</span>
-            {onOpenBill ? <Button variant="outline" size="sm" className={TOUCH} onClick={() => onOpenBill(bill._id)}>Open<span className="sr-only"> {bill.title}</span></Button> : null}
+            {onOpenBill ? <Button variant="ghost" size="sm" className={TOUCH} onClick={() => onOpenBill(bill._id)}>Open<span className="sr-only"> {bill.title}</span></Button> : null}
           </span>
         </li>
       );

@@ -2,6 +2,8 @@ import { applicableIntakeFields, type IntakeAnswers, type IntakeField } from "co
 import { tooFirm } from "convex/shared/massagePressure";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { PICK } from "../look";
 
 const choicesOf = (field: IntakeField) => field.type === "boolean"
   ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }]
@@ -39,7 +41,7 @@ export default function BeforeService({ prefix, fields, hide, gentle = false, an
             <div className="flex min-w-0 flex-wrap gap-2">
               {choices.map((choice) => {
                 const on = String(answers[field.key] ?? "") === choice.value;
-                return <Button key={choice.value} type="button" variant={on ? "default" : "outline"} aria-pressed={on} className="min-h-11" onClick={() => pick(field, choice.value)}>{choice.label}</Button>;
+                return <Button key={choice.value} type="button" variant="ghost" aria-pressed={on} className={cn(PICK, "min-h-11")} onClick={() => pick(field, choice.value)}>{choice.label}</Button>;
               })}
             </div>
           </div>

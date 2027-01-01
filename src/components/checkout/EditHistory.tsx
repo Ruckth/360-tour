@@ -142,9 +142,9 @@ export function HistoryEntries({ page, copy, audience, describe }: {
   const guest = audience === "guest";
   return (
     <div className="grid gap-3">
-      <ol className="grid divide-y divide-border rounded-xl border border-border" aria-label={copy.t(guest ? "history.guestTitle" : "history.title")} data-audience={audience}>
+      <ol className="grid divide-y divide-border border-y border-border" aria-label={copy.t(guest ? "history.guestTitle" : "history.title")} data-audience={audience}>
         {page.results.map((entry) => (
-          <li key={entry.entryId} className="grid gap-0.5 px-4 py-3" data-testid="history-entry">
+          <li key={entry.entryId} className="grid gap-0.5 py-3" data-testid="history-entry">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <p className="min-w-0 text-[15px] font-medium [overflow-wrap:anywhere]">{maskVoucherCodes(guestFactText(entry.fact, copy))}</p>
               <time className="shrink-0 text-xs text-muted-foreground tabular-nums" dateTime={new Date(entry.at).toISOString()}>{formatResort(entry.at, guest ? "d MMM yyyy" : "d MMM yyyy, HH:mm")}</time>
@@ -158,7 +158,7 @@ export function HistoryEntries({ page, copy, audience, describe }: {
         ))}
       </ol>
       {page.status === "CanLoadMore" || page.status === "LoadingMore" ? (
-        <Button type="button" variant="outline" className="h-11 justify-self-start" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>
+        <Button type="button" variant="ghost" className="-mx-2 h-11 justify-self-start px-2" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>
           {copy.t("history.loadMore")}
         </Button>
       ) : null}
@@ -187,11 +187,11 @@ export default function EditHistory({ target, title, onClose, audience: initial 
         {grantId && !guest ? <Suspense fallback={<Spinner />}><GrantPanel grantId={grantId} /></Suspense> : null}
         <div className="flex flex-wrap gap-2">
           {guest || editable ? null : (
-            <Button type="button" variant="outline" className="h-11" disabled aria-describedby={noteId}>
+            <Button type="button" variant="ghost" className="h-11" disabled aria-describedby={noteId}>
               <Pencil aria-hidden className="size-4" />{copy.t("buttons.edit")}
             </Button>
           )}
-          <Button type="button" variant={guest ? "default" : "outline"} className="h-11" aria-pressed={guest} onClick={() => setAudience(guest ? "staff" : "guest")}>
+          <Button type="button" variant={guest ? "default" : "secondary"} className="h-11" aria-pressed={guest} onClick={() => setAudience(guest ? "staff" : "guest")}>
             {guest ? copy.t("history.showStaff") : copy.t("buttons.showGuest")}
           </Button>
         </div>

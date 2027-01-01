@@ -719,7 +719,7 @@ function EventCalendarResourceColumn({
         const columnCount = segment.columnCount ?? 1
         const column = segment.column ?? 0
         const span = segment.columnSpan ?? 1
-        const zIndex = segment.occurrence.event.zIndex ?? 10 + column
+        const zIndex = segment.occurrence.event.zIndex ?? (segment.occurrence.event.behind ? 5 : 10 + column)
         // Strict side-by-side columns - no cascade overlap (fade-truncate +
         // hover reveal carry the legibility); the ring separates neighbors.
         return (
@@ -728,7 +728,7 @@ function EventCalendarResourceColumn({
             // min-h keeps 15-min chips readable (Google-style: the block may
             // slightly outgrow its true window); hover raises a squeezed
             // cascade chip above its overlapping neighbors
-            className="absolute z-(--ec-z) min-h-(--ec-event-min-h,1.5rem) rounded-sm bg-card pointer-coarse:min-h-11 px-0.5 hover:z-40"
+            className={cn("absolute z-(--ec-z) min-h-(--ec-event-min-h,1.5rem) rounded-sm bg-card pointer-coarse:min-h-11 px-0.5", !segment.occurrence.event.behind && "hover:z-40")}
             style={
               {
                 ...minuteBlockStyle(startMin, endMin, boundsStartMin),

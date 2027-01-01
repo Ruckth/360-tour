@@ -11,7 +11,7 @@ export const bar = (page: Page) => page.getByTestId("in-hand"), main = (page: Pa
 export const said = (page: Page) => bar(page).getByRole("status");
 export const place = (page: Page, name: string) => page.locator("[data-empty-place]").and(page.getByRole("button", { name }));
 export const held = (page: Page) => page.locator("[data-held-place]");
-export const saves = (page: Page, name = "bookTogether") => page.evaluate((name) => window.desk.calls().filter((call) => call.name === name).map((call) => call.args as { key: string; start: number; people: { staffId: string; guestName: string; serviceId: string }[] }), name);
+export const saves = (page: Page, name = "bookTogether") => page.evaluate((name) => window.desk.calls().filter((call) => call.name === name).map((call) => call.args as { key: string; start: number; people: { staffId: string; guestName: string; serviceId: string }[]; makeRoom?: { appointmentId: string; staffId: string } }), name);
 export const booked = (page: Page) => page.evaluate(() => window.desk.appointments().filter((one) => one.status === "booked").length);
 const viewed = (view: "resource" | "week" | "agenda") => `view=staff&addOns&prefs=${encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }))}`;
 
