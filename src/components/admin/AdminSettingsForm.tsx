@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
+import { REPLY_CHANNEL_COLORS, ReplyLimitsBar, type ReplyChannelKey } from "./ReplyLimitsBar";
 import { AiModelsCard } from "./AiModelsCard";
 import { useConfirm } from "./ConfirmDialog";
 import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./RecordHistoryPanel";
@@ -315,6 +316,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       </div>
     );
     const error = errorFor(field.name);
+    const channelDot = field.name.startsWith("chatReplyLimits.") && field.name !== "chatReplyLimits.perChat"
+      ? REPLY_CHANNEL_COLORS[field.name.slice("chatReplyLimits.".length) as ReplyChannelKey]
+      : undefined;
     const showEmailFallback = section === "email" && field.name === "ownerNotificationEmail" && emailFallbackContext;
     const describedBy = [field.unit && `${id}-unit`, showEmailFallback && `${id}-fallback`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const common = {
@@ -334,6 +338,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     return (
       <div key={field.name} className={cn("grid min-w-0 content-start gap-2", field.unit && "gap-3", field.wide && "sm:col-span-2")}>
         <span className="flex items-center gap-1.5">
+          {channelDot ? <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: channelDot }} /> : null}
           <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
             {field.label}
             {!field.required && section === "business" ? <span className="text-xs font-normal text-muted-foreground"> (optional)</span> : null}
@@ -522,19 +527,16 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             disabled={state.saving || readOnly}
             onChange={(on) => { void toggleFastReplies(on); }}
           /> : null}
-          {section === "ai" ? <Card role="region" aria-label="Reply limits" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:p-6">
-            <header className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-[15px] font-semibold">Reply limits</h3>
-                <InfoTip label="About reply limits">The five channel allowances add together; each chat also has its own limit. Website messages count during staff replies; other channels pause counting while staff take over. Changes apply from the next message, and each limit value has its own hourly count. At the limit, website guests keep their unsent draft; messages from other channels still reach your inbox without an AI reply.</InfoTip>
-              </div>
-              <output className="mt-1 block text-[13px]">
-                Channel total: {Object.keys(CHAT_CHANNEL_LABELS).reduce((total, key) => total + (Number(values[`chatReplyLimits.${key}`]) || 0), 0).toLocaleString()} guest messages/hour
-              </output>
-              <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Default total: 2,500 guest messages/hour across five channels</p>
+          {section === "ai" ? <section role="region" aria-label="Reply limits" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5">
+            <header className="grid min-w-0 gap-3">
+              <h3 className="text-[15px] font-semibold">Reply limits</h3>
+              <ReplyLimitsBar
+                values={values}
+                unsaved={replyFields.some((f) => values[f.name] !== savedValues[f.name])}
+              />
             </header>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">{replyFields.map(renderField)}</div>
-          </Card> : null}
+          </section> : null}
         </fieldset>
 
       <Card className="min-w-0 px-5 py-3 lg:px-6 [&>details]:border-t-0">

@@ -221,15 +221,16 @@ test.describe("Settings panels", () => {
         await expect(confirm).toContainText("OpenAI charges 2× its standard token rates");
         await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(fastReplies).not.toBeChecked();
-        await expect(panel.getByText("Default total: 2,500 guest messages/hour across five channels", { exact: true })).toBeVisible();
-        // The page glides back to the switch after the dialog, and any scroll closes a tooltip: end the glide first.
+        await expect(panel.getByRole("img", { name: /Reply limits:.*Total 2,500 guest messages per hour.*Each chat 20 per hour/ })).toBeVisible();
+        await expect(panel.getByText("2,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByText("Default 2,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByRole("button", { name: "About reply limits" })).toHaveCount(0);
         await expect(fastReplies).toBeFocused();
-        const about = panel.getByRole("button", { name: "About reply limits" });
-        await about.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
-        await about.click();
-        await expect(page.getByRole("tooltip")).toContainText("The five channel allowances add together");
-        await expect(page.getByRole("tooltip")).toContainText("website guests keep their unsent draft");
-        await page.keyboard.press("Escape");
+        const lineLimit = panel.getByLabel("LINE");
+        await lineLimit.fill("1500");
+        await expect(panel.getByText("3,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByText("Preview · Default 2,500/hr", { exact: true })).toBeVisible();
+        await lineLimit.fill("500");
       }
       const save = panel.getByRole("button", { name: "Save", exact: true });
       // Deleted villa history lives on Properties, not under every Settings tab.
