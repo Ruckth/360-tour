@@ -151,9 +151,11 @@ export function GoogleReviewSettingsCard({ readOnly = false }: { readOnly?: bool
           </div>
         )}
       </form>
-      <HistoryDisclosure>
-        <RecordHistoryPanel entityType="googleReviews" entityId="default" title="Google review settings history" />
-      </HistoryDisclosure>
+      <div className="mt-5">
+        <HistoryDisclosure>
+          <RecordHistoryPanel entityType="googleReviews" entityId="default" title="Google review settings history" />
+        </HistoryDisclosure>
+      </div>
     </Section>
   );
 }
