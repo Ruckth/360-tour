@@ -287,7 +287,8 @@ it("edits reply limits in the AI form, validates, saves all channels and discard
   });
   for (const key of ["web", "line", "whatsapp", "facebook", "instagram"]) expect(field(key).value).toBe("500");
   expect(field("perChat").value).toBe("20");
-  expect(document.body.textContent).toContain("Default total: 2,500 guest messages/hour across five channels");
+  expect(document.body.textContent).toContain("Default 2,500/hr");
+  expect(document.body.textContent).toContain("At the limit the AI stops answering: messages from the apps still reach your inbox, and website guests keep theirs to send later.");
   await edit("web", "600");
   expect(document.querySelector("output")?.textContent).toContain("2,600");
   await edit("web", "0");

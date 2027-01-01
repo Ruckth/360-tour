@@ -208,7 +208,8 @@ test.describe("Settings panels", () => {
       await open(page, `?view=settings&tab=${tab}`);
       const panel = page.getByRole("region", { name: title, exact: true });
       // Notifications carries the state of sending, when the messages start and what WhatsApp and LINE still need, besides the sender's note.
-      await expectAtMostSentences(panel, tab === "email" ? 6 : tab === "business" ? 4 : 1);
+      // The AI panel also says what happens once the reply limit is reached.
+      await expectAtMostSentences(panel, tab === "email" ? 6 : tab === "business" ? 4 : tab === "ai" ? 2 : 1);
       if (tab === "ai") {
         const models = panel.getByRole("region", { name: "AI models" });
         await expect(models).toContainText("gpt-6-luna · OpenAI");

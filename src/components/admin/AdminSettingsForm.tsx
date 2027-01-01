@@ -550,6 +550,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 values={values}
                 unsaved={replyFields.some((f) => values[f.name] !== savedValues[f.name])}
               />
+              <p className="text-pretty text-[13px] leading-5 text-muted-foreground">At the limit the AI stops answering: messages from the apps still reach your inbox, and website guests keep theirs to send later.</p>
             </header>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">{replyFields.map(renderField)}</div>
           </section> : null}

@@ -32,26 +32,22 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
 };
 
-/** Stepper state for Thai QR set-up: ticks come from readiness and proof; only the active step carries detail. */
-export function buildPromptPaySteps({
-  readiness,
-  promptPay,
-  trialEmail,
-}: {
+/** Thai QR's set-up steps. A step ticks only from what the server has saved and proved; only the active one carries detail (how to test is said in full under the steps). */
+export function buildPromptPaySteps({ readiness, trialEmail }: {
   readiness: Settings["readiness"];
-  promptPay: boolean;
   trialEmail: string | null;
 }): ProgressStep[] {
   const proof = readiness.promptPayProof;
   const stripeReady = readiness.promptpay !== "needs_stripe";
   const holdReady = readiness.newStayHoldMinutes >= PROMPTPAY_MIN_STAY_HOLD_MINUTES;
-  const bookedOn = promptPay || readiness.promptpay === "trial" || readiness.promptpay === "on";
+  // A test that was confirmed once is in test again after a new webhook version: only "on" is confirmed.
+  const confirmed = readiness.promptpay === "on";
+  const inTest = confirmed || readiness.promptpay === "trial";
   const hasValidProof = Boolean(proof && !proof.staleVersion);
-  const confirmed = readiness.promptpay === "on" || Boolean(proof?.confirmedAt);
 
   const s1Done = stripeReady;
   const s2Done = s1Done && holdReady;
-  const s3Done = s2Done && bookedOn;
+  const s3Done = s2Done && inTest;
   const s4Done = s3Done && (hasValidProof || confirmed);
   const s5Done = s4Done;
   const s6Done = s5Done && confirmed;
@@ -83,19 +79,15 @@ export function buildPromptPaySteps({
           : undefined,
     },
     {
-      id: "book",
-      title: "Book test",
+      id: "test",
+      title: "On for your own email",
       status: s3,
-      detail: s3 === "running" ? `Switch Thai QR on above to test with ${trialEmail ?? "your staff email"}.` : undefined,
+      detail: s3 === "running" ? `Switch Thai QR on above and save. Only stays booked with ${trialEmail ?? "your staff email"} see it.` : undefined,
     },
     {
       id: "pay",
       title: "Pay with browser closed",
       status: s4,
-      detail:
-        s4 === "running"
-          ? `Book a stay with ${trialEmail ?? "your staff email"}, pay in a Thai banking app, and close the browser before Stripe returns.`
-          : undefined,
     },
     {
       id: "refund",
@@ -274,11 +266,14 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <span className="text-sm font-medium">Offer Thai QR through Stripe</span>
           <Switch checked={promptPay} onCheckedChange={promptPay => edit({ promptPay })} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
         </label>
+        <p className="text-sm text-muted-foreground">
+          Needs a Stripe account registered in Thailand with PromptPay turned on. Guests pay ฿10 to ฿999,999.99 from a Thai banking app.
+          Refunds wait until Stripe emails the guest for the bank account they paid from.
+        </p>
         <ProgressPlan
           title="Thai QR set-up"
           steps={buildPromptPaySteps({
             readiness: settings.readiness,
-            promptPay,
             trialEmail: settings.stripePromptPayTrialEmail,
           })}
         />

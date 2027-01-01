@@ -1,11 +1,12 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { ArrowLeft, ArrowLeftRight, ArrowRight, Flag } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Flag, TriangleAlert } from "lucide-react";
 import { Thumb } from "./property-form";
+import { TONES } from "./status-tones";
 import { cn } from "@/lib/utils";
 
 type Room = Doc<"tourScenes">;
 
-export type TourStripDoor = {
+type TourStripDoor = {
   targetSlug: string;
   targetName: string;
   targetIndex: number;
@@ -16,19 +17,17 @@ export type TourStripNode = {
   room: Room;
   index: number;
   isStart: boolean;
+  /** Doors lead here from the start room. Without them guests still have the tour's list of rooms. */
   reachable: boolean;
+  /** Every other room its doors lead to, by name. */
+  leadsTo: string[];
   toNext: boolean;
   fromNext: boolean;
   otherDoors: TourStripDoor[];
 };
 
-export type TourStripData = {
-  nodes: TourStripNode[];
-  unreachableSlugs: string[];
-};
-
 /** Computes tour order, hotspot doors, and BFS reachability starting from the first room. */
-export function buildTourStrip(rooms: readonly Room[]): TourStripData {
+export function buildTourStrip(rooms: readonly Room[]): TourStripNode[] {
   const bySlug = new Map<string, { room: Room; index: number }>();
   rooms.forEach((room, index) => bySlug.set(room.slug, { room, index }));
 
@@ -49,7 +48,7 @@ export function buildTourStrip(rooms: readonly Room[]): TourStripData {
     }
   }
 
-  const nodes: TourStripNode[] = rooms.map((room, index) => {
+  return rooms.map((room, index) => {
     const nextRoom = rooms[index + 1];
     const toNext = Boolean(nextRoom && room.hotspots.some((h) => h.targetRoomSlug === nextRoom.slug));
     const fromNext = Boolean(nextRoom && nextRoom.hotspots.some((h) => h.targetRoomSlug === room.slug));
@@ -74,36 +73,44 @@ export function buildTourStrip(rooms: readonly Room[]): TourStripData {
       index,
       isStart: index === 0,
       reachable: reachable.has(room.slug),
+      leadsTo: [...new Set(room.hotspots.map((h) => h.targetRoomSlug))].flatMap((slug) => (slug === room.slug ? [] : (bySlug.get(slug)?.room.name ?? []))),
       toNext,
       fromNext,
       otherDoors,
     };
   });
+}
 
-  const unreachableSlugs = nodes.filter((node) => !node.reachable).map((node) => node.room.slug);
-  return { nodes, unreachableSlugs };
+/** What the strip says of rooms the doors never lead to, or null. */
+export function listOnlyText(names: readonly string[]): string | null {
+  if (!names.length) return null;
+  const rooms = names.length === 1 ? names[0] : `${names.length} rooms: ${names.join(", ")}`;
+  return `No doors lead from the start to ${rooms}. Guests find ${names.length === 1 ? "it" : "them"} only in the list of rooms.`;
+}
+
+/** One room, for screen readers: where it leads, and whether doors lead to it. */
+function spokenDoors(node: TourStripNode) {
+  const to = node.leadsTo.length ? `Doors to ${node.leadsTo.join(", ")}` : "No doors";
+  return `. ${node.isStart ? "The tour starts here. " : ""}${to}.${node.reachable ? "" : " Only in the list of rooms."}`;
 }
 
 /**
- * Horizontal strip showing the 360° tour order, Start flag, hotspot doors between rooms,
- * and an explicit outline + label on any room guests can't reach from Start.
+ * The 360° tour as a strip: its order, the start, the doors between rooms, and which rooms
+ * no doors lead to, so guests find them only in the tour's list of rooms.
  */
 export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelect?: (roomId: Id<"tourScenes">) => void }) {
   if (rooms.length === 0) return null;
-  const { nodes, unreachableSlugs } = buildTourStrip(rooms);
-  const unreachableNames = nodes.filter((n) => !n.reachable).map((n) => n.room.name);
-  const srSummary = `Tour strip: ${rooms.length} ${rooms.length === 1 ? "room" : "rooms"}, starting at ${rooms[0].name}.${unreachableNames.length ? ` Unreachable from Start: ${unreachableNames.join(", ")}.` : " Every room is reachable from Start."}`;
+  const nodes = buildTourStrip(rooms);
+  const listOnly = listOnlyText(nodes.filter((node) => !node.reachable).map((node) => node.room.name));
 
   return (
     <div className="grid min-w-0 gap-2 pb-2" data-testid="tour-strip">
-      {unreachableSlugs.length > 0 ? (
-        <p role="status" className="text-xs font-medium text-destructive">
-          {unreachableSlugs.length === 1
-            ? `1 room can’t be reached from Start: ${unreachableNames[0]}.`
-            : `${unreachableSlugs.length} rooms can’t be reached from Start: ${unreachableNames.join(", ")}.`}
+      {listOnly ? (
+        <p className={cn("flex items-start gap-1.5 text-pretty text-[13px] leading-5", TONES.warning.text)}>
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 wrap-anywhere">{listOnly}</span>
         </p>
       ) : null}
-      <p className="sr-only">{srSummary}</p>
       <ol
         aria-label="Tour order and doors"
         className="flex min-w-0 items-start gap-1 overflow-x-auto pb-1"
@@ -114,15 +121,12 @@ export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelec
               <button
                 type="button"
                 onClick={() => onSelect?.(node.room._id)}
-                className={cn(
-                  "group relative grid w-full gap-1 rounded-md p-1 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  !node.reachable && "border-2 border-destructive",
-                )}
+                className="group relative grid w-full gap-1 rounded-md p-1 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="relative">
                   <Thumb src={node.room.imagePath} className="aspect-[2/1] w-full rounded-[4px]" />
                   {node.isStart ? (
-                    <span className="absolute start-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background">
+                    <span aria-hidden className="absolute start-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background">
                       <Flag aria-hidden className="size-2.5" />
                       Start
                     </span>
@@ -130,15 +134,17 @@ export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelec
                 </div>
                 <span className="line-clamp-2 text-[11px] font-medium leading-tight text-foreground wrap-anywhere">
                   {node.index + 1}. {node.room.name}
+                  <span className="sr-only">{spokenDoors(node)}</span>
                 </span>
                 {!node.reachable ? (
-                  <span className="text-[10px] font-semibold leading-tight text-destructive">
-                    Unreachable
+                  <span aria-hidden className={cn("flex items-center gap-1 text-[11px] font-medium leading-tight", TONES.warning.text)}>
+                    <TriangleAlert className="size-3 shrink-0" />
+                    Only in the list
                   </span>
                 ) : null}
               </button>
               {node.otherDoors.length > 0 ? (
-                <div className="grid gap-0.5 px-1 text-[10px] leading-tight text-muted-foreground">
+                <div aria-hidden className="grid gap-0.5 px-1 text-[11px] leading-tight text-muted-foreground">
                   {node.otherDoors.slice(0, 2).map((door) => (
                     <span key={door.targetSlug} className="truncate" title={`Door to ${door.targetName}`}>
                       {door.targetIndex > node.index ? "→" : "←"} {door.targetName}

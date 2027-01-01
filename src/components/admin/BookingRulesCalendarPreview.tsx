@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { Calendar } from "@/components/ui/calendar";
-import { addDaysIso, dateToIso, isoToDate, nightsBetweenIso } from "@/lib/booking/dates";
+import { addDaysIso, dateToIso, isoToDate, isStayDayClosedByRules, nightsBetweenIso } from "@/lib/booking/dates";
 import { resortDateLabel, resortLocalParts, resortTodayIso } from "convex/shared/time";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { cn } from "@/lib/utils";
@@ -32,21 +32,22 @@ export type BookingPreviewState = {
   noCheckInWindow: boolean;
   minNights: number;
   unpaidHoldMinutes: number;
+  /** After the sample check-in, but too soon to leave. */
   isShortNight: (iso: string) => boolean;
-  isBeyondMax: (iso: string) => boolean;
+  /** Past the last day to arrive: still a day to leave on. */
+  isCheckOutOnly: (iso: string) => boolean;
   isDisabledIso: (iso: string) => boolean;
 };
 
 /**
- * Computes the exact guest-facing booking calendar rules for a preview timestamp:
- * - Today is closed when `sameDayCutoff` is valid and `local.time >= cutoff` (matches `bookingWrites.ts`).
- * - Arrivals after `today + maxAdvanceDays` are disabled (matches `BookingDatePicker`).
- * - Departures fewer than `minNights` after the sample check-in are greyed (matches `BookingDatePicker`).
+ * What a guest may pick once the sample check-in is chosen, by the rules as typed:
+ * - Today is closed once the resort's clock reaches `sameDayCutoff`, as `bookingWrites.ts` refuses it.
+ * - Everything else is the guests' own picker rule, `isStayDayClosedByRules`.
  */
 export function computeBookingPreview(
   rules: BookingPreviewInput,
   now: number,
-  chosenCheckInIso?: string,
+  chosen: { checkIn?: string; checkOut?: string } = {},
 ): BookingPreviewState {
   const local = resortLocalParts(now);
   const todayIso = resortTodayIso(now);
@@ -60,25 +61,16 @@ export function computeBookingPreview(
   const noCheckInWindow = firstCheckInIso > lastCheckInIso;
 
   const validChosen =
-    chosenCheckInIso &&
-    chosenCheckInIso >= firstCheckInIso &&
-    chosenCheckInIso <= lastCheckInIso
-      ? chosenCheckInIso
-      : undefined;
+    chosen.checkIn && chosen.checkIn >= firstCheckInIso && chosen.checkIn <= lastCheckInIso ? chosen.checkIn : undefined;
   const sampleCheckInIso = noCheckInWindow ? "" : (validChosen ?? firstCheckInIso);
-  const sampleCheckOutIso = sampleCheckInIso ? addDaysIso(sampleCheckInIso, minNights) : "";
+  const closedByRules = (iso: string) =>
+    isStayDayClosedByRules(iso, { choosing: "checkOut", checkIn: sampleCheckInIso, minNights, maxCheckIn: lastCheckInIso });
+  const earliestCheckOutIso = sampleCheckInIso ? addDaysIso(sampleCheckInIso, minNights) : "";
+  const sampleCheckOutIso = validChosen && chosen.checkOut && chosen.checkOut >= earliestCheckOutIso ? chosen.checkOut : earliestCheckOutIso;
 
-  const isShortNight = (iso: string) => {
-    if (!sampleCheckInIso || iso <= sampleCheckInIso) return false;
-    return nightsBetweenIso(sampleCheckInIso, iso) < minNights;
-  };
-  const isBeyondMax = (iso: string) => iso > lastCheckInIso;
-  const isDisabledIso = (iso: string) => {
-    if (iso < firstCheckInIso) return true;
-    if (sampleCheckInIso && isShortNight(iso)) return true;
-    if (iso > lastCheckInIso) return true;
-    return false;
-  };
+  const isDisabledIso = (iso: string) => iso < firstCheckInIso || closedByRules(iso);
+  const isShortNight = (iso: string) => Boolean(sampleCheckInIso) && iso > sampleCheckInIso && closedByRules(iso);
+  const isCheckOutOnly = (iso: string) => iso > lastCheckInIso && !isDisabledIso(iso);
 
   return {
     todayIso,
@@ -92,7 +84,7 @@ export function computeBookingPreview(
     minNights,
     unpaidHoldMinutes,
     isShortNight,
-    isBeyondMax,
+    isCheckOutOnly,
     isDisabledIso,
   };
 }
@@ -117,7 +109,7 @@ export function BookingRulesCalendarPreview({
   /** Injected by tests; defaults to the current instant. */
   now?: number;
 }) {
-  const [pickedCheckIn, setPickedCheckIn] = useState<string | undefined>(undefined);
+  const [picked, setPicked] = useState<{ checkIn?: string; checkOut?: string }>({});
   const [anchorNow] = useState(() => now ?? Date.now());
   const effectiveNow = now ?? anchorNow;
 
@@ -131,9 +123,9 @@ export function BookingRulesCalendarPreview({
           unpaidHoldMinutes: Number(unpaidHoldMinutes),
         },
         effectiveNow,
-        pickedCheckIn,
+        picked,
       ),
-    [minNights, maxAdvanceDays, sameDayCutoff, unpaidHoldMinutes, effectiveNow, pickedCheckIn],
+    [minNights, maxAdvanceDays, sameDayCutoff, unpaidHoldMinutes, effectiveNow, picked],
   );
 
   const initialMonth = useMemo(() => {
@@ -153,9 +145,18 @@ export function BookingRulesCalendarPreview({
   const cutoffLabel = state.cutoff
     ? state.sameDayClosed
       ? `Today closed (cutoff ${state.cutoff})`
-      : `Closes today ${state.cutoff}`
+      : `Today closes at ${state.cutoff}`
     : null;
   const srSummary = `Guest calendar preview: minimum ${state.minNights} ${state.minNights === 1 ? "night" : "nights"}, unpaid hold ${state.unpaidHoldMinutes} minutes, last check-in ${lastCheckInLabel}${cutoffLabel ? `, ${cutoffLabel}` : ""}.`;
+
+  const sampleNights = state.sampleCheckInIso ? nightsBetweenIso(state.sampleCheckInIso, state.sampleCheckOutIso) : 0;
+
+  /** As for a guest: a day after the check-in is the check-out; any other, or a day after both are chosen, starts again. */
+  function pick(iso: string) {
+    if (state.isDisabledIso(iso)) return;
+    if (iso > state.sampleCheckInIso && (!picked.checkOut || state.isCheckOutOnly(iso))) setPicked({ checkIn: state.sampleCheckInIso, checkOut: iso });
+    else setPicked({ checkIn: iso });
+  }
 
   return (
     <div
@@ -187,7 +188,7 @@ export function BookingRulesCalendarPreview({
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="inline-block size-3 rounded-[4px] bg-gold" />
             {state.sampleCheckInIso
-              ? `${state.minNights}-night sample`
+              ? `${sampleNights}-night sample`
               : "No sample stay"}
           </span>
           {state.minNights > 1 ? (
@@ -196,10 +197,12 @@ export function BookingRulesCalendarPreview({
               Under {state.minNights} nights
             </span>
           ) : null}
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="inline-block size-3 rounded-[4px] border border-dashed border-muted-foreground/50" />
-            Closed
-          </span>
+          {state.noCheckInWindow ? null : (
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="inline-block h-0 w-3 border-b-2 border-dotted border-muted-foreground" />
+              Check-out only
+            </span>
+          )}
         </div>
       </div>
 
@@ -214,18 +217,15 @@ export function BookingRulesCalendarPreview({
           disabled={(date) => state.isDisabledIso(dateToIso(date))}
           modifiers={{
             shortNight: (date) => state.isShortNight(dateToIso(date)),
+            checkOutOnly: (date) => state.isCheckOutOnly(dateToIso(date)),
             cutoffClosed: (date) => state.sameDayClosed && dateToIso(date) === state.todayIso,
           }}
           modifiersClassNames={{
             shortNight: "opacity-35 line-through",
+            checkOutOnly: "text-muted-foreground [&>button]:underline [&>button]:decoration-dotted [&>button]:decoration-2 [&>button]:underline-offset-4",
             cutoffClosed: "bg-destructive/10 text-destructive opacity-100 [&>button]:text-destructive [&>button]:line-through",
           }}
-          onDayClick={(date) => {
-            const iso = dateToIso(date);
-            if (!state.isDisabledIso(iso) && iso <= state.lastCheckInIso) {
-              setPickedCheckIn(iso);
-            }
-          }}
+          onDayClick={(date) => pick(dateToIso(date))}
         />
       </div>
     </div>

@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildTourStrip, TourStrip } from "@/components/admin/TourStrip";
+import { buildTourStrip, listOnlyText, TourStrip } from "@/components/admin/TourStrip";
 
 const mkRoom = (n: number, slug: string, name: string, targets: string[] = []) => ({
   _id: `room-${n}` as Id<"tourScenes">,
@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 describe("buildTourStrip", () => {
-  it("marks Start, computes reachability via BFS from room 0, and detects unreachable rooms", () => {
+  it("marks the start, and follows doors from it to find the rooms only the list leads to", () => {
     const rooms = [
       mkRoom(1, "entry", "Entry", ["deck"]),
       mkRoom(2, "deck", "Deck", ["entry", "bedroom"]),
@@ -45,14 +45,9 @@ describe("buildTourStrip", () => {
       mkRoom(4, "attic", "Attic", ["bedroom"]),
     ];
     const strip = buildTourStrip(rooms);
-    expect(strip.nodes[0].isStart).toBe(true);
-    expect(strip.nodes[0].reachable).toBe(true);
-    expect(strip.nodes[0].toNext).toBe(true);
-    expect(strip.nodes[0].fromNext).toBe(true);
-    expect(strip.nodes[1].toNext).toBe(true);
-    expect(strip.nodes[2].reachable).toBe(true);
-    expect(strip.nodes[3].reachable).toBe(false);
-    expect(strip.unreachableSlugs).toEqual(["attic"]);
+    expect(strip[0]).toMatchObject({ isStart: true, reachable: true, toNext: true, fromNext: true, leadsTo: ["Deck"] });
+    expect(strip[1]).toMatchObject({ toNext: true, leadsTo: ["Entry", "Bedroom"] });
+    expect(strip.map((node) => node.reachable)).toEqual([true, true, true, false]);
   });
 
   it("ignores hotspots pointing to deleted/missing room slugs", () => {
@@ -61,14 +56,19 @@ describe("buildTourStrip", () => {
       mkRoom(2, "pool", "Pool", []),
     ];
     const strip = buildTourStrip(rooms);
-    expect(strip.nodes[0].toNext).toBe(false);
-    expect(strip.nodes[0].otherDoors).toEqual([]);
-    expect(strip.unreachableSlugs).toEqual(["pool"]);
+    expect(strip[0]).toMatchObject({ toNext: false, otherDoors: [], leadsTo: [] });
+    expect(strip[1].reachable).toBe(false);
+  });
+
+  it("says guests still find such rooms in the list, which the tour always shows", () => {
+    expect(listOnlyText([])).toBeNull();
+    expect(listOnlyText(["Roof"])).toBe("No doors lead from the start to Roof. Guests find it only in the list of rooms.");
+    expect(listOnlyText(["Roof", "Attic"])).toBe("No doors lead from the start to 2 rooms: Roof, Attic. Guests find them only in the list of rooms.");
   });
 });
 
 describe("TourStrip", () => {
-  it("renders Start flag, arrows for connected rooms, destructive outline and words for unreachable rooms, and fires onSelect", async () => {
+  it("names each room with where its doors lead, marks the one only the list leads to, and opens a room", async () => {
     const rooms = [
       mkRoom(1, "entry", "Entry", ["pool"]),
       mkRoom(2, "pool", "Pool", []),
@@ -78,10 +78,16 @@ describe("TourStrip", () => {
     await act(async () => root.render(createElement(TourStrip, { rooms, onSelect })));
 
     expect(host.textContent).toContain("Start");
-    expect(host.textContent).toContain("Unreachable");
-    expect(host.textContent).toContain("Roof");
+    expect(host.textContent).toContain("No doors lead from the start to Roof.");
+    expect(host.textContent).not.toMatch(/reach/i);
+    const spoken = [...host.querySelectorAll("button .wrap-anywhere")].map((el) => el.textContent);
+    expect(spoken).toEqual([
+      "1. Entry. The tour starts here. Doors to Pool.",
+      "2. Pool. No doors.",
+      "3. Roof. No doors. Only in the list of rooms.",
+    ]);
     const roofBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Roof"))!;
-    expect(roofBtn.className).toContain("border-destructive");
+    expect(roofBtn.textContent).toContain("Only in the list");
     await act(async () => roofBtn.click());
     expect(onSelect).toHaveBeenCalledWith("room-3");
   });

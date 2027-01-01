@@ -6,6 +6,7 @@ import {
   BookingRulesCalendarPreview,
   computeBookingPreview,
 } from "@/components/admin/BookingRulesCalendarPreview";
+import { isStayDayClosedByRules } from "@/lib/booking/dates";
 import { resortDateTime } from "convex/shared/time";
 
 let host: HTMLDivElement;
@@ -45,7 +46,7 @@ describe("computeBookingPreview", () => {
     expect(blank.firstCheckInIso).toBe("2026-11-12");
   });
 
-  it("greys nights strictly below minNights and disables arrivals beyond maxAdvanceDays", () => {
+  it("greys nights below minNights, and leaves days past the last arrival open to leave on, as the guests' picker does", () => {
     const state = computeBookingPreview({ minNights: 3, maxAdvanceDays: 10, sameDayCutoff: "", unpaidHoldMinutes: 45 }, now1359);
     expect(state.firstCheckInIso).toBe("2026-11-12");
     expect(state.lastCheckInIso).toBe("2026-11-22");
@@ -54,15 +55,38 @@ describe("computeBookingPreview", () => {
     expect(state.isShortNight("2026-11-13")).toBe(true);
     expect(state.isShortNight("2026-11-14")).toBe(true);
     expect(state.isShortNight("2026-11-15")).toBe(false);
-    expect(state.isBeyondMax("2026-11-22")).toBe(false);
-    expect(state.isBeyondMax("2026-11-23")).toBe(true);
+    expect(state.isCheckOutOnly("2026-11-22")).toBe(false);
+    expect(state.isCheckOutOnly("2026-11-23")).toBe(true);
+    expect(state.isDisabledIso("2026-11-23")).toBe(false);
     expect(state.noCheckInWindow).toBe(false);
+
+    // The last arrival day with a stay that leaves after it.
+    const last = computeBookingPreview({ minNights: 3, maxAdvanceDays: 10, sameDayCutoff: "", unpaidHoldMinutes: 45 }, now1359, { checkIn: "2026-11-22", checkOut: "2026-11-27" });
+    expect([last.sampleCheckInIso, last.sampleCheckOutIso]).toEqual(["2026-11-22", "2026-11-27"]);
+    expect(last.isDisabledIso("2026-11-24")).toBe(true);
+    // An arrival past the last day is no arrival; a check-out the rules now close falls back to the shortest stay.
+    expect(computeBookingPreview({ minNights: 3, maxAdvanceDays: 10, sameDayCutoff: "", unpaidHoldMinutes: 45 }, now1359, { checkIn: "2026-11-23" }).sampleCheckInIso).toBe("2026-11-12");
+    expect(computeBookingPreview({ minNights: 7, maxAdvanceDays: 10, sameDayCutoff: "", unpaidHoldMinutes: 45 }, now1359, { checkIn: "2026-11-22", checkOut: "2026-11-27" }).sampleCheckOutIso).toBe("2026-11-29");
   });
 
   it("flags when maxAdvanceDays is 0 and today is closed by cutoff", () => {
     const state = computeBookingPreview({ minNights: 1, maxAdvanceDays: 0, sameDayCutoff: "14:00", unpaidHoldMinutes: 30 }, now1400);
     expect(state.sameDayClosed).toBe(true);
     expect(state.noCheckInWindow).toBe(true);
+    expect(state.isDisabledIso("2026-11-12")).toBe(true);
+    expect(state.isDisabledIso("2026-11-13")).toBe(true);
+  });
+});
+
+describe("isStayDayClosedByRules", () => {
+  const rules = { minNights: 3, maxCheckIn: "2026-11-22" };
+  it("closes arrivals past the last day, and only too short stays once an arrival is chosen", () => {
+    const arrive = (iso: string) => isStayDayClosedByRules(iso, { ...rules, choosing: "checkIn", checkIn: "2026-11-20" });
+    expect(["2026-11-21", "2026-11-22", "2026-11-23"].map(arrive)).toEqual([false, false, true]);
+    const leave = (iso: string) => isStayDayClosedByRules(iso, { ...rules, choosing: "checkOut", checkIn: "2026-11-20" });
+    expect(["2026-11-19", "2026-11-21", "2026-11-22", "2026-11-23", "2026-12-24"].map(leave)).toEqual([false, true, true, false, false]);
+    expect(isStayDayClosedByRules("2026-11-23", { ...rules, choosing: "checkOut", checkIn: "" })).toBe(true);
+    expect(isStayDayClosedByRules("2027-11-23", { choosing: "checkIn", checkIn: "", minNights: 1 })).toBe(false);
   });
 });
 
@@ -92,5 +116,15 @@ describe("BookingRulesCalendarPreview", () => {
     // Today (12) is closed.
     const day12 = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "12");
     expect(day12?.disabled).toBe(true);
+
+    // Past the last arrival (26) guests can still leave: tapping it makes it the check-out, and the next tap starts again.
+    const day = (n: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === n)!;
+    expect(host.textContent).toContain("3-night sample");
+    expect(day("28").disabled).toBe(false);
+    await act(async () => day("28").click());
+    expect(host.textContent).toContain("15-night sample");
+    await act(async () => day("20").click());
+    expect(host.textContent).toContain("3-night sample");
+    expect([day("21").disabled, day("22").disabled, day("23").disabled]).toEqual([true, true, false]);
   });
 });
