@@ -59,7 +59,7 @@ export function CampaignSpendSection({ campaign, spend, onSave, onDelete, now }:
         <h3 id={`${id}-title`} className="flex-1 text-base font-semibold text-foreground">
           Spend {spend ? <span className="text-sm font-normal tabular-nums text-muted-foreground">{entries.length}</span> : null}
         </h3>
-        {capabilities.spend ? <Button type="button" size="sm" variant="outline" disabled={!spend} onClick={() => setDialog({})}>
+        {capabilities.spend ? <Button type="button" size="sm" variant="ghost" className="hover:bg-muted" disabled={!spend} onClick={() => setDialog({})}>
           <Plus aria-hidden className="size-4" />
           Add spend
         </Button> : null}

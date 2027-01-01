@@ -87,3 +87,32 @@ test("guest booking: the steps", async ({ page }) => {
   // The step buttons only: the header's round buttons reach 4px past their looks, to be 44px to a finger.
   expect(await page.locator("nav:not(header nav)").getByRole("button").evaluateAll((steps) => steps.filter((step) => step.scrollHeight > step.clientHeight + 1).map((step) => step.textContent))).toEqual([]);
 });
+
+/** An amount on one line: never "฿369," over "500". */
+const inOnePiece = (target: Locator) => expect.poll(() => target.evaluate((element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return new Set([...range.getClientRects()].map(({ top }) => Math.round(top / 10))).size;
+}), { message: `${target} is broken over lines` }).toBe(1);
+
+test("profitability: the figures in one piece", async ({ page }) => {
+  await open(page, "profitability.html?scenario=notes", (page) => page.getByRole("heading", { name: "Profit in steps" }));
+  await noSideways(page);
+  for (const amount of ["฿369,500", "฿156,800", "฿207,000"]) await inOnePiece(page.getByText(amount, { exact: true }).first());
+});
+
+for (const [name, path, ready] of [
+  ["dashboard", "marketing-dashboard.html?case=normal", "Results from tracked links"],
+  ["one coupon", "marketing-coupons.html?scenario=results", "Summary"],
+  ["affiliates", "marketing-affiliates.html?scenario=overview-search", "Referral partners"],
+  ["payouts", "marketing-affiliates.html?scenario=payouts", "Affiliates"],
+] as const) test(`marketing: ${name}`, async ({ page }) => {
+  await open(page, path, (page) => page.getByRole("heading", { name: ready }).first());
+  await noSideways(page);
+});
+
+test("marketing: a coupon's code stays whole beside its state", async ({ page }) => {
+  await open(page, "marketing-coupons.html?scenario=list", (page) => page.getByText("SONGKRAN-15", { exact: true }).locator("visible=true").first());
+  await noSideways(page);
+  await inOnePiece(page.getByText("SONGKRAN-15", { exact: true }).locator("visible=true").first());
+});

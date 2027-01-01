@@ -181,7 +181,7 @@ export function AffiliatesView({
         if (partner) sheet.open({ partner });
       })}
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-60 flex-1">
+        <div className="min-w-0 flex-[1_1_15rem]">
           <h2 className="text-lg font-semibold">Referral partners</h2>
           <p className="text-sm text-muted-foreground">
             {lead
@@ -234,11 +234,11 @@ export function AffiliatesView({
             {shown.length ? `${shown.length} of ${partners.length} partners` : `No partner matches “${search.trim()}”.`}
           </p>
         ) : null}
-        <ul className="grid min-w-0 gap-3 md:grid-cols-2">
+        <ul className="divide-y divide-border md:grid md:grid-cols-2 md:gap-x-6 md:divide-y-0">
           {shown.map((partner) => (
             <li
               key={partner._id}
-              className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4"
+              className="grid min-w-0 gap-2.5 border-b border-border py-4 md:py-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -275,10 +275,11 @@ export function AffiliatesView({
                 Coupons:{" "}
                 {partner.coupons.map((c) => c.code).join(", ") || "None"}
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
+                  className="-ms-2 hover:bg-muted"
                   onClick={() => onSelectPartner(partner._id)}
                 >
                   View referrals
@@ -286,15 +287,17 @@ export function AffiliatesView({
                 {canManage && partner.status !== "archived" && (
                   <>
                     <Button
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
+                      className="hover:bg-muted"
                       onClick={() => sheet.open({ partner })}
                     >
-                      Edit {partner.name}
+                      Edit<span className="sr-only"> {partner.name}</span>
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
+                      className="hover:bg-muted"
                       disabled={busy === partner._id}
                       onClick={() =>
                         void change(
@@ -308,10 +311,11 @@ export function AffiliatesView({
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="text-destructive hover:bg-destructive/10"
                       disabled={busy === partner._id}
                       onClick={() => void change(partner, "archived")}
                     >
-                      Archive {partner.name}
+                      Archive<span className="sr-only"> {partner.name}</span>
                     </Button>
                   </>
                 )}
@@ -700,7 +704,7 @@ function PartnerEditor({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               disabled={!coupon || couponBusy}
               onClick={() => void assign(coupon as Id<"coupons">)}
             >
@@ -709,7 +713,7 @@ function PartnerEditor({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               disabled={!partner.coupons.length || couponBusy}
               onClick={() => void assign(null)}
             >
@@ -782,11 +786,11 @@ export function CreditList({
           No referrals match these filters. Existing sales are not backfilled.
         </p>
       ) : (
-        <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+        <ul className="divide-y divide-border border-t border-border">
           {credits.map((c) => (
             <li
               key={c._id}
-              className="flex min-w-0 flex-wrap items-center gap-3 p-4"
+              className="flex min-w-0 flex-wrap items-center gap-3 py-3"
             >
               <div className="min-w-0 flex-1">
                 <p className="font-medium">
@@ -805,7 +809,7 @@ export function CreditList({
               <span className="text-sm tabular-nums">
                 Net {formatMoney(c.eligibleNet)}
               </span>
-              <Button size="sm" variant="outline" onClick={() => onOpen(c)}>
+              <Button size="sm" variant="ghost" className="hover:bg-muted" onClick={() => onOpen(c)}>
                 Review {c.ref}
               </Button>
             </li>
@@ -937,7 +941,7 @@ export function CreditReview({
             )}
             {canReview && (
               <Button
-                variant="outline"
+                variant="ghost"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -989,7 +993,8 @@ export function CreditReview({
                     Approve referral credit
                   </Button>
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    className="text-destructive hover:bg-destructive/10"
                     disabled={busy || !reason.trim()}
                     onClick={() => void decide("rejected")}
                   >

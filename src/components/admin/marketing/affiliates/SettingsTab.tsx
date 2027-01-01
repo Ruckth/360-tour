@@ -407,7 +407,7 @@ function SettingsPane({ current: subscribed, partners }: { current: Current; par
                         <Trash2 className="size-4" />{row.removeLabel ?? "Remove"}
                       </Button>
                     ) : null}
-                    <Button type="button" size="sm" variant="outline" onClick={close}>Cancel</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={close}>Cancel</Button>
                     <Button type="button" size="sm" disabled={stale || (!row.isNew && sameValue(draft, value))} onClick={() => void saveDraft(row)}>Save</Button>
                   </span>
                 </div>

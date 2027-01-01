@@ -189,7 +189,7 @@ function FinanceForm({
           </p>
           {previous && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button type="button" size="sm" variant="outline" onClick={copyPrevious}>
+              <Button type="button" size="sm" variant="ghost" className="-ms-2 hover:bg-muted" onClick={copyPrevious}>
                 <Copy aria-hidden="true" size={15} />
                 {previous.month === shiftMonth(date.slice(0, 7), -1) ? 'Copy last month' : 'Copy ' + previousLabel}
               </Button>
@@ -426,8 +426,9 @@ export function FinanceInputs({
       {onClose && (
         <Button
           type="button"
-          variant="outline"
-          className="w-fit"
+          variant="ghost"
+          size="sm"
+          className="w-fit -ms-2 hover:bg-muted"
           disabled={saving}
           onClick={() => void changeContext(onClose)}
         >

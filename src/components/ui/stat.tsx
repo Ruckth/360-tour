@@ -49,13 +49,13 @@ export function StatStrip({ items, rows = false, className }: { items: StatStrip
         style={{ "--stat-count": items.length } as CSSProperties}
       >
         {items.map((item) => (
-          <div key={item.label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-3 py-2 @sm:block">
+          <div key={item.label} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 px-3 py-2 @sm:block">
             <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <span className="min-w-0 truncate">{item.label}</span>
+              <span className="min-w-0 @sm:truncate">{item.label}</span>
               {item.info ? <InfoTip label={item.infoLabel ?? `About ${item.label.toLowerCase()}`}>{item.info}</InfoTip> : null}
             </dt>
             <dd className="text-lg font-semibold leading-tight tabular-nums">{item.value}</dd>
-            {item.hint ? <dd className="col-span-2 truncate text-[11px] text-muted-foreground" title={item.hint}>{item.hint}</dd> : null}
+            {item.hint ? <dd className="basis-full truncate text-[0.6875rem] text-muted-foreground" title={item.hint}>{item.hint}</dd> : null}
           </div>
         ))}
       </dl>

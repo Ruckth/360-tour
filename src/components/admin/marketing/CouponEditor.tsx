@@ -30,6 +30,7 @@ import { CouponQrDialog, type CouponQrActions } from "./CouponQrDialog";
 import { MenuButton, SwapIn, couponMenu, useCouponQuickActions, type CouponQuickApi } from "./CouponQuickActions";
 import { couponQuick } from "./coupon-quick-actions";
 import { TestQuotePanel, type QuoteServiceCatalog } from "./TestQuotePanel";
+import { OfferComparisonReceipt } from "./OfferComparisonReceipt";
 import { CouponMoreRules, CouponScopeFields, MORE_RULE_KEYS, usesMoreRules } from "./CouponEditorRules";
 import { CouponLinksCard, CouponSummaryCard, CouponVersionsCard } from "./CouponEditorSidebar";
 import {
@@ -100,7 +101,7 @@ const savedNotices = new Map<string, Notice & { retryPublish?: boolean }>();
 
 export function CouponEditor({ detail, isNew, coupons, campaigns, properties, today, listHref, origin, brand, actions, onCreated, history, refusals, serviceCatalog, onQuoteOpen, scopeOptions, fromCouponId, duplicateHref, linkHref }: CouponEditorProps) {
   const { capabilities } = useMarketingAccess();
-  if (isNew && !capabilities.draft) return <div className="mx-auto max-w-3xl p-6"><h2 className="text-xl font-semibold">Creating coupons requires draft access</h2><ButtonLink href={listHref} variant="outline" className="mt-3">Back to coupons</ButtonLink></div>;
+  if (isNew && !capabilities.draft) return <div className="mx-auto max-w-3xl p-6"><h2 className="text-xl font-semibold">Creating coupons requires draft access</h2><ButtonLink href={listHref} variant="ghost" className="mt-3">Back to coupons</ButtonLink></div>;
   if (!isNew && detail === undefined) return <EditorSkeleton />;
   if (!isNew && detail === null) {
     return (
@@ -108,7 +109,7 @@ export function CouponEditor({ detail, isNew, coupons, campaigns, properties, to
         <Card className="grid justify-items-center gap-3 px-4 py-12 text-center">
           <p className="text-base font-semibold text-foreground">Coupon not found</p>
           <p className="max-w-md text-sm text-muted-foreground">It may have been removed, or the address is wrong.</p>
-          <ButtonLink href={listHref} size="sm" variant="outline">
+          <ButtonLink href={listHref} size="sm" variant="ghost">
             Back to coupons
           </ButtonLink>
         </Card>
@@ -434,7 +435,7 @@ function CouponBuilder({
     !detail ? (
       !canEdit ? null : canPublish ? (
         <>
-          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => void save("save")}>Save as draft</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void save("save")}>Save as draft</Button>
           <Button type="button" size="sm" disabled={saving} onClick={() => void save("publish")}>
             {spinner}
             Save &amp; publish
@@ -447,7 +448,7 @@ function CouponBuilder({
         </Button>
       )
     ) : canEdit && !archived ? (
-      <Button type="submit" form={`${id}-form`} size="sm" variant={dirty ? "default" : "outline"} disabled={saving || !dirty}>
+      <Button type="submit" form={`${id}-form`} size="sm" variant={dirty ? "default" : "ghost"} disabled={saving || !dirty}>
         {spinner}
         Save
       </Button>
@@ -486,28 +487,28 @@ function CouponBuilder({
       {source ? <p className="mt-1 text-sm text-muted-foreground">Based on <span className="font-mono font-semibold text-foreground">{source.code}</span>. Give it a new code.{copyNote ? ` ${copyNote}.` : ""}</p> : null}
 
       {detail && hasQuick ? (
-        <div role="group" aria-label={`Quick changes to ${detail.code}`} className="mt-3 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label={`Quick changes to ${detail.code}`} className="mt-3 flex flex-wrap items-center gap-1.5">
           {canPublishDraft ? (
-            <Button type="button" size="sm" variant={dirty ? "outline" : "default"} disabled={busy} onClick={() => void publish()}>
+            <Button type="button" size="sm" variant={dirty ? "ghost" : "default"} disabled={busy} onClick={() => void publish()}>
               <Send aria-hidden className="size-4" />
               Publish
             </Button>
           ) : null}
           {quick?.pause ? (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void quickActions.pause(detail)}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void quickActions.pause(detail)}>
               <Pause aria-hidden className="size-4" />
               Pause
             </Button>
           ) : null}
           {quick?.resume ? (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void quickActions.resume(detail)}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void quickActions.resume(detail)}>
               <Play aria-hidden className="size-4" />
               Resume
             </Button>
           ) : null}
           <MenuButton label="Extend" icon={CalendarPlus} actions={extendMenu} />
           {canQr ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setQrOpen(true)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setQrOpen(true)}>
               <QrCode aria-hidden className="size-4" />
               QR card
             </Button>
@@ -520,7 +521,7 @@ function CouponBuilder({
         {/* Successes report in the page's toast below (with Undo); the bar keeps errors inline. */}
         {notice?.tone === "danger" ? <NoticeBar notice={notice} onClose={clear} /> : null}
         {retryPublish && detail?.status === "draft" && (canPublish ? (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void publish()}>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void publish()}>
             Retry publishing saved draft
           </Button>
         ) : <p className="text-sm text-muted-foreground">Publishing this saved draft requires publish access.</p>)}
@@ -659,6 +660,15 @@ function CouponBuilder({
             <SegmentedTabs id={`${id}-tabs`} label="Coupon details" value={tab} onValueChange={openTab} tabs={PAGE_TABS} />
             {visited.includes("results") ? (
               <TabPanel id={`${id}-tabs`} value="results" active={tab === "results"}>
+                {validDiscount ? (
+                  <OfferComparisonReceipt
+                    code={code || detail.code}
+                    rules={rules}
+                    properties={properties}
+                    today={today}
+                    unsaved={dirty}
+                  />
+                ) : null}
                 {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
                 <CouponLedger code={detail.code} redemptions={detail.redemptions} />
                 {refusals?.(detail._id)}
@@ -679,6 +689,15 @@ function CouponBuilder({
           </section>
         ) : (
           <aside className="grid min-w-0 gap-4" aria-label="Summary and test">
+            {validDiscount ? (
+              <OfferComparisonReceipt
+                code={code}
+                rules={rules}
+                properties={properties}
+                today={today}
+                unsaved
+              />
+            ) : null}
             {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
             <Disclosure label="Test a quote" lazy="first-open" onOpenChange={(open) => { if (open) onQuoteOpen?.(); }}>
               {quotePanel}

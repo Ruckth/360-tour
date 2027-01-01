@@ -101,8 +101,8 @@ function report(detail: boolean) {
     },
     breakdown,
     expenses: [
-      { kind: "Marketing", amount: spend },
-      { kind: "Unmapped spend", amount: unmappedSpend },
+      { kind: "Marketing", amount: -spend },
+      { kind: "Unmapped spend", amount: -unmappedSpend },
     ],
     excludedCurrency: 0,
     missingMonths: ["2026-11"],

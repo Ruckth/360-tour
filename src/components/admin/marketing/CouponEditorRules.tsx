@@ -37,8 +37,8 @@ export function usesMoreRules(form: CouponForm) {
 function Group({ title, children, id, aside }: { title: string; children: ReactNode; id?: string; aside?: ReactNode }) {
   return (
     <section aria-labelledby={id} className="grid min-w-0 gap-3">
-      <div className="flex items-center gap-3">
-        <h3 id={id} className="flex-1 text-sm font-semibold text-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 id={id} className="flex-auto text-sm font-semibold text-foreground">
           {title}
         </h3>
         {aside}
@@ -307,7 +307,7 @@ export function CouponMoreRules({
         id={`${id}-sec-terms`}
         title="Customer terms"
         aside={
-          <Button type="button" variant="outline" size="sm" onClick={() => set("terms", generatedTerms(rules))}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => set("terms", generatedTerms(rules))}>
             <Wand2 aria-hidden className="size-4" />
             Write from rules
           </Button>

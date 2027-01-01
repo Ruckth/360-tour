@@ -260,7 +260,7 @@ export function QrCardBody({
                 title="Publish to download."
                 action={
                   onPublish ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => onPublish(link)}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => onPublish(link)}>
                       <Send aria-hidden className="size-4" />
                       Publish
                     </Button>
@@ -289,11 +289,11 @@ export function QrCardBody({
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <p className="me-auto hidden text-xs text-muted-foreground sm:block">PNG for posts, SVG for print shops</p>
-          <Button type="button" variant="outline" title="For posts" onClick={() => void savePng()} disabled={busy !== null || draft} className="max-sm:flex-1">
+          <Button type="button" variant="ghost" title="For posts" onClick={() => void savePng()} disabled={busy !== null || draft} className="max-sm:flex-1">
             {busy === "png" ? <Spinner label="Making PNG" className="text-current" /> : <Download aria-hidden className="size-4" />}
             PNG
           </Button>
-          <Button type="button" variant="outline" title="For print shops" onClick={saveSvg} disabled={busy !== null || draft} className="max-sm:flex-1">
+          <Button type="button" variant="ghost" title="For print shops" onClick={saveSvg} disabled={busy !== null || draft} className="max-sm:flex-1">
             <Download aria-hidden className="size-4" />
             SVG
           </Button>

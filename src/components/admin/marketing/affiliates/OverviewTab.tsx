@@ -240,7 +240,7 @@ function ProgrammeOverview({
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {onOpenPartner && partner && partner.status !== "archived" ? (
-                          <Button size="sm" variant="outline" onClick={() => onOpenPartner(top.affiliateId)}>Open partner</Button>
+                          <Button size="sm" variant="ghost" onClick={() => onOpenPartner(top.affiliateId)}>Open partner</Button>
                         ) : null}
                         <Button size="sm" variant="ghost" onClick={() => onViewReferrals(top.affiliateId)}>View referrals</Button>
                       </div>

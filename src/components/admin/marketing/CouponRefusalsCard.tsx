@@ -101,7 +101,7 @@ export function CouponRefusalsCard({ summary, days = 30 }: { summary?: CouponRef
           <p id={`${id}-where`} className="admin-eyebrow">
             Where it happened
           </p>
-          <dl aria-labelledby={`${id}-where`} className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+          <dl aria-labelledby={`${id}-where`} className="grid grid-cols-3 gap-2 border-t border-border pt-2 text-xs">
             {(Object.keys(REFUSAL_SURFACES) as CouponRefusalSurface[]).map((surface) => (
               <div key={surface} className="min-w-0">
                 <dt className="text-muted-foreground">{REFUSAL_SURFACES[surface]}</dt>

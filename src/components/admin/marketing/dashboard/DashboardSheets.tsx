@@ -18,7 +18,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { csvFileName, salesCsvModel, serializeExport, summaryCsvModel, type ExportKind } from "./report-csv";
 import { formatRoas, roasFor, sheetLines, slugPath, sumLines, type Breakdown, type Prepared, type SaleLine } from "./report-model";
 
-// The sales list a row drills into, the metric definitions, and the CSV export.
+// The sales list a row drills into, and the CSV export.
 
 export type SalesSheetTarget = { title: string; sub?: string; lines: SaleLine[]; campaignId?: string };
 
@@ -172,7 +172,7 @@ export function SalesSheet({
                   ))}
                 </ul>
                 <p role="status" className="py-2 text-xs text-muted-foreground">Showing {shown.length} of {lines.length} sales</p>
-                {lines.length > SHEET_LIMIT ? <Button type="button" variant="outline" size="sm" className="mt-1 w-full" aria-disabled={shown.length === lines.length} onClick={() => { if (shown.length < lines.length) setLimit(limit + SHEET_LIMIT); }}>
+                {lines.length > SHEET_LIMIT ? <Button type="button" variant="ghost" size="sm" className="mt-1 w-full hover:bg-muted" aria-disabled={shown.length === lines.length} onClick={() => { if (shown.length < lines.length) setLimit(limit + SHEET_LIMIT); }}>
                   {shown.length < lines.length ? `Show next ${Math.min(SHEET_LIMIT, lines.length - shown.length)} sales` : "All sales shown"}
                 </Button> : null}
               </>
@@ -181,51 +181,6 @@ export function SalesSheet({
             )}
           </section>
         </div>
-      </div>
-    </EditorSheet>
-  );
-}
-
-const DEFINITIONS: [string, string][] = [
-  ["Consented session", "A visit recorded after the guest allowed measurement, including direct arrivals. Sessions are visits, not people: one guest can make several, and guests who decline aren’t counted, so sessions undercount."],
-  ["Paid booking", "A stay with at least one recorded payment. A later refund keeps it paid but lowers net. Checkout orders and desk payments are in the money figures but not in this count."],
-  ["Booked rate", "Distinct consented sessions behind paid web stays ÷ sessions started in the range. Several stays from one session count once; sessions outside the range are excluded. Breakdown rates follow the session’s recorded link and campaign, independently of first/last sales attribution. Current-link paid stays without a session are counted separately."],
-  ["Collected and net", "Collected is money actually received, after discounts. Net is collected minus refunds. Net is not profit: costs, commissions and taxes aren’t taken off."],
-  ["First-payment sales", "Finance counts sales receiving their first actual payment in range. A partial stay payment counts; this does not mean the stay is fully settled. Coupon-only checkout settlements are counted separately."],
-  ["Coupon-only checkout settlements", "Checkout orders with a positive coupon discount and no own cash received, dated by settlement. A mixed stay and service checkout counts stay cash once on the stay and fully covered services once here."],
-  ["Coupon savings", "Coupon discounts dated by first payment for stays and desk sales, or checkout settlement for orders. Includes fully coupon-covered orders. Custom-price stays retain coupon usage and attribution but report zero coupon discount and show a Custom price flag. The direct-booking offer isn’t included. A real void or refund keeps the use; voiding money never received releases it."],
-  ["Return on ad spend", "Net of a campaign’s sales ÷ the spend entered for the same dates (spread evenly over each entry’s days). A source’s ROAS covers its campaigns that have spend. No spend means no ROAS, never ฿0. ROAS shows what came back, not that the ad caused the sale."],
-  ["Marketing view and Finance view", "Marketing (visit cohort) shows sales made in the dates with all their money to date. Finance (cash date) counts each payment and refund on its business date, including money for older sales. It also includes coupon discounts on checkout settlements in range, without adding a cash payment."],
-  ["Not tracked, staff-entered and messaging", "Not tracked: website bookings with no tracked link (typed address, declined measurement, another device). Staff-entered: admin bookings, checkout orders and desk payments. Messaging: stays booked through LINE, WhatsApp, Messenger or Instagram. All count in business totals. Paid web stays with a consented session started in range also count in conversion."],
-  ["Told staff", "Stays with no tracked link where staff recorded what the guest said (Heard from). Its own row, split by answer; never in tracked figures or ROAS."],
-  ["Coupon table", "Regroups the same sales by the coupon used, tracked or not. It overlaps the other tables, so never add it to the Source table."],
-  ["Property filter", "Keeps sales for that property. Sales without one, such as checkout orders, show only under All properties. Sessions, conversion and ROAS are for All properties only."],
-  ["Time zone and currency", "Days are Bangkok days (Asia/Bangkok). Money is THB; sales in another currency are left out and counted in a note."],
-];
-
-export function DefinitionsSheet({ open, onClose, onCloseAutoFocus }: { open: boolean; onClose: () => void; onCloseAutoFocus?: (event: Event) => void }) {
-  return (
-    <EditorSheet
-      open={open}
-      onClose={onClose}
-      onCloseAutoFocus={onCloseAutoFocus}
-      header={
-        <>
-          <SheetTitle>Metric definitions</SheetTitle>
-          <SheetDescription>What each number counts, and what it doesn’t.</SheetDescription>
-        </>
-      }
-    >
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-        <dl className="divide-y divide-border border-y border-border text-sm">
-          {DEFINITIONS.map(([term, text]) => (
-            <div key={term} className="grid gap-1 py-3">
-              <dt className="font-semibold text-foreground">{term}</dt>
-              <dd className="text-muted-foreground">{text}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-4 text-xs text-muted-foreground">Numbers may differ from Google Analytics or ad platforms, which use their own identity and attribution rules.</p>
       </div>
     </EditorSheet>
   );
@@ -316,7 +271,7 @@ export function ExportDialog({
         </div>
         {stale || p.report.truncated || behind ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{stale ? "Refresh failed. This download uses the retained snapshot. " : ""}{p.report.truncated ? "The read limit was reached. The exported figures are partial. " : ""}{behind ? `${pluralize(behind, "sale")} changed and ${behind === 1 ? "isn’t" : "aren’t"} counted yet.` : ""}</p> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button

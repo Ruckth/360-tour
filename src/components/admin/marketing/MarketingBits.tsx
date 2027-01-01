@@ -375,7 +375,7 @@ export function SheetForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {footerSummary ? <div className="min-w-0 text-xs text-muted-foreground">{footerSummary}</div> : <span />}
           <div className={cn("flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none", footerSummary && "max-sm:basis-full")}>
-            <Button type="button" variant="outline" onClick={onCancel} className={FOOTER_BUTTON}>
+            <Button type="button" variant="ghost" onClick={onCancel} className={FOOTER_BUTTON}>
               {cancelLabel ?? (readOnly ? "Close" : "Cancel")}
             </Button>
             {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className={FOOTER_BUTTON}>

@@ -141,18 +141,19 @@ test("a below-fold tab list does not scroll the dashboard away from its toolbar"
 
 test("metric explanations and the Finance view", async ({ page }) => {
   await open(page, 1440, "normal", "light");
-  const definitions = page.getByRole("button", { name: "Metric definitions" });
-  await definitions.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Metric definitions" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(definitions).toBeFocused();
+  // Metric definitions sheet is deleted (335); explanations live on each figure and the tracking bar.
+  await expect(page.getByRole("button", { name: "Metric definitions" })).toHaveCount(0);
   await page.getByRole("button", { name: "About tracked net", exact: true }).click();
   await expect(page.getByRole("tooltip")).toContainText("not profit");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "About return on ad spend" }).click();
   await expect(page.getByRole("tooltip")).toContainText("spend");
   await page.keyboard.press("Escape");
+  // Pressing a tracking bar segment shows what it counts.
+  const trackedBar = page.getByRole("list", { name: "Net collected by tracking" }).getByRole("button", { name: /^Tracked links/ });
+  await trackedBar.click();
+  await expect(trackedBar).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("status").filter({ hasText: "campaign link or a QR code scanned at checkout" })).toBeVisible();
   await page.getByRole("radio", { name: "Finance" }).click();
   await expect(page.getByRole("heading", { name: "Money in and out" })).toBeVisible();
   expect(JSON.parse((await page.locator("body").getAttribute("data-requests")) ?? "[]").at(-1).basis).toBe("cash");
@@ -210,7 +211,8 @@ test("the range is remembered on this device, Last week included, and attributio
   await expect(page.getByRole("radio", { name: "First touch" })).toHaveCount(0);
   await page.getByRole("button", { name: /^Attribution/ }).click();
   await page.getByRole("radio", { name: "First touch" }).click();
-  await expect(page.getByText("Credit: first link the guest opened.")).toBeVisible();
+  // The money moved to the first of the two links.
+  await expect(page.locator('[data-slot="attribution-timeline"]')).toContainText(/credited to \/\S+, the first link opened/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Attribution · First touch" })).toBeVisible();
 
@@ -256,7 +258,7 @@ for (const width of [390, 1180]) {
       await page.keyboard.press("Escape");
       expect(before).toBeLessThan(BEFORE_PHONE_CONTROLS_BEFORE_FIGURES);
       await expect(page.getByRole("button", { name: "Export CSV" })).toBeHidden();
-      await expect(page.getByRole("button", { name: "Metric definitions" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Metric definitions" })).toHaveCount(0);
       await page.getByRole("button", { name: "More dashboard actions" }).click();
       await expect(page.getByRole("menuitem")).toHaveText(["Refresh", "Export CSV"]);
       await page.getByRole("menuitem", { name: "Refresh" }).click();

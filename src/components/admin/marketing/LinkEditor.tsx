@@ -460,7 +460,7 @@ export function LinkEditor({
             {slugLocked && link ? (
               <div className="grid justify-items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
                 <p className="text-muted-foreground">Live links keep their address. Need another? Duplicate it.</p>
-                <Button disabled={!access.capabilities.draft} type="button" variant="outline" size="sm" onClick={() => onDuplicate(link)}>
+                <Button disabled={!access.capabilities.draft} type="button" variant="ghost" size="sm" onClick={() => onDuplicate(link)}>
                   Duplicate as a new link
                 </Button>
               </div>

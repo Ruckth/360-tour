@@ -80,7 +80,7 @@ function Affiliates() {
           actions={managesPortal ? (
             <>
               <MediaKitButton />
-              <Button size="sm" variant="outline" onClick={() => setInviting(true)}>
+              <Button size="sm" variant="ghost" onClick={() => setInviting(true)}>
                 <UserPlus className="size-4" aria-hidden="true" />
                 Invite partner
               </Button>

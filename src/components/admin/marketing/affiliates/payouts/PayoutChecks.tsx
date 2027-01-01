@@ -47,7 +47,7 @@ export function ChecksRow({ run }: { run: PayoutRun }) {
       title={title}
       subtitle={subtitle}
       trailing={run.ready ? undefined : (
-        <Button size="sm" variant="outline" disabled={checking} onClick={() => void again()}>
+        <Button size="sm" variant="ghost" disabled={checking} onClick={() => void again()}>
           {checking ? <Spinner label="Checking…" className="text-current" /> : <RotateCw className="size-3.5" aria-hidden="true" />}Check again
         </Button>
       )}
@@ -90,7 +90,7 @@ function ConfirmDetails({ row }: { row: PayoutRow | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!row) return null;
-  if (!open) return <div><Button size="sm" variant="outline" onClick={() => setOpen(true)}>Confirmed with partner…</Button></div>;
+  if (!open) return <div><Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Confirmed with partner…</Button></div>;
   async function save() {
     if (!row) return;
     setBusy(true);
