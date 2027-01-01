@@ -4,7 +4,8 @@ import type { FunctionReturnType } from "convex/server";
 import { expectedCash } from "convex/shared/cashCount";
 import { satangToBaht } from "convex/shared/money";
 import { resortMidnight } from "convex/shared/time";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { Button } from "@/components/ui/button";
 import { InputGroup } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,7 +34,7 @@ export function CountForm({ day, start, sums, colleague, onTyping, onSaved, onCa
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ field?: "counted" | "float"; text: string } | null>(null);
   // The same amounts sent again after a lost answer are the same count.
-  const sent = useRef({ values: "", key: "" });
+  const keyOf = useOperationKey();
   const float = typedFloat ?? (start?.amount ? amountText(start.amount) : "");
   const floatSatang = float.trim() ? amountOf(float) : 0;
 
@@ -53,11 +54,10 @@ export function CountForm({ day, start, sums, colleague, onTyping, onSaved, onCa
       document.getElementById(`${id}-${field}`)?.focus();
       return;
     }
-    const values = `${day}:${amount}:${floatSatang}`;
-    if (sent.current.values !== values) sent.current = { values, key: crypto.randomUUID() };
+    const sent = { day, counted: amount, float: floatSatang };
     setPending(true);
     try {
-      await save({ day, counted: amount, float: floatSatang, clientKey: sent.current.key });
+      await save({ ...sent, clientKey: keyOf(sent) });
       onSaved();
     } catch (cause) {
       setError({ text: errorText(cause, "Could not save the count. Try again.") });

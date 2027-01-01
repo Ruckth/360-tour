@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { balanceText, paidForPreview } from "@/components/admin/admin-bookings-shared";
 import { couponNote } from "@/components/admin/booking-edit-price";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useBookingEditQuote } from "@/components/admin/useBookingEditQuote";
@@ -81,13 +82,12 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
   useEffect(() => { if (gone && !saving) onGone(`${name}’s stay was just changed by somebody else. Open it again.`); }, [gone, saving, name, onGone]);
 
   useUnsavedGuard(saving, { search: false });
-  const save = useMutation(api.bookings.commands.editBooking.editBooking), attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  const save = useMutation(api.bookings.commands.editBooking.editBooking), keyOf = useOperationKey(), busy = useRef(false);
   async function submit() {
     if (!detail || !to || !price || !here || guests.blocked || busy.current) return;
     const args = changeArgs(detail, to, { ...price.args, ...guests.args, notifyGuest: news.tell });
     // One key for one move, also when it is sent again after a lost answer.
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const key = keyOf(args);
     busy.current = true;
     setSaving(true);
     setError("");

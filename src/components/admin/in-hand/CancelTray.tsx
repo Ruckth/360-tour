@@ -7,6 +7,7 @@ import { visitReceived } from "convex/shared/serviceAddOns";
 import { useEffect, useRef, useState } from "react";
 import type { Heard } from "@/components/admin/guest-news";
 import { REASONS } from "@/components/admin/CancelAppointmentDialog";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import type { Freed } from "@/components/admin/waiting/freed";
 import type { visitGiveBack } from "@/components/admin/visit-refund";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,7 @@ export function CancelTray({ people, waits, back, heard, onDialog, onCancelled }
   const [all, setAll] = useState(false), [tell, setTell] = useState(true), [other, setOther] = useState<string | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [first] = people, name = firstName(first.guestName) || "this guest", chosen = all ? people : [first], names = chosen.map((one) => firstName(one.guestName) || "Guest");
   const paid = holdsMoney(first), viaDialog = !all && paid && back?.can === true;
-  const ready = useRef(false), attempt = useRef<{ what: string; key: string } | null>(null);
+  const ready = useRef(false), keyOf = useOperationKey();
   const money = visitReceived(first).net, looking = !all && paid && !back;
   const said = all ? chosen.some(holdsMoney) ? "What was paid stays here until you give it back." : "Nothing was paid."
     : first.coverage ? back?.can === false ? "It was paid with a session. The session stays used." : "It was paid with a session. Next: give it back."
@@ -70,8 +71,7 @@ export function CancelTray({ people, waits, back, heard, onDialog, onCancelled }
       return;
     }
     const args = { reason: reason.trim() || undefined, tellGuest: tell, ...(waits ? { waits: waits === "any" ? {} : { time: waits } } : {}), people: chosen.map((one) => ({ appointmentId: one._id, expectedRevision: appointmentRevision(one) })) };
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const key = keyOf(args);
     setBusy(true);
     setError("");
     try {

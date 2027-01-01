@@ -6,6 +6,7 @@ import { appointmentAddOnsMinutes } from "convex/shared/serviceAddOns";
 import { appointmentTermsLock } from "convex/shared/serviceRange";
 import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { Freed } from "@/components/admin/waiting/freed";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
@@ -99,7 +100,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
 
   const heard = useHeard(moved ? { appointmentId: people[0]._id, start: place.start, staffId: place.staffIds[0] } : "skip");
   useUnsavedGuard(saving, { search: false });
-  const move = useMutation(api.services.commands.moveTogether.moveTogether), attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  const move = useMutation(api.services.commands.moveTogether.moveTogether), keyOf = useOperationKey(), busy = useRef(false);
   const when = place && (resortTodayIso(place.start) === resortTodayIso(own.start) ? resortTime24(place.start) : `${formatDate(resortTodayIso(place.start), { style: "short", weekday: true })}, ${resortTime24(place.start)}`);
   async function submit() {
     if (!place || !moved || busy.current) return;
@@ -109,8 +110,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
     };
     const freed = people.map((one) => ({ staffId: one.staffId, from: one.start, to: one.blockedUntil }));
     // One key for one move, also when it is sent again after a lost answer.
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const key = keyOf(args);
     busy.current = true;
     setSaving(true);
     setError("");

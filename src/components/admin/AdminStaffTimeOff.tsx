@@ -4,6 +4,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { CircleCheck } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
 import { Button } from "@/components/ui/button";
@@ -139,10 +140,9 @@ export type Person = Pick<Doc<"staff">, "_id" | "name" | "color" | "avatarUrl">;
 
 /** Saves once: the same change goes out with the same key when it is sent again after a lost answer, and Undo takes it back by that key. */
 function useSaveOnce<Args extends object>(send: (key: string, args: Args) => Promise<TimeOffResults>) {
-  const attempt = useRef<{ what: string; key: string } | null>(null);
+  const keyOf = useOperationKey();
   return async (args: Args): Promise<SavedTimeOff> => {
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const key = keyOf(args);
     return { key, people: await send(key, args) };
   };
 }

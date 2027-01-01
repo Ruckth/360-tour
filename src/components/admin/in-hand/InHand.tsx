@@ -4,6 +4,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import { and, bookArgs, forCustomer, forForm, fromChat, newBooking, notKept, placesAsk, waitArgs, waitsFor, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type HeldForm, type Intake } from "@/lib/admin/in-hand/hold";
@@ -112,11 +113,10 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   }
 
   const snapshot = () => ({ booking, date: day, wanted: wanted && { start: wanted.start, staffId: wanted.staffId }, time: places.time });
-  const keepOnList = useMutation(api.services.waiting.keepOnList), attempt = useRef<{ what: string; key: string } | null>(null);
+  const keepOnList = useMutation(api.services.waiting.keepOnList), keyOf = useOperationKey();
   async function wait() {
     if (busy.current) return;
-    const args = waitArgs(booking, day, places.time), what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const args = waitArgs(booking, day, places.time), key = keyOf(args);
     busy.current = true;
     setSaving("wait");
     setError("");

@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { addDays } from "convex/shared/dates";
 import { useRef, useState } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useBookingEditQuote } from "@/components/admin/useBookingEditQuote";
@@ -43,14 +44,13 @@ export function MoreNight({ booking, villas, standing, today, onHold, onSaved }:
   const here = quote.status === "ready" ? quote.quote : null, price = detail && changedPrice(detail, { nights, here, keep: agreed !== null, from: villa?.name ?? "" });
   const news = useStayNews(detail, to, today), more = detail && here && price ? price.total - detail.total : null;
 
-  const save = useMutation(api.bookings.commands.editBooking.editBooking), attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  const save = useMutation(api.bookings.commands.editBooking.editBooking), keyOf = useOperationKey(), busy = useRef(false);
   const [saving, setSaving] = useState(false), [error, setError] = useState(""), [asking, setAsking] = useState(false);
   async function add() {
     if (!detail || !price || more === null || busy.current) return;
     const args = changeArgs(detail, { villaId: propertyId, from: checkIn, to }, { ...price.args, notifyGuest: news.tell });
     // One key for one night, also when it is sent again after a lost answer.
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
+    const key = keyOf(args);
     busy.current = true;
     setSaving(true);
     setError("");
