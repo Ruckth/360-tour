@@ -141,6 +141,8 @@ test("a massage's window: add-ons in words, and every button whole", async ({ pa
 });
 
 test("New appointment: every start time and the button that books one", async ({ page }) => {
+  // In the evening no start time is left today.
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+07:00"));
   await open(page, `booking-desk.html?view=staff&addOns&${calendarView("staff", "resource")}`, (page) => button(page, "New appointment"));
   await button(page, "New appointment").click();
   await page.getByTestId("in-hand").getByRole("button", { name: "How it’s paid, pressure and note" }).click();

@@ -61,6 +61,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   elsewhere?: boolean;
   onMore: () => void;
   onSelect: (id: ApprovalId) => void;
+  /** Called with an empty line as a decision is sent, and with its result line once it is there. */
   onDecided: (requestId: string, result: string) => void;
 }) {
   // A return request opens with Approve, which authorizes it (W2B returns desk).
@@ -201,7 +202,7 @@ function ApprovalItem({ request, lineName, title, onResult }: { request: Approva
       </p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {request.status === "pending" && !expiring
-        ? <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { void decide(choice).then((result) => { if (result) onResult(result); }); }} />
+        ? <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { onResult(""); void decide(choice).then((result) => { if (result) onResult(result); }); }} />
         : <p className="text-sm text-muted-foreground">No longer waiting.</p>}
     </div>
     </li>

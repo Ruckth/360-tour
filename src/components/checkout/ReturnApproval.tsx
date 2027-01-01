@@ -77,6 +77,7 @@ export default function ReturnApprovalItem({ request, onResult }: { request: Ret
     lock.current = true;
     setBusy(choice);
     setError("");
+    onResult("");
     try {
       const result = await actions.decideApproval({ requestId: request._id, decision: choice === "approve" ? "approve" : "reject" });
       const where = orderRef(title);

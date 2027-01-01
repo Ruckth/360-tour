@@ -127,6 +127,22 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
       await expect(panel(page)).toHaveCount(0);
       await expect(page.getByTestId("toast")).toHaveText("Approved ฿100 discount on #1044");
     });
+
+    test("over a slow line the panel waits for the answer, and never closes with the one before", async ({ page }) => {
+      await page.addInitScript(() => {
+        const said: string[] = (window as unknown as { toastSaid: string[] }).toastSaid = [];
+        new MutationObserver(() => { const text = document.querySelector("[data-testid=toast]")?.textContent; if (text && text !== said.at(-1)) said.push(text); }).observe(document, { childList: true, subtree: true, characterData: true });
+      });
+      await open(page, "?role=manager&path=/admin/chats&pending=2&slowAnswer=800");
+      await approvalsButton(page).click();
+      const requests = panel(page).getByTestId("approval-request");
+      await requests.filter({ hasText: "Guest waited 40 minutes" }).getByRole("button", { name: "Decline" }).click();
+      await expect(panel(page).getByRole("status").first()).toHaveText("Declined 15% discount on #1043");
+      await requests.getByRole("button", { name: "Approve" }).click();
+      await expect(requests).toHaveCount(0);
+      await expect(page.getByTestId("toast")).toHaveText("Approved ฿100 discount on #1044");
+      expect(await page.evaluate(() => (window as unknown as { toastSaid: string[] }).toastSaid)).toEqual(["Approved ฿100 discount on #1044"]);
+    });
   });
 }
 

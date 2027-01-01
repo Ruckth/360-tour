@@ -1,3 +1,4 @@
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
@@ -29,6 +30,7 @@ import "@/app.css";
  *   therapist=1                 their sign-in is linked to a therapist: My services shows
  *   scope=other                 give desk roles only a non-resort branch
  *   pending=0|1|2                cashier requests waiting (1 by default): a 15% discount, then ฿100 off
+ *   slowAnswer=800               an approval's answer comes this many ms after its request left the list
  *   signin=1                    the whole shell with its sign-in, which `window.setSignIn` ends and starts; the page
  *                               shows a guest, and has a panel outside the page's own root
  *   scenario=marketing-search   the owner (marketing admin) types "new" in sidebar search: a coupon, a link
@@ -159,6 +161,11 @@ async function main() {
   }
   const backend = await createFixtureBackend({ staff: { role, email: EMAILS[role], rules: DEFAULT_CASHIER_RULES } });
   const orderId = await seed(backend);
+  if (params.has("slowAnswer")) backend.intercept(api.pos.staffApprovals.approve, async (args, next) => {
+    const result = await next(args);
+    await new Promise((done) => setTimeout(done, Number(params.get("slowAnswer"))));
+    return result;
+  });
   if (params.has("signin")) {
     registerFixtureFunctions({ queries: { "auth/staffAccess:myAccess": () => access } });
     Object.assign(window, { setSignIn });

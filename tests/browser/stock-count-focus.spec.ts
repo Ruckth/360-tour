@@ -161,7 +161,10 @@ async function countThree(page: Page) {
   const boxes = page.locator("tbody").getByRole("checkbox");
   for (const i of [0, 1, 2]) await boxes.nth(i).tap();
   await page.getByRole("button", { name: "Count selected" }).tap();
-  return page.getByRole("dialog", { name: /^Count stock/ });
+  const sheet = page.getByRole("dialog", { name: /^Count stock/ });
+  // Its lines come a moment after it.
+  await sheet.locator("[id^=count-qty-]").first().waitFor();
+  return sheet;
 }
 
 /** The page's fixture database, so a test can act as the lead while the person counts. Call before `open`. */
