@@ -2,12 +2,9 @@ import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { calculateStayRange } from "convex/shared/stayRange";
 import { Switch } from "@/components/ui/switch";
-import { useCouponRefusalReporter } from '@/lib/booking/coupon-refusals';
-import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { useMutation, useQuery, useConvex } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { normalizeCouponCode, type OfferResult } from "convex/shared/offers";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
 import { basisPointsToPercent } from "convex/shared/money";
@@ -16,7 +13,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStaffAccess } from "./staff-access";
 import { DeskPhoneCountrySelect } from "./DeskPhoneCountrySelect";
 import { Ban } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { DeskBookingRangePicker as BookingRangePicker } from "./DeskBookingRangePicker";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -40,11 +37,8 @@ import { PickedGuest, ReturningGuestList, useReturningGuest } from "./ReturningG
 import { HeldDates } from "./HeldForGuest";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
-import { couponCoversWholeStay, couponUnavailableError } from "@/lib/booking/coupon";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
-import { couponProblemMessage } from "./marketing/marketing-format";
-import { QuoteVerdictBox } from "./marketing/TestQuotePanel";
 import { displayDate, newAttemptKey, notifyDefault, parseAmount, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { amountText } from "./StayNightPrices";
@@ -58,6 +52,8 @@ import { ChevronDown } from "lucide-react";
 import { ExpandableContent } from "@/components/ui/expandable";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { PastedBooking } from "@/lib/admin/pasted-booking";
+import { useDebounced } from "./admin-bulk";
+import { BookingCouponField, useBookingCoupon } from "./NewBookingCoupon";
 import { AgreedPrice, agreedTotal, type Agreed } from "./booked-through/AgreedPrice";
 import { agreedWith, throughArgs, throughText, type Through } from "./booked-through/booked-through";
 import { BookedThroughField } from "./booked-through/BookedThroughField";
@@ -81,16 +77,6 @@ export type NewBookingPrefill = {
   paste?: boolean;
 };
 
-/** Debounced copy of a value, so typing doesn't fire a query per keystroke. */
-function useDebounced(value: string, ms = 250) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return debounced;
-}
-
 export function NewBookingDialog({
   properties,
   prefill,
@@ -107,7 +93,6 @@ export function NewBookingDialog({
   onCreated: (id: Id<"bookings">) => void;
   onBlockInstead: (target: { propertyId: string; start: string; end: string }) => void;
 }) {
-  const reportRefusal = useCouponRefusalReporter("admin_booking");
   const createBooking = useMutation(api.bookings.commands.createBooking.createBooking);
   const [creationKey] = useState(() => newAttemptKey("booking"));
   const pending = useRef(false);
@@ -149,9 +134,6 @@ export function NewBookingDialog({
   const [villaReason, setVillaReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [couponInput, setCouponInput] = useState("");
-  /** createBooking refused the code (e.g. its last use went meanwhile). */
-  const [couponError, setCouponError] = useState("");
   /** How the guest heard of us: optional, one tap. */
   const [heardFrom, setHeardFrom] = useState<HeardFrom | null>(prefilled.heardFrom);
   /** Where the booking was made (optional), and which agent made it. */
@@ -188,12 +170,6 @@ export function NewBookingDialog({
   const returning = useReturningGuest({ fields: { ...guest, phone: guest.phone || phoneToCheck }, write: fill, date: dates.checkIn || serverTodayIso(), first: held?.found });
   const [language, setLanguage] = useNewGuestLanguage(guest, returning.language ?? prefill?.guestLocale);
 
-  const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
-  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone && !returning.asSaved("phone") || guest.email !== prefilled.guest.email && !returning.asSaved("email") || guests !== firstGuests || past !== prefillPast || status !== (held?.untilPaid ? "held" : "confirmed") || notifyChoice !== (held?.tell === false ? false : null) || customOn !== Boolean(firstPrice.total) || customTotal !== firstPrice.total || typedReason !== firstPrice.reason || Boolean(villaReason || couponInput) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || agreed.text !== firstPrice.agreed.text;
-  const { confirmDiscard } = useUnsavedGuard(dirty);
-  const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
-
-
   // A stay that started before today is a record of the past: archived villas may be used for it.
   const historical = Boolean(dates.checkIn) && dates.checkIn < serverTodayIso();
   const client = useConvex();
@@ -222,32 +198,21 @@ export function NewBookingDialog({
             ? "Add the reason for the custom price."
             : "";
 
-  // Coupon: priced live with the guest quote (marketing.previewCoupon) for the villa and dates.
-  const couponTyped = normalizeCouponCode(couponInput);
-  const couponDebounced = normalizeCouponCode(useDebounced(couponInput, 300));
-  const couponLive = Boolean(couponTyped) && !custom;
-  const couponArgs =
-    couponLive && couponDebounced === couponTyped && property && dates.checkIn && dates.checkOut > dates.checkIn
-      ? { code: couponTyped, propertySlug: property.slug, checkIn: dates.checkIn, checkOut: dates.checkOut }
-      : null;
-  const coupon = useCouponQuote(couponArgs);
-  const couponWaiting = couponLive && Boolean(property && dates.checkIn && dates.checkOut) && (couponDebounced !== couponTyped || coupon.status === "checking");
-  const couponInvalid = couponLive && coupon.status === "ready" && coupon.result.couponStatus === "invalid";
-  // Only a code the quote applies is sent; when the quote couldn't run (e.g. an archived villa), the server decides.
-  const couponToSend = couponLive && (coupon.status === "error" || (coupon.status === "ready" && coupon.result.couponStatus === "applied")) ? couponTyped : undefined;
-  const couponProblem = couponInvalid ? "Clear the coupon code or use one that applies to this stay." : "";
+  const coupon = useBookingCoupon({ property, dates, custom });
+
+  const [opening] = useState(() => ({ slug: initial?.slug ?? "", checkIn: prefill?.checkIn ?? "", checkOut: prefill?.checkOut ?? "" }));
+  const dirty = propertySlug !== opening.slug || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guest.name !== prefilled.guest.name || guest.phone !== prefilled.guest.phone && !returning.asSaved("phone") || guest.email !== prefilled.guest.email && !returning.asSaved("email") || guests !== firstGuests || past !== prefillPast || status !== (held?.untilPaid ? "held" : "confirmed") || notifyChoice !== (held?.tell === false ? false : null) || customOn !== Boolean(firstPrice.total) || customTotal !== firstPrice.total || typedReason !== firstPrice.reason || Boolean(villaReason || coupon.input) || heardFrom !== prefilled.heardFrom || through.through !== firstThrough.through || through.agent !== firstThrough.agent || agreed.text !== firstPrice.agreed.text;
+  const { confirmDiscard } = useUnsavedGuard(dirty);
+  const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
   // What the guest pays, as shown before Create: the custom price, the code's quote, or the villa rate.
   const range = rangePrice && property && { ...calculateStayRange(rangePrice, property, nights), currency: property.currency, conditions: rangePrice.conditions };
   const total =
     range ? range.dueNow
     : custom ? customAmount
-    : couponLive && coupon.status === "ready" && couponArgs ? coupon.result.total
-    : property && nights > 0 && !couponLive ? calculateDirectQuote(property, nights).directTotal
+    : coupon.live ? coupon.total
+    : property && nights > 0 ? calculateDirectQuote(property, nights).directTotal
     : null;
-
-  const previewProblem = couponLive && coupon.status === "ready" ? coupon.result.problem?.code ?? (coupon.result.couponStatus === "coupon_worse" ? "coupon_worse" : undefined) : undefined;
-  useEffect(() => { reportRefusal(couponTyped, previewProblem); }, [couponTyped, previewProblem, reportRefusal]);
 
   // Returning guests: suggest previous bookings matching the phone or email typed so far.
   const phone = useDebounced(guest.phone.trim());
@@ -262,7 +227,7 @@ export function NewBookingDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!availability.canSubmit || pending.current || problem || couponProblem || couponWaiting || returning.loading) return;
+    if (!availability.canSubmit || pending.current || problem || coupon.problem || coupon.waiting || returning.loading) return;
     if (guest.phone.trim() && !isPossiblePhoneNumber(guest.phone)) {
       setPhoneError("Enter a complete phone number for the selected country.");
       document.getElementById("nb-phone")?.focus();
@@ -272,7 +237,7 @@ export function NewBookingDialog({
     pending.current = true;
     setSaving(true);
     setError("");
-    setCouponError("");
+    coupon.clearError();
     try {
       const id = await createBooking({
         idempotencyKey: creationKey,
@@ -290,7 +255,7 @@ export function NewBookingDialog({
         notifyGuest: notify,
         ...(!range && custom && customAmount !== null ? { priceOverride: { total: customAmount, reason: customReason.trim() } } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
-        ...(couponToSend ? { couponCode: couponToSend } : {}),
+        ...(coupon.toSend ? { couponCode: coupon.toSend } : {}),
         ...(heardFrom ? { heardFrom } : {}),
         ...throughArgs(through),
         guestLocale: language,
@@ -300,18 +265,7 @@ export function NewBookingDialog({
       onCreated(id);
     } catch (err) {
       // Everything entered stays, so Create booking can simply be pressed again.
-      const refused = couponToSend ? couponUnavailableError(err) : null;
-      if (couponToSend && refused) {
-        reportRefusal(couponToSend, couponRefusalDetails(err)?.problem);
-        setCouponError(
-          couponCoversWholeStay(refused)
-            ? `${couponToSend} covers the whole stay, so it can’t be used on a booking. Clear it, or set a custom price.`
-            : errorText(err, "This code can’t be used now. Clear it to book at the villa rate."),
-        );
-        coupon.refresh();
-      } else {
-        setError(errorText(err, "Could not create the booking."));
-      }
+      if (!coupon.refused(err)) setError(errorText(err, "Could not create the booking."));
     } finally {
       pending.current = false;
       setSaving(false);
@@ -320,8 +274,8 @@ export function NewBookingDialog({
 
   // A phone is optional, but one we have and could not read must not be lost by accident.
   const phoneMissing = Boolean(phoneToCheck) && !guest.phone.trim();
-  const blockingReason = error || couponError || availability.dateError || problem || couponProblem || (
-    couponWaiting ? "Checking the coupon…"
+  const blockingReason = error || coupon.error || availability.dateError || problem || coupon.problem || (
+    coupon.waiting ? "Checking the coupon…"
       : !property ? "Choose a villa."
       : !nights ? "Choose check-in and check-out dates."
       : conflicts ? "These dates overlap an existing booking or block."
@@ -332,7 +286,7 @@ export function NewBookingDialog({
       : phoneMissing ? "Enter the guest’s saved phone number again." : ""
   );
 
-  const footerError = Boolean(error || couponError || availability.failed || availability.dateError || conflicts || problem || couponProblem);
+  const footerError = Boolean(error || coupon.error || availability.failed || availability.dateError || conflicts || problem || coupon.problem);
 
   const field = (name: keyof typeof guest) => ({
     value: guest[name],
@@ -357,7 +311,7 @@ export function NewBookingDialog({
     const kept = prefill?.proposed && dates.checkIn === prefill.checkIn && dates.checkOut === prefill.checkOut ? { checkIn: "", checkOut: "" } : dates;
     const placed = placePasted(found, {
       ...guest, guests, guestsTouched: guests !== firstGuests, dates: kept, through: through.through,
-      priced: customOn || Boolean(customTotal || agreed.text || couponInput), mayPrice: approve && !rangePrice, currency: property?.currency ?? "THB",
+      priced: customOn || Boolean(customTotal || agreed.text || coupon.input), mayPrice: approve && !rangePrice, currency: property?.currency ?? "THB",
       maxGuests: property ? capacityFor(property, { staff: true }) : undefined,
     });
     const { set } = placed;
@@ -585,54 +539,7 @@ export function NewBookingDialog({
           </>
         ) : null}
       </Guess>}
-      <div className="grid content-start gap-1.5">
-        <Label htmlFor="nb-coupon">
-          Coupon code <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Input
-          id="nb-coupon"
-          value={couponInput}
-          onChange={(event) => {
-            setCouponInput(event.target.value);
-            setCouponError("");
-          }}
-          placeholder="e.g. SUMMER15"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          maxLength={40}
-          disabled={saving || custom}
-          aria-invalid={couponInvalid || couponError ? true : undefined}
-          aria-describedby="nb-coupon-status"
-          className="h-11 font-mono font-semibold tracking-wide placeholder:font-sans placeholder:font-normal placeholder:tracking-normal"
-        />
-        <div id="nb-coupon-status" aria-live="polite" className="grid content-start gap-1.5">
-          {custom && couponTyped ? (
-            <p className="text-xs text-muted-foreground">A custom price replaces the villa rate, so the code isn’t used.</p>
-          ) : !couponLive ? null : !property || !dates.checkIn || !dates.checkOut ? (
-            <p className="text-xs text-muted-foreground">Choose the villa and dates to check the code.</p>
-          ) : couponWaiting ? (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Spinner label="Checking the code" className="size-3.5" />
-              Checking {couponTyped}…
-            </p>
-          ) : coupon.status === "error" ? (
-            <p className="text-xs text-muted-foreground">{coupon.message} The code is checked again when you create the booking.</p>
-          ) : range && coupon.status === "ready" ? (
-            <p className={cn("text-xs", couponInvalid ? "text-destructive" : "text-muted-foreground")}>
-              {coupon.result.problem ? `${couponProblemMessage(coupon.result.problem)}.` : coupon.result.couponStatus === "applied" ? `${couponTyped} comes off when you set the final price, if it can still be used.` : "The direct price is better. The code isn’t sent."}
-            </p>
-          ) : coupon.status === "ready" ? (
-            <QuoteVerdictBox result={coupon.result}>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Total {formatMoney(coupon.result.total, property.currency)}
-                {coupon.result.couponStatus === "applied" ? ` with ${couponTyped}` : coupon.result.couponStatus === "coupon_worse" ? " at the direct rate. The code isn’t sent." : ""}
-              </p>
-            </QuoteVerdictBox>
-          ) : null}
-
-        </div>
-      </div>
+      <BookingCouponField coupon={coupon} property={property} dates={dates} custom={custom} ranged={Boolean(range)} disabled={saving} />
     </section>
   );
   const throughField = <Guess {...guess("through")}><BookedThroughField id="nb-through" value={through} onChange={chooseThrough} disabled={saving} /></Guess>;
@@ -645,7 +552,7 @@ export function NewBookingDialog({
     </div>
   );
   /** Something under "More" stops the booking, so it can't stay folded. */
-  const moreOpen = more || Boolean(couponError || couponProblem) || custom && Boolean(problem);
+  const moreOpen = more || Boolean(coupon.error || coupon.problem) || custom && Boolean(problem);
 
   return (
     <Dialog open onOpenChange={(next) => (next || saving ? undefined : void close())}>
@@ -717,12 +624,12 @@ export function NewBookingDialog({
                 <span className="block font-sans text-lg font-semibold tabular-nums">Total {total !== null ? formatMoney(total, property?.currency ?? "THB") : "—"}</span>{" "}
                 {nights > 0 ? <span className="text-muted-foreground">{nights} {nights === 1 ? "night" : "nights"}</span> : null}
               </p>
-              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(couponProblem) || couponWaiting || !guest.name.trim() || returning.loading || phoneMissing}>
+              <Button type="submit" className="shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={saving || !availability.canSubmit || Boolean(problem) || Boolean(coupon.problem) || coupon.waiting || !guest.name.trim() || returning.loading || phoneMissing}>
                 {saving ? <Spinner className="text-current" /> : null}
                 Create booking
               </Button>
             </div>
-            {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || couponWaiting || returning.loading ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
+            {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || coupon.waiting || returning.loading ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
             {conflicts && property ? <HeldDates propertyId={property._id} checkIn={dates.checkIn} checkOut={dates.checkOut} /> : null}
             {availability.failed ? <Button type="button" variant="ghost" size="sm" className="-ms-3 self-start" disabled={saving} onClick={availability.retry}>Retry availability</Button> : null}
           </DialogFooter>
@@ -730,39 +637,4 @@ export function NewBookingDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-type CouponQuote =
-  | { status: "idle" | "checking" }
-  | { status: "error"; message: string }
-  | { status: "ready"; result: OfferResult };
-
-/**
- * One-off guest quote for the code on this stay. Answers for older inputs are dropped, and
- * `refresh` asks again (after createBooking refused the code).
- */
-function useCouponQuote(args: { code: string; propertySlug: string; checkIn: string; checkOut: string } | null) {
-  const convex = useConvex();
-  const [nonce, setNonce] = useState(0);
-  const key = args ? `${JSON.stringify(args)}#${nonce}` : "";
-  const [answer, setAnswer] = useState<{ key: string; quote: CouponQuote } | null>(null);
-  useEffect(() => {
-    if (!args) return;
-    let active = true;
-    convex
-      .query(api.marketing.public.previewCoupon, args)
-      .then((result) => {
-        if (active) setAnswer({ key, quote: { status: "ready", result } });
-      })
-      .catch((err: unknown) => {
-        if (active) setAnswer({ key, quote: { status: "error", message: errorText(err, "Couldn’t check the code.") } });
-      });
-    return () => {
-      active = false;
-    };
-    // `key` covers the args and the refresh nonce.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, convex]);
-  const quote: CouponQuote = !args ? { status: "idle" } : answer?.key === key ? answer.quote : { status: "checking" };
-  return { ...quote, refresh: () => setNonce((current) => current + 1) } as CouponQuote & { refresh: () => void };
 }
