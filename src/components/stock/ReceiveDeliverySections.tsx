@@ -30,9 +30,9 @@ import { SupplierPickerField } from "./SupplierPicker";
  * Short-date or already-expired warning under a lot expiry picker. The live region stays mounted (empty when there is
  * nothing to say) so a warning that appears is announced. Pass no date while the field shows its own error.
  */
-export function LotExpiryNotice({ date, now }: { date: string; now?: number }) {
+export function LotExpiryNotice({ date }: { date: string }) {
   const t = useTranslations("Commerce.stock.lots.receiving");
-  const check = lotExpiryCheck(date, now);
+  const check = lotExpiryCheck(date);
   return (
     <p role="status" className="text-xs text-amber-800 empty:hidden dark:text-amber-300">
       {!check ? null : check.kind === "expired" ? t("alreadyExpired") : t("expiresSoon", { count: check.days })}
