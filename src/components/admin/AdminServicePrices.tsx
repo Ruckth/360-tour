@@ -113,7 +113,7 @@ export function ServicePrices({ services, onDirtyChange }: { services: Service[]
           </tr>
         </thead>
         {groups.map(({ service, rows }) => (
-          <tbody key={service._id} className="border-b border-border">
+          <tbody key={service._id} className="border-b border-border last:border-b-0">
             <tr>
               <th scope="rowgroup" colSpan={3} className="px-4 pt-3 pb-1 text-start font-medium [overflow-wrap:anywhere]">{service.name}</th>
             </tr>
@@ -147,7 +147,7 @@ export function ServicePrices({ services, onDirtyChange }: { services: Service[]
           </tbody>
         ))}
       </table>
-      <div className="sticky bottom-[var(--admin-tab-bar,0px)] flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-3">
+      <div className="sticky bottom-[var(--admin-tab-bar,0px)] flex flex-wrap items-center gap-2 border-t border-border bg-background px-4 py-3">
         <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground" role="status">
           {error ? (
             <span className="text-destructive">{error}</span>

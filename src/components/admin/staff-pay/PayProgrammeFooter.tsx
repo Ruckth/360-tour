@@ -29,7 +29,7 @@ export function PayTabBar({
     <div className="grid gap-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="max-w-[76ch] text-sm text-muted-foreground">{intro}</div>
-        <SaveStatus {...saveProps} />
+        <SaveStatus {...saveProps} plain />
       </div>
       {stale ? (
         <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
@@ -89,7 +89,7 @@ export function PayProgrammeFooter({
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="ghost"
                     disabled={cancelling === row.version}
                     onClick={async () => {
                       setCancelling(row.version);
@@ -171,7 +171,7 @@ function PayProgrammeHistoryList({ programme }: { programme: PayProgramme }) {
       </ul>
       {page.status === "CanLoadMore" ? (
         <div>
-          <Button type="button" size="sm" variant="outline" onClick={() => page.loadMore(5)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => page.loadMore(5)}>
             Show more
           </Button>
         </div>
