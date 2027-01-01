@@ -24,7 +24,7 @@ import { formatDate } from "@/shared/format/dates";
 import { errorText, refusalData } from "@/shared/format/errors";
 
 /** Shared list container for divided Row lists. */
-export const LIST = "divide-y divide-border rounded-lg border border-border";
+export const LIST = "divide-y divide-border border-t border-border";
 
 export const baht = bahtText;
 export { percentText };

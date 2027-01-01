@@ -3,7 +3,7 @@ import type { QueryCtx } from '../../../_generated/server';
 import { monthOf, shiftMonth } from '../../../shared/calendar';
 import { SALE_TYPES, type PayProgramme, type SaleType } from '../../../shared/staffPay/programme';
 import {
-  amountThrough, byType, chartMonths, dailySeries, levelSince, ownRates, samePointLastMonth, typeSubtitle, type TypeTotals,
+  amountThrough, byType, dailySeries, datedInMonth, levelSince, ownRates, samePointLastMonth, typeSubtitle, type TypeTotals,
 } from '../../../shared/staffPay/profile';
 import { resortTodayIso } from '../../../shared/time';
 import { progressFor } from './levels';
@@ -92,7 +92,7 @@ export async function ownRatesOn(ctx: QueryCtx, rows: Doc<'staffPayPlans'>[], to
 }
 
 /**
- * This month's and last month's pay for one person, with the daily chart. `lastMonth.status`: open = not closed yet,
+ * This month's and last month's pay for one person, with both months day by day. `lastMonth.status`: open = not closed yet,
  * closed = owed, paid = paid. `payLines`: this month's active bonus and adjustment lines.
  */
 export async function personPay(ctx: QueryCtx, staff: Doc<'staff'>, now: number) {
@@ -104,22 +104,15 @@ export async function personPay(ctx: QueryCtx, staff: Doc<'staff'>, now: number)
 
   const current = await personMonth(ctx, staff, month, { now, rows });
   const last = await personMonth(ctx, staff, lastMonth, { now, rows });
-  const charted = [...current.entries, ...last.entries];
-  let partial = current.partial || last.partial;
-  for (const key of chartMonths(today)) {
-    if (key === month || key === lastMonth) continue;
-    const { rows: entries, cut } = await monthEntries(ctx, staff._id, key);
-    charted.push(...entries);
-    partial ||= cut;
-  }
+  const [thisMonth, before] = [current, last].map(({ entries }) => entries.map(datedInMonth)) as [Entry[], Entry[]];
   return {
     today, programme, rows,
-    month: { ...current.figures, lastMonthSamePoint: amountThrough(last.entries, samePointLastMonth(today)) },
+    month: { ...current.figures, lastMonthSamePoint: amountThrough(before, samePointLastMonth(today)) },
     payLines: current.payLines,
     lastMonth: { month: lastMonth, total: last.figures.paySoFar, status: last.status },
     subtitles: current.subtitles,
-    daily: dailySeries(charted, today),
+    daily: dailySeries([...before, ...thisMonth], today),
     rates,
-    partial,
+    partial: current.partial || last.partial,
   };
 }
