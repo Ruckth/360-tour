@@ -1280,7 +1280,9 @@
         "partSaved": "{branch}: Ihre anderen Änderungen sind gespeichert, der morgendliche Lagerbericht nicht. Versuchen Sie es erneut.",
         "ruleAndDigestUnsaved": "{branch}: {state} ist gespeichert. Die Nachzählregel und der morgendliche Lagerbericht wurden nicht gespeichert. Versuchen Sie es erneut.",
         "linkBranchRefused": "Dieser Link gehört zu einer Filiale, die Sie nicht öffnen können; angezeigt wird {branch}.",
-        "dismiss": "Schließen"
+        "dismiss": "Schließen",
+        "today": "Heutige Nachricht ansehen",
+        "todayNone": "Heute gibt es nichts zu senden."
       },
       "goLive": {
         "open": "Lagerverkauf einrichten",
@@ -1439,7 +1441,13 @@
           "submitWith": "Inventur starten · {count, plural, one {# Artikel} other {# Artikel}}",
           "leadsOnly": "Nur Lagerleitungen können eine Inventur starten.",
           "leadsOnlyHint": "Sie können zählen, sobald eine Runde offen ist.",
-          "continue": "Zu dieser Inventur"
+          "continue": "Zu dieser Inventur",
+          "sale": "Verkauf −{count}",
+          "youCount": "Sie zählen {count}",
+          "example": "Kokosöl",
+          "counterSees": "Was Zählende sehen",
+          "blindLead": "Lagerleitungen sehen die Systemmenge bei der Prüfung.",
+          "openHint": "Zählende sehen die Systemmenge."
         },
         "sheet": {
           "title": "Inventur · {branch}",
@@ -2652,7 +2660,8 @@
           "failed": "Der Entwurf konnte nicht gespeichert werden.",
           "requested": "Angefordert",
           "onOrder": "Schon bestellt"
-        }
+        },
+        "thisOrder": "{quantity} diese Bestellung"
       },
       "scan": {
         "button": "Barcode scannen",

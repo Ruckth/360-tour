@@ -165,6 +165,7 @@ test.describe("a sent count on the real functions", () => {
     const bar = page.getByTestId("count-review-bar");
     await expect(bar.getByRole("button", { name: "Approve and adjust stock" })).toBeDisabled();
     const order = () => page.locator("[data-line-label]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-line-label")));
+    await expect(page.locator("[data-line-label]")).toHaveCount(5);
     const before = await order();
     await panel.getByRole("group", { name: "All 5" }).getByRole("button", { name: "Entry error" }).tap();
     await expect(page.getByTestId("count-bulk-result")).toHaveText("Reason saved for 5 lines.");

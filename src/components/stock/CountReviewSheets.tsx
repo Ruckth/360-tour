@@ -93,7 +93,7 @@ export function SendBackSheet({ t, branchId, branchName, header, review, lines, 
         <p className="text-sm text-muted-foreground">{t("sendBack.hint")}</p>
       </div>
       <SheetFooter>
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("sendBack.keep")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("sendBack.keep")}</Button>
         <Button type="button" className="min-h-11" disabled={busy} onClick={() => { if (!justOpened()) void submit(); }}>
           {busy ? <Spinner label={t("sendBack.confirm")} className="text-current" /> : null}
           {t("sendBack.confirm")}
@@ -198,7 +198,7 @@ export function ApproveSheet({ t, branchId, branchName, header, review, rows, on
         <p className="text-sm text-muted-foreground">{t("approve.posts")}</p>
       </div>
       <SheetFooter>
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("approve.back")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>{t("approve.back")}</Button>
         <Button type="button" className="min-h-11" disabled={busy || (early && dating === undefined)} onClick={() => { if (!justOpened()) void submit(); }}>
           {busy ? <Spinner label={t("approve.confirm")} className="text-current" /> : null}
           {partial ? t("approve.confirmPartial") : self ? t("approve.confirmSelf") : t("approve.confirm")}
@@ -226,7 +226,7 @@ export function SalesSheet({ t, branchId, branchName, review, onClose }: {
         {sales.status === "LoadingFirstPage" ? <SkeletonRows label={t("sales.loading")} rows={3} /> : rows.length === 0 ? (
           sales.status === "Exhausted" ? <p className="py-6 text-center text-sm text-muted-foreground">{t("sales.empty")}</p> : null
         ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border">
+          <ul className="divide-y divide-border border-y border-border">
             {rows.map((row) => (
               <li key={row._id} className="grid gap-0.5 px-3 py-2.5 text-sm">
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -241,13 +241,13 @@ export function SalesSheet({ t, branchId, branchName, review, onClose }: {
           </ul>
         )}
         {sales.status === "CanLoadMore" || sales.status === "LoadingMore" ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={sales.status === "LoadingMore"} onClick={() => sales.loadMore(STOCK_PAGE_SIZE)}>
+          <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={sales.status === "LoadingMore"} onClick={() => sales.loadMore(STOCK_PAGE_SIZE)}>
             {t("sales.loadMore")}
           </Button>
         ) : null}
       </div>
       <SheetFooter>
-        <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("sales.back")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>{t("sales.back")}</Button>
       </SheetFooter>
     </EditorSheet>
   );

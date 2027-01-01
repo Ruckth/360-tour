@@ -194,3 +194,36 @@
     padding: 0.25rem 1rem 0.75rem;
   }
 }
+
+/* Text at twice its size on a phone: one fact to a line, so a badge never covers a reference and no amount breaks. */
+@container stock-records (width < 17rem) {
+  .table tbody tr:not(.rowWithActions, .productRow, .fullRow) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .table tbody tr:not(.rowWithActions, .productRow, .fullRow) > td,
+  .table tbody tr:has(> td.corner) > td:first-child {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  .table .rowWithActions td:first-child,
+  .table .rowWithActions td:nth-child(even):not(:last-child),
+  .table .rowWithActions td:nth-child(odd):not(:first-child):not(:last-child),
+  .table .rowWithActions td:last-child {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  .table .productRow > td:first-child {
+    grid-area: 1 / 1 / auto / 3;
+  }
+
+  .table .productRow > td:nth-child(3) {
+    grid-area: 3 / 1;
+    max-width: none;
+    text-align: start;
+  }
+}

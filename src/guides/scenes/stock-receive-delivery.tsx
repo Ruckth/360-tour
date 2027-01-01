@@ -4,7 +4,7 @@ import { api } from "convex/_generated/api";
 import { resortTodayIso } from "convex/shared/time";
 import { StockPurchasingHubView } from "@/components/stock/StockPurchasingHubView";
 import { answer, createFakeConvex, write } from "../engine/fake-convex";
-import { DAY, sampleBranch } from "../sample/resort";
+import { DAY, sampleBranch, sampleStockRow } from "../sample/resort";
 import type { SceneMaker } from "./scene";
 import { stockAccess, stockPage } from "./stock";
 
@@ -74,6 +74,10 @@ export const receiveDelivery: SceneMaker = () => {
       };
     }),
     answer(api.commerce.stockExpansion.trackedItems)(() => []),
+    // Each item on the shelf from before: what was taken in so far stands on top.
+    answer(api.commerce.stock.selectedBalances)(({ variantIds }) => orders.flatMap(({ lines }) => lines)
+      .filter((item) => variantIds.includes(item.variantId))
+      .map(({ variantId, item, accepted }) => ({ ...sampleStockRow("towel", 6 + accepted), ...item, variantId, label: item.variantLabel }))),
   ], [
     write(api.commerce.purchasing.receivePurchaseOrder)(({ orderId, lines: received }) => {
       orders = orders.map((item) => {

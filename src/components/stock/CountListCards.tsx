@@ -3,7 +3,6 @@ import type { Id } from "convex/_generated/dataModel";
 import { ClipboardCheck, Clock, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
@@ -53,7 +52,7 @@ export function CountWaitingCard({ t, branchName, waiting, onCancel }: {
       action={(
         <span className="flex flex-wrap gap-2">
           <ButtonLink href={href} className="min-h-11">{t("cards.review")}</ButtonLink>
-          {days === null ? null : <Button type="button" variant="outline" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>}
+          {days === null ? null : <Button type="button" variant="ghost" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>}
         </span>
       )}
     />
@@ -69,14 +68,14 @@ export function CountWaitingCard({ t, branchName, waiting, onCancel }: {
 
 function ListCard({ testId, icon, title, body, action }: { testId: string; icon: ReactNode; title: string; body: ReactNode; action: ReactNode }) {
   return (
-    <Card className="flex flex-wrap items-center gap-3 border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/30" data-testid={testId} role="status">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-4 dark:bg-amber-950/30" data-testid={testId} role="status">
       <span className="text-amber-700 dark:text-amber-300">{icon}</span>
       <span className="grid min-w-0 flex-1 basis-56 gap-0.5">
         <span className="text-sm font-semibold">{title}</span>
         <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{body}</span>
       </span>
       {action}
-    </Card>
+    </div>
   );
 }
 
@@ -110,7 +109,7 @@ export function CountStaleCard({ t, branchName, rounds, onCancel }: {
       action={(
         <span className="flex flex-wrap gap-2">
           <ButtonLink href={`/admin/stock/counts/${round._id}`} className="min-h-11">{t("cards.staleOpen")}</ButtonLink>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={() => onCancel(round._id)}>{t("cancel.open")}</Button>
         </span>
       )}
     />

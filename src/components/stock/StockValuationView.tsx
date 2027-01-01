@@ -182,7 +182,7 @@ function StartedValuation({ overview, branchId, branchName, notify }: {
           <span className="grid justify-items-start gap-2">
             <span>{t("oversized.body", { count: backfill.oversized })}</span>
             {section !== "value" || view !== "needsCost" ? (
-              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={showNeedsCost}>{flags("showNeedsCost")}</Button>
+              <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={showNeedsCost}>{flags("showNeedsCost")}</Button>
             ) : null}
           </span>
         </Callout>
@@ -350,7 +350,7 @@ function ItemList({ scope, showBranch, totals, valued, search: kept, flag, onFil
         {status === "LoadingFirstPage" || (filled.looking && results.length === 0) ? (
           <SkeletonRows label={t("items.loading")} rows={5} />
         ) : results.length === 0 ? (
-          <EmptyState compact action={filtered ? <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={clearFilters}>{t("items.clear")}</Button> : undefined}>
+          <EmptyState compact action={filtered ? <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={clearFilters}>{t("items.clear")}</Button> : undefined}>
             {status === "CanLoadMore" ? t("items.loadMoreHint") : filtered ? t("items.noMatch") : t("items.none")}
           </EmptyState>
         ) : (

@@ -37,7 +37,7 @@ export function NoBarcodeMatch({ branchId, code, text, doubt, onAdded }: {
     <div className="grid gap-2">
       <p className="[overflow-wrap:anywhere]">{text ?? t("noMatch", { code })}</p>
       {access?.canManageProducts && looksLikeBarcode(code) ? (
-        <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onPointerEnter={near} onFocus={near} onClick={() => setAdding(true)}>
+        <Button type="button" variant="ghost" className="h-auto min-h-11 justify-self-start whitespace-normal" onPointerEnter={near} onFocus={near} onClick={() => setAdding(true)}>
           {t("addAction")}
         </Button>
       ) : null}

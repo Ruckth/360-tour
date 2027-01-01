@@ -1280,7 +1280,9 @@
         "partSaved": "{branch}：其他更改已保存，但早间库存摘要未保存。请重试。",
         "ruleAndDigestUnsaved": "{branch}：{state} 已保存。复盘规则和早间库存摘要未保存。请重试。",
         "linkBranchRefused": "该链接属于你无法打开的门店；现在显示的是 {branch}。",
-        "dismiss": "关闭"
+        "dismiss": "关闭",
+        "today": "查看今天的消息",
+        "todayNone": "今天没有要发送的内容。"
       },
       "goLive": {
         "open": "设置库存销售",
@@ -1439,7 +1441,13 @@
           "submitWith": "开始盘点 · {count} 个商品",
           "leadsOnly": "只有库存负责人可以开始盘点。",
           "leadsOnlyHint": "盘点开启后你仍然可以录入数量。",
-          "continue": "前往该盘点"
+          "continue": "前往该盘点",
+          "sale": "销售 −{count}",
+          "youCount": "您点到 {count}",
+          "example": "椰子油",
+          "counterSees": "盘点人员看到的内容",
+          "blindLead": "负责人在审核时可看到系统数量。",
+          "openHint": "盘点人员可看到系统数量。"
         },
         "sheet": {
           "title": "盘点 · {branch}",
@@ -2652,7 +2660,8 @@
           "failed": "无法保存草稿。",
           "requested": "已申请",
           "onOrder": "已在订购中"
-        }
+        },
+        "thisOrder": "本次订购 {quantity}"
       },
       "scan": {
         "button": "扫描条形码",

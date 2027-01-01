@@ -23,6 +23,9 @@ const mock = vi.hoisted(() => ({
   accessThrows: false,
   accessArgs: [] as unknown[],
   audience: undefined as { emailConfigured: boolean; count: number } | undefined,
+  /** What the morning message would say now: text, null for nothing to report, undefined while it loads. */
+  today: undefined as string | null | undefined,
+  todayAsked: 0,
   branch: null as unknown,
   connection: { hasEverConnected: true, isWebSocketConnected: true },
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -31,6 +34,10 @@ const mock = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args !== "skip" && getFunctionName(ref) === getFunctionName(api.commerce.stockDigest.audience)) return mock.audience;
+    if (args !== "skip" && getFunctionName(ref) === getFunctionName(api.commerce.stockDigest.preview)) {
+      mock.todayAsked += 1;
+      return mock.today;
+    }
     if (args === "skip" || getFunctionName(ref) !== getFunctionName(api.commerce.stock.access)) return undefined;
     mock.accessArgs.push(args);
     if (mock.accessThrows) throw new Error("access failed");
@@ -429,7 +436,7 @@ describe("morning stock digest switch", () => {
     expect(label.closest("h3")).not.toBeNull();
     expect(label.closest("section")!.getAttribute("aria-labelledby")).toBe("stock-digest-label");
     expect(document.querySelector("#stock-digest-help")!.textContent).toBe(
-      "Every day at 08:00, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
+      "Every day at 08:00, stock leads and buyers at Koh Samui get an email, and the staff LINE a message, about low stock and expiring lots. Nothing is sent on days with nothing to report.",
     );
     expect(digestSwitch().getAttribute("aria-describedby")).toBe("stock-digest-help");
     expect(button("Save")!.disabled).toBe(true);
@@ -450,6 +457,22 @@ describe("morning stock digest switch", () => {
     mock.audience = { emailConfigured: false, count: 0 };
     await sheet();
     expect(document.querySelector("#stock-digest-audience")!.textContent).toBe("Email isn't set up on this site, so nobody gets this report by email.");
+  });
+
+  it("draws today's message in the server's words, asked for only once it is opened", async () => {
+    mock.today = "Morning stock report · Koh Samui\nLow: reorder soon (1)";
+    mock.todayAsked = 0;
+    await sheet();
+    expect(mock.todayAsked).toBe(0);
+    const fold = [...document.querySelectorAll("details")].find((item) => item.querySelector("summary")!.textContent === "See today's message")!;
+    const open = (next: boolean) => act(async () => { fold.open = next; fold.dispatchEvent(new Event("toggle")); });
+    await open(true);
+    expect(document.querySelector('[data-testid="digest-today"]')!.textContent).toBe(mock.today);
+    await open(false);
+    expect(document.querySelector('[data-testid="digest-today"]')).toBeNull();
+    mock.today = null;
+    await open(true);
+    expect(fold.textContent).toContain("Nothing to send today.");
   });
 
   it("shows the switch off for a branch that turned it off", async () => {

@@ -54,7 +54,7 @@ export function ScanButton({ onCode, onOpenChange, className }: {
   return (
     <>
       <Button
-        type="button" variant="outline" size="icon" className={cn("size-11 shrink-0", className)}
+        type="button" variant="secondary" size="icon" className={cn("size-11 shrink-0", className)}
         aria-label={t("button")} title={t("button")} aria-haspopup="dialog" aria-busy={state === "loading" || undefined} onClick={openScanner}
         // Before the tap takes the focus.
         onPointerDown={() => { from.current = document.activeElement; }}

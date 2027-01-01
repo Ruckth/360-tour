@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { tabPanelProps } from "@/components/ui/segmented-tabs";
 import { toCsv } from "@/lib/admin/csv";
+import { cn } from "@/lib/utils";
+import { PHONE_LIST } from "./phone-list";
 import { formatPackQuantity, formatStockCost } from "./purchase-pack";
 import { useFullDate, useStockWords } from "./stock-words";
 import type { MonthEnd, MonthEndItem } from "./valuation-totals";
@@ -59,7 +61,7 @@ export function ValuationMonthEnd({ end, month, showBranch, oversized, doneAt }:
     return (
       <div {...tabPanelProps("valuation-view", "items")} className="grid gap-3">
         <p role="status" className="text-sm text-muted-foreground">{t("counting", { count: end.lines })}</p>
-        <Card className="overflow-hidden"><SkeletonRows label={items("loading")} rows={4} /></Card>
+        <Card className={cn("overflow-hidden", PHONE_LIST)}><SkeletonRows label={items("loading")} rows={4} /></Card>
       </div>
     );
   }
@@ -77,13 +79,13 @@ export function ValuationMonthEnd({ end, month, showBranch, oversized, doneAt }:
         <p className="text-sm text-muted-foreground">
           {[t("lines", { count: result.items.length }), showBranch ? t("inTransit", { amount: formatStockCost(result.transit) }) : null].filter(Boolean).join(" · ")}
         </p>
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => download(
+        <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => download(
           `stock-value-${month}.csv`,
           [...(showBranch ? [items("columns.branch")] : []), items("columns.item"), "SKU", items("columns.onHand"), sheet("unitOption"), items("columns.value"), t("note")],
           result.items, showBranch, { total: t("total"), transit: stats("inTransit"), notKnown: t("notKnown"), notFinal: t("notFinal") }, result,
         )}>{t("download")}</Button>
       </div>
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {result.items.length === 0 ? <EmptyState compact>{t("none", { date })}</EmptyState> : (
           <ul className="divide-y divide-border">
             {result.items.slice(0, shown).map((item) => (
@@ -103,7 +105,7 @@ export function ValuationMonthEnd({ end, month, showBranch, oversized, doneAt }:
       </Card>
       {result.items.length > shown ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setShown(shown + SHOWN)}>{items("loadMore")}</Button>
+          <Button type="button" variant="ghost" className="max-sm:h-11" onClick={() => setShown(shown + SHOWN)}>{items("loadMore")}</Button>
         </div>
       ) : null}
     </div>

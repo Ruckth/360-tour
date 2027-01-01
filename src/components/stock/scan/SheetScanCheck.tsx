@@ -35,7 +35,7 @@ export function SheetScanCheck({ branchId, page = false }: { branchId: Id<"branc
     <>
       {scan.marker}
       {note ? (
-        <div ref={said} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" data-testid="sheet-scan-note">
+        <div ref={said} role="status" className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm" data-testid="sheet-scan-note">
           {note.kind === "closeFirst" ? <p>{t("closeFirst")}</p>
             : note.kind === "doubt" ? <ScanDoubtNote doubt={note.doubt} />
             : <TextScanNote field={note.field} action="takeOut" onAction={() => { note.undo(); setNote(null); }} />}

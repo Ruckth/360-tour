@@ -468,7 +468,7 @@ function ProductEditorForm({
             {isDraft ? "Put on sale and next" : "Save and next"}
           </Button>
         ) : (
-          <Button type="button" variant="outline" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("another")}>
+          <Button type="button" variant="ghost" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("another")}>
             Create and add another
           </Button>
         )}
@@ -511,7 +511,7 @@ function ProductEditorForm({
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button type="button" size="sm" onClick={() => applyReview(review.merged)}>Apply review</Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => applyReview(liveDraft)}>Reload live values</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => applyReview(liveDraft)}>Reload live values</Button>
             </div>
           </Callout>
         ) : null}
@@ -548,7 +548,7 @@ function ProductEditorForm({
               <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(single.priceBaht)} value={single.rangedPrice}
                 onChange={rangedPrice => updateVariant(0, { rangedPrice })} />
             </div>
-            <Button type="button" variant="outline" size="sm" className="justify-self-start pointer-coarse:h-11" onClick={addVariant}>
+            <Button type="button" variant="secondary" size="sm" className="justify-self-start pointer-coarse:h-11" onClick={addVariant}>
               <Plus aria-hidden className="size-4" />
               Add variant
             </Button>
@@ -565,7 +565,7 @@ function ProductEditorForm({
             </div>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={variants.length >= STOCK_MAX_LINES}
               onClick={addVariant}

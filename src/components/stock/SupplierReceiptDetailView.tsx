@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { PHONE_LIST } from "./phone-list";
 import { PurchasingForm } from "./PurchasingForm";
 import { PostWarning } from "./PostWarning";
 import { useKeptPost } from "./use-kept-post";
@@ -134,7 +135,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                 Switch to {targetBranch.name}
               </Button>
             ) : null}
-            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=receipts"} variant={targetBranch ? "outline" : "default"} size="sm">
+            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=receipts"} variant={targetBranch ? "ghost" : "default"} size="sm">
               Back to {stockReturnLabel(returnTo, "Purchasing")}
             </ButtonLink>
           </div>
@@ -257,13 +258,13 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
         ) : null}
         <div className="flex flex-wrap gap-2">
           {permissions.receiver && (receipt.orderId || permissions.directReceipt) && lines.length > 0 ? (
-            <Button type="button" variant="outline" size="sm" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceivingMissing(true)}>
+            <Button type="button" variant="ghost" size="sm" {...nearby(ReceiveDeliverySheet)} onClick={() => setReceivingMissing(true)}>
               <PackagePlus aria-hidden className="size-3.5" />
               Receive missing units
             </Button>
           ) : null}
           {offersOnward && onward.length > 0 ? (
-            <Button type="button" variant="outline" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setSendingOnward({
+            <Button type="button" variant="ghost" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setSendingOnward({
               initialLines: onward.slice(0, MAX_TRANSFER_LINES).map(({ line, units }) => ({
                 variantId: line.variantId, productName: line.item.productName, variantLabel: line.item.variantLabel, sku: line.item.sku,
                 quantityText: String(units),
@@ -276,14 +277,14 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
             </Button>
           ) : null}
           {permissions.receiver ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setEditMetaOpen(true)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditMetaOpen(true)}>
               <Pencil aria-hidden className="size-3.5" />
               Edit ref / note
             </Button>
           ) : null}
           <ButtonLink
             href={`/admin/stock/activity?returnTo=${encodeURIComponent(currentReceiptHref)}`}
-            variant="outline"
+            variant="ghost"
             size="sm"
           >
             <ExternalLink aria-hidden className="size-3.5" />
@@ -307,7 +308,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
       ) : null}
 
       {receipt.reason || receipt.note ? (
-        <Card className="grid gap-1 px-4 py-3 text-xs text-muted-foreground">
+        <div className="grid gap-1 text-sm text-muted-foreground">
           {receipt.reason ? (
             <p>
               <strong className="text-foreground">Reason:</strong> {receipt.reason}
@@ -318,7 +319,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               <strong className="text-foreground">Note:</strong> {receipt.note}
             </p>
           ) : null}
-        </Card>
+        </div>
       ) : null}
 
       <SegmentedTabs
@@ -334,7 +335,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
 
       {tab === "overview" ? (
         <div {...tabPanelProps("receipt-detail", "overview")} className="grid gap-5">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             <table className={STOCK_TABLE.table}>
               <thead className={STOCK_TABLE.head}>
                 <tr>
@@ -372,10 +373,10 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                     <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
                       {formatPackQuantity(line.accepted, line)}
                     </td>
-                    <td data-label="Rejected" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
+                    <td data-label="Rejected" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right", line.rejected === 0 && "max-lg:hidden")}>
                       {formatPackQuantity(line.rejected, line)}
                     </td>
-                    <td data-label="Corrected / Returned" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
+                    <td data-label="Corrected / Returned" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right", line.corrected === 0 && line.returned === 0 && "max-lg:hidden")}>
                       {formatPackQuantity(line.corrected, line)} / {formatPackQuantity(line.returned, line)}
                     </td>
                     <td data-label="Eligible" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
@@ -396,7 +397,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                         <div className="flex flex-wrap gap-1.5 lg:justify-end">
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             {...nearby(CorrectReceiptLineSheet)} onClick={event => openAdjustment(event.currentTarget, () => setCorrectingLineId(line._id))}
                             title="We counted or posted wrong"
@@ -406,7 +407,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                           </Button>
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             {...nearby(ReturnToSupplierSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReturningLineId(line._id))}
                             title="Goods go back to the supplier"
@@ -419,7 +420,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                         <div className="flex flex-wrap gap-1.5 lg:justify-end">
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => setReportingLine(line)}
                           >
@@ -446,7 +447,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               <h3 className="text-sm font-semibold text-foreground">
                 Corrections & supplier returns ({adjustments.length})
               </h3>
-              <Card className="overflow-hidden">
+              <Card className={cn("overflow-hidden", PHONE_LIST)}>
                 <ul className="divide-y divide-border">
                   {adjustments.map((adj) => (
                     <li key={adj._id} className="flex flex-wrap items-start justify-between gap-3 p-4">
@@ -490,7 +491,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                         {adj.kind === "correction" && !adj.followUpReceiptId && permissions.receiver ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => setFollowUpAdjustment(adj)}
                           >
@@ -503,7 +504,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                         permissions.lead ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             {...nearby(ReverseReturnSheet)} onClick={event => openAdjustment(event.currentTarget, () => setReversingAdjustment(adj))}
                           >
@@ -516,7 +517,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                         {adj.kind === "supplier_return" && (adj.replacement?.remaining ?? 0) > 0 && !adj.replacement?.activeReference && permissions.directOrder ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             {...nearby(OrderEditorSheet)} onClick={() => setReplacementReturn({ ...adj, quantity: adj.replacement?.remaining ?? 0 })}
                           >
@@ -529,7 +530,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
                 </ul>
               </Card>
               {adjustmentPage.status !== "Exhausted" ? (
-                <Button type="button" variant="outline" size="sm" className="justify-self-start"
+                <Button type="button" variant="ghost" size="sm" className="justify-self-start"
                   disabled={adjustmentPage.status !== "CanLoadMore"} onClick={() => adjustmentPage.loadMore(25)}>
                   Load more adjustments
                 </Button>
@@ -540,7 +541,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           {holds.length > 0 ? (
             <section aria-label="Held goods on receipt" className="grid gap-3">
               <h3 className="text-sm font-semibold text-foreground">Held goods ({holds.length})</h3>
-              <Card className="overflow-hidden">
+              <Card className={cn("overflow-hidden", PHONE_LIST)}>
                 <ul className="divide-y divide-border">
                   {holds.map((hold) => (
                     <li key={hold._id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs">
@@ -560,7 +561,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
         </div>
       ) : (
         <div {...tabPanelProps("receipt-detail", "history")}>
-          <Card className="p-5">
+          <div>
             <PurchaseEventHistory
               events={events}
               loading={historyStatus === "LoadingFirstPage"}
@@ -568,7 +569,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
               loadingMore={historyStatus === "LoadingMore"}
               onLoadMore={() => loadMoreHistory(20)}
             />
-          </Card>
+          </div>
         </div>
       )}
 

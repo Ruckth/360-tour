@@ -22,8 +22,10 @@ import type { CountAutosave, CountConflict } from "./use-count-autosave";
  * total saves about a second after the last change; a bad value stays in the box with the error
  * under it and is never saved.
  */
-export function CountEntry({ t, line, label, autosave, blind, onNext = focusNextEntry }: {
+export function CountEntry({ t, line, label, autosave, blind, example = false, onNext = focusNextEntry }: {
   t: CountCopy; line: CountLine; label: string; autosave: CountAutosave; blind: boolean;
+  /** Only drawn in an explanation: nothing that looks for count boxes finds it. */
+  example?: boolean;
   /** Enter after typing a total: on to the next box. */
   onNext?: (from: HTMLInputElement) => unknown;
 }) {
@@ -62,7 +64,7 @@ export function CountEntry({ t, line, label, autosave, blind, onNext = focusNext
         </Button>
         <Input
           id={id}
-          data-count-entry=""
+          data-count-entry={example ? undefined : ""}
           data-line={line._id}
           data-counted={autosave.countedOf(line) ?? ""}
           data-scan-name={label}
@@ -116,7 +118,7 @@ export function SaveStatusLine({ t, autosave }: { t: CountCopy; autosave: CountA
     return (
       <div className="flex flex-wrap items-center justify-end gap-2" role="alert" data-testid="count-save-status">
         <span className="text-sm font-medium text-destructive">{t("save.notSaved", { count: status.failed })}</span>
-        <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button>
+        <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => void autosave.retry()}>{t("save.retry")}</Button>
         <span className="basis-full text-end text-xs text-muted-foreground">{reason}</span>
       </div>
     );
@@ -144,7 +146,7 @@ export function ConflictCard({ t, conflict, label, autosave }: { t: CountCopy; c
   }
   const buttons = "min-h-11 whitespace-normal text-start";
   return (
-    <div role="group" aria-label={label} className="grid gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/40" data-testid="count-conflict">
+    <div role="group" aria-label={label} className="grid gap-3 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-950/40" data-testid="count-conflict">
       {theirs === null ? (
         <p className="font-medium [overflow-wrap:anywhere]">{t("conflict.changed", { product: label })}</p>
       ) : (
@@ -161,10 +163,10 @@ export function ConflictCard({ t, conflict, label, autosave }: { t: CountCopy; c
             {t("conflict.add", { total: theirs + conflict.mine })}
           </Button>
         ) : null}
-        <Button type="button" variant={theirs === null ? "default" : "outline"} className={buttons} disabled={busy} onClick={() => void choose("use")}>
+        <Button type="button" variant={theirs === null ? "default" : "secondary"} className={buttons} disabled={busy} onClick={() => void choose("use")}>
           {t("conflict.use", { quantity: conflict.mine })}
         </Button>
-        <Button type="button" variant="outline" className={buttons} disabled={busy} onClick={() => void choose("keep")}>
+        <Button type="button" variant="secondary" className={buttons} disabled={busy} onClick={() => void choose("keep")}>
           {theirs === null ? t("conflict.discard") : t("conflict.keep", { count: theirs })}
         </Button>
       </div>
@@ -220,7 +222,7 @@ export function CancelCountSheet({ t, branchId, sessionId, onClose }: {
         {error ? <p id="cancel-count-error" role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t("cancel.keep")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onClose}>{t("cancel.keep")}</Button>
         <Button type="button" variant="destructive" className="min-h-11" disabled={busy} onClick={() => void submit()}>
           {busy ? <Spinner label={t("cancel.confirm")} className="text-current" /> : null}
           {t("cancel.confirm")}

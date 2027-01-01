@@ -14,6 +14,7 @@ import Link from "@/platform/link";
 import { lastSupplier, type OrderSupplier } from "./last-purchase";
 import { formatPackQuantity, formatUnits, parsePackQuantity } from "./purchase-pack";
 import { newRequestLine } from "./purchase-request-lines";
+import { ShelfBar } from "./ShelfBar";
 import type { BalanceRow } from "./StockBalanceRow";
 import { createOperationKey, parseStockError } from "./stock-format";
 import { SupplierPickerField } from "./SupplierPicker";
@@ -110,12 +111,18 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
     }
   }
 
-  const item = (row: BalanceRow) => (
-    <li key={row.variantId} className="flex justify-between gap-3">
-      <span className="min-w-0 wrap-anywhere">{name(row)}</span>
-      <span className="shrink-0 tabular-nums">{quantity(row).text}</span>
-    </li>
-  );
+  const item = (row: BalanceRow) => {
+    const qty = quantity(row);
+    return (
+      <li key={row.variantId} className="grid gap-1">
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <span className="min-w-0 flex-1 basis-32 break-words">{name(row)}</span>
+          <span className="shrink-0 tabular-nums">{qty.text}</span>
+        </div>
+        <ShelfBar onHand={row.onHand} onOrder={row.onOrder} thisOrder={qty.units} reorderPoint={row.reorderPoint} line={row} />
+      </li>
+    );
+  };
 
   /** Items something else is already getting, each with a link to it. */
   const held = (title: "alreadyDrafted" | "requested", list: BalanceRow[]) => list.length ? (
@@ -125,8 +132,8 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
         {list.map((row) => {
           const { orderId, requestId, reference } = waitingFor.get(row.variantId)!;
           return (
-            <li key={row.variantId} className="flex items-center justify-between gap-3">
-              <span className="min-w-0 wrap-anywhere">{name(row)}</span>
+            <li key={row.variantId} className="flex flex-wrap items-center justify-between gap-x-3">
+              <span className="min-w-0 flex-1 basis-32 break-words">{name(row)}</span>
               <Link href={orderId ? orderHref(orderId) : requestHref(requestId!)} className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4">
                 {reference}
               </Link>
@@ -167,7 +174,7 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
               </section>
             ))}
             {unknown.length ? (
-              <section className="grid gap-2 rounded-lg border border-border p-3">
+              <section className="grid gap-2 border-t border-border pt-3">
                 <h3 className="font-medium">{t("noSupplier", { count: unknown.length })}</h3>
                 {chosen ? null : <ul className="grid gap-1">{unknown.map(item)}</ul>}
                 <SupplierPickerField branchId={branchId} value={chosen?.id ?? null} selectedName={chosen?.name} canCreate={canAddSupplier} disabled={busy} onChange={setChosen} />
@@ -186,7 +193,7 @@ export function LowStockOrderSheet({ branchId, items, canAddSupplier, returnTo, 
         )}
       </div>
       <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>{t("close")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onClose}>{t("close")}</Button>
         {groups.size ? (
           <Button type="button" className="min-h-11" disabled={busy} onClick={() => void save()}>
             {busy ? <Spinner label={t("saving")} className="text-current" /> : null}

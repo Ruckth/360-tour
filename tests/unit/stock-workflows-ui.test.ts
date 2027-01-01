@@ -323,8 +323,9 @@ describe("Stock UI components and workflow regressions", () => {
 
     await act(async () => root.render(createElement(SuppliersManagementPanel, { branchId, canEdit: false })));
     expect(mockConvex.query).not.toHaveBeenCalledWith(queryName, expect.anything());
-    const open = [...document.querySelectorAll("button")].find(button => button.textContent === "Rejection reasons")!;
-    await act(async () => open.click());
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More about Coastal Supply"]')!;
+    await act(async () => { more.focus(); more.click(); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === "Rejection reasons")!.click());
     expect(mockConvex.query).toHaveBeenCalledWith(queryName, { branchId, supplierId });
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("4 most recent receipts");
@@ -517,7 +518,9 @@ describe("Stock UI components and workflow regressions", () => {
     const quantities = [...document.querySelectorAll<HTMLInputElement>('input[id^="pr-line-qty-"]')];
     expect(quantities.map((input) => input.value)).toEqual(["8", "1", "1"]);
     const hint = document.getElementById(quantities[0].getAttribute("aria-describedby")!);
-    expect(hint?.textContent).toContain("Suggested 8, to get above the reorder point of 12 (on hand 2, on order 3).");
+    expect(hint?.textContent).toContain("Suggested 8");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("2 on hand3 on order8 this orderReorder at 12");
 
     const onSelect = vi.fn();
     const onOpenChange = vi.fn();
@@ -1788,7 +1791,9 @@ describe("Stock UI components and workflow regressions", () => {
     const quantity = document.querySelector<HTMLInputElement>("#pr-line-qty-var_1");
     expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Suggested 5, to get above the reorder point of 12 (on hand 6, on order 2).");
+      .toContain("Suggested 5");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("6 on hand2 on order5 this orderReorder at 12");
 
     const setPoint = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
     const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -1802,7 +1807,9 @@ describe("Stock UI components and workflow regressions", () => {
     });
     expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Suggested 8, to get above the reorder point of 15 (on hand 6, on order 2).");
+      .toContain("Suggested 8");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("6 on hand2 on order5 this orderReorder at 15");
   });
 
   describe("a purchase request link opened without Requester access", () => {

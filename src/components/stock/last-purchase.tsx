@@ -47,7 +47,7 @@ export function LastPriceButton({ price, line, costText, supplierName, onUse }: 
   const typed = parseOptionalSatang(costText);
   const used = typed.ok && typed.value === price.unitCost;
   return (
-    <Button type="button" variant="outline" size="sm" aria-pressed={used} onClick={() => onUse(used ? "" : (price.unitCost / 100).toString())}
+    <Button type="button" variant="secondary" size="sm" aria-pressed={used} onClick={() => onUse(used ? "" : (price.unitCost / 100).toString())}
       className="h-auto min-h-9 max-w-full justify-self-start whitespace-normal text-left">
       {used ? <Check aria-hidden className="size-4" /> : null}
       <span className="min-w-0 wrap-anywhere">{label(formatMoney(price.unitCost))}</span>

@@ -137,7 +137,7 @@ describe("purchase pack screens", () => {
     await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Approve")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Requested: 3 × Bottle (1,500 ml)");
-    expect([...dialog.querySelectorAll("dd")].map((value) => value.textContent)).toEqual(["1,200 ml", "0 ml", "0 ml", "฿450 per Bottle (1 × Bottle = 500 ml)"]);
+    expect([...dialog.querySelectorAll("dd")].map((value) => value.textContent)).toEqual(["1,200 ml", "฿450 per Bottle (1 × Bottle = 500 ml)"]);
     expect(input("#appr-qty-line_1")?.value).toBe("3");
     await act(async () => type(input("#appr-qty-line_1"), "2"));
     await submit();

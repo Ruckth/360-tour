@@ -168,7 +168,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                 Switch to {targetBranch.name}
               </Button>
             ) : null}
-            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=orders"} variant={targetBranch ? "outline" : "default"} size="sm">
+            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=orders"} variant={targetBranch ? "ghost" : "default"} size="sm">
               Back to {stockReturnLabel(returnTo, "Orders")}
             </ButtonLink>
           </div>
@@ -326,7 +326,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             </Button>
           ) : null}
           {awaitingApproval && issueDecision.sendBack ? (
-            <Button type="button" variant="outline" disabled={busy} {...nearby(ReasonSheet)} onClick={() => setDeclineIssueOpen(true)}>
+            <Button type="button" variant="ghost" disabled={busy} {...nearby(ReasonSheet)} onClick={() => setDeclineIssueOpen(true)}>
               Send back to draft
             </Button>
           ) : null}
@@ -336,7 +336,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                 <Send aria-hidden className="size-4" />
                 Issue order
               </Button>
-              <Button type="button" variant="outline" disabled={busy} {...nearby(OrderEditorSheet)} onClick={() => setEditTarget("draft")}>
+              <Button type="button" variant="ghost" disabled={busy} {...nearby(OrderEditorSheet)} onClick={() => setEditTarget("draft")}>
                 <Pencil aria-hidden className="size-4" />
                 Edit draft
               </Button>
@@ -351,7 +351,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           ) : null}
 
           {!isDraft && order.dueUnits === 0 ? (
-            <Button type="button" variant="outline" onClick={() => setTab("receipts")}>
+            <Button type="button" variant="ghost" onClick={() => setTab("receipts")}>
               <CheckCircle2 aria-hidden className="size-4" />
               View receipts
             </Button>
@@ -360,7 +360,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           {order.issuedRevision > 0 ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               onClick={() => setPrintRevNumber(order.issuedRevision)}
             >
               <Printer aria-hidden className="size-4" />
@@ -408,7 +408,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                   <span>Requested on this order {formatPackQuantity(line.ordered, line)} · Still available {formatPackQuantity(available, line)}</span>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     className="justify-self-start"
                     {...nearby(OrderEditorSheet)} onClick={() => setEditTarget(line.variantId)}
@@ -437,7 +437,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           tone="info"
           title="Linked replacement order for held goods"
           action={
-            <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm" variant="outline">
+            <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm" variant="ghost">
               View Held goods
             </ButtonLink>
           }
@@ -583,6 +583,9 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                           {rec.expectedDate ? ` (expected ${staffDate(resortMidnight(rec.expectedDate))}, received ${staffDate(resortMidnight(rec.receivedOn))})` : ""}
                         </span>
                       </div>
+                      {rec.heldUnits > 0 || rec.rejectedUnits > 0 ? (
+                        <SplitBar className="mt-1 w-20" parts={[{ units: rec.acceptedUnits, tone: "done" }, { units: rec.heldUnits, tone: "held" }, { units: rec.rejectedUnits, tone: "bad" }]} />
+                      ) : null}
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {deliveryWords(rec)}
                         {rec.deliveryReference ? ` · Ref ${rec.deliveryReference}` : ""}
@@ -597,14 +600,14 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             )}
           </Card>
           {receiptsStatus === "CanLoadMore" ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => loadMoreReceipts(STOCK_PAGE_SIZE)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => loadMoreReceipts(STOCK_PAGE_SIZE)}>
               Load more receipts
             </Button>
           ) : null}
         </div>
       ) : (
         <div {...tabPanelProps("po-detail", "history")} className="grid gap-4">
-          <Card className="p-5">
+          <div>
             <PurchaseEventHistory
               events={events}
               loading={historyStatus === "LoadingFirstPage"}
@@ -613,7 +616,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
               onLoadMore={() => loadMoreHistory(20)}
               onPrintRevision={setPrintRevNumber}
             />
-          </Card>
+          </div>
         </div>
       )}
 

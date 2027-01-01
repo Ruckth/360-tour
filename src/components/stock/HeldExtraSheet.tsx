@@ -64,7 +64,7 @@ export function HeldExtraSheet(props: SheetProps) {
             <Callout tone="warning" action={plan.code === "RECEIVER_NEEDED" ? (
               <Button type="button" size="sm" onClick={() => onCreateLinkedOrder(hold)}>{t("held.createLinked")}</Button>
             ) : plan.orderId ? (
-              <ButtonLink href={orderHref(plan.orderId)} size="sm" variant="outline">{t("held.openOrder", { reference: plan.orderReference ?? "" })}</ButtonLink>
+              <ButtonLink href={orderHref(plan.orderId)} size="sm" variant="ghost">{t("held.openOrder", { reference: plan.orderReference ?? "" })}</ButtonLink>
             ) : undefined}>
               {plan.code === "RECEIVER_NEEDED" ? t("held.receiverNeeded") : plan.message}
             </Callout>

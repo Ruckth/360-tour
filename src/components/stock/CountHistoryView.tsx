@@ -10,6 +10,8 @@ import { Card } from "@/components/ui/card";
 import Link from "@/platform/link";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDate, staffDateTime, staffTime } from "@/shared/format/dates";
+import { cn } from "@/lib/utils";
+import { PHONE_LIST } from "./phone-list";
 import type { CountHeader } from "./count-display";
 import type { CountCopy } from "./count-errors";
 import { isSkippedLine, NOTE_CODES, SKIP_CODES, type CountReview } from "./count-review";
@@ -79,7 +81,7 @@ export function CountHistoryView({ t, branchId, branchName, header }: Round) {
 
       <section aria-labelledby="count-events" className="grid gap-2">
         <h3 id="count-events" className="text-sm font-semibold">{t("history.happened")}</h3>
-        <Card className="overflow-hidden">
+        <Card className={cn("overflow-hidden", PHONE_LIST)}>
           {events.status === "LoadingFirstPage" ? <SkeletonRows label={t("history.loading")} rows={3} /> : rows.length === 0 && events.status === "Exhausted" ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("history.none")}</p>
           ) : (
@@ -94,7 +96,7 @@ export function CountHistoryView({ t, branchId, branchName, header }: Round) {
           )}
         </Card>
         {events.status === "CanLoadMore" || events.status === "LoadingMore" ? (
-          <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={events.status === "LoadingMore"} onClick={() => events.loadMore(EVENTS_PAGE)}>
+          <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={events.status === "LoadingMore"} onClick={() => events.loadMore(EVENTS_PAGE)}>
             {t("history.loadMore")}
           </Button>
         ) : null}
@@ -149,7 +151,7 @@ function PostedSummary({ t, branchId, branchName, review }: { t: CountCopy; bran
   const { posting, totals } = review;
   const branchScope = review.scope.kind === "branch";
   return (
-    <Card className="grid gap-2 border-emerald-200 p-4 dark:border-emerald-800" data-testid="count-posted" role="status">
+    <div className="grid gap-2 rounded-lg bg-emerald-50 p-4 dark:bg-emerald-950/30" data-testid="count-posted" role="status">
       <h3 className="text-base font-semibold">{t("posted.title")}</h3>
       <p className="text-sm">{t("posted.summary", { count: posting.posted, n: totals.match })}</p>
       {posting.approvedByLabel && posting.approvedAt ? (
@@ -170,8 +172,8 @@ function PostedSummary({ t, branchId, branchName, review }: { t: CountCopy; bran
           {access?.blockUnlocked ? t("posted.notFullSkippedUnlocked", { count: posting.skipped }) : t("posted.notFullSkipped", { count: posting.skipped })}
         </p>
       ) : null}
-      <ButtonLink href="/admin/stock/activity" variant="outline" className="min-h-11 justify-self-start">{t("posted.openActivity")}</ButtonLink>
-    </Card>
+      <ButtonLink href="/admin/stock/activity" variant="ghost" className="min-h-11 justify-self-start">{t("posted.openActivity")}</ButtonLink>
+    </div>
   );
 }
 
@@ -184,7 +186,7 @@ function PostedChanges({ t, branchId, sessionId }: { t: CountCopy; branchId: Id<
   return (
     <section aria-labelledby="count-changes" className="grid gap-2">
       <h3 id="count-changes" className="text-sm font-semibold">{t("history.changes")}</h3>
-      <Card className="overflow-hidden" data-testid="count-changes">
+      <Card className={cn("overflow-hidden", PHONE_LIST)} data-testid="count-changes">
         {changes.status === "LoadingFirstPage" ? <SkeletonRows label={t("history.loading")} rows={3} /> : changes.results.length === 0 && changes.status === "Exhausted" ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("history.changesNone")}</p>
         ) : (
@@ -210,7 +212,7 @@ function PostedChanges({ t, branchId, sessionId }: { t: CountCopy; branchId: Id<
         )}
       </Card>
       {changes.status === "CanLoadMore" || changes.status === "LoadingMore" ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={changes.status === "LoadingMore"} onClick={() => changes.loadMore(STOCK_PAGE_SIZE)}>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={changes.status === "LoadingMore"} onClick={() => changes.loadMore(STOCK_PAGE_SIZE)}>
           {t("history.loadMore")}
         </Button>
       ) : null}
@@ -229,7 +231,7 @@ function PostingNotes({ t, branchId, sessionId }: { t: CountCopy; branchId: Id<"
   return (
     <section aria-labelledby="count-skipped" className="grid gap-2">
       <h3 id="count-skipped" className="text-sm font-semibold">{t("posted.skippedTitle")}</h3>
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         <ul className="divide-y divide-border">
           {noted.map((line) => {
             const code = line.postSkip!;
@@ -250,7 +252,7 @@ function PostingNotes({ t, branchId, sessionId }: { t: CountCopy; branchId: Id<"
         </ul>
       </Card>
       {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={lines.status === "LoadingMore"} onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>
           {t("review.loadMore")}
         </Button>
       ) : null}

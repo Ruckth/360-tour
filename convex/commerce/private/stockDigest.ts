@@ -12,7 +12,7 @@ import { stockItemLabel } from './stockAvailability';
 import { EXPIRY_COUNT_CAP, lotsInExpiryWindow, placeholderLotsInStock } from './stockExpiry';
 import { readStockLevel, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT } from './stockOperations';
-import type { DigestItem, DigestSection } from './stockDigestText';
+import type { DigestItem, DigestSection, DigestSections } from './stockDigestText';
 
 type RequestItem = Infer<typeof stockDigestRequestItem>;
 export type DigestRecipient = Infer<typeof stockDigestRecipient>;
@@ -22,6 +22,8 @@ type ReorderFound = { low: DigestSection; out: DigestSection; request: RequestIt
 const DIGEST_ITEMS_SHOWN = 10;
 /** Reorder points per scheduled page. Each costs at most four reads (point, balance, item, product). */
 const DIGEST_REORDER_PAGE = 200;
+/** Reorder points read at once to show the digest before it is sent. */
+const DIGEST_PREVIEW_POINTS = 600;
 /** Lead grants, then buyer grants, read at a branch to find who gets the email. */
 const DIGEST_ROLE_READ = 100;
 
@@ -77,9 +79,28 @@ async function activeStockItem(ctx: QueryCtx, variantId: Id<'productVariants'>) 
 export async function readReorderAlerts(ctx: QueryCtx, branchId: Id<'branches'>, cursor: string | null, found: ReorderFound) {
   const page = await ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId))
     .paginate({ numItems: DIGEST_REORDER_PAGE, cursor });
-  const alerts = await Promise.all(page.page.map(async point => {
+  return { ...(await sortAlerts(ctx, page.page, found)), isDone: page.isDone, continueCursor: page.continueCursor };
+}
+
+/**
+ * What the digest would say at this moment, in one read for the switch in Stock settings. Past
+ * DIGEST_PREVIEW_POINTS reorder points its low and out lists are of the first ones and say "+" after their total.
+ */
+export async function digestNow(ctx: QueryCtx, branchId: Id<'branches'>, now: number): Promise<DigestSections & { requestVariantIds: Id<'productVariants'>[] }> {
+  const [points, expired, expiring, untracked] = await Promise.all([
+    stockRead(ctx, () => ctx.db.query('stockReorderPoints').withIndex('by_branchId_and_variantId', q => q.eq('branchId', branchId)).take(DIGEST_PREVIEW_POINTS + 1)),
+    readExpiryLots(ctx, branchId, 'expired', now), readExpiryLots(ctx, branchId, 'week', now), readUntrackedLots(ctx, branchId),
+  ]);
+  const { low, out, request } = await sortAlerts(ctx, points.slice(0, DIGEST_PREVIEW_POINTS), { low: emptyDigestSection(), out: emptyDigestSection(), request: [] });
+  const more = points.length > DIGEST_PREVIEW_POINTS, capped = (section: DigestSection) => ({ ...section, capped: more && section.total > 0 });
+  return { expired, out: capped(out), low: capped(low), expiring, untracked, requestVariantIds: request.map(item => item.variantId) };
+}
+
+/** Adds the low and the out items among these reorder points to those found before. */
+async function sortAlerts(ctx: QueryCtx, points: readonly Doc<'stockReorderPoints'>[], found: ReorderFound): Promise<ReorderFound> {
+  const alerts = await Promise.all(points.map(async point => {
     if (point.quantity === undefined) return null;
-    const balance = await readStockLevel(ctx, branchId, point.variantId);
+    const balance = await readStockLevel(ctx, point.branchId, point.variantId);
     const alert = balance && reorderAlert(balance.onHand, point.quantity);
     const variant = alert ? await activeStockItem(ctx, point.variantId) : null;
     if (!alert || !balance || !variant) return null;
@@ -94,7 +115,7 @@ export async function readReorderAlerts(ctx: QueryCtx, branchId: Id<'branches'>,
     request.push({ variantId: row.item.variantId, name: row.item.name, urgency: urgency(row.item.onHand, row.item.reorderPoint) });
   }
   request.sort(byUrgency);
-  return { low, out, request: request.slice(0, STOCK_LINE_LIMIT), isDone: page.isDone, continueCursor: page.continueCursor };
+  return { low, out, request: request.slice(0, STOCK_LINE_LIMIT) };
 }
 
 /** The lines for some lot balances: the item, and the lot unless it is the placeholder (no real code or date). */

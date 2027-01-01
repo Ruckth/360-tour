@@ -11,7 +11,6 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
 import { PurchasingForm } from "./PurchasingForm";
 import { PackQuantityField } from "./PackQuantityField";
 import { formatPackQuantity, packDraft, packTextChanged, parsePackQuantity, unitCostLabel, type PackText } from "./purchase-pack";
@@ -282,16 +281,13 @@ export function AmendOrderSheet({
           </div>
         </div>
 
-        <ul className="grid gap-3">
+        <ul className="grid divide-y divide-border border-y border-border">
           {lines.map((line) => {
             const err = lineErrors[line._id];
             return (
               <li
                 key={line._id}
-                className={cn(
-                  "grid gap-2.5 rounded-lg border border-border p-3.5",
-                  (err?.due || err?.cost) && "border-destructive/60",
-                )}
+                className="grid gap-2.5 py-3.5"
               >
                 <div className="flex justify-between gap-2 text-sm">
                   <span className="font-medium text-foreground">
@@ -337,7 +333,7 @@ export function AmendOrderSheet({
         </ul>
 
         {added.length > 0 ? (
-          <ul className="grid gap-3" aria-label="New lines">
+          <ul className="grid divide-y divide-border border-y border-border" aria-label="New lines">
             {added.map((line) => {
               const err = lineErrors[`add-${line.variantId}`];
               const update = (patch: Partial<AddedLine>) => {
@@ -345,7 +341,7 @@ export function AmendOrderSheet({
                 setOpKey(createOperationKey("po-amend"));
               };
               return (
-                <li key={line.variantId} className="grid gap-2.5 rounded-lg border border-dashed border-border p-3.5">
+                <li key={line.variantId} className="grid gap-2.5 py-3.5">
                   <div className="flex justify-between gap-2 text-sm">
                     <span className="font-medium text-foreground">
                       New line · {line.label}
@@ -388,7 +384,7 @@ export function AmendOrderSheet({
             <p className="text-xs font-medium text-muted-foreground">Add from {requestReference ?? "the approved request"}</p>
             <div className="flex flex-wrap gap-2">
               {requestLines.filter((line) => !added.some((row) => row.variantId === line.variantId)).map((line) => (
-                <Button key={line.requestLineId} type="button" variant="outline" size="sm" onClick={() => {
+                <Button key={line.requestLineId} type="button" variant="secondary" size="sm" onClick={() => {
                   setAdded((rows) => [...rows, {
                     variantId: line.variantId, label: `${line.item.productName} · ${line.item.variantLabel}${line.item.sku ? ` (${line.item.sku})` : ""}`,
                     ...packDraft(line.available, line), unitCostText: "", priceTbc: false, requestLineId: line.requestLineId, available: line.available,
@@ -402,7 +398,7 @@ export function AmendOrderSheet({
           </div>
         ) : null}
         {canAddDirect ? (
-          <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setPickerOpen(true)}>
+          <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setPickerOpen(true)}>
             Add a line
           </Button>
         ) : requestLines.length === 0 ? (
@@ -538,7 +534,7 @@ export function CloseRemainderSheet({
             }}
           />
         ) : null}
-        <div className="grid gap-1 rounded-lg border border-border bg-muted/40 p-3 text-sm" aria-label="What closing changes">
+        <div className="grid gap-1 rounded-lg bg-muted/60 p-3 text-sm" aria-label="What closing changes">
           <p className="font-medium text-foreground">What closing changes</p>
           <ul className="grid gap-0.5 text-xs text-muted-foreground">
             <li>On order −{order.dueUnits}</li>

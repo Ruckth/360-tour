@@ -2,9 +2,10 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { Building2, Check, History, Pencil, Plus } from "lucide-react";
+import { Building2, Check, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { EmptyState, SearchBox, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
+import { PHONE_LIST } from "./phone-list";
 import { PurchasingForm } from "./PurchasingForm";
 import { PostWarning } from "./PostWarning";
 import { useKeptPost } from "./use-kept-post";
@@ -17,8 +18,11 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import Link from "@/platform/link";
+import { useRouter } from "@/platform/navigation";
+import { formatNumber } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
@@ -115,7 +119,7 @@ export function SupplierPickerField({
           variant="outline"
           disabled={disabled}
           onClick={() => setOpen(true)}
-          className="flex-1 justify-start text-left font-normal"
+          className="min-w-0 flex-1 justify-start text-left font-normal"
         >
           <Building2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className={cn("min-w-0 truncate", !value && "text-muted-foreground")}>
@@ -193,7 +197,7 @@ export function SupplierPickerField({
                   setOpen(false);
                 }} />
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+                <Button type="button" variant="ghost" onClick={() => setAdding(false)}>
                   Back to list
                 </Button>
                 <Button type="submit" disabled={saving}>
@@ -213,7 +217,7 @@ export function SupplierPickerField({
                 {canCreate ? (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => {
                       setNewName(search.trim());
@@ -227,7 +231,7 @@ export function SupplierPickerField({
                 ) : null}
               </div>
 
-              <div className="max-h-72 overflow-y-auto rounded-lg border border-border">
+              <div className="max-h-72 overflow-y-auto border-y border-border">
                 {status === "LoadingFirstPage" ? (
                   <SkeletonRows label="Loading suppliers" rows={4} />
                 ) : results.length === 0 ? (
@@ -263,7 +267,7 @@ export function SupplierPickerField({
               </div>
 
               {status === "CanLoadMore" ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
                   Load more suppliers
                 </Button>
               ) : null}
@@ -273,6 +277,16 @@ export function SupplierPickerField({
       </Dialog>
     </>
   );
+}
+
+/** "1 open PO · last delivery 5 Nov, 10:50 · on time 2 of 2 · 3 units rejected": only what there is. */
+function supplierFacts({ openOrders, lastDeliveryAt, datedDeliveries, onTimeDeliveries, rejectedUnits }: SupplierRow) {
+  return [
+    lastDeliveryAt ? `Last delivery ${staffDateTime(lastDeliveryAt)}` : "No deliveries yet",
+    datedDeliveries ? `on time ${onTimeDeliveries ?? 0} of ${datedDeliveries}` : null,
+    rejectedUnits ? `${formatNumber(rejectedUnits)} ${rejectedUnits === 1 ? "unit" : "units"} rejected` : null,
+    openOrders ? `${openOrders} open ${openOrders === 1 ? "PO" : "POs"}` : null,
+  ].filter(Boolean).join(" · ");
 }
 
 /**
@@ -292,6 +306,7 @@ export function SuppliersManagementPanel({
   const [rejectionTarget, setRejectionTarget] = useState<{ branchId: Id<"branches">; supplier: SupplierRow } | null>(null);
   const [historyTarget, setHistoryTarget] = useState<SupplierRow | null>(null);
   const { notice, show, clear } = useNotice();
+  const router = useRouter();
 
   const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.purchasing.suppliers,
@@ -304,7 +319,7 @@ export function SuppliersManagementPanel({
       <NoticeBar notice={notice} onClose={clear} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <SegmentedTabs
             label="Supplier status"
             value={statusFilter}
@@ -336,7 +351,7 @@ export function SuppliersManagementPanel({
         </Callout>
       ) : null}
 
-      <Card className="overflow-hidden">
+      <Card className={cn("@container/suppliers overflow-hidden", PHONE_LIST)}>
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading suppliers" rows={4} />
         ) : results.length === 0 ? (
@@ -349,20 +364,20 @@ export function SuppliersManagementPanel({
               <tr>
                 <th scope="col" className={STOCK_TABLE.th}>Supplier</th>
                 <th scope="col" className={STOCK_TABLE.th}>Contact</th>
-                <th scope="col" className={STOCK_TABLE.th}>Status</th>
+                <th scope="col" className={STOCK_TABLE.th}>Deliveries</th>
                 <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Actions</th>
               </tr>
             </thead>
             <tbody className={STOCK_TABLE.body}>
               {results.map((supplier) => (
-                <tr key={supplier._id} className={STOCK_TABLE.row}>
-                  <td data-label="Supplier" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled)}>
+                <tr key={supplier._id} className={cn(STOCK_TABLE.row, "max-lg:relative")}>
+                  <td data-label="Supplier" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "max-lg:pe-28 @max-[17rem]/suppliers:pe-0")}>
                     <span className="font-medium text-foreground">{supplier.name}</span>
                     {supplier.note ? (
                       <span className="block text-xs text-muted-foreground">{supplier.note}</span>
                     ) : null}
                   </td>
-                  <td data-label="Contact" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "text-xs text-muted-foreground")}>
+                  <td data-label="Contact" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "text-xs text-muted-foreground max-lg:before:hidden")}>
                     <div className="grid">
                       {supplier.contactName}
                       {supplier.phone && <a className="underline" href={`tel:${supplier.phone.replace(/[^+0-9]/g, "")}`}>{supplier.phone}</a>}
@@ -370,46 +385,19 @@ export function SuppliersManagementPanel({
                       {!supplier.contactName && !supplier.phone && !supplier.email && "—"}
                     </div>
                   </td>
-                  <td data-label="Status" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled)}>
-                    <StatusBadge {...SUPPLIER_STATUS_META[supplier.status]} />
-                    <div className="text-xs">Open POs · {supplier.openOrders ?? 0}</div>
-                    <div className="text-xs">Last delivery · {supplier.lastDeliveryAt ? staffDateTime(supplier.lastDeliveryAt) : "—"}</div>
-                    {supplier.datedDeliveries !== undefined && supplier.datedDeliveries > 0 && (
-                      <div className="text-xs">On time · {supplier.onTimeDeliveries ?? 0}/{supplier.datedDeliveries} dated deliveries</div>
-                    )}
-                    {supplier.rejectedUnits !== undefined && (
-                      <div className="text-xs">Rejected units · {supplier.rejectedUnits}</div>
-                    )}
+                  <td data-label="Deliveries" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "max-lg:before:hidden")}>
+                    {statusFilter === "active" ? null : <StatusBadge {...SUPPLIER_STATUS_META[supplier.status]} />}
+                    <p className="text-xs text-muted-foreground tabular-nums">{supplierFacts(supplier)}</p>
                   </td>
-                  <td className={cn(STOCK_TABLE.cell, "lg:text-right")}>
-                    <div className="flex flex-wrap gap-1.5 lg:justify-end">
-                      <SupplierActivityLinks supplierId={supplier._id} />
-                      <Button type="button" variant="outline" size="sm"
-                        onClick={() => setRejectionTarget({ branchId, supplier })}>
-                        Rejection reasons
-                      </Button>
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setHistoryTarget(supplier)}
-                        >
-                          <History aria-hidden className="size-3.5" />
-                          History
-                        </Button>
-                      ) : null}
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditing(supplier)}
-                        >
-                          <Pencil aria-hidden className="size-3.5" />
-                          Edit
-                        </Button>
-                      ) : null}
+                  <td className={cn(STOCK_TABLE.cell, "max-lg:absolute max-lg:end-1 max-lg:top-0 @max-[17rem]/suppliers:static lg:text-right")}>
+                    <div className="flex items-center gap-1 lg:justify-end">
+                      {canEdit ? <Button type="button" variant="ghost" size="sm" aria-label={`Edit ${supplier.name}`} onClick={() => setEditing(supplier)}>Edit</Button> : null}
+                      <MoreMenu label={`More about ${supplier.name}`} items={[
+                        { label: "View orders", onSelect: () => router.push(supplierActivityHref("orders", supplier._id)) },
+                        { label: "View receipts", onSelect: () => router.push(supplierActivityHref("receipts", supplier._id)) },
+                        { label: "Rejection reasons", onSelect: () => setRejectionTarget({ branchId, supplier }) },
+                        { label: "History", onSelect: () => setHistoryTarget(supplier), hidden: !canEdit },
+                      ]} />
                     </div>
                   </td>
                 </tr>
@@ -421,7 +409,7 @@ export function SuppliersManagementPanel({
 
       {status === "CanLoadMore" ? (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+          <Button type="button" variant="ghost" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
             Load more suppliers
           </Button>
         </div>
@@ -737,7 +725,7 @@ function SupplierHistorySheet({
           />
         </div>
         <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Close
           </Button>
         </div>
@@ -767,13 +755,13 @@ function SimilarSuppliers({ branchId, name, phone, email, activeOnly, confirmed,
       ? { branchId, name: debouncedName, phone: debouncedPhone, email: debouncedEmail } : "skip");
   if (!matches?.length) return null;
   return (
-    <div className="grid gap-2 rounded-md border p-3 text-sm">
+    <div className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm">
       <p className="font-medium">Similar suppliers</p>
       {matches.map((match) => (
         <div key={match._id} className="flex flex-wrap items-center justify-between gap-2">
           <span>{match.name} · {match.status}</span>
           {(!activeOnly || match.status === "active") && (
-            <Button type="button" variant="outline" size="sm" onClick={() => onUse(match)}>Use this supplier</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onUse(match)}>Use this supplier</Button>
           )}
         </div>
       ))}

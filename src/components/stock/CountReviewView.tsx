@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
+import { PHONE_LIST } from "./phone-list";
 import { BulkReasonCard, BulkReasonResult, BulkReasonSheet, ReasonChip, useBulkReasons } from "./CountBulkReasons";
 import type { CountHeader } from "./count-display";
 import { countError, type CountCopy } from "./count-errors";
@@ -117,14 +118,14 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
       <section aria-labelledby="count-review-lines" className="grid gap-2">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h3 id="count-review-lines" className="text-sm font-semibold">{t("review.table")}</h3>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sales")}>{t("review.salesLink")}</Button>
+          <Button type="button" variant="ghost" className="h-auto min-h-11 max-w-full whitespace-normal text-start" onClick={() => setSheet("sales")}>{t("review.salesLink")}</Button>
         </div>
         {/* A round with one changed line has its reasons in the row. */}
         {data.permissions.canSetReasons && data.totals.missingReasons > 0 && (rows.length > 1 || !allLoaded) && bulk.groups.length ? (
           <BulkReasonCard t={t} bulk={bulk} selected={tickedRows.length} missing={data.totals.missingReasons} />
         ) : null}
         {data.permissions.canSetReasons ? <BulkReasonResult t={t} bulk={bulk} focusRef={bulkResult} /> : null}
-        <Card className="overflow-hidden">
+        <Card className={cn("overflow-hidden", PHONE_LIST)}>
           {rows.length === 0 && !allLoaded ? <SkeletonRows label={t("review.loading")} rows={4} /> : rows.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("review.noChanges")}</p>
           ) : (
@@ -136,7 +137,7 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
         </Card>
         {lines.status === "CanLoadMore" || lines.status === "LoadingMore" ? (
           <div ref={strip} className="flex justify-center">
-            <Button type="button" variant="outline" className="min-h-11" disabled={lines.status === "LoadingMore"} onClick={loadMore}>{t("review.loadMore")}</Button>
+            <Button type="button" variant="ghost" className="min-h-11" disabled={lines.status === "LoadingMore"} onClick={loadMore}>{t("review.loadMore")}</Button>
           </div>
         ) : null}
       </section>
@@ -150,13 +151,13 @@ export function CountReviewView({ t, branchId, branchName, header, onCount }: {
                 {data.permissions.canSetReasons ? (
                   <Button ref={reasonButton} type="button" className="min-h-11" onClick={() => setSheet("reasons")}>{t("review.bulkOpen")}</Button>
                 ) : null}
-                <Button type="button" variant="outline" className="min-h-11" onClick={() => setSheet("sendBack")}>
+                <Button type="button" variant="ghost" className="min-h-11" onClick={() => setSheet("sendBack")}>
                   {t("review.sendBack", { count: tickedRows.length })}
                 </Button>
               </>
             ) : null}
             {/* Waits while lines are selected; on a phone it leaves the room to what can be done with them. */}
-            <Button type="button" className={cn("min-h-11", tickedRows.length > 0 && "max-sm:hidden")} disabled={block !== null} onClick={() => setSheet("approve")}>
+            <Button type="button" className={cn("h-auto min-h-11 max-w-full whitespace-normal", tickedRows.length > 0 && "max-sm:hidden")} disabled={block !== null} onClick={() => setSheet("approve")}>
               {data.approval.status === "confirmSelfApproval" ? t("review.approveSelf") : t("review.approve")}
             </Button>
           </div>
@@ -196,13 +197,13 @@ function SummaryTiles({ t, review }: { t: CountCopy; review: CountReview }) {
     { key: "over", label: t("review.over"), value: totals.over.lines, hint: t("review.unitsOver", { count: totals.over.units }) },
   ];
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid="count-review-tiles" aria-label={t("review.tilesLabel")} role="group">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(5.5rem,100%),1fr))] gap-2 sm:gap-3" data-testid="count-review-tiles" aria-label={t("review.tilesLabel")} role="group">
       {tiles.map((tile) => (
-        <Card key={tile.key} className="grid min-w-0 content-start gap-1 p-3 sm:p-4">
+        <div key={tile.key} className="grid min-w-0 content-start gap-1">
           <span className="text-xs text-muted-foreground">{tile.label}</span>
           <span className="text-2xl font-semibold tabular-nums leading-tight">{tile.value}</span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{tile.hint}</span>
-        </Card>
+        </div>
       ))}
     </div>
   );
@@ -218,7 +219,7 @@ function ReviewNotices({ t, review, branchName, onCount }: { t: CountCopy; revie
       {totals.newStock > 0 ? (
         <Callout
           tone="warning" role="status"
-          action={onCount ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onCount}>{t("send.countThem")}</Button> : undefined}
+          action={onCount ? <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={onCount}>{t("send.countThem")}</Button> : undefined}
         >
           {t("review.newStock", { count: totals.newStock })}
         </Callout>
@@ -244,7 +245,7 @@ function BlockText({ t, block, onJump }: { t: CountCopy; block: ReturnType<typeo
   if (!block) return null;
   if (block.kind === "reasons" && onJump) {
     return (
-      <Button type="button" variant="outline" className="min-h-11" onClick={onJump}>
+      <Button type="button" variant="ghost" className="min-h-11" onClick={onJump}>
         {t("review.jumpMissing", { count: block.count })}
         <ArrowDown aria-hidden className="size-4" />
       </Button>
@@ -265,7 +266,7 @@ function NegativeCard({ t, total, lines, onSendBack, onKeep }: {
   t: CountCopy; total: { lines: number; atLeast: boolean }; lines: CountReviewLine[]; onSendBack?: () => void; onKeep: () => void;
 }) {
   return (
-    <div role="group" aria-label={t("review.negativeLabel")} className="grid gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/40" data-testid="count-negative">
+    <div role="group" aria-label={t("review.negativeLabel")} className="grid gap-3 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-950/40" data-testid="count-negative">
       <p className="font-semibold">{total.atLeast ? t("review.negativeCountMany", { count: total.lines }) : t("review.negativeCount", { count: total.lines })}</p>
       {lines.length ? (
         <ul className="grid gap-2">
@@ -283,7 +284,7 @@ function NegativeCard({ t, total, lines, onSendBack, onKeep }: {
       <p className="text-xs text-muted-foreground">{t("review.negativeHint")}</p>
       <div className="flex flex-wrap gap-2">
         {onSendBack ? <Button type="button" className="min-h-11" onClick={onSendBack}>{t("review.negativeSendBack")}</Button> : null}
-        <Button type="button" variant="outline" className="min-h-11" onClick={onKeep}>{t("review.negativeKeep")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={onKeep}>{t("review.negativeKeep")}</Button>
       </div>
     </div>
   );
@@ -435,7 +436,7 @@ function ReasonPicker({ t, branchId, sessionId, line, name }: {
             onChange={(event) => { setNote(event.target.value); setFailure(null); }}
             className="min-h-11 min-w-0 flex-1 basis-40 text-sm lg:min-h-9"
           />
-          <Button type="submit" size="sm" variant="outline" className="min-h-11 lg:min-h-9" disabled={busy || (noteText.trim() === (line.note ?? "") && line.reasonCode === "other")}>
+          <Button type="submit" size="sm" variant="ghost" className="min-h-11 lg:min-h-9" disabled={busy || (noteText.trim() === (line.note ?? "") && line.reasonCode === "other")}>
             {t("review.saveNote")}
           </Button>
         </form>
@@ -468,16 +469,16 @@ function RecountPanel({ t, branchId, review, onCount, ...focus }: { t: CountCopy
   const total = review.totals.recountLines.lines;
   const ref = useFocusOn(focus);
   return (
-    <Card ref={ref} tabIndex={-1} aria-labelledby="count-recount-title" className="grid gap-3 p-4 outline-none" data-testid="count-recount">
+    <div ref={ref} tabIndex={-1} aria-labelledby="count-recount-title" className="grid gap-3 outline-none" data-testid="count-recount">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
           <h3 id="count-recount-title" className="text-sm font-semibold">{t("review.recountTitle", { count: total })}</h3>
           <p className="text-sm text-muted-foreground">{total ? t("review.recountBody") : t("review.recountAllCounted")}</p>
         </div>
-        {total ? <Button type="button" variant="outline" className="min-h-11" onClick={onCount}>{t("review.recountCount")}</Button> : null}
+        {total ? <Button type="button" variant="secondary" className="min-h-11" onClick={onCount}>{t("review.recountCount")}</Button> : null}
       </div>
       {waiting.length ? (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-y border-border">
           {waiting.map((line) => (
             <li key={line._id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
               <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{lineName(t, line)}</span>
@@ -489,9 +490,9 @@ function RecountPanel({ t, branchId, review, onCount, ...focus }: { t: CountCopy
         </ul>
       ) : null}
       {lines.status === "CanLoadMore" ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>{t("review.loadMore")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={() => lines.loadMore(STOCK_PAGE_SIZE)}>{t("review.loadMore")}</Button>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -511,7 +512,7 @@ function PostingPanel({ t, branchId, review, ...focus }: { t: CountCopy; branchI
   }
 
   return (
-    <Card ref={ref} tabIndex={-1} className="grid gap-3 p-4 outline-none" data-testid="count-posting">
+    <div ref={ref} tabIndex={-1} className="grid gap-3 outline-none" data-testid="count-posting">
       {posting.approvedByLabel && posting.approvedAt ? (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           {t("posting.approvedBy", { name: posting.approvedByLabel, time: staffDateTime(posting.approvedAt) })}
@@ -522,7 +523,7 @@ function PostingPanel({ t, branchId, review, ...focus }: { t: CountCopy; branchI
         <Callout
           tone="danger" role="alert" title={t("posting.stopped")}
           action={review.permissions.canRetryPosting ? (
-            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void retry()}>
+            <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void retry()}>
               {busy ? <Spinner label={t("save.retry")} className="text-current" /> : null}
               {posting.skipsLineOnRetry ? t("posting.retrySkip") : t("save.retry")}
             </Button>
@@ -543,6 +544,6 @@ function PostingPanel({ t, branchId, review, ...focus }: { t: CountCopy; branchI
         </div>
       )}
       {failure ? <Callout tone="danger" role="alert">{failure}</Callout> : null}
-    </Card>
+    </div>
   );
 }

@@ -96,7 +96,7 @@ function HistoryList({ branchId, lotId, variantId }: { branchId: Id<"branches">;
       {history.more ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span>{t("history.more")}</span>
-          <ButtonLink size="sm" variant="outline" href={`/admin/stock/activity?variantId=${variantId}`}>{t("history.seeActivity")}</ButtonLink>
+          <ButtonLink size="sm" variant="ghost" href={`/admin/stock/activity?variantId=${variantId}`}>{t("history.seeActivity")}</ButtonLink>
         </div>
       ) : null}
     </>

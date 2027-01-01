@@ -30,7 +30,7 @@ import { SheetScanCheck } from "./scan/SheetScanCheck";
 import { awaitsDelivery, ReceiveRowAction, RequestJobSheet, RequestRowAction, requestRowAction, type RequestJob } from "./PurchasingRowActions";
 import { PURCHASING_HUB_PATH, purchasingDetailHref, validatePurchasingSearch } from "./purchasing-location";
 import { opensPlain, rememberedTab, rememberTab, startingTab } from "./purchasing-start";
-import { formatMoney } from "@/shared/format";
+import { formatMoney, formatNumber } from "@/shared/format";
 import {
   ORDER_STATUS_META,
   parseVariantIdsParam,
@@ -286,7 +286,9 @@ export function StockPurchasingHubView() {
               variantLabel: item.label,
               sku: item.sku,
               onHand: item.onHand,
-              onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
+              onOrder: item.onOrder,
+              reorderPoint: item.reorderPoint,
+              pack: item.purchasePack, stockUnit: item.stockUnit,
               quantityText: "1",
               unitCostText: "",
             })),
@@ -300,7 +302,9 @@ export function StockPurchasingHubView() {
               variantLabel: item.label,
               sku: item.sku,
               onHand: item.onHand,
-              onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
+              onOrder: item.onOrder,
+              reorderPoint: item.reorderPoint,
+              pack: item.purchasePack, stockUnit: item.stockUnit,
               lotTracked: item.lotTracked,
               quantityText: "",
               unitCostText: "",
@@ -516,7 +520,7 @@ export function StockPurchasingHubView() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="default">
-                      {access.approver ? "Needs approval (default)" : "My requests (default)"}
+                      {access.approver ? "Needs approval" : "My requests"}
                     </SelectItem>
                     <SelectItem value="mine">My requests</SelectItem>
                     <SelectItem value="needs_changes">Needs my changes{changesLabel}</SelectItem>
@@ -537,7 +541,7 @@ export function StockPurchasingHubView() {
 
                 {reqFilterMode === "item" ? (
                   <div className="flex items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setReqItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
                       <Filter aria-hidden className="size-4" />
                       {filterItemLabel}
                     </Button>
@@ -550,12 +554,12 @@ export function StockPurchasingHubView() {
                 ) : null}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3">
                 <Select
                   value={orderFilterMode}
                   onValueChange={(v) => updateSearch({ orderFilter: v })}
                 >
-                  <SelectTrigger aria-label="Order filter" className="w-52">
+                  <SelectTrigger aria-label="Order filter" className="w-52 max-w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -587,7 +591,7 @@ export function StockPurchasingHubView() {
 
                 {orderFilterMode === "item" ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setOrderItemPickerOpen(true)} {...nearby(ItemFilterPicker)}>
                       <Filter aria-hidden className="size-4" />
                       {filterItemLabel}
                     </Button>
@@ -608,7 +612,7 @@ export function StockPurchasingHubView() {
 
           {searchingPurchases ? (
             <div>
-            <Card className="overflow-hidden">
+            <Card className={cn("overflow-hidden", PHONE_LIST)}>
               {purchaseMatch === undefined || (purchaseAhead && purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0) ? (
                 <SkeletonRows label="Looking up purchase reference" rows={1} />
               ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
@@ -649,7 +653,7 @@ export function StockPurchasingHubView() {
               </>
             ) : null}
 
-            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame, requestActions && list.withActions)}>
+            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", PHONE_LIST, list.frame, requestActions && list.withActions)}>
               {filterPending || reqStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase requests" rows={5} />
               ) : requestRows.length === 0 ? (
@@ -718,7 +722,7 @@ export function StockPurchasingHubView() {
 
             {reqStatus === "CanLoadMore" ? (
               <div className="flex justify-center">
-                <Button type="button" variant="outline" onClick={() => loadMoreRequests(STOCK_PAGE_SIZE)}>
+                <Button type="button" variant="ghost" onClick={() => loadMoreRequests(STOCK_PAGE_SIZE)}>
                   Load more requests
                 </Button>
               </div>
@@ -727,7 +731,7 @@ export function StockPurchasingHubView() {
           ) : (
             <div className="grid gap-4">
 
-            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame, orderActions && list.withActions)}>
+            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", PHONE_LIST, list.frame, orderActions && list.withActions)}>
               {filterPending || orderStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase orders" rows={5} />
               ) : orderRows.length === 0 ? (
@@ -740,7 +744,7 @@ export function StockPurchasingHubView() {
                       <th scope="col">Supplier</th>
                       <th scope="col">Status</th>
                       <th scope="col">Expected</th>
-                      <th scope="col" className="text-right">Due / Ordered</th>
+                      <th scope="col" className="text-right">Still due</th>
                       <th scope="col" className="text-right">Total</th>
                       {orderActions ? <th scope="col"><span className="sr-only">{t("actions")}</span></th> : null}
                     </tr>
@@ -765,15 +769,15 @@ export function StockPurchasingHubView() {
                         <td data-label="Expected" className="text-xs tabular-nums text-muted-foreground">
                           <ExpectedCell expectedDate={po.expectedDate} open={po.phase === "open"} />
                         </td>
-                        <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
-                          <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
-                          {po.openLineCount > 0 ? <span className="block font-sans text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
+                        <td data-label="Still due" className="text-xs tabular-nums text-right">
+                          <strong className="text-foreground">{formatNumber(po.dueUnits)}</strong> of {formatNumber(po.orderedUnits)}
+                          <SplitBar className="mt-1 h-1.5 w-20 sm:ms-auto" parts={[{ units: po.orderedUnits - po.dueUnits, tone: "done" }, { units: po.dueUnits, tone: "rest" }]} />
                         </td>
-                        {/* Amounts never break; the "Unreceived value" label wraps on its own and phone cards give the total the full width. */}
+                        {/* Amounts never break, and phone cards give the total the full width. */}
                         <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
                           <span className="whitespace-nowrap">{po.totalCost ? formatMoney(po.totalCost) : "—"}</span>
-                          {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                            <span className="block text-muted-foreground"><span className="font-sans">Unreceived value </span><span className="whitespace-nowrap">{formatMoney(po.outstandingValue)}</span></span>
+                          {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 && po.outstandingValue !== po.totalCost ? (
+                            <span className="block text-muted-foreground"><span className="whitespace-nowrap">{formatMoney(po.outstandingValue)}</span><span className="font-sans"> to come</span></span>
                           ) : null}
                           {(po.unpricedLines ?? 0) > 0 ? (
                             <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
@@ -795,7 +799,7 @@ export function StockPurchasingHubView() {
 
             {orderStatus === "CanLoadMore" ? (
               <div className="flex justify-center">
-                <Button type="button" variant="outline" onClick={() => loadMoreOrders(STOCK_PAGE_SIZE)}>
+                <Button type="button" variant="ghost" onClick={() => loadMoreOrders(STOCK_PAGE_SIZE)}>
                   Load more orders
                 </Button>
               </div>
@@ -808,7 +812,7 @@ export function StockPurchasingHubView() {
           {rawSupplier ? (
             <div className="flex items-center gap-2">
               <span>Supplier · {filter?.supplier?.name ?? "Unknown supplier"}</span>
-              <Button variant="outline" size="sm" onClick={() => updateSearch({ supplierId: undefined })}>Clear supplier</Button>
+              <Button variant="ghost" size="sm" onClick={() => updateSearch({ supplierId: undefined })}>Clear supplier</Button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -859,7 +863,7 @@ export function StockPurchasingHubView() {
           </Card>
           {receiptList.status === "CanLoadMore" || receiptList.status === "LoadingMore" ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" disabled={receiptList.status === "LoadingMore"}
+              <Button type="button" variant="ghost" disabled={receiptList.status === "LoadingMore"}
                 onClick={() => receiptList.loadMore(STOCK_PAGE_SIZE)}>
                 {receiptList.status === "LoadingMore" ? "Loading receipts…" : "Load more receipts"}
               </Button>
