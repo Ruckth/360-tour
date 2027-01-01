@@ -46,7 +46,7 @@ import { lazySheet } from "@/components/admin/lazy-sheet";
 import { PartyCount, PartyList, PartySpine } from "@/components/admin/PartyList";
 import { cameTogether, partiesOf, type Party, type PartyEntry } from "@/lib/admin/parties";
 import { usePhoneRules } from "./use-phone-rules";
-import { useMayBook } from "./SiteStayDetails";
+import { useMayBook } from "./may-book";
 import { useStaffAccess } from "./staff-access";
 import { useShownDate } from "./use-shown-date";
 import { keep, readKept } from "@/lib/react/kept-for-tab";

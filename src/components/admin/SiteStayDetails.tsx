@@ -10,8 +10,6 @@ import { errorText } from "@/shared/format/errors";
 import { useStaffAccess } from "./staff-access";
 import { useMayBook } from "./may-book";
 
-export { useMayBook };
-
 /** Runs one action at a time and keeps what went wrong on screen. */
 export function useWork(fallback: string) {
   const [busy, setBusy] = useState(false);

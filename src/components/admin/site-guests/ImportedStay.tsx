@@ -7,7 +7,8 @@ import type { AppHref } from "@/platform/href";
 import Link from "@/platform/link";
 import { stayRange } from "../admin-bookings-shared";
 import { useConfirm } from "../ConfirmDialog";
-import { useMayBook, useWork } from "../SiteStayDetails";
+import { useMayBook } from "../may-book";
+import { useWork } from "../SiteStayDetails";
 import { AddGuest } from "./AddGuest";
 import type { GuestAdded } from "./use-guest-added";
 

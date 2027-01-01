@@ -12,7 +12,7 @@ import { RosterTimeUse } from "@/components/admin/RosterTimeUse";
 
 const state = vi.hoisted(() => ({ mayBook: true }));
 vi.mock("@/platform/link", () => ({ default: ({ children, ...props }: { children: React.ReactNode }) => createElement("a", props, children) }));
-vi.mock("@/components/admin/SiteStayDetails", () => ({ useMayBook: () => state.mayBook }));
+vi.mock("@/components/admin/may-book", () => ({ useMayBook: () => state.mayBook }));
 
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
 const at = (date: string, time: string) => resortDateTime(date, time);
