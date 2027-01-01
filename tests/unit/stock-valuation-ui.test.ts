@@ -911,6 +911,31 @@ describe("stock valuation view", () => {
     expect(text()).toContain("item totals to add up at once, so these totals count only part of it. Choose one branch to total more.");
   });
 
+  it("shows what treatments used by item for the month picked, and names an item without a cost instead of ฿0", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
+    const item = (over: Record<string, unknown>) => ({ variantId: "variant_1", itemLabel: "Massage oil", stockUnit: "ml", units: 1_500, value: 45_000, estimated: 0, missing: 0, ...over });
+    mock.queries.set(name(sm.used), {
+      started: true, valuing: false, partial: false, counted: [], hidden: 2, total: 57_000, estimated: true, noCost: ["Sea salt", "Clay"],
+      rows: [item({}), item({ variantId: "variant_2", itemLabel: "Clay", value: 12_000, missing: 1 }), item({ variantId: "variant_3", itemLabel: "Sea salt", units: 4, stockUnit: "piece", value: 0, missing: 2 })],
+    });
+    const month = resortMonth(Date.now()), last = shiftMonth(month, -1);
+    url.search = `section=used&month=${last}`;
+    await render(createElement(StockValuationView));
+    expect(tab("Used in treatments").getAttribute("aria-selected")).toBe("true");
+    expect(lastCall(name(sm.used))).toEqual({ branchId, month: last });
+    expect(text()).toContain("Not in the total, because no cost is recorded: Sea salt, Clay.");
+    const rows = [...document.querySelectorAll('ul[aria-label="Value by item"] > li')].map((row) => row.textContent);
+    expect(rows).toEqual(["Massage oil฿450.001,500 ml", "Clay฿120.001,500 mlNo cost", expect.stringMatching(/^Sea saltNo cost4 /)]);
+    expect(text()).toContain("2 more items are in the total.");
+    await click(button("Show Needs a cost")!);
+    expect(url.search).toContain("view=needs-cost");
+
+    mock.queries.set(name(sm.used), { started: false });
+    await click(tab("Value"));
+    await click(tab("Used in treatments"));
+    expect(text()).toContain("What treatments use appears once valuation has started.");
+  });
+
   it("lists losses by reason with found stock apart, a transfer shortage as lost in transit, and in Thai", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
     mock.queries.set(name(sm.losses), lossReport({

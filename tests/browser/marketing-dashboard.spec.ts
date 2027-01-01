@@ -105,6 +105,29 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+for (const width of [390, 820, 1440]) for (const theme of ["light", "dark"] as const) {
+  test(`how it was paid and what was given away: whole amounts, and a tap names who and which bill, at ${width}px (${theme})`, async ({ page }) => {
+    await open(page, width, "given-away", theme);
+    await expect(page.getByTestId("money-by-method")).toContainText(/Cash|Card|Transfer/);
+    const given = page.getByTestId("given-away");
+    // Closed it is one line, two on a phone, and says what stands nowhere else.
+    expect((await given.boundingBox())!.height).toBeLessThan(width === 390 ? 80 : 50);
+    await expect(given.getByRole("button")).toHaveCount(0);
+    await given.getByText("staff discounts ฿3,125, custom prices ฿800, goodwill 1 session + ฿1,200").click();
+    await expect(given).toContainText(/Coupons.*฿5,400.*Staff discounts.*฿3,125.*Refunds.*฿12,070/s);
+    await expect(given).toContainText("Villa prices agreed for 2 stays: ฿105,000, list price ฿124,000");
+    await expect(given.getByRole("link")).toHaveCount(0);
+    await given.getByRole("button", { name: /Staff discounts/ }).click();
+    const rows = given.getByRole("list", { name: "Staff discounts" });
+    await expect(rows.getByRole("link", { name: "Order #121" })).toHaveAttribute("href", "#order-o2");
+    await expect(rows).toContainText(/Mint.*฿2,500.*Beam.*฿625/s);
+    expect(await given.locator("li, p, span").evaluateAll((all) => all.filter((one) => one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent))).toEqual([]);
+    await expectNoSideScroll(page, width);
+    await expectAccessible(page, `given away ${width} ${theme}`);
+    if (EVIDENCE) for (const part of ["money-by-method", "given-away"]) await page.getByTestId(part).screenshot({ path: `${EVIDENCE}/${part}-${width}-${theme}.png`, animations: "disabled" });
+  });
+}
+
 test("a below-fold tab list does not scroll the dashboard away from its toolbar", async ({ page }) => {
   await open(page, 1440, "normal", "light");
   await page.getByRole("tablist", { name: "Breakdown by" }).waitFor();

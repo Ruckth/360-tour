@@ -5,6 +5,10 @@ const TONES = {
   held: "bg-amber-500 dark:bg-amber-400",
   bad: "bg-red-600 dark:bg-red-400",
   rest: "bg-foreground/15",
+  // Parts that are neither good nor bad: one colour in three strengths.
+  first: "bg-primary",
+  second: "bg-primary/60",
+  third: "bg-primary/30",
 } as const;
 
 /** One quantity split into its parts, drawn to scale. The words beside it say the same, so a screen reader skips it. */

@@ -1930,7 +1930,8 @@
           "label": "计价分区",
           "value": "价值",
           "margins": "毛利",
-          "losses": "损耗"
+          "losses": "损耗",
+          "used": "护理用量"
         },
         "title": "库存计价",
         "loading": "正在加载库存计价",
@@ -2221,6 +2222,17 @@
           "correction": "更正",
           "opening_stock": "期初库存"
         }
+      },
+      "used": {
+        "about": "关于护理中使用的库存",
+        "intro": "护理中用掉的商品的成本（按公司的计价方法）。更正过的到店会退回所用商品。",
+        "loading": "正在加载护理用量",
+        "notStarted": "开始库存计价后即可查看护理用量。",
+        "total": "{date}用量",
+        "items": "按商品的价值",
+        "noCost": "因没有成本记录，未计入合计：{items}。",
+        "empty": "{date}护理中没有使用库存。",
+        "more": "另有 {count} 种商品已计入合计。"
       },
       "compare": {
         "tab": "所有门店",

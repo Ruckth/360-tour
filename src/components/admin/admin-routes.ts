@@ -258,8 +258,8 @@ function adminSection(pathname: string) {
 }
 
 export function adminNavItem(pathname: string): AdminNavItem | undefined {
-  // Receipts belong to checkout.
-  const section = adminSection(pathname.replace(/^\/admin\/receipt(?=\/|$)/, "/admin/checkout"));
+  // Receipts and the end-of-day count belong to checkout.
+  const section = adminSection(pathname.replace(/^\/admin\/(receipt|cash-count)(?=\/|$)/, "/admin/checkout"));
   return ADMIN_NAV.find((item) => adminSection(item.href) === section);
 }
 

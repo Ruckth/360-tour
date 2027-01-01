@@ -1930,7 +1930,8 @@
           "label": "Secciones de valoración",
           "value": "Valor",
           "margins": "Márgenes",
-          "losses": "Pérdidas"
+          "losses": "Pérdidas",
+          "used": "Usado en tratamientos"
         },
         "title": "Valoración",
         "loading": "Cargando la valoración del stock",
@@ -2221,6 +2222,17 @@
           "correction": "Corrección",
           "opening_stock": "Stock inicial"
         }
+      },
+      "used": {
+        "about": "Acerca del inventario usado en tratamientos",
+        "intro": "Lo que costaron los artículos usados en tratamientos, según el método de la empresa. Una visita corregida devuelve sus artículos.",
+        "loading": "Cargando lo usado en tratamientos",
+        "notStarted": "Lo usado en tratamientos aparece cuando se inicia la valoración.",
+        "total": "Usado en {date}",
+        "items": "Valor por artículo",
+        "noCost": "No está en el total porque no tiene costo registrado: {items}.",
+        "empty": "No se usó inventario en tratamientos en {date}.",
+        "more": "{count, plural, one {# artículo más está} other {# artículos más están}} en el total."
       },
       "compare": {
         "tab": "Todas las sucursales",

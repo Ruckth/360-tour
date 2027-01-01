@@ -1,5 +1,5 @@
 import { paginationOptsValidator } from 'convex/server';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -10,7 +10,7 @@ import { readBudget, reserveWrites } from '../lib/readBudget';
 import { getEffectiveSettings } from '../settings/model';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { COMMERCE_LIMITS, isCredit, isVoucherAmount, voucherBlock, VOUCHER_SALE } from '../shared/commerce';
-import { addDays } from '../shared/dates';
+import { addDays, isIsoDate } from '../shared/dates';
 import { refuse } from '../shared/refuse';
 import { resortMidnight, resortTodayIso } from '../shared/time';
 import { seenOnArg } from '../shared/customerToday';
@@ -18,15 +18,16 @@ import { containsVoucherCode } from '../shared/voucherCode';
 import { canReadCheckoutOrder } from './private/checkoutAccess';
 import { coversBranch, creditBranchId } from './private/creditSpend';
 import { sellingBranch } from './private/deskBranch';
-import { assertCustomerCanLink } from './private/customerAccess';
+import { assertCustomerCanLink, staffCustomerLens } from './private/customerAccess';
 import { guestHolds } from './private/guestHolds';
-import { reachReader, requireReach } from './private/customerScope';
+import { onlyToday, reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 import { orderAllows } from './private/orderStates';
 import { rewardsToSpend } from './private/referralCredit';
 import { soldPage } from './private/soldList';
+import { stillOwed } from './private/stillOwed';
 import { giftVoucher, lostValue, stoppedPastEnd, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
 import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
@@ -326,6 +327,32 @@ export const expiredUnused = staffQuery({
       return { paid: counted.reduce((sum, row) => sum + row.paid, 0), count: new Set(counted.map(row => row.voucherId)).size, more: lost.length > MONTH_ROWS };
     };
     return { thisMonth: await endedIn(resortMidnight(first), now), lastMonth: await endedIn(resortMidnight(before), resortMidnight(first)) };
+  },
+});
+
+const owedPart = { owed: v.number(), sold: v.number(), used: v.number(), givenBack: v.number() };
+
+/**
+ * "Still owed": what guests paid for and haven't used, with this month's sold and used (pos/private/stillOwed). `day` is
+ * the resort day on the page: a last day ends at midnight, so the next day is a new question. Null for who may not see
+ * amounts, or only those of today's guests: the sum is about everyone.
+ */
+export const owed = staffQuery({
+  capability: 'operations',
+  args: { day: v.string() },
+  returns: v.union(v.null(), v.object({
+    vouchers: v.object(owedPart), sessions: v.object({ ...owedPart, count: v.number() }), credit: v.object(owedPart),
+    /** Given by the resort, never counted above. */
+    goodwill: v.object({ amount: v.number(), sessions: v.number() }),
+    /** Paid value that packages keep after their last day. */
+    kept: v.number(),
+    /** More than one answer reads: the amounts are "at least". */
+    more: v.boolean(),
+  })),
+  handler: async (ctx, { day }) => {
+    if (!isIsoDate(day)) throw new ConvexError('Choose a day.');
+    if (!staffCustomerLens(ctx.staff).quickBalances || onlyToday(ctx.staff)) return null;
+    return stillOwed(ctx, ctx.staff, day);
   },
 });
 

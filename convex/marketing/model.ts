@@ -8,3 +8,4 @@ export { reportHealth } from './private/reportHealth';
 export { runToPay } from './private/statementModel';
 export { visitRecognizedRevenue } from './private/profitRows';
 export { profitReceiptReader } from './private/profitReceipt';
+export { resortDay } from './private/daySums';
