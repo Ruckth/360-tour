@@ -466,7 +466,7 @@ export const listAgents = adminQuery({
 	right: 'bookings',
 	args: {},
 	returns: v.array(v.string()),
-	handler: async (ctx) => onlyToday(ctx.operationsAccess) ? [] : await agentNames(ctx)
+	handler: async (ctx) => onlyToday(ctx.operationsAccess) || !await canAccessResortDesk(ctx, 'bookings') ? [] : await agentNames(ctx)
 });
 
 /**

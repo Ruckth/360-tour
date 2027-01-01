@@ -200,6 +200,20 @@ describe('a changed stay', () => {
 		expect([await everything(), await get(id)]).toEqual([now, stay]);
 	});
 
+	it('that what came in now covers is paid, and owes the rest again with Undo', async () => {
+		const { book, pay, edit, undo, get } = await desk(), { id } = await book(0, day(3), day(5));
+		await pay(id, 1_000_000);
+		const before = await get(id);
+		expect(before).toMatchObject({ status: 'confirmed', paymentStatus: 'pending' });
+		const shorter = await edit(id, { checkOut: day(4) });
+		expect(await get(id)).toMatchObject({ total: 1_000_000, paymentStatus: 'paid', paidAt: NOW, amountPaid: 1_000_000, receiptNumber: expect.any(String) });
+		await undo(shorter);
+		expect(without(await get(id), 'receiptNumber')).toEqual(without(before, 'receiptNumber'));
+		// A price the money doesn't reach stays open.
+		await edit(id, { guests: 1 });
+		expect((await get(id))!.paymentStatus).toBe('pending');
+	});
+
 	it('goes back over a night another site had closed there before already', async () => {
 		const { villas, book, edit, undo, get, site, everything } = await desk(), read = await site(0);
 		const { id } = await book(0, day(3), day(5));

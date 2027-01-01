@@ -4,6 +4,7 @@ export { appointmentStockBranch, paidReceiptNumber, insertOrder, ensureLinkedOrd
 export { assertDeskStayReleased } from './private/deskStays';
 export { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 export { draftExemptVariants, liveFees, readOrderProjection, receiptPaidBy, receiptWaysBack, type DraftVat, type PackageVat } from './private/orderLifecycle';
+export { paymentLocked } from './private/orderPaymentClaim';
 // W1b-1: one payment claim per bill (a leaf). Admission and finishPaidOrder stay POS-private: exporting
 // them here would make import cycles through bookings and services; POS endpoints import them directly.
 export { assertExistingMoneyFlow, usesReturnItems } from './private/returnGuards';

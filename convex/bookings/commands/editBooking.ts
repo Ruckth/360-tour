@@ -3,6 +3,7 @@ import { internal } from '../../_generated/api';
 import { adminMutation, requireApproval } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { assertBookingRevision, cleanReason, resolveNotify } from '../../shared/bookingMoney';
+import { demoCode } from '../../shared/codes';
 import { stayMoney } from '../../shared/stayMoney';
 import { requestStripeRows } from '../private/rangeRefunds';
 import { cancelStayVisits, visitsInput } from '../private/stayVisits';
@@ -20,7 +21,7 @@ import { CONTACT_HIDDEN } from '../../shared/customerPermissions';
 import { notifyStay } from '../../notifications/model';
 import { messageLanguage } from '../../shared/guestProfileOptions';
 import { phoneChanged } from '../../shared/notifications/details';
-import { keepsNights } from '../../shared/stayHold';
+import { holdsMoney, keepsNights } from '../../shared/stayHold';
 import { agentNameOf, bookedThroughValidator } from '../../shared/bookedThrough';
 import { cancelVisitsForUndo, feedNights, keepStaySave, STAY_UNDO_MS, stayPress } from '../private/staySaves';
 import { queueLifecycleGuestEmail } from '../private/deliveryJobs';
@@ -136,6 +137,8 @@ export const editBooking = adminMutation({
 		else if (stayChanged) await assertStayFree(ctx, args.propertyId, args.checkIn, args.checkOut, booking._id);
 
 		const nextTotal = pricing.total ?? booking.total;
+		const covered = booking.status === 'confirmed' && booking.paymentStatus === 'pending' && !booking.rangeOffer && holdsMoney(booking)
+			&& (pricing.currency ?? booking.currency) === booking.currency && nextTotal <= stayMoney(booking).net;
 		const notify = resolveNotify(args.notifyGuest, { checkIn: args.checkIn, guestEmailsOff: booking.guestEmailsOff });
 		const guestFacingChange = stayChanged || args.guests !== booking.guests || nextTotal !== booking.total;
 		const edited = await writeBooking(ctx, booking, {
@@ -152,6 +155,8 @@ export const editBooking = adminMutation({
 			...(booking.whatsappUpdates && phoneChanged(booking.guestPhone, guest.guestPhone) ? { whatsappUpdates: undefined } : {}),
 			...pricing,
 			...(booking.paymentStatus === 'paid' ? { amountPaid: booking.amountPaid ?? booking.total } : {}),
+			// What came in covers the new price: paid, as when the last part comes in.
+			...(covered ? { paymentStatus: 'paid' as const, paidAt: Date.now(), receiptNumber: booking.receiptNumber ?? demoCode('REC', booking._id) } : {}),
 			// All prior checkout requests describe the pre-edit stay. Settled money remains in the payment ledger.
 			stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined,
 			stripeCheckoutAmount: undefined, checkoutRequest: undefined

@@ -43,9 +43,9 @@ export async function staysByWay(ctx: QueryCtx, { from, to, propertyId }: { from
 		const key = `${through ?? ''} ${agent?.toLowerCase() ?? ''}`, row = rows.get(key) ?? { through, ...(agent ? { agent } : {}), stays: 0, nights: 0, received: 0 };
 		rows.set(key, { ...row, stays: row.stays + 1, nights: row.nights + nights, received: row.received + received });
 	};
-	const arriving = (await Promise.all((['confirmed', 'completed'] as const).map(status => readRangeWithinBudget(ctx,
-		ctx.db.query('bookings').withIndex('by_status_checkIn', q => q.eq('status', status).gte('checkIn', from).lte('checkIn', to)))))).flat()
-		.filter(booking => !propertyId || booking.propertyId === propertyId);
+	const all = (await Promise.all((['confirmed', 'completed'] as const).map(status => readRangeWithinBudget(ctx,
+		ctx.db.query('bookings').withIndex('by_status_checkIn', q => q.eq('status', status).gte('checkIn', from).lte('checkIn', to)))))).flat();
+	const arriving = propertyId ? all.filter(booking => booking.propertyId === propertyId) : all;
 	let otherMoney = 0;
 	for (const booking of arriving) {
 		const money = stayMoney(booking), baht = money.currency === 'THB';
@@ -57,9 +57,10 @@ export async function staysByWay(ctx: QueryCtx, { from, to, propertyId }: { from
 		const listed = await readRangeWithinBudget(ctx, ctx.db.query('icalStays').withIndex('by_propertyId_and_end', q => q.eq('propertyId', villa).gt('end', from).lte('end', addDays(to, LONGEST_STAY))));
 		for (const stay of listed) {
 			if (stay.goneAt || stay.open || stay.start < from || stay.start > to || !mayBeGuest(stay.site, stay)) continue;
-			const guests = arriving.filter(booking => booking.propertyId === villa && isItsStay(booking.siteStay, stay)).length;
+			// Counted with its booking, also once that moved to another villa.
+			const named = all.some(booking => isItsStay(booking.siteStay, stay));
 			const nights = nightsBetween(stay.start, stay.end) - (stay.ours ?? []).reduce((sum, range) => sum + nightsBetween(range.start, range.end), 0);
-			if (!guests && nights > 0) add(throughSite(stay.site) ?? null, undefined, nights, 0);
+			if (!named && nights > 0) add(throughSite(stay.site) ?? null, undefined, nights, 0);
 		}
 	}
 	return { rows: [...rows.values()], otherMoney };

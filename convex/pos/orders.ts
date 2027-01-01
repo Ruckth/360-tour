@@ -759,7 +759,7 @@ export const listOpenOrders = staffQuery({
 });
 
 /** Not-kept bills of a day looked through, and shown. */
-const NOT_KEPT_READ = 50, NOT_KEPT_SHOWN = 10;
+const NOT_KEPT_READ = 200, NOT_KEPT_SHOWN = 10;
 
 /**
  * The bills this person left today with only tapped items on them (pos.leaveBill), the latest first: their way back

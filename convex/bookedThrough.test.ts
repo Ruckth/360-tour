@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { BookedThrough } from './shared/bookedThrough';
+import { secondBranch } from './testing/papers.test-support';
+import { seedTestBranch } from './testing/staff.test-support';
 import { airbnb, airbnbReserved } from './testing/siteCalendars.test-support';
 import { setupSites } from './testing/siteStays.test-support';
+import { day, hotel } from './testing/stayHand.test-support';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-05T05:00:00Z') }); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -53,9 +56,16 @@ describe('Booked through', () => {
 	});
 
 	it('offers the agents typed before, each once, A to Z', async () => {
-		const { create, admin } = await setup();
+		const { create, admin, t } = await setup();
 		for (const [index, agentName] of ['Sun Trips', 'Able Tours', 'sun trips', 'Sun Trips'].entries()) await create(`2030-02-1${index}`, `2030-02-1${index + 1}`, { bookedThrough: 'agent', agentName });
 		expect((await admin.query(api.bookings.admin.listAgents, {})).map(name => name.toLowerCase())).toEqual(['able tours', 'sun trips']);
+		// Whoever works at another branch has no stays to name one for.
+		const elsewhere = { email: 'town@example.com', tokenIdentifier: 'issuer|town', emailVerified: true };
+		await t.run(async ctx => {
+			const branchId = await secondBranch(ctx, await seedTestBranch(ctx));
+			await ctx.db.insert('staffGrants', { email: elsewhere.email, tokenIdentifier: elsewhere.tokenIdentifier, role: 'manager', branchIds: [branchId], displayName: null, createdAt: 1, updatedAt: 1, updatedByEmail: 'admin@example.com' });
+		});
+		expect(await t.withIdentity(elsewhere).query(api.bookings.admin.listAgents, {})).toEqual([]);
 	});
 
 	it('says who agreed the price: the reason and the rights are the custom price’s own', async () => {
@@ -66,6 +76,18 @@ describe('Booked through', () => {
 });
 
 describe('nights and money by it in the report', () => {
+	it('counts another site’s guest once, also moved here to another villa, and under the villa they are in', async () => {
+		const world = await hotel(), feed = await world.site(0), { admin, t, villas } = world;
+		await feed([day(5), day(8)]);
+		const [stay] = await t.run(ctx => ctx.db.query('icalStays').collect());
+		const { bookingId } = await admin.mutation(api.bookings.calendar.siteGuests.addGuest, { stayId: stay._id, checkIn: stay.start, checkOut: stay.end, guestName: 'Dana', guestPhone: '', guests: 2, idempotencyKey: world.key() });
+		const counted = async (propertyId?: Id<'properties'>) => (await admin.query(api.marketing.report.bookedThrough, { from: day(0), to: day(30), propertyId }))!.rows.map(row => [row.through, row.stays, row.nights]);
+		expect(await counted()).toEqual([['airbnb', 1, 3]]);
+		await world.edit(bookingId, { propertyId: villas[1] });
+		expect(await counted()).toEqual([['airbnb', 1, 3]]);
+		expect([await counted(villas[0]), await counted(villas[1])]).toEqual([[], [['airbnb', 1, 3]]]);
+	});
+
 	it('counts each stay that arrives in the dates once, with what was received less refunds; old bookings are not noted', async () => {
 		const { create, pay, report, t, propertyId } = await setup();
 		await pay(await create('2030-01-10', '2030-01-12', { bookedThrough: 'agent', agentName: 'Sample Travel' }));
