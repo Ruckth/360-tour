@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
+import { BookingRulesCalendarPreview } from "./BookingRulesCalendarPreview";
 import { REPLY_CHANNEL_COLORS, ReplyLimitsBar, type ReplyChannelKey } from "./ReplyLimitsBar";
 import { AiModelsCard } from "./AiModelsCard";
 import { useConfirm } from "./ConfirmDialog";
@@ -490,7 +491,23 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
                 {group.description ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p> : null}
               </header>
-              <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
+              <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">
+                {fields.filter((field) => group.names.includes(field.name)).map(renderField)}
+                {group.title === "Stay limits" ? (
+                  <BookingRulesCalendarPreview
+                    minNights={values.minNights}
+                    maxAdvanceDays={values.maxAdvanceDays}
+                    sameDayCutoff={values.sameDayCutoff}
+                    unpaidHoldMinutes={values.unpaidHoldMinutes}
+                    unsaved={
+                      values.minNights !== savedValues.minNights ||
+                      values.maxAdvanceDays !== savedValues.maxAdvanceDays ||
+                      values.sameDayCutoff !== savedValues.sameDayCutoff ||
+                      values.unpaidHoldMinutes !== savedValues.unpaidHoldMinutes
+                    }
+                  />
+                ) : null}
+              </div>
             </Card>
           )) : section === "email" ? (
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">

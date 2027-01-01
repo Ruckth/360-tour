@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProgressPlan, type ProgressStep } from "@/components/ui/progress-plan";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { errorText } from "@/shared/format/errors";
@@ -30,6 +31,85 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
   trial: "Thai QR is in test. Only stays booked with your email see it until you confirm the test below.",
   on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
 };
+
+/** Stepper state for Thai QR set-up: ticks come from readiness and proof; only the active step carries detail. */
+export function buildPromptPaySteps({
+  readiness,
+  promptPay,
+  trialEmail,
+}: {
+  readiness: Settings["readiness"];
+  promptPay: boolean;
+  trialEmail: string | null;
+}): ProgressStep[] {
+  const proof = readiness.promptPayProof;
+  const stripeReady = readiness.promptpay !== "needs_stripe";
+  const holdReady = readiness.newStayHoldMinutes >= PROMPTPAY_MIN_STAY_HOLD_MINUTES;
+  const bookedOn = promptPay || readiness.promptpay === "trial" || readiness.promptpay === "on";
+  const hasValidProof = Boolean(proof && !proof.staleVersion);
+  const confirmed = readiness.promptpay === "on" || Boolean(proof?.confirmedAt);
+
+  const s1Done = stripeReady;
+  const s2Done = s1Done && holdReady;
+  const s3Done = s2Done && bookedOn;
+  const s4Done = s3Done && (hasValidProof || confirmed);
+  const s5Done = s4Done;
+  const s6Done = s5Done && confirmed;
+
+  const statusOf = (done: boolean, prevDone: boolean): ProgressStep["status"] =>
+    done ? "done" : prevDone ? "running" : "pending";
+
+  const s1 = statusOf(s1Done, true);
+  const s2 = statusOf(s2Done, s1Done);
+  const s3 = statusOf(s3Done, s2Done);
+  const s4 = statusOf(s4Done, s3Done);
+  const s5 = statusOf(s5Done, s4Done);
+  const s6 = statusOf(s6Done, s5Done);
+
+  return [
+    {
+      id: "stripe",
+      title: "Stripe ready",
+      status: s1,
+      detail: s1 === "running" && readiness.testMode !== "refused" ? PROMPTPAY.needs_stripe : undefined,
+    },
+    {
+      id: "hold",
+      title: `Hold ${PROMPTPAY_MIN_STAY_HOLD_MINUTES} min`,
+      status: s2,
+      detail:
+        s2 === "running"
+          ? `New bookings hold dates for ${readiness.newStayHoldMinutes} min. Set unpaid hold to ${PROMPTPAY_MIN_STAY_HOLD_MINUTES}+ min in Booking rules.`
+          : undefined,
+    },
+    {
+      id: "book",
+      title: "Book test",
+      status: s3,
+      detail: s3 === "running" ? `Switch Thai QR on above to test with ${trialEmail ?? "your staff email"}.` : undefined,
+    },
+    {
+      id: "pay",
+      title: "Pay with browser closed",
+      status: s4,
+      detail:
+        s4 === "running"
+          ? `Book a stay with ${trialEmail ?? "your staff email"}, pay in a Thai banking app, and close the browser before Stripe returns.`
+          : undefined,
+    },
+    {
+      id: "refund",
+      title: "Refund in Stripe",
+      status: s5,
+    },
+    {
+      id: "confirm",
+      title: "Confirm",
+      status: s6,
+      detail: s6 === "running" ? "Tick the box below and save to offer Thai QR to all guests." : undefined,
+    },
+  ];
+}
 
 const CARD: Record<Settings["readiness"]["card"], string> = {
   needs_stripe: "Stripe is not set up on this server, so card cannot be offered.",
@@ -187,17 +267,21 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <Switch checked={transfer} onCheckedChange={transfer => edit({ transfer })} aria-label="Offer bank transfer to guests" />
         </label>
       </section>
-      <section className="space-y-3">
+      <section className="space-y-3 border-t border-border pt-6">
         <h2 className="text-base font-semibold">Thai QR (PromptPay) through Stripe</h2>
-        {settings.readiness.testMode !== "refused" && <Alert><AlertDescription>{PROMPTPAY[settings.readiness.promptpay]}</AlertDescription></Alert>}
-        <p className="text-sm text-muted-foreground">
-          Needs a Stripe account registered in Thailand with PromptPay turned on. Guests pay ฿10 to ฿999,999.99 from a Thai banking app.
-          Refunds wait until Stripe emails the guest for the bank account they paid from.
-        </p>
-        <label className="flex items-center justify-between gap-4">
+        {settings.readiness.testMode !== "refused" && <p className="text-sm text-muted-foreground">{PROMPTPAY[settings.readiness.promptpay]}</p>}
+        <label className="flex min-h-11 items-center justify-between gap-4">
           <span className="text-sm font-medium">Offer Thai QR through Stripe</span>
           <Switch checked={promptPay} onCheckedChange={promptPay => edit({ promptPay })} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
         </label>
+        <ProgressPlan
+          title="Thai QR set-up"
+          steps={buildPromptPaySteps({
+            readiness: settings.readiness,
+            promptPay,
+            trialEmail: settings.stripePromptPayTrialEmail,
+          })}
+        />
         {promptPay && settings.readiness.newStayHoldMinutes < PROMPTPAY_MIN_STAY_HOLD_MINUTES && (
           <Alert variant="warning"><AlertDescription>
             New bookings hold their dates for {settings.readiness.newStayHoldMinutes} minutes. Thai QR needs at least 32 of them left when the guest opens it,
@@ -222,7 +306,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           </AlertDescription></Alert>
         )}
         {settings.readiness.promptpay === "trial" && proof && !proof.staleVersion && !proof.confirmedAt && (
-          <label className="flex items-start gap-3 text-sm">
+          <label className="flex min-h-11 items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={confirmProof} onChange={e => setConfirmProof(e.target.checked)} />
             <span>I paid {proof.paymentIntentId} in a real banking app with the browser closed, the stay confirmed by itself and the refund reached my bank account. Offer Thai QR to all guests.</span>
           </label>

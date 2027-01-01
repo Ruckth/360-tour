@@ -17,6 +17,7 @@ import { useConfirm } from "./ConfirmDialog";
 import { HotspotEditorButton } from "./HotspotEditorButton";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { RoomHotspotList } from "./RoomHotspotList";
+import { TourStrip } from "./TourStrip";
 import { TONES } from "./status-tones";
 import { isUploadedPicture, LighterCopiesBar, useLighterCopies, type LighterCopies } from "./lighter-copies";
 import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useSaver } from "./property-form";
@@ -30,6 +31,16 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
   const heavy = rooms.filter((room) => isUploadedPicture(room.imagePath) && room.lighter?.of !== room.imagePath);
   const reorderRooms = useMutation(api.catalog.adminProperties.reorderRooms);
   const reorder = useSaver();
+  const [openedId, setOpenedId] = useState<Id<"tourScenes"> | null>(null);
+  const [openSignal, setOpenSignal] = useState(0);
+
+  function focusRoom(roomId: Id<"tourScenes">) {
+    setOpenedId(roomId);
+    setOpenSignal((n) => n + 1);
+    requestAnimationFrame(() => {
+      document.getElementById(`room-trigger-${roomId}`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    });
+  }
 
   function move(index: number, by: -1 | 1) {
     const slugs = rooms.map((room) => room.slug);
@@ -41,9 +52,10 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
     <>
       <Section
         title="360° rooms"
-        description="Rooms in tour order; the first is where the tour starts. Panoramas are 2:1 equirectangular JPEG, PNG or WebP up to 12 MB."
+        description="Panoramas are 2:1 equirectangular JPEG, PNG or WebP up to 12 MB."
         actions={<SaveStatus save={reorder} />}
       >
+        <TourStrip rooms={rooms} onSelect={focusRoom} />
         <LighterCopiesBar copies={copies} waiting={heavy.map((room) => ({ roomId: room._id, name: room.name, of: room.imagePath }))} />
         {rooms.length ? (
           <ol className="divide-y divide-border">
@@ -55,6 +67,7 @@ export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { 
                 room={room}
                 rooms={rooms}
                 position={index + 1}
+                forceOpen={openedId === room._id ? openSignal : 0}
                 onMoveUp={index > 0 ? () => move(index, -1) : undefined}
                 onMoveDown={index < rooms.length - 1 ? () => move(index, 1) : undefined}
                 reordering={reorder.saving}
@@ -77,6 +90,7 @@ function RoomCard({
   room,
   rooms,
   position,
+  forceOpen = 0,
   onMoveUp,
   onMoveDown,
   reordering,
@@ -86,6 +100,7 @@ function RoomCard({
   room: Room;
   rooms: Room[];
   position: number;
+  forceOpen?: number;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   reordering: boolean;
@@ -98,6 +113,11 @@ function RoomCard({
   // An uploaded picture whose room save failed: Save tries it again instead of uploading again.
   const [unsavedPath, setUnsavedPath] = useState<string>();
   const [open, setOpen] = useState(false);
+  const [lastSignal, setLastSignal] = useState(0);
+  if (forceOpen > 0 && forceOpen !== lastSignal) {
+    setLastSignal(forceOpen);
+    setOpen(true);
+  }
   const [typedName, setTypedName] = useState<string>();
   const [arrowsTyped, setArrowsTyped] = useState(false);
   const [retryFile, setRetryFile] = useState<File>();
@@ -145,6 +165,7 @@ function RoomCard({
   return (
     <li>
       <button
+        id={`room-trigger-${room._id}`}
         type="button"
         aria-expanded={open}
         aria-controls={`room-${room._id}`}
