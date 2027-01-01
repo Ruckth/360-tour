@@ -269,11 +269,11 @@ export function OrderPanel({
   return (
     <div ref={panelRef} className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
-        {/* With large text the buttons go under it: the number stays readable, and the amount is never cut. */}
-        <div className={cn("flex flex-1 items-center gap-3", paying ? "min-w-min" : "min-w-0 basis-28 sm:basis-40")}>
+        {/* With large text the buttons go under it, so the order's number stays readable. */}
+        <div className="flex min-w-0 flex-1 basis-28 items-center gap-3 sm:basis-40">
           <div className="min-w-0 flex-1">
             <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
-            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
+            {paying ? <p className={cn("mt-1 leading-tight font-semibold font-sans whitespace-nowrap tabular-nums", dueSize(formatMoney(stillDue.due)))} data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
               {view?.order.label ? ` · “${view.order.label}”` : ""}
@@ -501,7 +501,7 @@ export function OrderPanel({
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
                   {/* The same bar as on the next step, where the chosen one is filled. */}
-                  <div className="mt-2 grid grid-cols-2 rounded-xl bg-muted p-0.5 @min-[22rem]:grid-cols-4 @min-[22rem]:rounded-full">
+                  <div className="mt-2 grid grid-cols-2 gap-x-1.5 rounded-xl bg-muted py-0.5 @min-[22rem]:grid-cols-4 @min-[22rem]:rounded-full">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
                       <Button key={method} className={cn(TENDER, "whitespace-normal text-balance")} variant="ghost" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}
@@ -516,6 +516,9 @@ export function OrderPanel({
     </div>
   );
 }
+
+/** The amount to collect, as large as fits beside "Order" and Close on a 360 px phone. */
+const dueSize = (amount: string) => amount.length > 11 ? "text-[26px]" : amount.length > 9 ? "text-[30px]" : "text-[40px]";
 
 const TENDER = "h-auto min-h-11 min-w-0 rounded-full px-1 py-2 text-sm hover:bg-card lg:text-[13px]";
 
