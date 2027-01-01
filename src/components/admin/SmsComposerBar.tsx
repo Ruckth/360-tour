@@ -186,7 +186,7 @@ export function SmsComposerBar({
 
   return (
     <div className="mb-2.5 space-y-2 text-xs" data-testid="sms-composer-bar">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge
             tone={consentMatches ? "success" : optedOut ? "danger" : "warning"}
@@ -202,7 +202,7 @@ export function SmsComposerBar({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="h-7 px-2 text-xs"
               disabled={busy}
               onClick={() => void handleOptOut()}
@@ -213,7 +213,7 @@ export function SmsComposerBar({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="h-7 px-2 text-xs"
               disabled={busy}
               onClick={() => setShowConsentForm((prev) => !prev)}
@@ -236,7 +236,7 @@ export function SmsComposerBar({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               className="h-7 shrink-0 px-2 text-xs"
               onClick={() => onDraftChange(draft.trim() ? `${draft.trim()} ${optOutSnippet}` : optOutSnippet)}
             >
@@ -265,7 +265,7 @@ export function SmsComposerBar({
       ) : null}
 
       {showConsentForm && destination && sender ? (
-        <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+        <div className="space-y-2 border-y border-border py-3">
           <p className="font-medium text-foreground">
             Record SMS consent for <span className="font-mono">{destination}</span> on <span className="font-mono">{sender}</span>
           </p>

@@ -169,7 +169,7 @@ export function SmsFollowUpDialog({
         </DialogHeader>
 
         {config ? (
-          <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+          <div className="space-y-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge
                 tone={config.replyEnabled && config.credentialsConfigured ? "success" : "warning"}
@@ -181,11 +181,11 @@ export function SmsFollowUpDialog({
               />
             </div>
             {config.senders.length > 0 ? (
-              <ul className="flex flex-wrap gap-1.5">
+              <ul className="flex flex-wrap gap-x-4 gap-y-1">
                 {config.senders.map((sender) => (
                   <li
                     key={sender.address}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 font-medium"
+                    className="inline-flex items-center gap-1.5 font-medium"
                   >
                     <span>{sender.address}</span>
                     <span className="text-muted-foreground">
@@ -259,13 +259,13 @@ export function SmsFollowUpDialog({
             {contacts === undefined ? (
               <p className="py-4 text-center text-xs text-muted-foreground">Loading contacts…</p>
             ) : contacts.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              <div className="py-4 text-center text-xs text-muted-foreground">
                 <p>No SMS contacts match this filter.</p>
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="mt-2 gap-1"
+                  variant="secondary"
+                  className="mt-2 gap-1 max-sm:h-11"
                   onClick={() => setTab("record")}
                 >
                   <Plus className="size-3.5" aria-hidden="true" />
@@ -273,13 +273,13 @@ export function SmsFollowUpDialog({
                 </Button>
               </div>
             ) : (
-              <ul className="space-y-2">
+              <ul className="-mx-6 divide-y divide-border border-y border-border">
                 {contacts.map((contact) => {
                   const optedIn = contact.status === "opted_in";
                   return (
                     <li
                       key={contact._id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3"
+                      className="flex flex-wrap items-center justify-between gap-2 px-6 py-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -305,6 +305,8 @@ export function SmsFollowUpDialog({
                             <Button
                               type="button"
                               size="sm"
+                              variant="secondary"
+                              className="max-sm:h-11"
                               disabled={!contact.senderConfigured || busyKey !== null}
                               onClick={() => void handleStartFollowUp(contact._id)}
                             >
@@ -313,7 +315,8 @@ export function SmsFollowUpDialog({
                             <Button
                               type="button"
                               size="sm"
-                              variant="outline"
+                              variant="ghost"
+                              className="max-sm:h-11 sm:-mr-3"
                               disabled={busyKey !== null}
                               onClick={() => void handleOptOut(contact.phoneE164, contact.accountAddress, contact._id)}
                             >
@@ -402,7 +405,7 @@ export function SmsFollowUpDialog({
               </p>
             ) : null}
 
-            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+            <div className="space-y-2 border-l-2 border-border pl-3 text-xs">
               <p className="font-medium text-foreground">Wording shown or read to guest ({SMS_CONSENT_WORDING_V1.version})</p>
               <p className="leading-5 text-muted-foreground">{SMS_CONSENT_WORDING_V1.text}</p>
               <label htmlFor={wordingFieldId} className="flex items-start gap-2 pt-1 text-foreground">

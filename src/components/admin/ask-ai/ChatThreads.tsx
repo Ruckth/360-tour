@@ -32,11 +32,11 @@ export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore,
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={() => setOpen(true)}>
+      <Button type="button" variant="ghost" size="sm" className="max-sm:-ml-3 max-sm:h-11" onClick={() => setOpen(true)}>
         <MessagesSquare aria-hidden className="size-4" />
         {t("chat.chats")}
       </Button>
-      <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={onNew} disabled={currentId === null}>
+      <Button type="button" variant="ghost" size="sm" className="max-sm:h-11 lg:-mr-3" onClick={onNew} disabled={currentId === null}>
         <SquarePen aria-hidden className="size-4" />
         {t("chat.newChat")}
       </Button>
@@ -74,7 +74,7 @@ export function ChatThreads({ threads, currentId, now, canLoadMore, loadingMore,
             </ul>
           )}
           {threads?.length && (canLoadMore || loadingMore) ? (
-            <Button type="button" variant="outline" size="sm" className="justify-self-center max-sm:h-10" disabled={loadingMore} onClick={onLoadMore}>
+            <Button type="button" variant="ghost" size="sm" className="justify-self-center max-sm:h-11" disabled={loadingMore} onClick={onLoadMore}>
               {loadingMore ? <Spinner aria-hidden className="size-4 text-current" /> : null}
               {t("chat.olderChats")}
             </Button>

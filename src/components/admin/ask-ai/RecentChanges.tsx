@@ -61,8 +61,8 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
   const { t } = format;
   const items = changes ? listedChanges(changes) : [];
   return (
-    <section aria-labelledby="ask-ai-recent-title" className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
-      <header className="border-b border-border px-4 py-3">
+    <section aria-labelledby="ask-ai-recent-title" className="flex min-w-0 flex-col lg:border-l lg:border-border lg:pl-5">
+      <header className="pb-3">
         <h2 id="ask-ai-recent-title" className="flex items-center gap-1.5 text-sm font-semibold">
           <History aria-hidden className="size-4" />
           {t("recent.title")}
@@ -70,17 +70,17 @@ export function RecentChanges({ changes, now, loading, canLoadMore, onLoadMore, 
         <p className="mt-0.5 text-xs text-muted-foreground">{t("recent.subtitle")}</p>
       </header>
       {changes === undefined ? (
-        <p role="status" className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("recent.loading")}</p>
+        <p role="status" className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("recent.loading")}</p>
       ) : items.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-muted-foreground">{t("recent.empty")}</p>
+        <p className="py-3 text-sm text-muted-foreground">{t("recent.empty")}</p>
       ) : (
-        <ul className="grid gap-2 p-2.5">
+        <ul className="-mx-4 divide-y divide-border border-y border-border sm:mx-0">
           {items.map((change) => <RecentItem key={change.id} change={change} now={now} format={format} onUndo={onUndo} onOpen={onOpen} />)}
         </ul>
       )}
       {canLoadMore ? (
-        <div className="border-t border-border p-2.5">
-          <Button type="button" variant="ghost" size="sm" className="w-full max-sm:h-10" disabled={loading} onClick={onLoadMore}>{t("recent.loadMore")}</Button>
+        <div className="pt-1">
+          <Button type="button" variant="ghost" size="sm" className="w-full max-sm:h-11" disabled={loading} onClick={onLoadMore}>{t("recent.loadMore")}</Button>
         </div>
       ) : null}
     </section>
@@ -110,7 +110,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
     }
   }
   return (
-    <li className="grid gap-1.5 rounded-lg border border-border p-2.5" data-change={change.id}>
+    <li className="grid gap-1.5 px-4 py-3 sm:px-0" data-change={change.id}>
       <div className="flex items-start gap-2">
         <TaskIcon kind={change.kind} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <p className="min-w-0 flex-1 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{title}</p>
@@ -125,7 +125,7 @@ function RecentItem({ change, now, format, onUndo, onOpen }: {
           ) : null}
           <StatusBadge tone={TONES[status]} label={t(`recent.status.${status}`)} />
           {status === "done" ? (
-            <Button type="button" variant="outline" size="sm" className="whitespace-nowrap max-sm:h-10" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
+            <Button type="button" variant="ghost" size="sm" className="-my-1 -mr-3 whitespace-nowrap max-sm:h-11" disabled={busy} aria-label={t("recent.undoLabel", { title })} onClick={() => void undo()}>
               {busy ? <Spinner aria-hidden className="size-3.5 text-current" /> : <Undo2 aria-hidden className="size-3.5" />}
               {t("card.actions.undo")}
             </Button>

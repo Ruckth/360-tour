@@ -47,7 +47,7 @@ function ReviewButtons({messageId}: {messageId: Id<"messages">}) {
     catch (error) { setStatus(errorText(error, "Could not save the review.")); }
     finally { setBusy(false); }
   }
-  return <><p className="text-xs">Does the available evidence support the most recent automated answer?</p><div className="flex gap-2">{[true,false].map(supported => <Button type="button" variant="outline" size="sm" key={String(supported)} disabled={busy} onClick={() => void review(supported)}>{supported ? "Supported" : "Unsupported"}</Button>)}</div><p role="status" className="text-xs">{status}</p></>;
+  return <><p className="text-xs">Does the available evidence support the most recent automated answer?</p><div className="flex gap-2">{[true,false].map(supported => <Button type="button" variant="secondary" size="sm" key={String(supported)} disabled={busy} onClick={() => void review(supported)}>{supported ? "Supported" : "Unsupported"}</Button>)}</div><p role="status" className="text-xs">{status}</p></>;
 }
 
 export function AnswerEvidenceReview({messageId}: {messageId: Id<"messages">}) {

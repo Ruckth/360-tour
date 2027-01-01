@@ -116,3 +116,39 @@ test("marketing: a coupon's code stays whole beside its state", async ({ page })
   await noSideways(page);
   await inOnePiece(page.getByText("SONGKRAN-15", { exact: true }).locator("visible=true").first());
 });
+
+test("chats: the tabs side by side, the guest's name, and what the guest last wrote above the reply box", async ({ page }) => {
+  await open(page, "chats.html?path=/admin/chats", (page) => page.getByText("Anna Müller").first());
+  await noSideways(page);
+  const tabs = await page.getByRole("tablist", { name: "Chat queue" }).getByRole("tab").evaluateAll((all) => all.map((tab) => {
+    const words = document.createRange();
+    words.selectNodeContents(tab);
+    return { left: words.getBoundingClientRect().left, right: words.getBoundingClientRect().right };
+  }));
+  expect(tabs).toHaveLength(3);
+  for (const [index, tab] of tabs.slice(1).entries()) expect(tab.left).toBeGreaterThanOrEqual(tabs[index].right);
+  const name = page.getByText("Anna Müller").first();
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "the name is cut").toBe(true);
+  await name.click();
+  await expect(page.getByRole("button", { name: "Back to chats" })).toBeVisible();
+  await noSideways(page);
+  const last = page.getByText("Perfect, thank you! That's all I needed.").last();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  const reply = page.getByRole("textbox", { name: "Type an admin reply" });
+  await expect(reply).toBeInViewport({ ratio: 0.99 });
+  expect((await last.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
+  await page.getByRole("button", { name: "Take over from AI" }).scrollIntoViewIfNeeded();
+  await acrossTheScreen(page.getByRole("button", { name: "Take over from AI" }));
+});
+
+test("Ask AI: a card keeps its title in words and its amount whole", async ({ page }) => {
+  await open(page, "ask-ai.html?chat=1&scenario=conversation", (page) => page.getByRole("group", { name: "Resume waiting email", exact: true }));
+  await noSideways(page);
+  const card = page.getByRole("group", { name: "Resume waiting email", exact: true });
+  const title = (await card.getByRole("heading").boundingBox())!;
+  expect(title.width, "the title breaks letter by letter").toBeGreaterThan(150);
+  const edge = (await card.boundingBox())!, amount = (await card.getByText("฿1,234,567.89").boundingBox())!;
+  expect(amount.x + amount.width).toBeLessThanOrEqual(edge.x + edge.width);
+  // The message box does not cover the chat: it stands under it.
+  expect((await page.getByRole("textbox").last().boundingBox())!.y).toBeGreaterThan(edge.y + edge.height);
+});

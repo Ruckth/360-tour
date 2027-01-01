@@ -32,9 +32,9 @@ export function PillChoice<T extends string>({ name, legend, value, options, onC
           <label
             key={option.value}
             className={cn(
-              "inline-flex min-h-11 items-center rounded-full border border-border bg-background px-4 text-sm font-medium transition-colors duration-150 ease-out",
-              "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-primary-foreground",
-              option.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-muted",
+              "inline-flex min-h-11 items-center rounded-full bg-muted px-4 text-sm font-medium transition-colors duration-150 ease-out",
+              "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:checked]:bg-foreground has-[:checked]:text-background",
+              option.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-muted/70",
             )}
           >
             <input

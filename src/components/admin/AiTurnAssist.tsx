@@ -86,7 +86,7 @@ export function AiTurnAssistView({ turn, channel, emailDraft, canUseDraft, busy,
       <Panel key="withheld" tone="warning" title="AI reply withheld">
         <p>Staff took over, so this reply was not sent (stopped at {timeLabel(turn.withheld.at)}).</p>
         <Quote text={turn.withheld.text} />
-        {canUseDraft && <div><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onUse(turn.withheld!.text, "withheld")}>Use as draft</Button></div>}
+        {canUseDraft && <div><Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onUse(turn.withheld!.text, "withheld")}>Use as draft</Button></div>}
       </Panel>,
     );
   }
@@ -98,7 +98,7 @@ export function AiTurnAssistView({ turn, channel, emailDraft, canUseDraft, busy,
         <Quote text={shownDraft.text} />
         <p className="text-muted-foreground">{canUseDraft ? "Never sent automatically. Edit it in the reply box, or discard it." : "Use the approved follow-up options below to reply."}</p>
         <div className="flex flex-wrap gap-2">
-          {canUseDraft && <Button type="button" size="sm" disabled={busy} onClick={() => onUse(shownDraft.text, shownDraft.source)}>Use draft</Button>}
+          {canUseDraft && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onUse(shownDraft.text, shownDraft.source)}>Use draft</Button>}
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onDiscard(shownDraft.source)}>Discard</Button>
         </div>
       </Panel>,
@@ -106,7 +106,7 @@ export function AiTurnAssistView({ turn, channel, emailDraft, canUseDraft, busy,
   } else if (canUseDraft && channel === "email" && onPrepareEmail && turn?.guestMessageId) {
     panels.push(
       <div key="email" className="mb-2">
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onPrepareEmail}>Draft from approved facts</Button>
+        <Button type="button" size="sm" variant="ghost" className="-ml-3" disabled={busy} onClick={onPrepareEmail}>Draft from approved facts</Button>
       </div>,
     );
   }
