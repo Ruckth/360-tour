@@ -40,7 +40,7 @@ export function LineLinkPanel({ ownerType, ownerId }: { ownerType: Exclude<LineO
     <div className="grid min-w-0 justify-items-start gap-2">
       {status.linkedAt !== null ? <>
         <p className="text-sm">LINE linked {staffDate(status.linkedAt)}.</p>
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void run(async () => {
+        <Button type="button" variant="ghost" className="-ms-4 min-h-11" disabled={busy} onClick={() => void run(async () => {
           await unlink({ ownerType, ownerId });
           setUrl(null);
           setUnlinked(true);
@@ -52,10 +52,10 @@ export function LineLinkPanel({ ownerType, ownerId }: { ownerType: Exclude<LineO
       </> : !status.ready ? <p className="text-sm text-muted-foreground">LINE sending isn’t set up yet.</p> : url ? <>
         <p ref={takeFocus} tabIndex={-1} className="text-sm">Scan with their phone, then press send in LINE.</p>
         <QrCode value={url} label="QR code to link LINE" className="size-44" />
-        <a className={buttonVariants({ variant: "outline", className: "min-h-11" })} href={url} target="_blank" rel="noreferrer">Open LINE on this device</a>
+        <a className={buttonVariants({ variant: "ghost", className: "-ms-4 min-h-11" })} href={url} target="_blank" rel="noreferrer">Open LINE on this device</a>
         <p className="text-[13px] text-muted-foreground">Works once, within 24 hours.</p>
       </> : (
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void run(async () => {
+        <Button type="button" variant="ghost" className="-ms-4 min-h-11" disabled={busy} onClick={() => void run(async () => {
           setUrl((await create({ ownerType, ownerId })).url);
         }, "Couldn’t make a code.")}>
           {busy ? <Spinner className="text-current" /> : null}Link LINE

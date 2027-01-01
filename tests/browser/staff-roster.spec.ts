@@ -144,3 +144,32 @@ for (const [width, size] of [[320, 100], [390, 200]] as const) test.describe(`to
     await expectNoHorizontalPan(page);
   });
 });
+
+// A therapist's window on a phone: the seven days in one row, and the break's times whole, also with large text.
+for (const size of [100, 200]) test.describe(`a therapist's window, 390 px, ${size}% text`, () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("the working days and the break's times are whole", async ({ page }) => {
+    await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/staff&tab=staff&role=owner");
+    await page.locator("[data-fixture-ready]").waitFor();
+    await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+    await page.getByRole("button", { name: /^Edit Siriporn/ }).click();
+    const dialog = page.getByRole("dialog", { name: /^Edit Siriporn/ });
+    const days = dialog.getByRole("group", { name: "Working days" }).getByRole("button");
+    await expect(days).toHaveText(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    const whole = (all: (HTMLElement | SVGElement)[]) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).length;
+    expect(await days.evaluateAll(whole)).toBe(0);
+    if (size === 100) expect(new Set(await days.evaluateAll((all) => all.map((day) => Math.round(day.getBoundingClientRect().top)))).size).toBe(1);
+    await days.nth(6).click();
+    await expect(days.nth(6)).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Shift start", "Shift end", "Break start", "Break end"]) {
+      const time = dialog.getByRole("combobox", { name: new RegExp(`^${name} (hour|minute)$`) });
+      await expect(time).toHaveCount(2);
+      expect(await time.evaluateAll((all) => all.filter((one) => {
+        const box = one.getBoundingClientRect(), words = one.querySelector("span")!;
+        return box.right > innerWidth || box.width < 64 || words.scrollWidth > words.clientWidth + 1;
+      }).length)).toBe(0);
+    }
+    expect(await dialog.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
