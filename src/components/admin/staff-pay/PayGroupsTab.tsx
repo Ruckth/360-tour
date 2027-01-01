@@ -26,6 +26,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { PayProgrammeFooter, PayTabBar } from "./PayProgrammeFooter";
+import { RateExamples } from "./RateExamples";
 import { RateEditor } from "./RateEditor";
 import {
   GROUP_REASON_CHIPS,
@@ -374,15 +375,12 @@ export function PayGroupsTab() {
     <div className="grid max-w-4xl gap-4">
       <PayTabBar
         intro={
-          <span className="inline-flex flex-wrap items-center gap-1">
-            <span>Rates for each sale type. The most specific rate wins: an item, then its category, then the group.</span>
+          <>
+            Rates for each sale type. The most specific rate wins: an item, then its category, then the group.{" "}
             <InfoTip label="How commission is counted">
               On the price after discounts and coupons, excluding VAT, never more than the line. The rate is saved on each paid line.
             </InfoTip>
-            <InfoTip label="Prepaid packages and sessions">
-              A package earns when sold and each session earns when used.
-            </InfoTip>
-          </span>
+          </>
         }
         saveProps={pay.status.props}
         stale={stale}
@@ -482,6 +480,8 @@ export function PayGroupsTab() {
                       ))}
                     </ul>
 
+                    <RateExamples programme={programme} group={activeDraft ? { ...group, rates: activeDraft.rates, overrides: activeDraft.overrides } : group} unsaved={changed} />
+
                     <div className="grid gap-2">
                       <span className="text-xs font-medium text-muted-foreground">Overrides</span>
                       {currentOverrides.length > 0 ? (
@@ -556,7 +556,7 @@ export function PayGroupsTab() {
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             disabled={currentOverrides.length >= 50}
                             onClick={() => setAddingOverrideFor(group.id)}
                           >
@@ -609,7 +609,7 @@ export function PayGroupsTab() {
                           >
                             {savingRates ? "Saving…" : "Save rates"}
                           </Button>
-                          <Button type="button" size="sm" variant="outline" onClick={() => discardDraft(group)}>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => discardDraft(group)}>
                             Discard
                           </Button>
                         </div>
@@ -641,7 +641,7 @@ export function PayGroupsTab() {
                           >
                             {removing ? "Removing…" : "Confirm removal"}
                           </Button>
-                          <Button type="button" size="sm" variant="outline" disabled={removing} onClick={() => setRemoveConfirm(null)}>
+                          <Button type="button" size="sm" variant="ghost" disabled={removing} onClick={() => setRemoveConfirm(null)}>
                             Cancel
                           </Button>
                         </div>
@@ -701,7 +701,7 @@ export function PayGroupsTab() {
               >
                 {savingNew ? "Saving…" : "Save group"}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={savingNew} onClick={() => setAddingGroup(null)}>
+              <Button type="button" size="sm" variant="ghost" disabled={savingNew} onClick={() => setAddingGroup(null)}>
                 Cancel
               </Button>
             </div>
@@ -714,7 +714,7 @@ export function PayGroupsTab() {
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             disabled={programme.groups.length >= 20 || ratesDirty || Boolean(removeConfirm)}
             onClick={() => setAddingGroup({ name: "", error: null })}
           >
@@ -834,7 +834,7 @@ function OverrideAdder({
       : "Nothing else available to override.";
 
   return (
-    <div className="grid gap-2 rounded-lg border border-dashed border-border p-3">
+    <div className="grid gap-2 border-t border-dashed border-border pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-48">
           <SelectField
@@ -887,7 +887,7 @@ function OverrideAdder({
         noResultsLabel={page?.status === "CanLoadMore" ? "No match in loaded items. Load more below." : "No match."}
       />
       {page?.status === "CanLoadMore" || page?.status === "LoadingMore" ? (
-        <Button type="button" size="sm" variant="outline" disabled={page.isLoading} onClick={() => page.loadMore(50)}>
+        <Button type="button" size="sm" variant="ghost" disabled={page.isLoading} onClick={() => page.loadMore(50)}>
           {page.isLoading ? "Loading…" : saleType === "package" ? "Load more packages" : "Load more products"}
         </Button>
       ) : null}
