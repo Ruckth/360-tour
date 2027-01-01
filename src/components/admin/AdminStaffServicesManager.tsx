@@ -287,6 +287,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           <Button
             size="sm"
             variant={bulk ? "ghost" : "default"}
+            className={cn(bulk && "max-sm:-ms-3")}
             disabled={section === "services" && !hasActiveStaff}
             onClick={() => setEditing(section === "staff" ? { kind: "staff" } : { kind: "service" })}
           >
