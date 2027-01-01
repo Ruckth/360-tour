@@ -2,7 +2,7 @@ import { assertTimeOffRange } from '../../shared/timeOff';
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { createTimeOff, required } from '../private/administration';
-import { addedTimeOff } from '../private/timeOffSaves';
+import { addedTimeOff, bookedInside } from '../private/timeOffSaves';
 import { keepSave, savedBefore } from '../private/together';
 import { refuse } from '../../shared/refuse';
 
@@ -23,12 +23,14 @@ export const addTimeOff = adminMutation({
 		assertTimeOffRange(args.start, args.end);
 		const now = { start: args.start, end: args.end, label: required(args.label, 'Label') };
 		const people = await Promise.all(staffIds.map((id) => ctx.db.get(id)));
-		const added = [];
+		const added = [], left = [];
 		for (const person of people) {
 			if (!person) refuse('not_found', 'Staff member not found');
-			added.push({ staffId: person._id, timeOffId: await createTimeOff(ctx, actor, person, now), now });
+			// A page from before `key` can't show who needs cover, so there whoever is booked is still left out, and named. One release.
+			if (!known && (await bookedInside(ctx, person._id, now)).length) left.push({ staffId: person._id, now });
+			else added.push({ staffId: person._id, timeOffId: await createTimeOff(ctx, actor, person, now), now });
 		}
 		if (known) await keepSave(ctx, known.save, [], { timeOff: added });
-		return await addedTimeOff(ctx, added);
+		return await addedTimeOff(ctx, [...added, ...left]);
 	}
 });

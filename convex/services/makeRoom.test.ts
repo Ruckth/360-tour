@@ -62,7 +62,7 @@ describe('one other booking makes room', () => {
 			['asked', s => s.book(s.mali, '14:00', 'Anna', { askedStaffId: s.mali })],
 			['paying', s => s.book(s.mali, '14:00', 'Anna', { stripeCheckoutExpiresAt: NOW + 20 * MIN, stripeCheckoutSessionId: 'cs_1' })],
 			['started', s => s.book(s.mali, '14:00', 'Anna', { status: 'in_service' })],
-			['away', async s => { await s.book(s.mali, '14:00', 'Anna'); await s.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [s.mali], start: at('13:00'), end: at('17:00'), label: 'Time off' }); }],
+			['away', async s => { await s.book(s.mali, '14:00', 'Anna'); await s.admin.mutation(commands.addTimeOff.addTimeOff, { key: 'make-room-off-1', staffIds: [s.mali], start: at('13:00'), end: at('17:00'), label: 'Time off' }); }],
 			['two in the way', async s => { await s.book(s.mali, '13:45', 'Anna', { end: at('14:15'), blockedUntil: at('14:15') }); await s.book(s.mali, '14:30', 'Ben'); }],
 			['the other is busy', async s => { await s.book(s.mali, '14:00', 'Anna'); await s.book(s.dao, '14:30', 'Ben'); }],
 		];

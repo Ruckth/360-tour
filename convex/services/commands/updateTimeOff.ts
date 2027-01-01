@@ -19,6 +19,8 @@ export const updateTimeOff = adminMutation({
 		assertTimeOffAsSeen(row, args.expected);
 		assertTimeOffRange(args.start, args.end);
 		const after = { start: args.start, end: args.end, label: required(args.label, 'Label') }, was = timesOf(row);
+		// A page from before `key` can't show who needs cover, so there it is still refused. One release.
+		if (!known && (await bookedInside(ctx, row.staffId, after)).length) refuse('refused', 'Reassign or cancel the appointments during this time off first');
 		if (known) await keepSave(ctx, known.save, [], { timeOff: [{ timeOffId: row._id, staffId: row.staffId, was, now: after, inside: await bookedInside(ctx, row.staffId, was) }] });
 		await ctx.db.patch(row._id, after);
 		await appendRecordHistory(ctx, { entityType: 'timeOff', entityId: row._id, actor: admin.email, kind: 'updated', effectiveAt: args.start, before: timeOffSnapshot(row), after: { staffId: row.staffId, ...after } });

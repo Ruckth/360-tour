@@ -430,7 +430,7 @@ describe('admin services', () => {
 		expect(appointment).toMatchObject({ start: at('10:00'), end: at('11:00'), blockedUntil: at('11:15') });
 		await expect(admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, { appointmentId, expectedRevision: 1, staffId, start: at('11:30') })).rejects.toThrow('That time was just taken'); // lunch
 		await expect(admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId })).rejects.toThrow("Reassign or cancel Mali's 1 upcoming appointment first");
-		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: at('10:00'), end: at('11:00'), label: 'Leave' }))
+		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { key: 'time-off-save-1', staffId, start: at('10:00'), end: at('11:00'), label: 'Leave' }))
 			.toEqual([{ staffId, name: 'Mali', timeOffId: expect.any(String), conflicts: [{ appointmentId, start: at('10:00') }] }]);
 		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId, status: 'no_show' })).rejects.toThrow('after the start time');
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId, expectedRevision: 1 });
@@ -451,7 +451,7 @@ describe('admin services', () => {
 		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('16:00') });
 		await t.run((ctx) => ctx.db.patch(appointmentId, { status }));
 		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, {
-			staffId, start: at('16:00'), end: at('17:00'), label: 'Leave'
+			key: 'time-off-save-1', staffId, start: at('16:00'), end: at('17:00'), label: 'Leave'
 		})).toMatchObject([{ timeOffId: expect.any(String), conflicts: status === 'arrived' ? [{ appointmentId }] : [] }]);
 		await expect(admin.mutation(api.services.commands.updateStaff.updateStaff, {
 			staffId, workingHours: weekdays.map((weekday) => ({ weekday, start: '09:00', end: '15:00' }))
@@ -660,7 +660,7 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('14:00') });
 		await admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('12:00'), label: ' Dentist ' });
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toMatchObject([{ _id: timeOffId, start: at('10:00'), end: at('12:00'), label: 'Dentist' }]);
-		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('13:00'), end: at('15:00'), label: 'Dentist' })).resolves.toMatchObject([{ timeOffId, staffId, conflicts: [{ start: at('14:00') }] }]);
+		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { key: 'time-off-save-1', timeOffId, start: at('13:00'), end: at('15:00'), label: 'Dentist' })).resolves.toMatchObject([{ timeOffId, staffId, conflicts: [{ start: at('14:00') }] }]);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('10:00') + maxTimeOff + 1, label: 'Leave' })).rejects.toThrow(`${MAX_TIME_OFF_DAYS} days`);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('09:00'), label: 'Leave' })).rejects.toThrow('must be positive');
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('11:00'), label: ' ' })).rejects.toThrow('Label is required');
@@ -738,7 +738,7 @@ describe('admin services', () => {
 		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('10:00') });
 		const range = { start: at('00:00'), end: at('00:00') + 86_400_000, label: ' Training ' };
 
-		const results = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [staffId, nokId, pimId, nokId] });
+		const results = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { key: 'time-off-save-1', ...range, staffIds: [staffId, nokId, pimId, nokId] });
 		expect(results).toMatchObject([
 			{ staffId, name: 'Mali', timeOffId: expect.any(String), conflicts: [{ appointmentId, start: at('10:00') }] },
 			{ staffId: nokId, name: 'Nok', timeOffId: expect.any(String), conflicts: [] },

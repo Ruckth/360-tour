@@ -86,9 +86,24 @@ describe('time off over bookings', () => {
 		const spa = await emptySpa(), dao = await spa.therapist('Dao'), mali = await spa.therapist('Mali');
 		const serviceId = await spa.service('Thai massage', [dao, mali]);
 		const id = await appointment(spa.t, { staffId: dao, serviceId, start: at('14:00'), blockedUntil: at('15:15') });
-		const saved = await spa.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [dao, mali], start: at('00:00'), end: at('00:00') + 86_400_000, label: 'Sick' });
+		const saved = await spa.admin.mutation(commands.addTimeOff.addTimeOff, { key: 'over-bookings-1', staffIds: [dao, mali], start: at('00:00'), end: at('00:00') + 86_400_000, label: 'Sick' });
 		expect(saved).toMatchObject([{ staffId: dao, timeOffId: expect.any(String), conflicts: [{ appointmentId: id, start: at('14:00') }] }, { staffId: mali, timeOffId: expect.any(String), conflicts: [] }]);
-		await spa.admin.mutation(commands.updateTimeOff.updateTimeOff, { timeOffId: saved[0].timeOffId, start: at('14:30'), end: at('18:00'), label: 'Dentist' });
-		expect(await spa.t.run(async ctx => (await ctx.db.get(saved[0].timeOffId))?.start)).toBe(at('14:30'));
+		await spa.admin.mutation(commands.updateTimeOff.updateTimeOff, { key: 'over-bookings-2', timeOffId: saved[0].timeOffId!, start: at('14:30'), end: at('18:00'), label: 'Dentist' });
+		expect(await spa.t.run(async ctx => (await ctx.db.get(saved[0].timeOffId!))?.start)).toBe(at('14:30'));
+	});
+
+	it('from a page opened before it said who needs cover (no key): whoever is booked is left out and named, and a change over a booking is refused', async () => {
+		const spa = await emptySpa(), dao = await spa.therapist('Dao'), mali = await spa.therapist('Mali');
+		const serviceId = await spa.service('Thai massage', [dao, mali]);
+		const id = await appointment(spa.t, { staffId: dao, serviceId, start: at('14:00'), blockedUntil: at('15:15') });
+		const saved = await spa.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [dao, mali], start: at('00:00'), end: at('00:00') + 86_400_000, label: 'Sick' });
+		expect(saved.find(one => one.staffId === dao)).toEqual({ staffId: dao, name: 'Dao', timeOffId: undefined, conflicts: [{ appointmentId: id, start: at('14:00') }] });
+		expect(saved.find(one => one.staffId === mali)).toMatchObject({ timeOffId: expect.any(String), conflicts: [] });
+		const rows = () => spa.t.run(ctx => ctx.db.query('staffTimeOff').collect());
+		expect((await rows()).map(row => row.staffId)).toEqual([mali]);
+		const [{ timeOffId }] = await spa.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [dao], start: at('10:00'), end: at('12:00'), label: 'Dentist' });
+		const before = await rows();
+		await expect(spa.admin.mutation(commands.updateTimeOff.updateTimeOff, { timeOffId: timeOffId!, start: at('10:00'), end: at('14:30'), label: 'Dentist' })).rejects.toThrow('Reassign or cancel');
+		expect(await rows()).toEqual(before);
 	});
 });

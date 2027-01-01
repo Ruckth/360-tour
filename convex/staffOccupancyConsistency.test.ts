@@ -102,7 +102,7 @@ describe("staff occupancy and finance consistency", () => {
     });
     expect(over[0].conflicts).toEqual([]);
     await admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, {
-      timeOffId: off[0].timeOffId,
+      timeOffId: off[0].timeOffId!,
       start: at("11:50"),
       end: at("14:00"),
       label: "Leave",

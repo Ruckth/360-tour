@@ -283,6 +283,12 @@ export async function cancelPeople(ctx: MutationCtx, people: readonly PersonOf[]
 	return { rows, more: { ...kept.more, told } };
 }
 
+/** A cancelled stay takes no new massage, so Undo brings none back to one that was cancelled `since`. */
+export async function assertStayStillTakes(ctx: MutationCtx, { bookingId }: Pick<Doc<'appointments'>, 'bookingId'>, since: number): Promise<void> {
+	const stay = bookingId && await ctx.db.get(bookingId);
+	if (stay && stay.status === 'cancelled' && (stay.cancelledAt ?? Infinity) >= since) refuse('refused', UNDO_STAY_CANCELLED);
+}
+
 /** Whether `now` holds a moment that `then` did not. */
 const newlyBusy = (now: readonly Range[], then: readonly { from: number; to: number }[]) => now.some(([start, end]) => {
 	let from = start;
@@ -303,9 +309,7 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 	for (const row of save.rows) {
 		const appointment = await ctx.db.get(row.appointmentId);
 		if (!appointment || appointmentRevision(appointment) !== row.revision) refuse('refused', UNDO_CHANGED);
-		// A cancelled stay takes no new massage, so none comes back to one that was cancelled since.
-		const stay = row.cancelled && appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
-		if (stay?.status === 'cancelled' && (stay.cancelledAt ?? Infinity) >= save.savedAt) refuse('refused', UNDO_STAY_CANCELLED);
+		if (row.cancelled) await assertStayStillTakes(ctx, appointment, save.savedAt);
 		appointments.push(appointment);
 	}
 	const moving = appointments.map(row => row._id), booked = appointments.filter((_, i) => !save.rows[i].before);

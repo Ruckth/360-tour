@@ -7,6 +7,7 @@ import { STEP_UNDO_MS, UNDO_GONE } from '../../shared/stepUndo';
 import type { VisitGate } from '../../shared/visitGate';
 import { loadAppointment } from './administration';
 import { changeAppointmentStatus } from './appointmentStatus';
+import { assertStayStillTakes } from './together';
 
 /**
  * The short Undo of an arrived, in service or no-show tap. A no-show takes the visit off its unpaid bill
@@ -29,6 +30,7 @@ export async function undoStep(ctx: MutationCtx, appointmentId: Id<'appointments
 		|| appointmentRevision(appointment) !== input.expectedRevision || Date.now() - step.at > STEP_UNDO_MS) refuse('refused', UNDO_GONE);
 	// A fee asked for or paid since the tap belongs to the no-show: the visit can't be booked again under it.
 	if (appointment.status === 'no_show' && (await liveFees(ctx, appointmentId)).length) refuse('refused', 'Can’t undo: a no-show fee was added. Take the fee off its bill first, then change the status by hand.');
+	if (appointment.status === 'no_show') await assertStayStillTakes(ctx, appointment, step.at);
 	// As a correction, so a therapist or bed somebody else took meanwhile still refuses it.
 	await changeAppointmentStatus(ctx, appointmentId, {
 		mode: 'correction', to: step.from, actor: input.email, reason: 'Undone right after the tap', effectiveAt: Date.now(),

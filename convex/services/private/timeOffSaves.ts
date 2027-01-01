@@ -17,8 +17,8 @@ export async function bookedInside(ctx: MutationCtx, staffId: Id<'staff'>, off: 
 	return (await bookingsWhileAway(ctx, staffId, [off], Date.now())).map(visit => visit._id);
 }
 
-/** What `addTimeOff` and `updateTimeOff` answer: who is off, and their bookings that need somebody else now. */
-export async function addedTimeOff(ctx: MutationCtx, changes: readonly Pick<TimeOffChange, 'timeOffId' | 'staffId' | 'now'>[]) {
+/** What `addTimeOff` and `updateTimeOff` answer: who is off, and their bookings that need somebody else now. No `timeOffId`: left out because of those. */
+export async function addedTimeOff(ctx: MutationCtx, changes: readonly (Pick<TimeOffChange, 'staffId' | 'now'> & Partial<Pick<TimeOffChange, 'timeOffId'>>)[]) {
 	return await Promise.all(changes.map(async ({ timeOffId, staffId, now }) => ({
 		staffId, name: (await ctx.db.get(staffId))?.name ?? '', timeOffId,
 		conflicts: now ? (await bookingsWhileAway(ctx, staffId, [now], Date.now())).map(({ _id, start }) => ({ appointmentId: _id, start })) : [],

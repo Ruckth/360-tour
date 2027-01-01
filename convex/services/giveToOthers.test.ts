@@ -97,7 +97,7 @@ describe('somebody is off today and has bookings', () => {
 	it('on each of the days somebody is away, over the end of the year too', async () => {
 		const s = await spa(), day = at('10:00', '2026-12-31');
 		for (let i = 0; i < 3; i++) await s.book(s.dao, '10:00', `Day ${i}`, { start: day + i * DAY_MS, end: day + i * DAY_MS + 60 * MIN, blockedUntil: day + i * DAY_MS + 75 * MIN });
-		await s.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [s.dao], start: at('00:00', '2026-12-31'), end: at('00:00', '2027-01-03'), label: 'Leave' });
+		await s.admin.mutation(commands.addTimeOff.addTimeOff, { key: newKey(), staffIds: [s.dao], start: at('00:00', '2026-12-31'), end: at('00:00', '2027-01-03'), label: 'Leave' });
 		const plan = await s.plan([s.dao], '2026-12-31', '2027-01-02');
 		expect(plan.map(row => s.nameOf(row.gives))).toEqual(['Mali', 'Mali', 'Mali']);
 		await expect(s.plan([s.dao], '2026-12-31', '2027-02-01')).rejects.toThrow('at most 31 days');
@@ -136,7 +136,7 @@ describe('one press is refused as one', () => {
 		await s.book(s.dao, '15:00', 'Newer');
 		await expect(s.undo(key)).rejects.toThrow('Dao isn’t free at 15:00');
 		const { key: added, saved: [{ timeOffId }] } = await s.off([s.nok]);
-		await s.admin.mutation(commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('12:00'), label: 'Time off' });
+		await s.admin.mutation(commands.updateTimeOff.updateTimeOff, { key: newKey(), timeOffId: timeOffId!, start: at('10:00'), end: at('12:00'), label: 'Time off' });
 		await expect(s.undo(added)).rejects.toThrow('changed since');
 	});
 	it('Undo of a cancellation puts nobody into time off that was added since, not outside the shift either', async () => {

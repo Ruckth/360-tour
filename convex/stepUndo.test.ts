@@ -98,6 +98,28 @@ describe('undo of a spa step', () => {
     await expect(undo(id, revision)).rejects.toThrow('a no-show fee was added');
     expect((await get(id)).status).toBe('no_show');
   });
+
+  it('books no massage onto a stay that was cancelled since the no-show; a stay that goes on gets it back', async () => {
+    const { t, admin, book, get, mark, undo } = await setup();
+    await t.run(ctx => ctx.db.insert('properties', {
+      slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 1000000, currency: 'THB', maxGuests: 4,
+      bedrooms: 2, bathrooms: 2, area: 180, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+    }));
+    const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, {
+      propertySlug: 'pool-villa', guestName: 'Ann', guestPhone: '66800000000', checkIn: '2026-11-03', checkOut: '2026-11-04', guests: 2, confirmed: true,
+    });
+    const id = await book();
+    await t.run(ctx => ctx.db.patch(id, { bookingId }));
+    vi.setSystemTime(at('10:05'));
+    await mark(id, 'no_show', 0);
+    await undo(id, (await get(id)).revision!);
+    expect((await get(id)).status).toBe('booked');
+    await mark(id, 'no_show', (await get(id)).revision!);
+    await admin.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: (await t.run(ctx => ctx.db.get(bookingId)))!.revision ?? 0, reason: 'Asked' });
+    const revision = (await get(id)).revision!;
+    await expect(undo(id, revision)).rejects.toThrow('the stay was cancelled since');
+    expect(await get(id)).toMatchObject({ status: 'no_show', revision });
+  });
 });
 
 describe('undo of check-in and check-out', () => {

@@ -173,7 +173,7 @@ describe('instead of a booking', () => {
 	});
 	it('forgets the therapist they asked for while that one is away', async () => {
 		const s = await spa(), anna = await s.book(s.mali, '14:00', 'Anna', { askedStaffId: s.mali });
-		await s.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [s.mali], start: at('00:00'), end: at('00:00') + 1440 * MIN, label: 'Time off' });
+		await s.admin.mutation(commands.addTimeOff.addTimeOff, { key: 'waiting-off-1', staffIds: [s.mali], start: at('00:00'), end: at('00:00') + 1440 * MIN, label: 'Time off' });
 		await s.admin.mutation(commands.cancelTogether.cancelTogether, { key: newKey(), tellGuest: false, waits: {}, people: [{ appointmentId: anna, expectedRevision: 0 }] });
 		const [row] = await s.list();
 		expect([row.guestName, row.staffId, row.time]).toEqual(['Anna', undefined, undefined]);
