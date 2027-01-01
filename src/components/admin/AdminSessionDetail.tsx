@@ -36,6 +36,7 @@ import {
   formatDateTime,
   latestColleagueReply,
   relativeTime,
+  replyWindowOver,
   truncate,
   visitorLabel,
 } from "@/components/admin/admin-chat-format";
@@ -414,8 +415,7 @@ export function AdminSessionDetail({
     colleague && now - colleague.at < COLLEAGUE_NOTE_MS ? `${colleague.name} replied ${relativeTime(colleague.at, now)}` : null,
   ].filter(Boolean).join(" · ");
   const windowClosesAt = replyWindow?.applies ? replyWindow.closesAt : undefined;
-  const replyWindowClosed =
-    replyWindow?.applies === true && (typeof windowClosesAt !== "number" || now > windowClosesAt);
+  const replyWindowClosed = replyWindowOver(replyWindow, now);
   const replyWindowClosingSoon =
     !replyWindowClosed && typeof windowClosesAt === "number" && windowClosesAt - now < WINDOW_WARNING_MS;
 

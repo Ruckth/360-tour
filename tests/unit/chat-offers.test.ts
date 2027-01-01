@@ -7,11 +7,11 @@ const HOUR = 3_600_000, NOW = Date.parse("2026-11-12T10:00:00+07:00"), KEY = "ad
 const offer = (...starts: number[]) => ({ serviceId: "thai" as Id<"services">, durationMin: 60, people: 2, from: "2026-11-12", starts });
 beforeEach(() => window.localStorage.clear());
 
-test("the last times sent in a chat are there until the last of them is over", () => {
+test("the last times sent in a chat are there until each of them is over", () => {
   keepOffer("a", offer(NOW + HOUR), NOW);
   keepOffer("a", offer(NOW + 2 * HOUR, NOW + 5 * HOUR), NOW);
   expect(readOffer("a", NOW)).toEqual(offer(NOW + 2 * HOUR, NOW + 5 * HOUR));
-  expect(readOffer("a", NOW + 3 * HOUR)).toEqual(offer(NOW + 2 * HOUR, NOW + 5 * HOUR));
+  expect(readOffer("a", NOW + 3 * HOUR)).toEqual(offer(NOW + 5 * HOUR));
   expect([readOffer("a", NOW + 5 * HOUR), readOffer("b", NOW)]).toEqual([undefined, undefined]);
 });
 

@@ -235,6 +235,8 @@ const OTHER_RULE_FIRST = [
 ];
 /** Asked by a booking form that is already open, so it answers an empty contact instead of refusing. */
 const EMPTY_CONTACT = 'services/guests:guestContact';
+/** What is asked by a booking already on screen, and says "nobody" instead of refusing. */
+const NOBODY: Record<string, unknown> = { [EMPTY_CONTACT]: { phone: '', email: '' }, 'services/guests:savedGuest': null };
 /** Company-wide customer work, which stays outside every list. */
 const OUTSIDE_LISTS = 'Your access doesn\'t include this part of a customer.';
 test('without openAll, someone who isn\'t here today is closed in every endpoint, and answers like nobody at all', async () => {
@@ -247,8 +249,8 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
       const about = (customerId: string) => ({ given: 'customerId', customers: customerId });
       const away = await desk.ask(endpoint, about(customers.priya));
       if (away === await stranger.ask(endpoint, about(customers.priya)) || away.includes(OUTSIDE_LISTS)) continue;
-      if (endpoint.name === EMPTY_CONTACT) {
-        expect(JSON.parse(away)).toEqual({ phone: '', email: '' });
+      if (endpoint.name in NOBODY) {
+        expect(JSON.parse(away), endpoint.name).toEqual(NOBODY[endpoint.name]);
         expect(await desk.ask(endpoint, about(gone))).toBe(away);
         continue;
       }
@@ -326,7 +328,9 @@ test('a manager keeps running the branch; a list closes only what its switches s
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'bookings/commands/updateBooking:undoStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/guests:waitingGuest', 'services/commands/setAskedFor:setAskedFor',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'bookings/commands/updateBooking:undoStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/guests:savedGuest', 'services/guests:waitingGuest', 'services/commands/setAskedFor:setAskedFor',
+    // Agreed in a chat: `openAll` for the chat and `book` for the massage.
+    'services/chatTimes:guest', 'services/chatTimes:offer',
     // Who waits for a place: a booking to be.
     ...['fitsNow', 'keepOnList', 'takeOffList', 'waitingList'].map(name => `services/waiting:${name}`),
     'services/commands/setAppointmentAttendee:setAppointmentAttendee',

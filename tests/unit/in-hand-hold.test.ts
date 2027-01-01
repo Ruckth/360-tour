@@ -251,6 +251,8 @@ describe("agreed in a chat", () => {
     const place = { start: noon("2026-11-12"), staffIds: [id<"staff">("nok"), id<"staff">("dao")] };
     expect(bookArgs(booking, place, services, addOns)).toMatchObject({ chatSessionId: chat, people: [{ guestName: "Maya Lin", guestPhone: "+66810000021" }, {}] });
     expect(bookArgs({ ...booking, chat: undefined }, place, services, addOns)).not.toHaveProperty("chatSessionId");
+    // The full form, opened from the bar, keeps it too.
+    expect(forForm(booking, new Map())).toMatchObject({ chat, name: "Maya Lin" });
   });
   test("a chat that says nothing of them, and a length that isn't on sale any more", () => {
     expect(fromChat({ durationMin: 90, people: 1, chat, guest: null }, thai).guest).toBeNull();

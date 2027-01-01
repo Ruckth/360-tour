@@ -27,11 +27,11 @@ async function bookingChat(ctx: QueryCtx & { operationsAccess: StaffAccess }, se
  * Three times to send a guest who asks for a massage in a chat, and the words in their language for the reply box. Nothing
  * is held or sent. `starts`: the times staff chose instead; `gone` are those of them that were taken since. `days`: every
  * start that is free, to choose from. Free by the rules of the calendar's empty places, with the beds as for a guest who
- * books online.
+ * books online. `after`: the page's clock once everything it was told is over, so it asks anew.
  */
 export const offer = adminQuery({
-	args: { sessionId: v.id('conversations'), serviceId: v.id('services'), durationMin: v.number(), people: v.number(), from: v.string(), starts: v.optional(v.array(v.number())) },
-	handler: async (ctx, { sessionId, serviceId, durationMin, people, from, starts }) => {
+	args: { sessionId: v.id('conversations'), serviceId: v.id('services'), durationMin: v.number(), people: v.number(), from: v.string(), starts: v.optional(v.array(v.number())), after: v.optional(v.number()) },
+	handler: async (ctx, { sessionId, serviceId, durationMin, people, from, starts, after = 0 }) => {
 		if (!(await bookingChat(ctx, sessionId))) return null;
 		assertValidIsoDate(from, 'Day');
 		if (!Number.isInteger(people) || people < 1 || people > MAX_TOGETHER) refuse('refused', `Choose 1 to ${MAX_TOGETHER} people`);
@@ -41,7 +41,7 @@ export const offer = adminQuery({
 		const service = await ctx.db.get(serviceId), option = service && findServiceOption(service, durationMin);
 		if ('problem' in ask || !service || !option) return { locale: locale ?? null, problem: 'problem' in ask ? ask.problem : 'Service unavailable', days: [], starts: [] as number[], gone: [] as number[], text: null };
 		// eslint-disable-next-line convex-queries/no-clock -- availability: never offers a time that is over
-		const now = Date.now();
+		const now = Math.max(Date.now(), after);
 		const days = await placeDays(ctx, ask, Array.from({ length: DAYS }, (_, i) => localDayRange(addDays(from, i))), now, { guest: true });
 		const free = days.map(({ date, therapists }) => ({ date, starts: startsIn(therapists.flatMap(({ open }) => open), now) }));
 		const open = new Set(free.flatMap(day => day.starts)), chosen = starts ? [...new Set(starts)].sort((a, b) => a - b) : offeredTimes(days, ask.people, ask.choosing, now);

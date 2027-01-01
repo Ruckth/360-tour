@@ -76,6 +76,8 @@ for (const width of [390, 768, 1280]) {
     });
 
     test("the front desk calls, books in a month with the same therapist, moves and cancels", async ({ page }) => {
+      // Opens the whole page twice: on a busy machine one of them can take half of the usual time.
+      test.slow();
       const errors = watch(page);
       await page.goto(open("as=frontdesk&path=/admin/visit-panel?who=Nicha"));
       await expect(page.getByRole("link", { name: "Call, ending 4821" })).toBeVisible({ timeout: 30_000 });

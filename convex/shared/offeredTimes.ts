@@ -10,6 +10,12 @@ const SOON_MS = HOUR;
 
 type Day<Id extends string> = { therapists: readonly (Therapist<Id> & { open: readonly OpenRange[] })[] };
 
+/** One more beside those chosen, from what is free: no closer to them than the others are, where the week has such a one. */
+export function oneMoreTime(free: readonly number[], chosen: readonly number[], now: number): number | undefined {
+	const left = free.filter(start => start > now && !chosen.includes(start)), inTime = left.filter(start => start >= now + SOON_MS);
+	return inTime.find(start => chosen.every(one => Math.abs(start - one) >= APART_MS)) ?? inTime[0] ?? left[0];
+}
+
 /** Resort hours are whole hours from UTC. */
 const onTheHour = (time: number) => Math.floor(time / HOUR) * HOUR;
 

@@ -29,6 +29,7 @@ import { useSafeQueueCounts } from "./waiting-chats";
 import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { isChatSessionActive, withLastSeen } from "convex/shared/chatPresence";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useMayBook } from "@/components/admin/may-book";
@@ -64,6 +65,7 @@ import {
   truncate,
   visitorLabel,
   latestColleagueReply,
+  replyWindowOver,
 } from "@/components/admin/admin-chat-format";
 import type {
   AdminMessage,
@@ -188,10 +190,14 @@ export function ChatsView() {
   const [booking, setBooking] = useState<AdminSession | null>(null), [times, setTimes] = useState<Id<"conversations"> | null>(null);
   /** Offered, never sent: it waits in the reply box for staff to read, below what they typed, where the box then stands. */
   const offerWords = (words: string) => {
-    const typed = reply.draft.trim();
-    reply.setDraft([typed, words].filter(Boolean).join("\n\n"));
+    const typed = reply.draft.trim(), draft = [typed, words].filter(Boolean).join("\n\n");
+    if (draft.length > MAX_ADMIN_REPLY_LENGTH) return false;
+    reply.setDraft(draft);
     if (typed) requestAnimationFrame(() => { for (const id of ["admin-reply-desktop", "admin-reply-mobile"]) { const box = document.getElementById(id); if (box) box.scrollTop = box.scrollHeight; } });
+    return true;
   };
+  // Another chat: what was open for the one before doesn't come back with it.
+  if (times && times !== selectedSessionId) setTimes(null);
   const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());
@@ -324,6 +330,7 @@ export function ChatsView() {
     () => chronologicalTranscriptMessages(transcriptPagination.results),
     [transcriptPagination.results],
   );
+  const replyOver = replyWindowOver(sessionDetail?.replyWindow, now);
   const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId,
     { newestAt: transcriptMessages.at(-1)?.timestamp, colleagueReply: latestColleagueReply(transcriptMessages) });
   const unqualifiedDeepLink =
@@ -435,7 +442,8 @@ export function ChatsView() {
     selectedSession,
     replyDraft: reply.draft,
     onBook: canBook && selectedSession ? () => setBooking(selectedSession) : undefined,
-    onFreeTimes: canSendTimes && selectedSession ? () => setTimes(selectedSession._id) : undefined,
+    // No reply box, nothing to put them in: the follow-up under it is for other words.
+    onFreeTimes: canSendTimes && selectedSession && !replyOver ? () => setTimes(selectedSession._id) : undefined,
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
@@ -1087,18 +1095,23 @@ export function ChatsView() {
             onClose={() => setBooking(null)}
             onBooked={(summary) => {
               setBooking(null);
-              if (summary && booking._id === selectedSessionId) offerWords(summary);
-              toast.show(summary ? "Booked. The summary is in the reply box." : "Booked.");
+              const here = summary && booking._id === selectedSessionId && !replyOver;
+              toast.show(!here ? "Booked." : offerWords(summary) ? "Booked. The summary is in the reply box." : "Booked. The summary doesn’t fit in the reply box with what you typed.");
             }}
           />
         </Suspense>
       ) : null}
-      {times && times === selectedSessionId ? (
+      {times && times === selectedSessionId && !replyOver ? (
         <Suspense fallback={null}>
           <ChatFreeTimes
             sessionId={times}
             onClose={() => setTimes(null)}
-            onWords={(words) => { setTimes(null); offerWords(words); toast.show("The times are in the reply box."); }}
+            onWords={(words) => {
+              if (!offerWords(words)) return false;
+              setTimes(null);
+              toast.show("The times are in the reply box.");
+              return true;
+            }}
           />
         </Suspense>
       ) : null}

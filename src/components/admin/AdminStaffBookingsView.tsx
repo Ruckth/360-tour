@@ -891,7 +891,7 @@ function StaffCalendar() {
   const saved = useQueryStatus(api.services.guests.savedGuest, mayBook && link.customerId ? { customerId: link.customerId as Id<"customers"> } : "skip");
   useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook && (!link.asked || !chatGuest.isPending) && (!link.customerId || !saved.isPending), () => {
     // A free time pressed on the roster: that therapist, from then.
-    if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined }, ...(link.asked ? { asked: { serviceId: link.asked.serviceId as Id<"services">, durationMin: link.asked.minutes, people: link.asked.people, chat: link.asked.chat as Id<"conversations">, guest: chatGuest.data ?? null } } : {}) });
+    if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined }, ...(link.asked ? { asked: { serviceId: link.asked.serviceId as Id<"services">, durationMin: link.asked.minutes, people: link.asked.people, ...(chatGuest.data ? { chat: link.asked.chat as Id<"conversations"> } : {}), guest: chatGuest.data ?? null } } : {}) });
     else if (!holding && saved.data) take({ ...newStart(), customer: saved.data });
     else startNew();
   });

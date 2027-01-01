@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { adminMutation, canAccessResortDesk, requireListed } from '../../auth/model';
+import { agreedChat } from '../private/agreedChat';
 import { createDeskAppointment } from '../private/appointmentCommands';
 import { bookedFor, requirePeople, withContacts } from '../private/deskGuests';
 import { loadAppointment } from '../private/administration';
@@ -23,15 +24,16 @@ async function answeredAgain(ctx: MutationCtx, id: Id<'appointments'>): Promise<
  */
 export const createAppointment = adminMutation({
 	args: { ...deskAppointmentFields, start: v.number(), chatSessionId: v.optional(v.id('conversations')), historicalReason: v.optional(v.string()), customerId: v.optional(v.id('customers')), pressure: v.optional(v.string()), found: v.optional(v.boolean()), undoKey: v.optional(v.string()), waitingId: v.optional(v.id('spaWaiting')) },
-	handler: async (ctx, { customerId, pressure, found, undoKey, waitingId, ...args }) => {
+	handler: async (ctx, { customerId, pressure, found, undoKey, waitingId, chatSessionId, ...args }) => {
 		requireListed(ctx.operationsAccess, 'book');
-		const press = undoKey === undefined ? null : await savedBefore(ctx, undoKey, ctx.admin.email, { ...args, customerId, pressure, found, waitingId });
+		const fromChat = { chatSessionId: await agreedChat(ctx, chatSessionId) };
+		const press = undoKey === undefined ? null : await savedBefore(ctx, undoKey, ctx.admin.email, { ...args, customerId, pressure, found, waitingId, chatSessionId });
 		if (press?.before) return { ...await answeredAgain(ctx, press.before.rows[0].appointmentId), rule: null };
 		// Stays belong to the resort branch: an actor without resort desk access cannot attach one by ID.
 		const canAttachStay = Boolean(args.bookingId) && await canAccessResortDesk(ctx, 'bookings');
 		await requirePeople(ctx, [{ customerId, pressure }]);
 		const [person] = found ? await withContacts(ctx, [{ ...args, customerId }], { canAttachStay }) : [args];
-		const created = await createDeskAppointment(ctx, person, { actor: ctx.admin.email, canAttachStay, past: 'record' });
+		const created = await createDeskAppointment(ctx, { ...person, ...fromChat }, { actor: ctx.admin.email, canAttachStay, past: 'record' });
 		const rule = await bookedFor(ctx, created.appointmentId, { customerId, pressure });
 		const waiting = waitingId && await endWaiting(ctx, waitingId, true);
 		if (press) await keepSave(ctx, press.save, [{ appointmentId: created.appointmentId }], waiting ? { waiting } : {});

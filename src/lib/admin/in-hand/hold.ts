@@ -221,7 +221,7 @@ export function forCustomer({ name, contact, ...known }: SavedGuest, services: r
 }
 
 /** What a guest said yes to in a chat: that massage for as many people, for whom the chat is with. */
-export function fromChat({ durationMin, people, chat, guest }: { durationMin: number; people: number; chat: Id<"conversations">; guest: Omit<Extract<HandGuest, { kind: "new" }>, "kind"> | null }, service: Service): HandBooking {
+export function fromChat({ durationMin, people, chat, guest }: { durationMin: number; people: number; chat?: Id<"conversations">; guest: Omit<Extract<HandGuest, { kind: "new" }>, "kind"> | null }, service: Service): HandBooking {
   return { ...withPeople(newBooking(service, { durationMin }), people), guest: guest && (guest.name || guest.phone || guest.email) ? { kind: "new", ...guest } : null, chat };
 }
 
@@ -249,8 +249,9 @@ export type HeldForm = {
   payPlan?: PayPlan;
   sessions: Known["sessions"];
   waitingId?: Id<"spaWaiting">;
+  chat?: Id<"conversations">;
 };
-export function forForm({ guest: chosen, search, notes, payPlan, waitingId, people: [massage] }: HandBooking, intakes: Intakes): HeldForm {
+export function forForm({ guest: chosen, search, notes, payPlan, waitingId, chat, people: [massage] }: HandBooking, intakes: Intakes): HeldForm {
   const guest = chosen ?? (search.trim() ? asNew(search.trim()) : null);
   return {
     massage: { ...massage, pressure: pressures(intakes.get(massage.serviceId)).find((one) => one === massage.pressure) },
@@ -259,7 +260,7 @@ export function forForm({ guest: chosen, search, notes, payPlan, waitingId, peop
     found: guest?.kind === "stay" || guest?.kind === "before",
     customerId: guest && "customerId" in guest ? guest.customerId ?? undefined : undefined,
     stay: stayOf(guest), again: guest?.kind === "again" ? guest.again : undefined,
-    notes, payPlan, waitingId, sessions: guest && "sessions" in guest ? guest.sessions ?? [] : [],
+    notes, payPlan, waitingId, chat, sessions: guest && "sessions" in guest ? guest.sessions ?? [] : [],
   };
 }
 

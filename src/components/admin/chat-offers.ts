@@ -16,8 +16,11 @@ function read(now: number): Saved {
   }
 }
 
-/** The offer of this chat, while one of its times is still ahead: once the guest answers, it is there to book from. */
-export const readOffer = (sessionId: string, now = Date.now()): ChatOffer | undefined => read(now)[sessionId];
+/** The offer of this chat with its times still ahead, if there is one: once the guest answers, it is there to book from. */
+export function readOffer(sessionId: string, now = Date.now()): ChatOffer | undefined {
+  const offer = read(now)[sessionId];
+  return offer && { ...offer, starts: offer.starts.filter((start) => start > now) };
+}
 
 export function keepOffer(sessionId: string, offer: ChatOffer, now = Date.now()) {
   try {

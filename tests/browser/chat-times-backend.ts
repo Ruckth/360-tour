@@ -35,9 +35,9 @@ export function chatTimesBackend(changed: () => void) {
   let answers = new Map<string, Offer>(), at = 0;
   return {
     "services/admin:listServices": () => services,
-    "services/chatTimes:offer": (args: { serviceId: string; durationMin: number; people: number; from: string; starts?: number[] }): Offer => {
+    "services/chatTimes:offer": (args: { serviceId: string; durationMin: number; people: number; from: string; starts?: number[]; after?: number }): Offer => {
       // The same object until something changes, as the real client.
-      const now = Date.now(), key = JSON.stringify(args);
+      const now = Math.max(Date.now(), args.after ?? 0), key = JSON.stringify(args);
       if (at !== taken.length) { answers = new Map(); at = taken.length; }
       if (!answers.has(key)) answers.set(key, offer(args, now));
       return answers.get(key)!;

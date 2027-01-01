@@ -290,6 +290,11 @@ test("phone: a finger on an empty hour opens nothing", async ({ browser }) => {
   await board(page).click();
   const empty = page.locator("a[data-place]").first();
   await expect(empty).toHaveCSS("pointer-events", "none");
+  await empty.scrollIntoViewIfNeeded();
+  const before = page.url(), place = (await empty.boundingBox())!;
+  await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
+  await page.waitForTimeout(300);
+  expect([page.url(), await page.evaluate(() => document.body.dataset.navigation)]).toEqual([before, undefined]);
   await page.context().close();
 });
 

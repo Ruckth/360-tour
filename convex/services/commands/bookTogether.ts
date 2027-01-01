@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { adminMutation, canAccessResortDesk, requireListed } from '../../auth/model';
 import { requireMoveWithinReach } from '../../pos/model';
 import { loadAppointment } from '../private/administration';
-import { refuse } from '../../shared/refuse';
+import { agreedChat } from '../private/agreedChat';
 import { ruleToldFor } from '../private/attendee';
 import { bookedFor, requirePeople, withContacts } from '../private/deskGuests';
 import { endWaiting } from '../private/waiting';
@@ -17,7 +17,7 @@ import { deskAppointmentFields, roomValidator } from '../validators';
  * save; asked again with it after a lost answer, nothing is booked twice. Take it back with undoTogether.
  * `joins`: the bookings these people are added to, at the same start; from then on they belong together.
  * `waitingId`: the guest was on the waiting list, and comes off it with this booking.
- * `chatSessionId`: the chat it was agreed in, for who may answer chats. It is kept with every booking that has a name and a phone,
+ * `chatSessionId`: the chat it was agreed in (agreedChat). It is kept with every booking that has a name and a phone,
  * as a chat's booking needs (serviceSlots guestDetails).
  * `makeRoom`: one other booking that goes to another free therapist at its own time first, by the rules of a move: both or neither.
  */
@@ -25,7 +25,7 @@ export const bookTogether = adminMutation({
 	args: { key: v.string(), start: v.number(), people: v.array(v.object({ ...deskAppointmentFields, customerId: v.optional(v.id('customers')), pressure: v.optional(v.string()) })), joins: v.optional(v.array(v.id('appointments'))), makeRoom: v.optional(roomValidator), waitingId: v.optional(v.id('spaWaiting')), chatSessionId: v.optional(v.id('conversations')) },
 	handler: async (ctx, { key, ...args }) => {
 		requireListed(ctx.operationsAccess, 'book');
-		if (args.chatSessionId && !(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
+		const chatSessionId = await agreedChat(ctx, args.chatSessionId);
 		const actor = ctx.admin.email;
 		const { save, before } = await savedBefore(ctx, key, actor, args);
 		if (before) {
@@ -38,7 +38,7 @@ export const bookTogether = adminMutation({
 		const joins = args.joins ?? [];
 		assertPeople(args.people.length + joins.length);
 		const group = await loadGroup(ctx, joins, args.start);
-		const people = (await withContacts(ctx, args.people, { canAttachStay, group })).map(person => args.chatSessionId && person.guestName.trim() && person.guestPhone.trim() ? { ...person, chatSessionId: args.chatSessionId } : person);
+		const people = (await withContacts(ctx, args.people, { canAttachStay, group })).map(person => chatSessionId && person.guestName.trim() && person.guestPhone.trim() ? { ...person, chatSessionId } : person);
 		if (args.makeRoom) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadAppointment(ctx, args.makeRoom.appointmentId), {});
 		const caller = { actor, canAttachStay, past: 'refuse' } as const;
 		const { booked, rows, more } = args.makeRoom ? await bookWithRoom(ctx, args.start, people, caller, args.makeRoom)

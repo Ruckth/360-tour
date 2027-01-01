@@ -99,7 +99,8 @@ it("keeps every existing line edit, No booking, and Clear order behind its confi
   await press([...row(massage.name)!.querySelectorAll("button")].find(b => b.textContent?.startsWith("Schedule")));
   const chips = () => [...row(massage.name)!.querySelectorAll<HTMLButtonElement>("[role=radio]")];
   const person = chips().find(c => c.getAttribute("aria-label") !== "Any")!;
-  const personName = person.getAttribute("aria-label")!;
+  // "Nok", or "Nok, Busy till 19:30" at the hours the sample day has them at work.
+  const personName = person.getAttribute("aria-label")!.split(",")[0];
   await press(person); await tick();
   expect(line(massage.name)!.staffId).toBeDefined();
   expect(row(massage.name)!.textContent).toContain(personName);

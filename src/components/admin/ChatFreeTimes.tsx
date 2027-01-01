@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { TIMES_OFFERED } from "convex/shared/offeredTimes";
+import { oneMoreTime, TIMES_OFFERED } from "convex/shared/offeredTimes";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Spinner } from "@/components/ui/spinner";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
 import { groupServices, SEARCH_FROM } from "@/lib/service-picker";
+import { useNow } from "@/lib/staff-bookings";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
@@ -31,21 +32,36 @@ const shortDay = (date: string) => formatDate(date, { style: "short", weekday: t
 export default function ChatFreeTimes({ sessionId, onClose, onWords }: {
   sessionId: Id<"conversations">;
   onClose: () => void;
-  onWords: (words: string) => void;
+  /** False: they don't fit beside what is typed there. */
+  onWords: (words: string) => boolean;
 }) {
   const services = useQuery(api.services.admin.listServices, {});
   const [sent] = useState(() => readOffer(sessionId));
-  const [asked, setAsked] = useState<Ask>(() => sent ?? { people: 1, from: resortTodayIso() });
+  const [asked, setAsked] = useState<Ask>(() => { const today = resortTodayIso(); return sent ? { ...sent, from: sent.from < today ? today : sent.from } : { people: 1, from: today }; });
   const [starts, setStarts] = useState(sent?.starts);
+  const [after, setAfter] = useState<number>(), [over, setOver] = useState<number[]>([]), [tooLong, setTooLong] = useState(false), now = useNow();
   const active = useMemo(() => (services ?? []).filter((one) => one.status === "active" && one.staffIds.length), [services]);
   const service = active.find((one) => one._id === asked.serviceId), option = service && serviceOption(service, asked.durationMin);
   const question = service && option ? { serviceId: service._id, durationMin: option.durationMin, people: asked.people, from: asked.from } : null;
-  const offer = useQuery(api.services.chatTimes.offer, question ? { sessionId, ...question, ...(starts ? { starts } : {}) } : "skip");
+  const offer = useQuery(api.services.chatTimes.offer, question ? { sessionId, ...question, ...(starts ? { starts } : { after }) } : "skip");
   // While another time is looked up the lines stay; another massage or day is another answer.
-  const key = JSON.stringify(question), [seen, setSeen] = useState<{ key: string; offer: Offer }>();
+  const key = JSON.stringify([question, after]), [seen, setSeen] = useState<{ key: string; offer: Offer }>();
   if (offer && (seen?.key !== key || seen.offer !== offer)) setSeen({ key, offer });
   const shown = seen?.key === key ? seen.offer : undefined;
-  const change = (next: Partial<Ask>) => { setAsked((before) => ({ ...before, ...next })); setStarts(undefined); };
+  // The lines are what staff chose, also before its answer is there.
+  const lines = starts ?? shown?.starts ?? [], days = useMemo(() => (shown?.days ?? []).map((day) => ({ ...day, starts: day.starts.filter((start) => start > now) })).filter((day) => day.starts.length), [shown, now]);
+  const choose = (next: number[] | undefined) => { setStarts(next); setOver([]); setTooLong(false); };
+  const change = (next: Partial<Ask>) => { setAsked((before) => ({ ...before, ...next })); choose(undefined); };
+  /** Leaves out the times that are over. With none left, three new ones are looked up. */
+  const passed = (at: number) => {
+    const left = lines.filter((start) => start > at);
+    if (left.length === lines.length) return false;
+    setOver(lines.filter((start) => start <= at));
+    setStarts(left.length ? left : undefined);
+    if (!left.length) setAfter(at);
+    return true;
+  };
+  if (lines.some((start) => start <= now)) passed(now);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -58,16 +74,19 @@ export default function ChatFreeTimes({ sessionId, onClose, onWords }: {
           <Asked asked={asked} service={service} services={active} loading={services === undefined} onChange={change} />
           {!question ? null : !shown ? <p role="status" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden />Looking for free times…</p>
             : shown.problem ? <p role="alert" className="text-sm">{shown.problem}</p>
-              : shown.starts.length ? <Times offer={shown} question={question} sessionId={sessionId} onChange={setStarts} />
+              : lines.length ? <Times starts={lines} gone={shown.gone} days={days} now={now} question={question} sessionId={sessionId} onChange={choose} />
                 : <p role="status" className="text-sm">No free place in the week from {shortDay(asked.from)}. Choose another day.</p>}
+          {over.length ? <p role="status" className="text-sm text-muted-foreground">{over.map(resortTime24).join(", ")} {over.length > 1 ? "are" : "is"} over.</p> : null}
+          {tooLong ? <p role="alert" className="text-sm">The times don’t fit in the reply box with what you typed. Shorten that first.</p> : null}
         </div>
         <DialogFooter>
           <Button
-            type="button" disabled={!shown?.text || offer === undefined}
+            type="button" disabled={!offer?.text}
             onClick={() => {
-              if (!shown?.text || !question) return;
-              keepOffer(sessionId, { ...question, starts: shown.starts.filter((start) => !shown.gone.includes(start)) });
-              onWords(shown.text);
+              // The page's clock is a minute slow at most, or longer after the computer slept.
+              if (!offer?.text || !question || passed(Date.now())) return;
+              keepOffer(sessionId, { ...question, starts: lines.filter((start) => !offer.gone.includes(start)) });
+              setTooLong(!onWords(offer.text));
             }}
           >
             Put in the reply box
@@ -116,14 +135,14 @@ function Asked({ asked, service, services, loading, onChange }: { asked: Ask; se
 }
 
 /** The times, each to change or to book. */
-function Times({ offer, question, sessionId, onChange }: { offer: Offer; question: { serviceId: Id<"services">; durationMin: number; people: number }; sessionId: Id<"conversations">; onChange: (starts: number[]) => void }) {
+function Times({ starts, gone, days, now, question, sessionId, onChange }: { starts: readonly number[]; gone: readonly number[]; days: Offer["days"]; now: number; question: { serviceId: Id<"services">; durationMin: number; people: number }; sessionId: Id<"conversations">; onChange: (starts: number[]) => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  const taken = (start: number) => offer.gone.includes(start);
-  const replace = (from: number, to: number) => { onChange([...offer.starts.map((start) => start === from ? to : start)].sort((a, b) => a - b)); setOpen(null); };
+  const replace = (from: number, to: number) => { onChange(starts.map((start) => start === from ? to : start).sort((a, b) => a - b)); setOpen(null); };
+  const more = starts.length < TIMES_OFFERED ? oneMoreTime(days.flatMap((day) => day.starts), starts, now) : undefined;
   return (
     <ul aria-label="Free times" className="grid min-w-0 divide-y divide-border">
-      {offer.starts.map((start, i) => {
-        const date = dayOf(start), others = new Set(offer.starts.filter((one) => one !== start)), day = offer.days.find((one) => one.date === date);
+      {starts.map((start, i) => {
+        const date = dayOf(start), others = new Set(starts.filter((one) => one !== start)), day = days.find((one) => one.date === date);
         const free = day?.starts.filter((one) => !others.has(one)) ?? [];
         return (
           // A line is known by its place: another time takes the same line.
@@ -132,15 +151,15 @@ function Times({ offer, question, sessionId, onChange }: { offer: Offer; questio
               <Choice label={`Day ${i + 1}`} value={shortDay(date)} open={open === `day${i}`} onOpenChange={(next) => setOpen(next ? `day${i}` : null)}>
                 <Lines
                   label="Day" value={date}
-                  lines={offer.days.map((one) => ({ value: one.date, label: shortDay(one.date), note: `${one.starts.length} free` }))}
+                  lines={days.map((one) => ({ value: one.date, label: shortDay(one.date), note: `${one.starts.length} free` }))}
                   // The closest to the same hour there.
-                  onChoose={(next) => { const at = closest(offer.days.find((one) => one.date === next)!.starts.filter((one) => !others.has(one)), start + (Date.parse(next) - Date.parse(date))); if (at !== undefined) replace(start, at); }}
+                  onChoose={(next) => { const at = closest(days.find((one) => one.date === next)!.starts.filter((one) => !others.has(one)), start + (Date.parse(next) - Date.parse(date))); if (at !== undefined) replace(start, at); }}
                 />
               </Choice>
               <Choice label={`Time ${i + 1}`} value={resortTime24(start)} open={open === `time${i}`} onOpenChange={(next) => setOpen(next ? `time${i}` : null)}>
                 <Lines label="Time" value={String(start)} lines={free.map((one) => ({ value: String(one), label: resortTime24(one) }))} onChoose={(next) => replace(start, Number(next))} empty="Nothing free that day." />
               </Choice>
-              {taken(start) ? <span className={cn("text-sm font-medium", TONES.warning.text)}>Taken now</span> : null}
+              {gone.includes(start) ? <span className={cn("text-sm font-medium", TONES.warning.text)}>Taken now</span> : null}
               <Link
                 href={staffCalendarHref({ date, bookAt: resortTime24(start), asked: { serviceId: question.serviceId, minutes: question.durationMin, people: question.people, chat: sessionId } })}
                 aria-label={`Book ${shortDay(date)}, ${resortTime24(start)}`}
@@ -152,7 +171,8 @@ function Times({ offer, question, sessionId, onChange }: { offer: Offer; questio
           </li>
         );
       })}
-      {offer.starts.length < TIMES_OFFERED ? <li className="py-2 text-sm text-muted-foreground">No other free time that week.</li> : null}
+      {more !== undefined ? <li className="py-1"><Button type="button" variant="ghost" size="sm" className="-ms-2 min-h-9 px-2 pointer-coarse:min-h-11" onClick={() => onChange([...starts, more].sort((a, b) => a - b))}>Add a time</Button></li>
+        : starts.length < TIMES_OFFERED ? <li className="py-2 text-sm text-muted-foreground">No other free time that week.</li> : null}
     </ul>
   );
 }

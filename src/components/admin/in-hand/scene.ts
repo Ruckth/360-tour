@@ -12,8 +12,8 @@ import type { Piece, Tile, TimeWish, Wanted } from "@/lib/admin/in-hand/places";
 type StaffId = Id<"staff">;
 /** Starts a booking in the hand: New, a tapped time, one more for a guest who has a booking, or one given back by Undo. `lists`: it is for the waiting list, until a place is tapped. */
 export type HandStart = { date: string; wanted?: Wanted<StaffId>; booking?: HandBooking; time?: TimeWish; lists?: boolean; back?: HandSnapshot; asked?: AskedFor; customer?: SavedGuest };
-/** Agreed with a guest in a chat: the massage, for how many, and who that chat is with (null when it says nothing about them). */
-type AskedFor = { serviceId: Id<"services">; durationMin: number; people: number; chat: Id<"conversations">; guest: { name: string; phone: string; email: string; language?: MessageLanguage } | null };
+/** Agreed with a guest in a chat: the massage, for how many, and who that chat is with (null when it says nothing about them). Without `chat` it can't be read any more. */
+type AskedFor = { serviceId: Id<"services">; durationMin: number; people: number; chat?: Id<"conversations">; guest: { name: string; phone: string; email: string; language?: MessageLanguage } | null };
 
 export type HandTile = Tile<StaffId>;
 /** `stays`: a booking that moves, and is still where it was. */

@@ -168,8 +168,10 @@ const ROWS = table(`
   services/admin:unclosedVisits                             N     -     -     N
   services/admin:searchAppointments                         N     -     -     N
   services/cover:coverPlan                                  NC    -     -     N
+  services/chatTimes:guest                                  NC    -     -     -
   services/guests:guestContact                              C     -     -     -
   services/guests:guestsToBook                              NE    -     -     -     N
+  services/guests:savedGuest                                NE    -     -     -
   services/guests:waitingGuest                              NCE   -     -     -
   services/waiting:fitsNow                                  N     -     -     -     N
   services/waiting:waitingList                              NCW   -     -     -     N
@@ -273,6 +275,7 @@ const HERE_ROWS = `
   services/admin:listSchedule                               -     CW    -     -     -     -
   services/guests:guestContact                              -     C     -     -     -     -
   services/guests:guestsToBook                              -     E     -     -     -     -
+  services/guests:savedGuest                                -     NE    -     -     -     -
   services/guests:waitingGuest                              -     NCE   -     -     -     -
   services/waiting:waitingList                              -     CW    -     -     -     -
   services/intake:appointmentDetails                        -     -     WG    W     -     -

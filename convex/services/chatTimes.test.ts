@@ -22,7 +22,7 @@ const newKey = () => `chat-times-${++keys}-save`;
 async function world(chat: Partial<Doc<'conversations'>> = {}) {
 	const spa = await emptySpa(), dao = await spa.therapist('Dao', '12:00', '18:00'), serviceId = await spa.service('Thai massage', [dao]);
 	const sessionId = await spa.t.run(ctx => ctx.db.insert('conversations', { channel: 'web', createdAt: NOW, ...chat }));
-	const offer = (more: { people?: number; from?: string; starts?: number[]; durationMin?: number; serviceId?: Id<'services'> } = {}, by = spa.admin) => by.query(api.services.chatTimes.offer, { sessionId, serviceId, durationMin: 60, people: 1, from: DATE, ...more });
+	const offer = (more: { people?: number; from?: string; starts?: number[]; after?: number; durationMin?: number; serviceId?: Id<'services'> } = {}, by = spa.admin) => by.query(api.services.chatTimes.offer, { sessionId, serviceId, durationMin: 60, people: 1, from: DATE, ...more });
 	const person = async (name: string, access?: Access, { branch, role = 'manager' }: { branch?: string; role?: 'manager' | 'cashier' } = {}) => {
 		const email = `${name}@example.com`;
 		await spa.t.run(async ctx => { await ctx.db.insert('staffGrants', { email, tokenIdentifier: email, role, branchIds: [await seedTestBranch(ctx, branch)], ...(access ? { customerAccess: access } : {}), createdAt: NOW, updatedAt: NOW, updatedByEmail: 'admin@example.com' }); });
@@ -58,6 +58,14 @@ describe('the times', () => {
 		// One that is over by now is as gone as a taken one.
 		vi.setSystemTime(at('12:40'));
 		expect(await s.offer({ starts: [at('12:30')] })).toMatchObject({ gone: [at('12:30')], text: null });
+	});
+	it('asked anew once the first are over by the page’s clock: none of them is there', async () => {
+		const s = await world(), first = (await s.offer())!, later = (await s.offer({ after: at('15:20') }))!;
+		expect(when(first.starts)).toEqual(['25 12:00', '25 14:00', '25 16:00']);
+		expect([when(later.starts)[0], clock(later.days[0].starts[0])]).toEqual(['25 16:30', '15:30']);
+		// A clock that is behind shows nothing that is over.
+		vi.setSystemTime(at('15:20'));
+		expect(await s.offer({ after: at('09:00') })).toEqual(later);
 	});
 	it('with the beds as for a guest who books online', async () => {
 		const s = await world(), mali = await s.therapist('Mali', '12:00', '18:00');
@@ -120,18 +128,19 @@ describe('who may', () => {
 		const s = await world(), ask = async (by: typeof s.admin) => {
 			const save = { key: newKey(), start: at('12:00'), chatSessionId: s.sessionId, people: [{ serviceId: s.serviceId, staffId: s.dao, guestName: 'Maya', guestPhone: '+66810000021' }] };
 			const said = [];
-			for (const asked of [() => s.offer({}, by), () => by.query(api.services.chatTimes.guest, { sessionId: s.sessionId }), () => by.mutation(api.services.commands.bookTogether.bookTogether, save)]) said.push(await asked().then(() => 'yes', (error: Error) => error.message));
+			const form = { ...save.people[0], start: at('16:00'), chatSessionId: s.sessionId };
+			for (const asked of [() => s.offer({}, by), () => by.query(api.services.chatTimes.guest, { sessionId: s.sessionId }), () => by.mutation(api.services.commands.bookTogether.bookTogether, save), () => by.mutation(api.services.commands.createAppointment.createAppointment, form)]) said.push(await asked().then(() => 'yes', (error: Error) => error.message));
 			return said;
 		};
 		const nobody = expect.stringMatching(/Not authorized|access/i);
-		expect(await ask(await s.person('bookonly', ['book', 'money']))).toEqual([nobody, nobody, nobody]);
-		expect(await ask(await s.person('chatonly', ['openAll', 'money']))).toEqual([nobody, nobody, nobody]);
-		expect(await ask(await s.person('elsewhere', undefined, { branch: 'city' }))).toEqual([nobody, nobody, nobody]);
-		expect(await ask(await s.person('therapist', ['care', 'treat'], { role: 'cashier' }))).toEqual([nobody, nobody, nobody]);
-		expect(await ask(await s.person('checkout', undefined, { role: 'cashier' }))).toEqual([nobody, nobody, nobody]);
-		expect(await ask(s.t.withIdentity({ email: 'nobody@example.com', emailVerified: true, tokenIdentifier: 'nobody' }) as never as typeof s.admin)).toEqual([nobody, nobody, nobody]);
+		expect(await ask(await s.person('bookonly', ['book', 'money']))).toEqual([nobody, nobody, nobody, nobody]);
+		expect(await ask(await s.person('chatonly', ['openAll', 'money']))).toEqual([nobody, nobody, nobody, nobody]);
+		expect(await ask(await s.person('elsewhere', undefined, { branch: 'city' }))).toEqual([nobody, nobody, nobody, nobody]);
+		expect(await ask(await s.person('therapist', ['care', 'treat'], { role: 'cashier' }))).toEqual([nobody, nobody, nobody, nobody]);
+		expect(await ask(await s.person('checkout', undefined, { role: 'cashier' }))).toEqual([nobody, nobody, nobody, nobody]);
+		expect(await ask(s.t.withIdentity({ email: 'nobody@example.com', emailVerified: true, tokenIdentifier: 'nobody' }) as never as typeof s.admin)).toEqual([nobody, nobody, nobody, nobody]);
 		expect(await s.t.run(ctx => ctx.db.query('appointments').collect())).toEqual([]);
-		expect(await ask(await s.person('both', ['openAll', 'book']))).toEqual(['yes', 'yes', 'yes']);
+		expect(await ask(await s.person('both', ['openAll', 'book']))).toEqual(['yes', 'yes', 'yes', 'yes']);
 		// Who may book but not read chats still books as before.
 		const bookOnly = s.t.withIdentity({ email: 'bookonly@example.com', emailVerified: true, tokenIdentifier: 'bookonly@example.com' });
 		await bookOnly.mutation(api.services.commands.bookTogether.bookTogether, { key: newKey(), start: at('14:00'), people: [{ serviceId: s.serviceId, staffId: s.dao, guestName: 'Leo', guestPhone: '' }] });
@@ -152,5 +161,15 @@ describe('booked from a chat', () => {
 		for (let i = 0; i < 2; i++) await s.admin.mutation(api.services.commands.bookTogether.bookTogether, save);
 		const rows = await s.t.run(ctx => ctx.db.query('appointments').collect());
 		expect(rows.map(row => [row.guestName, row.chatSessionId ?? null, row.source])).toEqual([['Maya Lin', s.sessionId, 'admin'], [rows[1].guestName, null, 'admin']]);
+	});
+	it('the full form keeps the chat too; a chat that was deleted meanwhile is kept with neither, and the massage is booked', async () => {
+		const s = await world(), person = { serviceId: s.serviceId, staffId: s.dao, guestName: 'Maya Lin', guestPhone: '+66810000021' }, chatSessionId = s.sessionId;
+		const form = (start: string) => s.admin.mutation(api.services.commands.createAppointment.createAppointment, { ...person, start: at(start), chatSessionId });
+		await form('12:00');
+		await s.t.run(ctx => ctx.db.delete(chatSessionId));
+		await form('14:00');
+		await s.admin.mutation(api.services.commands.bookTogether.bookTogether, { key: newKey(), start: at('16:00'), chatSessionId, people: [person] });
+		const rows = await s.t.run(ctx => ctx.db.query('appointments').collect());
+		expect(rows.map(row => [clock(row.start), row.chatSessionId ?? null])).toEqual([['12:00', s.sessionId], ['14:00', null], ['16:00', null]]);
 	});
 });

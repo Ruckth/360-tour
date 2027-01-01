@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dice } from '../testing/spaDay.test-support';
-import { offeredTimes, TIMES_OFFERED } from './offeredTimes';
+import { offeredTimes, oneMoreTime, TIMES_OFFERED } from './offeredTimes';
 import { openRanges, startsIn, type Choosing, type Person, type Therapist } from './places';
 import { FIRST_PLACES } from './siteSettings';
 import { resortDateTime, resortLocalParts } from './time';
@@ -18,6 +18,20 @@ function day(free: Record<string, [string, string][]>, { date = DATE, people = [
 	return { therapists: team.map(one => ({ ...one, open: open.get(one.id) ?? [] })) };
 }
 const offer = (days: ReturnType<typeof day>[], { people = [anna], now = at('07:00'), rule = choosing } = {}) => said(offeredTimes(days, people, rule, now));
+
+describe('one more time beside those chosen', () => {
+	const more = (free: string[], chosen: string[], now = '07:00') => { const one = oneMoreTime(free.map(time => at(time)), chosen.map(time => at(time)), at(now)); return one === undefined ? null : said([one])[0]; };
+	it('the first that is two hours from each of them; else any other that is free', () => {
+		expect(more(['11:00', '12:00', '12:15', '14:00', '18:00'], ['12:00', '18:00'])).toBe('25 14:00');
+		expect(more(['11:00', '12:00', '12:15'], ['12:00'])).toBe('25 11:00');
+		expect([more(['12:00'], ['12:00']), more([], ['12:00'])]).toEqual([null, null]);
+	});
+	it('never one that is over, and one within the hour only when there is no other', () => {
+		expect(more(['11:00', '11:15', '15:00'], ['18:00'], '11:00')).toBe('25 15:00');
+		expect(more(['11:00', '11:15'], ['18:00'], '11:00')).toBe('25 11:15');
+		expect(more(['11:00', '11:15'], ['18:00'], '11:15')).toBeNull();
+	});
+});
 
 describe('the free times to send a guest', () => {
 	it('spreads over the day, on the hour: the first place, the middle, the last', () => {
