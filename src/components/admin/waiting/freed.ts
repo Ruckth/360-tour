@@ -18,7 +18,7 @@ export const FreedTime = createContext<(freed: readonly Freed[]) => void>(() => 
 export const useFreedTime = () => useContext(FreedTime);
 
 /** "Anna wanted this: 14:00", with the day when it isn't today. */
-export function fitWords(fits: readonly Fit[], today: string): string {
+function fitWords(fits: readonly Fit[], today: string): string {
   const [{ guestName, start }] = fits, name = shortName(guestName) || guestName, day = resortTodayIso(start);
   return fits.length > 1 ? `${name} and ${fits.length - 1} more wanted this` : `${name} wanted this: ${day === today ? "" : `${formatDate(day, { style: "short", weekday: true })}, `}${resortTime24(start)}`;
 }

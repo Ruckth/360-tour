@@ -9,7 +9,7 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 /** "2 need cover". */
 export const coverWords = (count: number, more = false) => `${count}${more ? "+" : ""} ${count === 1 ? "needs" : "need"} cover`;
 /** Whether somebody may see the bookings it is about. */
-export const useSeesCover = () => useStaffAccess().capabilities.services;
+const useSeesCover = () => useStaffAccess().capabilities.services;
 
 /** The bookings whose therapist is away, as they are at `now`: what is over by then needs nobody. */
 export function stillOpen<Row extends { start: number; until: number }>(rows: readonly Row[], now: number) {
