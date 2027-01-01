@@ -5,10 +5,9 @@ import type { StaffActor } from '../../auth/model';
 import { restoreCouponBooking } from '../../marketing/model';
 import { holdStayNews, takeBackStayNews } from '../../notifications/model';
 import { openOrderCharging } from '../../pos/model';
-import { cancelPeople, keepSave, loadSave as loadVisitSave, undoSave as undoVisitSave } from '../../services/model';
+import { cancelPeople, keepSave, loadSave as loadVisitSave, pressBefore, undoSave as undoVisitSave } from '../../services/model';
 import { attemptKey, bookingRevision, type BookingPatch } from '../../shared/bookingMoney';
 import { stayDates } from '../../shared/dates';
-import { sha256 } from '../../shared/displayTokens';
 import { refuse } from '../../shared/refuse';
 import { keepsNights } from '../../shared/stayHold';
 import { resortTodayIso } from '../../shared/time';
@@ -33,7 +32,6 @@ export const STAY_UNDO_MS = 5 * 60_000;
 const UNDO_LATE = 'Too late to undo. Open the stay and change it there.';
 const UNDO_CHANGED = 'Can’t undo: this stay was changed since. Open it to see what is there now.';
 const UNDO_TOLD = 'Can’t undo: the guest was already told. Change the stay, and they hear of that too.';
-const KEY_USED = 'This was saved already with other details. Look at the calendar, then start again.';
 
 type Save = Doc<'staySaves'>;
 export type StaySave = Pick<Save, 'key' | 'actor' | 'fingerprint'>;
@@ -41,10 +39,8 @@ export type StaySave = Pick<Save, 'key' | 'actor' | 'fingerprint'>;
 /** The key of one press, and whether that press was saved already: asked again after a lost answer it saves nothing twice. */
 export async function stayPress(ctx: MutationCtx, key: string | undefined, actor: string, args: object): Promise<{ save: StaySave | null; done: Save | null }> {
 	if (key === undefined) return { save: null, done: null };
-	const save = { key: attemptKey(key), actor, fingerprint: await sha256(JSON.stringify(args)) };
-	const done = await ctx.db.query('staySaves').withIndex('by_key', q => q.eq('key', save.key)).unique();
-	if (done && (done.actor !== actor || done.fingerprint !== save.fingerprint)) refuse('refused', KEY_USED);
-	return { save, done };
+	const { save, before } = await pressBefore(key, actor, args, key => ctx.db.query('staySaves').withIndex('by_key', q => q.eq('key', key)).unique());
+	return { save, done: before };
 }
 
 /** Nights another site's calendar closes here though the stay has them: such a clash was there before, so Undo may go back to it. */
