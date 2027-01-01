@@ -268,8 +268,9 @@ export function OrderPanel({
   // scrolls, so every action stays reachable; at normal text only the rows scroll.
   return (
     <div ref={panelRef} className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
-      <div className="flex flex-wrap max-sm:flex-nowrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
-        <div className="flex min-w-0 flex-1 sm:basis-40 items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
+        {/* With large text the buttons go under it: the number stays readable, and the amount is never cut. */}
+        <div className={cn("flex flex-1 items-center gap-3", paying ? "min-w-min" : "min-w-0 basis-28 sm:basis-40")}>
           <div className="min-w-0 flex-1">
             <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
             {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
@@ -282,7 +283,7 @@ export function OrderPanel({
             </p>
           </div>
         </div>
-        <div className="ml-auto flex shrink-0 max-w-full flex-wrap max-sm:flex-nowrap items-center justify-end gap-2">
+        <div className="ml-auto flex shrink-0 max-w-full flex-wrap items-center justify-end gap-2">
         {paying ? (
           <Button variant="ghost" size="sm" className="min-h-11 text-sm" disabled={paymentSubmitting} onClick={() => {
             // The tender pressed in the panel; while the panel is still loading, the one it opened with.

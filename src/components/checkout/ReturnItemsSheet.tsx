@@ -427,7 +427,7 @@ function SplitEditor({ id, split, start, problem, disabled, onChange }: {
   onChange: (rows: SplitRow[] | null) => void;
 }) {
   if (!split) {
-    return <Button type="button" variant="ghost" size="sm" className="h-11 justify-self-start px-3" disabled={disabled} data-return-split=""
+    return <Button type="button" variant="ghost" size="sm" className="h-auto min-h-11 max-w-full justify-self-start whitespace-normal px-3 py-1 text-start" disabled={disabled} data-return-split=""
       onClick={() => onChange(start.map(({ method, amount }) => ({ method, amount, text: String(satangToBaht(amount)) })))}>Change how it goes back</Button>;
   }
   const change = (index: number, next: Partial<SplitRow>) => onChange(split.map((row, at) => at === index ? { ...row, ...next } : row));

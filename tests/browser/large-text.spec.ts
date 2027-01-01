@@ -63,6 +63,34 @@ test("checkout: View order and Cash, side by side or one above the other", async
   for (const name of ["Orders", "More"]) await acrossTheScreen(button(page, new RegExp(`^${name}`)));
 });
 
+/** Its words are all there, not cut with an ellipsis. */
+const notCut = (target: Locator) => expect.poll(() => target.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `${target} is cut short` }).toBeLessThanOrEqual(0);
+
+test("checkout: the order's number and the amount to collect stay whole, with their buttons under them", async ({ page }) => {
+  await open(page, "checkout.html?scenario=coupon-entry", (page) => button(page, /^View order/));
+  await button(page, /^View order/).click();
+  const order = page.getByRole("dialog"), title = order.getByTestId("order-panel-title");
+  await order.getByText("Thai massage 60").first().click();
+  await notCut(title);
+  for (const name of ["Add coupon", "More order actions", "Close order"]) await acrossTheScreen(order.getByRole("button", { name }).first());
+  await order.getByRole("button", { name: /^Cash ฿/ }).click();
+  await expect(title).toHaveText("Balance due");
+  await notCut(title);
+  await acrossTheScreen(order.getByTestId("pay-header-due"));
+  await acrossTheScreen(order.getByRole("button", { name: "Order", exact: true }));
+  await noSideways(page);
+});
+
+test("return items: every way the money goes back, and the button that changes it", async ({ page }) => {
+  await open(page, "returns-desk.html?variant=split", (page) => button(page, "Return items · Gold Wellness"));
+  await button(page, "Return items · Gold Wellness").click();
+  const sheet = page.locator("[data-return-sheet]");
+  await sheet.getByRole("button", { name: "Sellable · back to stock" }).click();
+  await sheet.getByRole("button", { name: "Package cancelled" }).click();
+  await acrossTheScreen(sheet.getByTestId("paid-bar"));
+  await acrossTheScreen(sheet.getByRole("button", { name: "Change how it goes back" }));
+});
+
 test("a sold package: every dot, what it counts and the money that can go back", async ({ page }) => {
   await open(page, "commerce-screens.html?commerce=live&receipt=1&package=mixed", (page) => button(page, /^Edit · History/));
   await button(page, /^Edit · History/).click();
