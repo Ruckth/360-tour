@@ -115,6 +115,15 @@ test("the link from Today and the roster opens the list on its day, and one of i
   await expect(list(page)).toContainText("Ines Calder");
 });
 
+test("on a slow line the list never says that nobody needs cover while it still looks", async ({ page }) => {
+  await open(page, "phone", "&tabbar&sick&late=1500");
+  await page.getByRole("button", { name: "2 need cover" }).click();
+  await expect(list(page).getByRole("status").first()).toHaveText("Looking who is free…");
+  await expect(list(page)).toContainText("Who needs cover");
+  await expect(list(page)).not.toContainText("Nobody");
+  await expect(list(page).getByRole("button", { name: /Ines Calder/ })).toBeVisible();
+});
+
 test("time off from the roster opens with the people and days that are picked there", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-11-12T10:00:00+07:00"));
   await page.setViewportSize({ width: 1280, height: 900 });

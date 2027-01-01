@@ -37,7 +37,7 @@ export function CoverHand({ scope, today, staff, onRow, onGiven, onDone, onClose
     <Frame
       label="Who needs cover" testid="cover-hand" list main={main} busy={saving} closeLabel="Close, they still need cover" onClose={onClose} choices={null}
       who={<>
-        <p className="text-base leading-tight font-semibold">{who.length ? `${and(who.map(nameOf))} ${who.length > 1 ? "are" : "is"} off${!oneDay ? "" : scope.from === today ? " today" : ` ${formatDate(scope.from, { style: "short", weekday: true })}`}` : "Nobody needs cover"}</p>
+        <p className="text-base leading-tight font-semibold">{who.length ? `${and(who.map(nameOf))} ${who.length > 1 ? "are" : "is"} off${!oneDay ? "" : scope.from === today ? " today" : ` ${formatDate(scope.from, { style: "short", weekday: true })}`}` : loading ? "Who needs cover" : "Nobody needs cover"}</p>
         <p role="status" className="text-xs text-muted-foreground">{loading ? "Looking who is free…" : coverWords(rows.length, more)}</p>
       </>}
       line={<>
