@@ -1,4 +1,4 @@
-import { Toast, useToast } from "@/components/ui/toast";
+import type { ToastAction } from "@/components/ui/toast";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
@@ -78,15 +78,15 @@ export const dueSince = (checkIn: string, today: string) => checkIn === addDaysI
  * Arriving · Leaving · In house · Balance due, and Did not arrive when there is anyone: one plain line of numbers, no
  * cards. A number lists its guests under it; a guest opens their stay's actions.
  */
-export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
+export function TodayStrip({ villaName, oneVilla = false, onOpen, say }: {
   villaName: (id: string) => string;
   /** The calendar below shows one villa: say that these numbers don't. */
   oneVilla?: boolean;
   onOpen: (booking: AdminBooking, element: Element) => void;
+  /** The page's own toast: the row of a guest just checked out goes, and its Undo stays. */
+  say: (message: string, action?: ToastAction) => void;
 }) {
   const today = useResortBusinessDate();
-  // The row of a guest just checked out goes; its Undo stays here.
-  const toast = useToast();
   // Moves on at 06:00, by itself.
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const visitOn = useStaffAccess().customerSwitches?.visit === true;
@@ -158,13 +158,12 @@ export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
                 {open === "balanceDue" ? <StayPayment booking={booking} />
-                  : open === "notArrived" || (open === "leaving" && didNotArrive(booking, lateDay)) ? <NotArrived booking={booking} today={today} leaving={open === "leaving"} say={(text, undo) => toast.show(text, undo && { label: "Undo", run: undo })} /> : null}
+                  : open === "notArrived" || (open === "leaving" && didNotArrive(booking, lateDay)) ? <NotArrived booking={booking} today={today} leaving={open === "leaving"} say={(text, undo) => say(text, undo && { label: "Undo", run: undo })} /> : null}
               </>}
             />
           ))}
         </ul>
       ) : null}
-      <Toast {...toast} />
     </section>
   );
 }

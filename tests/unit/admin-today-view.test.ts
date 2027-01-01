@@ -406,7 +406,7 @@ describe("Today home (D01)", () => {
     mocks.search = "today=arriving";
     vi.useFakeTimers();
     vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect([...host.querySelectorAll("#today-list li")].map(row => row.textContent).find(text => text?.includes("late"))).toContain("Due yesterday");
   });
 
@@ -416,7 +416,7 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2+");
     expect(region("Hotel")!.textContent).toContain("could not be loaded");
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Partial");
   });
 
@@ -439,7 +439,7 @@ describe("Today home (D01)", () => {
     expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
     expect(mocks.calls.filter(([name, args]) => name === "bookings/guestLinks:todayCustomerLinks" && args !== "skip").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -453,7 +453,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     expect(mocks.calls.filter(([name]) => name === "pos/customerFollowUps:chaseDueCount").at(-1)?.[1]).toEqual({ today });
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -468,7 +468,7 @@ describe("Today home (D01)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
     const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
-    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} }));
     const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
     await act(async () => root.render(strip()));
     expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
@@ -507,7 +507,7 @@ describe("Today home (D01)", () => {
 
   it("opens Hotel's Today strip on the linked group", async () => {
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Arriving");
   });
 });
