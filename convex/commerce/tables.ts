@@ -193,7 +193,9 @@ export const commerceTables = {
     revision: v.number(),
   })
     // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
-    .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt']),
+    .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt'])
+    // Everybody's packages that still run, and the ones past their last day ("Still owed").
+    .index('by_expiresAt', ['expiresAt']),
 
   sessionUses: defineTable({
     grantId: v.id('sessionGrants'),

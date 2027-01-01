@@ -56,7 +56,7 @@ export const coverMain = ({ easy }: Pick<Cover, "easy">) => `Give ${easy} to oth
 function Goes({ row, rows, nameOf }: { row: CoverRow; rows: readonly CoverRow[]; nameOf: (id: string) => string }) {
   if (row.gives) return <><ArrowRight aria-hidden className="size-3.5 shrink-0" /><span className="sr-only">goes to </span>{nameOf(row.gives)}</>;
   if (row.asked) return <><Heart aria-hidden className="size-3.5 shrink-0 fill-current" /><span>Asked for {nameOf(row.staffId)}, ask first</span></>;
-  if (row.paying) return "Is paying online now";
+  if (row.paying) return "Is paying now";
   const friend = row.togetherId && rows.find((one) => one !== row && one.togetherId === row.togetherId && one.start === row.start && (one.asked || one.paying));
   return <span className={row.could.length ? undefined : TONES.warning.text}>{friend ? `Came with ${friend.guestName || "somebody"}, ask first` : row.could.length ? `${row.could.length} free, choose one` : "Nobody free then"}</span>;
 }

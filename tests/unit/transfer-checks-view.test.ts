@@ -49,7 +49,7 @@ const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: 
 let root: Root;
 let host: HTMLDivElement;
 let zone: string | undefined;
-const render = (role: "owner" | "cashier" = "owner", linked?: string) =>
+const render = (role: "owner" | "manager" | "cashier" = "owner", linked?: string) =>
   act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor(role) }, createElement(TransferChecksView, { linked }))));
 const button = (text: string) => [...host.querySelectorAll("button")].find(item => item.textContent === text);
 const click = (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
@@ -237,11 +237,11 @@ describe("staff guest transfers (W1a)", () => {
     expect(host.textContent).toContain("Part paid ฿21,000.00 · ฿675.00 left");
   });
 
-  it("puts a wrong amount right for everyone who may confirm, saying first what will happen", async () => {
+  it("puts a wrong amount right for who approves refunds, saying first what will happen", async () => {
     const wrong = { state: "confirmed", closedAt: NOW, postedMinor: 2_000_000, owedMinor: 167_500, credit: { reference: "FT 2611-0001", amountMinor: 2_000_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } };
     state.queue = queue({ recent: [row(wrong)] });
     state.correct.mockResolvedValue({ replayed: false });
-    await render("cashier");
+    await render("manager");
     await openRecent();
     await click(button("Correct amount"));
     const amount = host.querySelector<HTMLInputElement>("#correct-check1")!;
@@ -257,6 +257,15 @@ describe("staff guest transfers (W1a)", () => {
     await submit(amount.form!);
     expect(state.correct).toHaveBeenCalledWith({ checkId: "check1", expectedBookingRevision: 4, amountMinor: 200_000, reason: "One zero too many" });
     expect(host.textContent).toContain("Corrected to ฿2,000.00. ฿19,675.00 is left to pay.");
+  });
+
+  it("sends a cashier who typed it wrong to a manager, with the reference to find it by", async () => {
+    state.queue = queue({ recent: [row({ state: "confirmed", closedAt: NOW, postedMinor: 2_000_000, owedMinor: 167_500, credit: { reference: "FT 2611-0001", amountMinor: 2_000_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } })] });
+    await render("cashier");
+    await openRecent();
+    await click(button("Correct amount"));
+    expect(host.textContent).toContain("Ask a manager to correct it. The bank reference is FT 2611-0001.");
+    expect(host.querySelector("#correct-check1")).toBeNull();
   });
 
   it("says when a transfer's payment was cancelled, and offers no correction for a bill or a closed one", async () => {

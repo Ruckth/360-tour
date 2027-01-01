@@ -55,9 +55,11 @@ const shown = new Map<string, Record<Person, string | null>>();
 
 /** What needs "Approve refunds and discounts" whatever is asked. */
 const APPROVALS = ['bookings/commands/amendPayment:amendPayment', 'bookings/commands/cancelPayment:cancelPayment', 'bookings/commands/recordRefund:recordRefund',
-  'bookings/payments/stripe:linkRecordedStripeRefund', 'bookings/payments/stripe:resolveCaptureReview', 'bookings/payments/stripe:resolveHostedPaymentIssue',
+  'bookings/transferChecks:correctAmount', 'bookings/payments/stripe:linkRecordedStripeRefund', 'bookings/payments/stripe:resolveCaptureReview', 'bookings/payments/stripe:resolveHostedPaymentIssue',
   'services/commands/correctAppointmentPaymentEntry:correctAppointmentPaymentEntry', 'services/commands/refundAppointment:refundAppointment',
   'services/payments/stripe:linkRecordedStripeRefund', 'services/payments/stripe:resolveCaptureReview'];
+/** Of these, done at the till: also by a cashier who approves, and by a manager without Bookings. */
+const AT_THE_TILL = 'bookings/transferChecks:correctAmount';
 /** Who got past the refusal there, or into it for another reason. */
 const approved = new Map<string, Set<Person>>(APPROVALS.map(name => [name, new Set()]));
 /** What needs it for part of what it does: money back or a price of their own, asked with a screen too old to save. A guest who leaves early: deskSwitches.test.ts. */
@@ -72,7 +74,7 @@ const PARTS: [endpoint: string, part: string, more: Record<string, unknown>][] =
   ['pos/commands/addStayFee:addStayFee', 'without the cashier rule', { idempotencyKey: 'rights-fee-1' }],
 ];
 const parts: string[] = [];
-const NEEDS_APPROVAL = /special prices need someone who approves|approve this action|Not authorized/;
+const NEEDS_APPROVAL = /special prices need someone who approves|Only someone who approves refunds|approve this action|Not authorized/;
 const cells = (cell: (who: Person) => string) => NAMES.map(who => cell(who).padEnd(who.length + 2)).join('').trimEnd();
 
 beforeAll(async () => {
@@ -166,7 +168,7 @@ describe('who may do what', () => {
     expect(own).toEqual(['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'services/intake:listAssignedFulfillment', 'settings/howTo:used']);
   });
   it('gives money back or closes a payment question only for people who approve', () => {
-    for (const [name, people] of approved) expect([name, [...people].filter(who => who !== 'elsewhere' && !who.startsWith('list'))]).toEqual([name, ['owner', 'manager', 'noBookings'].filter(who => who !== 'noBookings' || name.startsWith('services/'))]);
+    for (const [name, people] of approved) expect([name, [...people].filter(who => who !== 'elsewhere' && !who.startsWith('list'))]).toEqual([name, name === AT_THE_TILL ? ['owner', 'manager', 'approver', 'noBookings'] : ['owner', 'manager', 'noBookings'].filter(who => who !== 'noBookings' || name.startsWith('services/'))]);
   });
   it('gives somebody whose invitation expired or whose access was removed nothing', () => {
     const own = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess'];

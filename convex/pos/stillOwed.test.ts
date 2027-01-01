@@ -132,6 +132,20 @@ describe('still owed', () => {
     expect(await answer(s)).toBeNull();
   });
 
+  it('counts every package that still runs or is paused, however many were sold and used up since', async () => {
+    const s = await packageDesk(), mia = await s.guest('Mia');
+    const paused = await s.sellPackage(mia, { days: 4 });
+    await s.edit(paused.grantId, { kind: 'pause', input: {} });
+    await s.sellPackage(mia, { days: 300 });
+    await s.t.run(async ctx => {
+      const sold = (await ctx.db.get(paused.grantId))!, row = { ...sold, _id: undefined, _creationTime: undefined, pause: undefined, used: sold.total, paidUnits: 0 };
+      for (let index = 0; index < 1_990; index++) await ctx.db.insert('sessionGrants', { ...row, expiresAt: NOON - 86_400_000 });
+      for (let index = 0; index < 1_990; index++) await ctx.db.insert('sessionGrants', { ...row, expiresAt: NOON + 200 * 86_400_000 });
+    });
+    s.at(NOON + 10 * 86_400_000);
+    expect(await answer(s)).toMatchObject({ more: false, sessions: { owed: 10_800_00, count: 10 } });
+  });
+
   it('says "at least" once there is more than one answer reads', async () => {
     const s = await packageDesk();
     const { voucherId } = await s.sell();

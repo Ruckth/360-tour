@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { QueryCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { inGroups, readOnce } from '../../lib/readBudget';
+import { openOrderCharging, paymentLocked } from '../../pos/model';
 import { coverUntil, joinAway, MAX_GIVEN, needsCover, type Away } from '../../shared/cover';
 import { giveAway, type GiveUnit } from '../../shared/giveAway';
 import { fitsAt, freeStretches, type Therapist } from '../../shared/places';
@@ -64,6 +65,12 @@ export const askedForTheirs = (visit: Pick<Doc<'appointments'>, 'askedStaffId' |
 /** Being paid online now: it keeps its therapist until that is done. */
 export const paysNow = (visit: Doc<'appointments'>, now: number) => serviceCheckoutExpiresAt(visit) > now;
 
+/** Online, or on a bill that is being paid at the till now: that payment is for the therapist on the bill, so the booking stays until it is done. */
+export async function beingPaid(ctx: QueryCtx | MutationCtx, visit: Doc<'appointments'>, now: number): Promise<boolean> {
+	const bill = paysNow(visit, now) || await openOrderCharging(ctx, { appointmentId: visit._id });
+	return bill === true || bill !== null && paymentLocked(bill);
+}
+
 /** People who start together are one unit: booked together, with the same start. */
 const unitOf = (visit: Doc<'appointments'>) => visit.togetherId ? `${visit.togetherId}@${visit.start}` : visit._id;
 
@@ -82,15 +89,18 @@ export const othersWhoDo = (service: Doc<'services'> | null, staffId: Id<'staff'
 export const freedBy = (without: readonly Therapist<Id<'staff'>>[], { staffId, start, blockedUntil }: Doc<'appointments'>): Range[] =>
 	(without.find(one => one.id === staffId)?.free ?? []).flatMap(stretch => overlap(stretch, [start, blockedUntil]));
 
+type Cover = { gives: Id<'staff'> | null; could: Id<'staff'>[]; paying: boolean };
+
 /**
  * Who takes over each of these bookings at its own time (`gives`, null: nobody in one press), and who else is free then
- * (`could`). Left out of the one press, with whoever came along: a guest who asked for their therapist, and one who is paying online now.
+ * (`could`). Left out of the one press, with whoever came along: a guest who asked for their therapist, and one whose booking is being paid now (`paying`).
  */
-export async function planCover(ctx: QueryCtx, rows: readonly Doc<'appointments'>[], now: number): Promise<Map<Id<'appointments'>, { gives: Id<'staff'> | null; could: Id<'staff'>[] }>> {
-	const plan = new Map<Id<'appointments'>, { gives: Id<'staff'> | null; could: Id<'staff'>[] }>();
+export async function planCover(ctx: QueryCtx, rows: readonly Doc<'appointments'>[], now: number): Promise<Map<Id<'appointments'>, Cover>> {
+	const plan = new Map<Id<'appointments'>, Cover>();
 	if (!rows.length) return plan;
 	const visits = rows.slice(0, MAX_GIVEN), service = readOnce((id: Id<'services'>) => ctx.db.get(id));
 	const does = new Map(await Promise.all(visits.map(async ({ _id, serviceId, staffId }) => [_id, othersWhoDo(await service(serviceId), staffId)] as const)));
+	const paid = new Map(await Promise.all(visits.map(async visit => [visit._id, await beingPaid(ctx, visit, now)] as const)));
 	const wanted = new Set([...visits.map(visit => visit.staffId), ...[...does.values()].flat()]);
 	const staff = (await activeStaff(ctx)).filter(one => wanted.has(one._id)), here = new Set<string>(staff.map(one => one._id)), choosing = await choosingFor(ctx);
 	const days = grouped(visits, visit => resortLocalParts(visit.start).date);
@@ -102,14 +112,14 @@ export async function planCover(ctx: QueryCtx, rows: readonly Doc<'appointments'
 			const theirs = mergeRanges(those.filter(visit => visit.staffId === one.id).map((visit): Range => [visit.start, visit.blockedUntil]));
 			return theirs.length ? { ...one, free: one.free.flatMap(stretch => freeStretches(theirs.flatMap(range => overlap(range, stretch)), stretch)) } : one;
 		});
-		const units = [...grouped(those, unitOf)].filter(([, people]) => !people.some(visit => askedForTheirs(visit) || paysNow(visit, now))).map(([key, people]): { unit: GiveUnit<Id<'staff'>>; ids: Id<'appointments'>[] } => ({
+		const units = [...grouped(those, unitOf)].filter(([, people]) => !people.some(visit => askedForTheirs(visit) || paid.get(visit._id))).map(([key, people]): { unit: GiveUnit<Id<'staff'>>; ids: Id<'appointments'>[] } => ({
 			ids: people.map(visit => visit._id),
 			unit: { key, start: people[0].start, people: people.map(visit => ({
 				occupyMs: visit.blockedUntil - visit.start, can: does.get(visit._id)!.filter(id => here.has(id)), from: visit.staffId, frees: freedBy(therapists, visit),
 			})) },
 		}));
 		const teams = giveAway(units.map(({ unit }) => unit), day, choosing);
-		for (const visit of those) plan.set(visit._id, { gives: null, could: day.filter(one => does.get(visit._id)!.includes(one.id) && fitsAt(one, visit.start, visit.blockedUntil - visit.start)).map(one => one.id) });
+		for (const visit of those) plan.set(visit._id, { gives: null, paying: paid.get(visit._id)!, could: day.filter(one => does.get(visit._id)!.includes(one.id) && fitsAt(one, visit.start, visit.blockedUntil - visit.start)).map(one => one.id) });
 		for (const { unit, ids } of units) teams.get(unit.key)?.forEach((staffId, i) => { plan.get(ids[i])!.gives = staffId; });
 	}), 5);
 	return plan;

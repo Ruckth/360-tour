@@ -18,9 +18,9 @@ export function alsoNeeds(staff: Pick<StaffAccess, 'capabilities'>, right: Staff
  if (!staff.capabilities[right]) refuse('not_authorized', 'Not authorized');
 }
 
-/** For the part of a desk command that gives money back or lowers a price: the person's own "Approve refunds and discounts". */
-export function requireApproval(staff: Pick<StaffAccess, 'capabilities'>) {
- if (!staff.capabilities.approve) refuse('not_authorized', 'Refunds and special prices need someone who approves them. Ask a manager.');
+/** For the part of a desk command that gives money back, lowers a price or changes recorded money: the person's own "Approve refunds and discounts". */
+export function requireApproval(staff: Pick<StaffAccess, 'capabilities'>, message = 'Refunds and special prices need someone who approves them. Ask a manager.') {
+ if (!staff.capabilities.approve) refuse('not_authorized', message);
 }
 
 export async function requireAdmin(ctx: QueryCtx | MutationCtx | ActionCtx): Promise<{ email: string }> {

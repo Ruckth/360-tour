@@ -50,9 +50,11 @@ export async function stillOwed(ctx: QueryCtx, actor: StaffActor, day: string) {
 
   // Credit has no last day and sorts first, so what a full page leaves out is what ends last.
   const byStatus = (status: Voucher['status']) => ctx.db.query('vouchers').withIndex('by_status_and_effectiveExpiresAt', q => q.eq('status', status));
-  const [active, stopped, ended, packages] = await Promise.all([
+  const [active, stopped, ended, running, past] = await Promise.all([
     byStatus('active').take(HELD + 1), byStatus('disabled').order('desc').take(KEPT + 1), byStatus('expired').order('desc').take(KEPT + 1),
-    ctx.db.query('sessionGrants').order('desc').take(HELD + 1),
+    // One past its last day can be paused, or keep its money.
+    ctx.db.query('sessionGrants').withIndex('by_expiresAt', q => q.gt('expiresAt', now)).take(HELD + 1),
+    ctx.db.query('sessionGrants').withIndex('by_expiresAt', q => q.lte('expiresAt', now)).order('desc').take(HELD + 1),
   ]);
   for (const voucher of [...upTo(active, HELD), ...upTo(stopped, KEPT), ...upTo(ended, KEPT)]) {
     vouchers.set(voucher._id, voucher);
@@ -64,7 +66,7 @@ export async function stillOwed(ctx: QueryCtx, actor: StaffActor, day: string) {
     answer[isCredit(voucher) ? 'credit' : 'vouchers'].owed += voucher.paidBalance;
     answer.goodwill.amount += voucher.goodwillBalance;
   }
-  for (const grant of upTo(packages, HELD)) {
+  for (const grant of [...upTo(running, HELD), ...upTo(past, HELD)]) {
     grants.set(grant._id, grant);
     if (!coversBranch(actor, grant.branchId)) continue;
     if (grantEnded(grant, now)) {
