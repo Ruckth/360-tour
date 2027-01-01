@@ -804,7 +804,7 @@ export function TimeOffList({ staff }: { staff: Staff }) {
   async function remove(row: TimeOff) {
     setError("");
     try {
-      await removeTimeOff({ timeOffId: row._id });
+      await removeTimeOff({ timeOffId: row._id, expected: seen(row) });
       removed(row);
     } catch (err) {
       setError(errorText(err, "Could not remove time off."));
@@ -856,6 +856,9 @@ export function TimeOffList({ staff }: { staff: Staff }) {
   );
 }
 
+/** What the screen shows of a time off, so the server refuses to change or remove a newer one. */
+const seen = ({ start, end, label }: TimeOff) => ({ start, end, label });
+
 /** Undo of a removal: the same days and name again, unless somebody was booked into them meanwhile. */
 export function usePutBackTimeOff() {
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
@@ -905,12 +908,12 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onRemoved, o
     const next = { ...timeOffRange(input), label: input.label || "Time off" };
     const problem = timeOffRangeProblem(next);
     if (problem) { setError(problem); return; }
-    await act("save", () => updateTimeOff({ timeOffId: timeOff._id, ...next, expected: { start: timeOff.start, end: timeOff.end, label: timeOff.label } }));
+    await act("save", () => updateTimeOff({ timeOffId: timeOff._id, ...next, expected: seen(timeOff) }));
   }
 
   async function remove() {
     await act("remove", async () => {
-      await removeTimeOff({ timeOffId: timeOff._id });
+      await removeTimeOff({ timeOffId: timeOff._id, expected: seen(timeOff) });
       onRemoved(timeOff);
     });
   }

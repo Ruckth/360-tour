@@ -557,7 +557,7 @@ export function StaffRosterView() {
                     aria-label={cellLabel(person.name, cell)}
                     onClick={() => toggleKeys([key])}
                     className={cn(
-                      "scroll-mb-48 flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "scroll-mb-[calc(40dvh+var(--admin-tab-bar,0px))] flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                     )}
                   >
@@ -703,7 +703,7 @@ export function StaffRosterView() {
                         onKeyDown={(event) => onCellKeyDown(event, { row, col })}
                         onFocus={() => setFocus({ row, col })}
                         className={cn(
-                          "relative h-20 scroll-mb-48 cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "relative h-20 scroll-mb-[calc(40dvh+var(--admin-tab-bar,0px))] cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           date === today && "bg-muted/40",
                           isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                         )}
@@ -731,9 +731,10 @@ export function StaffRosterView() {
         role="toolbar"
         aria-label="Change selected cells"
         // Under the grid, so picking cells never moves them; it holds to the bottom of the screen while any are picked.
+        // Never more than 40% of it (large text, small phone): it scrolls inside then, and the next cell stays in reach.
         className={cn(
           "flex flex-wrap items-center gap-2 border-t border-border px-4 py-3",
-          selectedKeys.length && "sticky bottom-[var(--admin-tab-bar,0px)] z-20 bg-card pb-[max(env(safe-area-inset-bottom),0.75rem)] shadow-sm",
+          selectedKeys.length && "sticky bottom-[var(--admin-tab-bar,0px)] z-20 max-h-[40dvh] overflow-y-auto overscroll-contain bg-card pb-[max(env(safe-area-inset-bottom),0.75rem)] shadow-sm",
         )}
       >
         <span className="min-w-24 text-sm font-medium" aria-live="polite">

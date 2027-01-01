@@ -102,3 +102,25 @@ test.describe("390 px phone: the week's own actions", () => {
     await expect(more).toBeFocused();
   });
 });
+
+// However large the text or small the phone, the bar for the picked cells leaves the next one in reach.
+for (const [width, height, size] of [[390, 844, 100], [390, 844, 200], [320, 568, 100], [1440, 700, 100]] as const) test(`the bar for picked cells never hides them: ${width}x${height}, ${size}% text`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.goto("/tests/browser/staff-roster.html?layout&date=2026-11-09");
+  await page.locator("[data-fixture-ready]").waitFor();
+  await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+  const bar = page.getByRole("toolbar", { name: "Change selected cells" });
+  const cells = page.locator("button[data-staff-id][aria-pressed], td[data-row][data-col]").locator("visible=true");
+  await cells.last().click();
+  await expect(bar).toContainText("1 cell selected");
+  for (const cell of [cells.last(), cells.first()]) {
+    await cell.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await expect.poll(async () => {
+      const [box, tool] = [(await cell.boundingBox())!, (await bar.boundingBox())!];
+      return box.y + box.height <= tool.y + 1 && tool.height <= height * 0.4 + 1;
+    }).toBe(true);
+  }
+  // Its last action is still reached inside it.
+  await bar.getByRole("button", { name: "Clear selection" }).click();
+  await expect(bar).toContainText("Select cells");
+});

@@ -2,15 +2,16 @@ import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertTimeOffFits, required, timeOffSnapshot } from '../private/administration';
 import { refuse } from '../../shared/refuse';
+import { assertTimeOffAsSeen, timeOffSeen } from '../private/timeOffSeen';
 import { appendRecordHistory } from '../../audit/model';
 
 export const updateTimeOff = adminMutation({
-	args: { timeOffId: v.id('staffTimeOff'), start: v.number(), end: v.number(), label: v.string(), expected: v.optional(v.object({ start: v.number(), end: v.number(), label: v.string() })) },
+	args: { timeOffId: v.id('staffTimeOff'), start: v.number(), end: v.number(), label: v.string(), expected: timeOffSeen },
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const row = await ctx.db.get(args.timeOffId);
 		if (!row) refuse('not_found', 'Time off not found');
-		if (args.expected && (row.start !== args.expected.start || row.end !== args.expected.end || row.label !== args.expected.label)) refuse('refused', 'This time off changed since you opened it. Review the latest details and try again.');
+		assertTimeOffAsSeen(row, args.expected);
 		await assertTimeOffFits(ctx, row.staffId, args.start, args.end);
 		const after = { start: args.start, end: args.end, label: required(args.label, 'Label') };
 		await ctx.db.patch(row._id, after);

@@ -371,6 +371,8 @@ describe('setup checklist', () => {
 		const { setSetupUse, setupChecklist } = api.settings.settings;
 		const notUsed = async () => (await admin.query(setupChecklist, {})).notUsed;
 		await admin.mutation(setSetupUse, { item: 'products', used: false });
+		// That made the settings row; nobody saved the business details yet.
+		expect((await admin.query(setupChecklist, {})).profileSaved).toBe(false);
 		await admin.mutation(setSetupUse, { item: 'spa', used: false });
 		await admin.mutation(setSetupUse, { item: 'spa', used: false });
 		expect(await notUsed()).toEqual(['products', 'spa']);

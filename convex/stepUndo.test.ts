@@ -83,6 +83,19 @@ describe('undo of a spa step', () => {
     await expect(undo(id, revision)).rejects.toThrow('the bill it was on has changed');
     expect(await get(id)).toMatchObject({ status: 'no_show', revision });
   });
+
+  it('refuses once a no-show fee was asked for, paid or not: the visit would be booked with its fee on the bill', async () => {
+    const { t, admin, book, get, mark, undo } = await setup();
+    const id = await book();
+    vi.setSystemTime(at('10:05'));
+    await mark(id, 'no_show', 0);
+    const { orderId } = await admin.mutation(api.pos.commands.addAppointmentFee.addAppointmentFee, { appointmentId: id, kind: 'no_show', amount: 30000 });
+    const revision = (await get(id)).revision!;
+    await expect(undo(id, revision)).rejects.toThrow('a no-show fee was added');
+    await t.run(ctx => ctx.db.patch(orderId, { status: 'paid' }));
+    await expect(undo(id, revision)).rejects.toThrow('a no-show fee was added');
+    expect((await get(id)).status).toBe('no_show');
+  });
 });
 
 describe('undo of check-in and check-out', () => {
