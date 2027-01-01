@@ -3,7 +3,7 @@ import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/reac
 import { useRouter } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { Archive, ArchiveRestore, CalendarOff, Pencil, PlusIcon, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, CalendarOff, Check, Minus, Pencil, PlusIcon, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServicePrices } from "@/components/admin/AdminServicePrices";
@@ -115,8 +115,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
 
   if (!staff || !services) {
     return (
-      <section role="status" aria-label={`Loading ${section}`} className="border border-border bg-card">
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+      <section role="status" aria-label={`Loading ${section}`} className="max-sm:-mx-4">
+        <div className="flex items-center gap-2 border-b border-border px-4 pb-3">
           <Skeleton className="h-4 w-72 max-w-full" />
         </div>
         <ul className="divide-y divide-border">
@@ -227,9 +227,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   }
 
   return (
-    <section className="border border-border bg-card">
+    <section className="max-sm:-mx-4">
       {section === "staff" ? <Toast current={archiveNotice.current} busy={archiveNotice.busy} error={archiveNotice.error} run={archiveNotice.run} dismiss={archiveNotice.dismiss} /> : null}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-3">
         <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
           {section === "staff" ? (
             <>
@@ -267,7 +267,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         {archivedCount && !bulk ? (
           <Button
             size="sm"
-            variant={showArchived ? "secondary" : "outline"}
+            variant={showArchived ? "secondary" : "ghost"}
+            className={cn(!showArchived && "max-sm:-ms-3")}
             aria-pressed={showArchived}
             onClick={() => setShowArchived((v) => !v)}
           >
@@ -276,7 +277,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         ) : null}
         {section === "staff" ? (
           <DisabledReason reason={!hasActiveStaff && "Add staff first."}>
-            <Button size="sm" variant="outline" disabled={!hasActiveStaff} onClick={() => setBulkTimeOff(true)}>
+            <Button size="sm" variant="ghost" disabled={!hasActiveStaff} onClick={() => setBulkTimeOff(true)}>
               <CalendarOff aria-hidden className="size-4" />
               Add time off
             </Button>
@@ -286,6 +287,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           <Button
             size="sm"
             variant={bulk ? "ghost" : "default"}
+            className={cn(bulk && "max-sm:-ms-3")}
             disabled={section === "services" && !hasActiveStaff}
             onClick={() => setEditing(section === "staff" ? { kind: "staff" } : { kind: "service" })}
           >
@@ -346,7 +348,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
               {needle ? (
                 <>
                   <span>No {section} match “{search[section].trim()}”.</span>
-                  <Button size="sm" variant="outline" onClick={() => setSearch((current) => ({ ...current, [section]: "" }))}>Clear search</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSearch((current) => ({ ...current, [section]: "" }))}>Clear search</Button>
                 </>
               ) : rows.length
                 ? `Every ${section === "staff" ? "staff member" : "service"} is archived.`
@@ -360,9 +362,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         </ul>
       )}
 
-      {section === "staff" ? <HistoryDisclosure hint="time off, including removed entries">
+      {section === "staff" ? <div className="px-4"><HistoryDisclosure hint="time off, including removed entries">
         <RecordHistoryPanel entityType="timeOff" title="All staff time off history" />
-      </HistoryDisclosure> : null}
+      </HistoryDisclosure></div> : null}
       {bulkTimeOff ? (
         <BulkTimeOffDialog staff={staff.filter((s) => s.status === "active")} onClose={() => setBulkTimeOff(false)} />
       ) : null}
@@ -425,7 +427,7 @@ function Row({
         <Pencil aria-hidden className="size-4" />
       </Button>
       {archived ? (
-        <Button size="sm" variant="outline" onClick={onRestore}>
+        <Button size="sm" variant="ghost" onClick={onRestore}>
           <ArchiveRestore aria-hidden className="size-4" />
           Restore
         </Button>
@@ -441,9 +443,9 @@ function Row({
 /** Each length and price of a service with several, the default marked. */
 function ServiceOptionPills({ service }: { service: Service }) {
   return (
-    <ul aria-label={`${service.name} durations`} className="mt-1.5 flex flex-wrap gap-1.5">
+    <ul aria-label={`${service.name} durations`} className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5">
       {serviceOptions(service).map((option) => (
-        <li key={option.durationMin} className="rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+        <li key={option.durationMin} className="text-xs tabular-nums text-muted-foreground">
           <span className="font-medium text-foreground">{option.durationMin} min</span> {formatMoney(option.price, service.currency)}
           {option.durationMin === service.durationMin ? " · default" : ""}
         </li>
@@ -451,6 +453,9 @@ function ServiceOptionPills({ service }: { service: Service }) {
     </ul>
   );
 }
+
+/** Fields side by side, one under the other as soon as the text is too large for that. */
+const PAIRS = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-3";
 
 function Field({ label, htmlFor, children, className }: { label: string; htmlFor?: string; children: ReactNode; className?: string }) {
   return (
@@ -663,7 +668,7 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
               Someone else changed this while you were editing. Choose which to keep.
             </ConflictNotice>
           ) : null}
-          <div className="grid grid-cols-2 gap-3">
+          <div className={PAIRS}>
             <Field label="Name" htmlFor="st-name">
               <Input id="st-name" name="name" value={draft.name} onChange={(event) => set("name", event.target.value)} required />
             </Field>
@@ -673,8 +678,8 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
           </div>
           {staff && canManageTeam ? <>
             <StaffSignIn staffId={staff._id} name={staff.name} />
-            {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 rounded-md border p-3">
-              <legend className="px-1 text-sm font-medium">Work messages on LINE</legend>
+            {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 border-t border-border pt-4">
+              <legend className="float-left text-sm font-medium">Work messages on LINE</legend>
               <LineLinkPanel ownerType="staff" ownerId={staff._id} />
             </fieldset> : null}
           </> : null}
@@ -712,22 +717,25 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
             <>
               <fieldset className="grid gap-2">
                 <legend className="mb-2 text-sm font-medium">Working days</legend>
-                <div className="flex flex-wrap gap-1.5">
+                {/* One row on a phone; large text takes two. The tick says it, so the days at work aren't five filled buttons. */}
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,2rem),1fr))] gap-y-1">
                   {WEEKDAYS.map((label, weekday) => (
                     <Button
                       key={label}
                       type="button"
                       size="sm"
-                      variant={days.has(weekday) ? "default" : "outline"}
+                      variant="ghost"
+                      className={cn("h-auto min-h-14 min-w-0 flex-col gap-1 px-0 pointer-coarse:min-w-0", !days.has(weekday) && "font-normal text-muted-foreground")}
                       aria-pressed={days.has(weekday)}
                       onClick={() => setWeekDraft((current) => toggleDay(current ?? openWeek(stored), stored, weekday))}
                     >
                       {label}
+                      {days.has(weekday) ? <Check aria-hidden className="size-4" /> : <Minus aria-hidden className="size-4" />}
                     </Button>
                   ))}
                 </div>
               </fieldset>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={PAIRS}>
                 <Field label="Starts" htmlFor="st-start">
                   <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={openedWeek.shift.start} value={plan.shift.start} onValueChange={(start) => setShift({ start })} required />
                 </Field>
@@ -740,8 +748,8 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
                 Daily break
               </label>
               {plan.rest.on ? (
-                <div className="grid grid-cols-3 gap-3">
-                  <Field label="Label" htmlFor="st-break-label">
+                <div className={PAIRS}>
+                  <Field label="Label" htmlFor="st-break-label" className="max-sm:col-span-full">
                     <Input id="st-break-label" name="breakLabel" value={plan.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
                   </Field>
                   <Field label="From" htmlFor="st-break-start">
@@ -759,7 +767,7 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
               ) : null}
             </>
           ) : (
-            <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <p className="border-t border-border pt-3 text-sm text-muted-foreground">
               {hoursSummary(staff!)}. This custom schedule is kept as-is; it can&apos;t be edited in this form.
             </p>
           )}
@@ -770,7 +778,7 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
             <TimeOffList staff={staff} team={team} />
           </> : null}
           <fieldset className="grid gap-3 border-t border-border pt-4">
-            <legend className="text-sm font-medium">Add time off (optional)</legend>
+            <legend className="float-left text-sm font-medium">Add time off (optional)</legend>
             <TimeOffFields idPrefix="st-off" onTyped={setOffTyped} />
           </fieldset>
           {simpleSchedule && days.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one working day to save.</p> : null}
@@ -779,7 +787,7 @@ function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly P
           ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
+            <Button type="button" variant="ghost" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || (simpleSchedule && days.size === 0)}>
@@ -832,9 +840,9 @@ export function TimeOffList({ staff, team }: { staff: Staff; team: readonly Pers
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{status === "Exhausted" ? (range === "past" ? "No past time off recorded." : "None scheduled.") : "No time off in this page. Load more to continue."}</p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-t border-border">
           {rows.map((row) => (
-            <li key={row._id} className="flex items-center gap-2 px-3 py-2">
+            <li key={row._id} className="flex items-center gap-2 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{row.label}</p>
                 <p className="truncate text-xs text-muted-foreground">{formatTimeOff(row)}</p>
@@ -850,7 +858,7 @@ export function TimeOffList({ staff, team }: { staff: Staff; team: readonly Pers
         </ul>
       )}
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button type="button" variant="outline" size="sm" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>
+        <Button type="button" variant="ghost" size="sm" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>
           {status === "LoadingMore" ? "Loading…" : "Load more time off"}
         </Button>
       ) : null}
@@ -943,12 +951,12 @@ export function TimeOffDialog({ timeOff: initialTimeOff, team, onDone, onClose }
           </HistoryDisclosure>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter className="sm:justify-between">
-            <Button type="button" variant="outline" onClick={remove} disabled={pending !== null}>
+            <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={remove} disabled={pending !== null}>
               {pending === "remove" ? <Spinner className="text-current" /> : <Trash2 aria-hidden className="size-4" />}
               Remove
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => void close()} disabled={pending !== null}>
+              <Button type="button" variant="ghost" onClick={() => void close()} disabled={pending !== null}>
                 Cancel
               </Button>
               <Button type="submit" disabled={pending !== null}>

@@ -2,7 +2,6 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { History } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { LIST, fullDate } from "./staff-pay-copy";
 
@@ -23,7 +22,7 @@ export function ProfileHistory({ staffId }: { staffId: Id<"staff"> }) {
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium [overflow-wrap:anywhere]">
                       {row.what}
-                      {row.scheduled ? <Badge variant="outline" className="ml-1.5">Scheduled</Badge> : null}
+                      {row.scheduled ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">Scheduled</span> : null}
                     </span>
                     <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.why}</span>
                   </span>

@@ -380,7 +380,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
   const floorScheduled = scheduledFor("floor");
 
   const salaryMeta = salaryScheduled ? (
-    <StatusBadge tone="info" label={`Starts ${fullDate(salaryScheduled.effectiveFrom)}`} />
+    <StatusBadge plain tone="info" label={`Starts ${fullDate(salaryScheduled.effectiveFrom)}`} />
   ) : currentLevel ? (
     current.salary.kind === "monthly" && current.salary.amount === currentLevel.salary ? (
       <span className="text-xs text-muted-foreground">Level default</span>
@@ -407,7 +407,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
             subtitle={current.levelName ?? "No level"}
             meta={
               levelScheduled ? (
-                <StatusBadge tone="info" label={`Starts ${fullDate(levelScheduled.effectiveFrom)}`} />
+                <StatusBadge plain tone="info" label={`Starts ${fullDate(levelScheduled.effectiveFrom)}`} />
               ) : currentLevel ? (
                 <span className="text-xs text-muted-foreground">Level default</span>
               ) : null
@@ -462,7 +462,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
             subtitle={groupSubtitle}
             meta={
               groupScheduled ? (
-                <StatusBadge tone="info" label={`Starts ${fullDate(groupScheduled.effectiveFrom)}`} />
+                <StatusBadge plain tone="info" label={`Starts ${fullDate(groupScheduled.effectiveFrom)}`} />
               ) : current.followsLevel ? (
                 <span className="text-xs text-muted-foreground">Level default</span>
               ) : null
@@ -611,7 +611,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
             title="Guaranteed minimum"
             subtitle={current.floor !== null ? `Topped up to ${baht(current.floor)} if the month is lower` : "Off"}
             meta={
-              floorScheduled ? <StatusBadge tone="info" label={`Starts ${fullDate(floorScheduled.effectiveFrom)}`} /> : null
+              floorScheduled ? <StatusBadge plain tone="info" label={`Starts ${fullDate(floorScheduled.effectiveFrom)}`} /> : null
             }
             trailing={
               <>
@@ -701,7 +701,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
                     >
                       {saving ? "Saving…" : "Save"}
                     </Button>
-                    <Button type="button" size="sm" variant="outline" disabled={saving} onClick={closeEditor}>
+                    <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={closeEditor}>
                       Cancel
                     </Button>
                   </div>
@@ -740,7 +740,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         onClick={() =>
                           setCancelState({ rowId: row.rowId, reason: "", error: null, busy: false })
                         }
@@ -775,7 +775,7 @@ function ProfilePayPlanBody({ staffId }: { staffId: Id<"staff"> }) {
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             disabled={cancelling.busy}
                             onClick={() => setCancelState(null)}
                           >

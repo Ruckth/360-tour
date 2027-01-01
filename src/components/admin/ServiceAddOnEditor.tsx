@@ -209,7 +209,7 @@ export function ServiceAddOnEditor({
           <span className="min-w-0 [overflow-wrap:anywhere]">Edit {addOn.name}</span>
           {archived ? <StatusBadge tone="muted" label="Archived" /> : null}
         </h2>
-        <SaveStatus {...save.props} />
+        <SaveStatus {...save.props} plain />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)]">
@@ -323,7 +323,7 @@ export function ServiceAddOnEditor({
       </p>
 
       <div className="grid justify-items-start gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={() => setStatus(archived ? "active" : "archived")}>
+        <Button type="button" size="sm" variant="ghost" className="-ms-3" onClick={() => setStatus(archived ? "active" : "archived")}>
           {archived ? <ArchiveRestore aria-hidden className="size-4" /> : <Archive aria-hidden className="size-4" />}
           {archived ? "Restore" : "Archive"}
         </Button>
@@ -372,7 +372,7 @@ function CheckRow({
         <span className="[overflow-wrap:anywhere]">
           {label}
           {badge !== undefined ? (
-            <span className="ml-2 rounded-full border border-border px-1.5 text-xs tabular-nums text-muted-foreground" aria-label={badgeLabel}>{badge}</span>
+            <span className="ml-2 text-xs tabular-nums text-muted-foreground" aria-label={badgeLabel}>{badge}</span>
           ) : null}
         </span>
         {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}

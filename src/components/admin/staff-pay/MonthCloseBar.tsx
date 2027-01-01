@@ -6,7 +6,7 @@ import { METRICS_FINAL_DAY } from "convex/shared/staffPay/metrics";
 import { CircleCheck, Download, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { HoldButton, ignoreKeyRepeat } from "@/components/ui/hold-button";
+import { HoldButton, PLAIN_CONFIRM_TONE, ignoreKeyRepeat } from "@/components/ui/hold-button";
 import { ReasonField } from "@/components/ui/reason-field";
 import type { useToast } from "@/components/ui/toast";
 import { toCsv } from "@/lib/admin/csv";
@@ -47,7 +47,7 @@ function PayrollCsvButton({ month }: { month: string }) {
   }
   return (
     <div className="grid justify-items-start gap-1">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void download()}>
+      <Button size="sm" variant="ghost" className="-ms-3" disabled={busy} onClick={() => void download()}>
         <Download aria-hidden className="size-4" />
         {busy ? "Exporting…" : "Payroll CSV"}
       </Button>
@@ -154,7 +154,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
   }
 
   return (
-    <section aria-label={`Close ${label}`} className="grid gap-3 rounded-lg border border-border p-4">
+    <section aria-label={`Close ${label}`} className="grid gap-3 border-t border-border pt-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid max-w-[46ch] gap-2">
           <p className="text-sm text-muted-foreground">{text}</p>
@@ -181,7 +181,7 @@ export function MonthCloseBar({ report, notify }: { report: MonthReport; notify:
             <p className="text-sm">Reopening removes {label}’s top-ups and challenge bonuses until it closes again. Changes already counted in {current} stay there.</p>
             <ReasonField value={reopening} onChange={setReopening} chips={REOPEN_CHIPS} maxLength={PAY_REASON_MAX} disabled={saving} compact />
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={saving} onClick={() => void submitReopen()}>Reopen</Button>
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => void submitReopen()}>Reopen</Button>
               <Button size="sm" variant="ghost" disabled={saving} onClick={() => { setReopening(null); setError(""); }}>Cancel</Button>
             </div>
           </div>
@@ -196,8 +196,8 @@ function PlainConfirm({ label, confirm, onCancel, onConfirm }: { label: string; 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span className="text-xs font-medium">{label}</span>
-      <Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
-      <Button size="sm" onKeyDown={ignoreKeyRepeat} onClick={onConfirm}>{confirm}</Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <Button size="sm" variant="outline" className={PLAIN_CONFIRM_TONE.calm} onKeyDown={ignoreKeyRepeat} onClick={onConfirm}>{confirm}</Button>
     </div>
   );
 }

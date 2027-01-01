@@ -61,7 +61,7 @@ export async function linkedAccess(convex: Pick<ConvexReactClient, "query">, sta
 /** The Archive question's own line: the sign-in they keep, with "Remove access too" ticked. */
 export function ArchiveAccess({ access, onChange }: { access: LinkedAccess; onChange: (remove: boolean) => void }) {
   return (
-    <span className="mt-3 grid gap-1 rounded-md border border-border p-3 text-foreground [overflow-wrap:anywhere]">
+    <span className="mt-3 grid gap-1 border-t border-border pt-3 text-foreground [overflow-wrap:anywhere]">
       <span>{access.email} still signs in: {access.opens}.</span>
       {access.removable ? (
         <>
@@ -134,15 +134,15 @@ export function StaffSignIn({ staffId, name }: { staffId: Id<"staff">; name: str
   }
 
   return (
-    <div className="grid gap-2 rounded-md border p-3">
+    <div className="grid gap-2 border-t border-border pt-4">
       {links === undefined ? <Spinner label="Loading sign-in" /> : linked ? (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 text-sm [overflow-wrap:anywhere]"><span className="font-medium">Signs in as</span> {linked.email ?? "an account that left the team"}</p>
-          <Button type="button" variant="outline" disabled={saving} onClick={() => void update(null)}>Unlink</Button>
+          <Button type="button" variant="ghost" className="-me-4" disabled={saving} onClick={() => void update(null)}>Unlink</Button>
         </div>
       ) : <>
         <SignInPicker value={choice} onChange={setChoice} disabled={saving} />
-        {choice ? <Button type="button" variant="outline" className="justify-self-start" disabled={saving} onClick={() => void update(choice)}>Link {choice}</Button> : null}
+        {choice ? <Button type="button" variant="ghost" className="-ms-4 h-auto min-h-11 max-w-full justify-self-start whitespace-normal text-start [overflow-wrap:anywhere]" disabled={saving} onClick={() => void update(choice)}>Link {choice}</Button> : null}
       </>}
       {status ? <p role={status.failed ? "alert" : "status"} className={status.failed ? "text-sm text-destructive" : "text-sm"}>{status.text}</p> : null}
     </div>

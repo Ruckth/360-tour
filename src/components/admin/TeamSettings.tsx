@@ -11,10 +11,8 @@ import { Check, RotateCw, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
@@ -35,13 +33,11 @@ import { LineLinkPanel } from "./LineLinkPanel";
 import { personLabel } from "./person-label";
 import { MARKETING_ROLE_LABELS, ROLE_LABELS, useStaffAccess, VISIT_TEAM_LABEL } from "./staff-access";
 import { PERMISSIONS_PATH } from "./customer-visit/access/permissions-path";
-import { StatusBadge } from "./StatusBadge";
 import { TONES } from "./status-tones";
 import { NumberField } from "./marketing/MarketingBits";
 import { useAdminBranch } from "./branch/branch-context";
 import { BranchMultiSelect, type SelectableBranch } from "./branch/BranchMultiSelect";
 import { VillaRegisterGrants } from "./intake/VillaRegisterGrants";
-import { BranchPill } from "./branch/branch-pills";
 import { countPeople, deskRoleReduction, matchesPeopleFilter, type PeopleFilter, type PeopleRole } from "./team-people";
 
 type Person = FunctionReturnType<typeof api.auth.staffAccess.listPeople>[number];
@@ -161,7 +157,7 @@ export function TeamSettings({ onDirtyChange, confirmDiscard, filterMarketing }:
   const owners = useMemo(() => people?.filter((person) => person.role === "owner") ?? [], [people]);
 
   return (
-    <div className="grid min-w-0 max-w-4xl grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="grid min-w-0 max-w-4xl grid-cols-[minmax(0,1fr)] gap-6">
       <PeoplePanel
         people={people}
         assignableBranches={assignableBranches}
@@ -181,16 +177,16 @@ export function TeamSettings({ onDirtyChange, confirmDiscard, filterMarketing }:
 
 function Section({ title, tip, action, children, label }: { title: string; tip?: ReactNode; action?: ReactNode; children: ReactNode; label: string }) {
   return (
-    <Card role="region" aria-label={label} className="min-w-0">
-      <header className="flex min-w-0 flex-wrap items-center gap-2 px-4 pt-4 sm:px-5 sm:pt-5">
+    <section role="region" aria-label={label} className="min-w-0 border-t border-border pt-5 first:border-t-0 first:pt-0">
+      <header className="flex min-w-0 flex-wrap items-center gap-2">
         <h2 className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold text-foreground">
           <span className="min-w-0 break-words">{title}</span>
           {tip ? <InfoTip label={`About ${title.toLowerCase()}`}>{tip}</InfoTip> : null}
         </h2>
         <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>
       </header>
-      <div className="min-w-0 p-4 pt-3 sm:p-5">{children}</div>
-    </Card>
+      <div className="min-w-0 pt-3">{children}</div>
+    </section>
   );
 }
 
@@ -200,7 +196,7 @@ function OwnersRecoveryPanel({ owners }: { owners: Person[] | undefined }) {
     <Section
       title="Owners & recovery"
       label="Owners and recovery"
-      action={owners ? <StatusBadge tone={count >= 2 ? "success" : "warning"} label={`${count} company ${count === 1 ? "owner" : "owners"}`} /> : null}
+      action={owners ? <span className={cn("text-[13px]", count >= 2 ? "text-muted-foreground" : cn("font-medium", TONES.warning.text))}>{count} company {count === 1 ? "owner" : "owners"}</span> : null}
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <p className="text-sm text-muted-foreground">
@@ -211,14 +207,14 @@ function OwnersRecoveryPanel({ owners }: { owners: Person[] | undefined }) {
         ) : owners.length === 0 ? (
           <p className="text-sm text-muted-foreground">No company owners found.</p>
         ) : (
-          <ul className="min-w-0 divide-y divide-border rounded-lg border border-border" aria-label="Company owners">
+          <ul className="min-w-0 divide-y divide-border border-t border-border" aria-label="Company owners">
             {owners.map((owner) => (
-              <li key={owner.email} data-testid="owner-recovery-row" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
+              <li key={owner.email} data-testid="owner-recovery-row" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-3">
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="min-w-0 break-words text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{personLabel(owner.email)}</p>
                   <p className="min-w-0 break-words text-[13px] text-muted-foreground">{owner.email} · Managed outside this screen</p>
                 </div>
-                <StatusBadge tone={owner.staffGrant?.claimed ? "success" : "warning"} label={owner.staffGrant?.claimed ? "Company owner" : "Pending claim"} />
+                <span className={cn("text-[13px]", owner.staffGrant?.claimed ? "text-muted-foreground" : cn("font-medium", TONES.warning.text))}>{owner.staffGrant?.claimed ? "Company owner" : "Pending claim"}</span>
               </li>
             ))}
           </ul>
@@ -438,7 +434,7 @@ function PeoplePanel({
           {people ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               aria-expanded={filtersOpen}
               aria-controls={filtersId}
@@ -448,7 +444,7 @@ function PeoplePanel({
               Filters
             </Button>
           ) : null}
-          <Button ref={inviteButton} size="sm" disabled={busy !== null} aria-expanded={inviting} onClick={() => { void (async () => { if (!inviting || !inviteDirty || await confirmDiscard()) setInviting(!inviting); })(); }}>
+          <Button ref={inviteButton} size="sm" variant={inviting ? "ghost" : "default"} disabled={busy !== null} aria-expanded={inviting} onClick={() => { void (async () => { if (!inviting || !inviteDirty || await confirmDiscard()) setInviting(!inviting); })(); }}>
             <UserPlus aria-hidden className="size-4" /> Invite
           </Button>
         </>
@@ -521,9 +517,9 @@ function PeoplePanel({
                   key={chip.key}
                   type="button"
                   size="sm"
-                  variant={active ? "default" : "outline"}
+                  variant={active ? "secondary" : "ghost"}
                   aria-pressed={active}
-                  className="h-8 rounded-full pointer-coarse:min-h-11"
+                  className="h-8 aria-pressed:underline aria-pressed:underline-offset-4 pointer-coarse:min-h-11"
                   onClick={() => setPeopleFilter(chip.filter)}
                 >
                   {chip.label} ({count})
@@ -671,7 +667,7 @@ function InviteForm({
     }
   }
   return (
-    <form onSubmit={(event) => void submit(event)} className="mb-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end" aria-label="Invite">
+    <form onSubmit={(event) => void submit(event)} className="mb-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-y border-border py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end" aria-label="Invite">
       <div className="grid min-w-0 gap-1.5 sm:col-span-3">
         <Label htmlFor={`${id}-email`}>Email</Label>
         <Input id={`${id}-email`} type="email" required maxLength={254} autoFocus value={email} disabled={busy} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" aria-invalid={error ? true : undefined} />
@@ -687,6 +683,7 @@ function InviteForm({
       {desk ? (
         <div className="min-w-0 sm:col-span-3">
           <BranchMultiSelect
+            plain
             branches={assignableBranches}
             selectedIds={effectiveBranchIds}
             disabled={busy}
@@ -805,6 +802,7 @@ function PersonRow({
   const linkWorks = pending.some((row) => !row.expired);
   const allExpired = pending.length > 0 && !linkWorks;
   const personBranchIds = liveBranchIds(person.branchIds, branchById);
+  const where = personBranchIds.length ? personBranchIds.flatMap((branchId) => branchById.get(branchId)?.name ?? []).join(", ") : !grant && marketing ? "Company" : "";
 
   async function toggleAssignedBranch(branchId: Id<"branches">) {
     setBranchError("");
@@ -820,42 +818,28 @@ function PersonRow({
   }
 
   return (
-    <li hidden={hidden} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 py-0.5 first:pt-0 last:pb-0" data-testid="team-person" data-person-email={person.email}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-x-3 gap-y-0 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="min-w-0">
-          {/* Who, then where: the branch pills sit on the name's line, so rows keep their height. */}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="min-w-0 max-w-full break-words text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{name}</p>
-            {/* Owners' badge already reads "Owner · Company". */}
-            {!owner && (personBranchIds.length > 0 || marketing) ? (
-              <span className="contents" data-testid="person-branch-chips">
-                {personBranchIds.flatMap((branchId) => branchById.get(branchId) ?? []).map((branch) => (
-                  <BranchPill
-                    key={branch.id}
-                    name={branch.name}
-                    className="min-w-0 max-w-full shrink break-words [overflow-wrap:anywhere] [&>svg]:shrink-0"
-                  />
-                ))}
-                {!grant && marketing ? <BranchPill name="Company" company /> : null}
-              </span>
-            ) : null}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="min-w-0 break-words text-[13px] text-muted-foreground">
-              {person.email}
-              {owner ? " · Managed outside this screen" : ""}
-            </p>
-            {states.map((state) => {
-              const tone = state?.includes("Invite expired") ? TONES.danger : TONES.warning;
-              return <Badge key={state} variant="muted" className={cn("max-w-full shrink whitespace-normal break-words rounded-full text-xs font-medium", tone.bg, tone.text, tone.border)}>{state}</Badge>;
-            })}
-          </div>
+    <li hidden={hidden} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 py-2 first:pt-0 last:pb-0" data-testid="team-person" data-person-email={person.email}>
+      {/* Who, then what they may do and where: words, so a row has nothing to read as a button but its buttons. */}
+      <div className="flex min-w-0 flex-wrap gap-x-3 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_14rem]">
+        <div className="min-w-0 flex-1 basis-44 text-[0.8125rem] break-words [overflow-wrap:anywhere] sm:contents">
+        <div className="min-w-0 sm:self-center">
+          <p className="text-[0.9375rem] font-medium text-foreground">{name}</p>
+          <p className="text-muted-foreground">
+            {person.email}
+            {owner ? " · Managed outside this screen" : ""}
+          </p>
         </div>
-        <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
-          <Badge variant="muted" className="max-w-full shrink whitespace-normal break-words rounded-full text-xs font-medium" data-testid="team-roles">{owner ? "Owner · Company" : rolesText(person)}</Badge>
-          {separateMarketing ? (
-            <Badge variant="muted" className="max-w-full shrink whitespace-normal break-words rounded-full text-xs font-medium">Marketing {MARKETING_ROLE_LABELS[separateMarketing.role]} · Separate account</Badge>
-          ) : null}
+        <div className="min-w-0 sm:self-center">
+          <p>
+            <span data-testid="team-roles">{owner ? "Owner · Company" : rolesText(person)}</span>
+            {/* An owner's role already says Company. */}
+            {!owner && where ? <span className="text-muted-foreground before:content-['_·_']"><span data-testid="person-branch-chips">{where}</span></span> : null}
+          </p>
+          {separateMarketing ? <p>Marketing {MARKETING_ROLE_LABELS[separateMarketing.role]} · Separate account</p> : null}
+          {states.map((state) => <p key={state} className={cn("font-medium", (state?.includes("Invite expired") ? TONES.danger : TONES.warning).text)}>{state}</p>)}
+        </div>
+        </div>
+        <div className="ms-auto flex flex-col-reverse items-end justify-end sm:min-h-11 sm:flex-row sm:items-center sm:gap-2">
           {grant?.claimed ? <Dialog>
             <DialogTrigger asChild>
               <Button size="sm" variant="ghost" className="min-h-11 font-medium text-muted-foreground hover:text-foreground" aria-label={`Link LINE for ${name}`}>Link LINE</Button>
@@ -869,7 +853,7 @@ function PersonRow({
             </DialogContent>
           </Dialog> : null}
           {!canChangeRoles ? <span aria-hidden className="hidden h-11 w-32 shrink-0 sm:inline-block" /> : (
-            <div className="ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:min-w-32">
+            <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:min-w-32">
               <Button size="sm" variant="ghost" data-change-role className="font-medium text-muted-foreground hover:text-foreground" aria-expanded={changing} aria-controls={`${id}-roles`} aria-label={separateMarketing ? `Change Marketing role for the separate account at ${person.email}` : `Change roles for ${name}`} disabled={busy} onClick={() => { setBranchError(""); setNewDesk(null); setChanging(!changing); }}>
                 {saving ? <Spinner label="Saving role" className="text-current" /> : null}Change
               </Button>
@@ -887,29 +871,28 @@ function PersonRow({
                   { label: "Copy sign-in link", onSelect: () => void onCopyLink(), hidden: !linkWorks },
                   { label: "Renew invite", onSelect: onRenew, hidden: !linkWorks },
                 ]}
-              /> : <span aria-hidden className="size-11" />}
+              /> : <span aria-hidden className="hidden size-11 sm:block" />}
             </div>
           )}
         </div>
-
       </div>
       {person.listCloses && grant && grant.role !== "owner" ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px]" data-testid="list-closes">
           <p className="min-w-0 break-words">This list also closes {person.listCloses === "till" ? "the till and bookings" : "bookings"}.</p>
-          <Button size="sm" variant="outline" className="min-h-11" aria-label={`Use the normal ${ROLE_LABELS[grant.role].toLowerCase()} access for ${name}`} disabled={busy} onClick={() => void onNormalAccess()}>
+          <Button size="sm" variant="ghost" className="min-h-11" aria-label={`Use the normal ${ROLE_LABELS[grant.role].toLowerCase()} access for ${name}`} disabled={busy} onClick={() => void onNormalAccess()}>
             Use the normal {ROLE_LABELS[grant.role].toLowerCase()} access
           </Button>
         </div>
       ) : null}
       {message ? <p role={message.error ? "alert" : "status"} className={cn("min-w-0 break-words text-[13px] [overflow-wrap:anywhere]", message.error ? "text-destructive" : "text-muted-foreground")}>{message.text}</p> : null}
       {retryMarketing && canChangeRoles && !recoveringMarketing && (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
           setRecoveringMarketing(true);
           setChanging(true);
         }}>Recover Marketing invitation</Button>
       )}
       {changing && canChangeRoles ? (
-        <div id={`${id}-roles`} className="flex min-w-0 flex-wrap gap-3 rounded-lg bg-muted/40 p-3">
+        <div id={`${id}-roles`} className="flex min-w-0 flex-wrap gap-3 pt-1 pb-4">
           <p className="w-full min-w-0 break-words text-[13px] text-muted-foreground">{separateMarketing ? "Changes apply immediately to the separate Marketing account." : "Role and branch changes apply immediately."}</p>
           {!owner ? <div className="grid min-w-0 max-w-full flex-1 basis-40 gap-1 sm:flex-none">
             <Label htmlFor={`${id}-desk`} className="text-xs font-normal text-muted-foreground">Desk</Label>
@@ -930,6 +913,7 @@ function PersonRow({
           {!owner && newDesk && !grant ? (
             <div className="grid min-w-0 w-full gap-2">
               <BranchMultiSelect
+                plain
                 branches={assignableBranches}
                 selectedIds={newDesk.branchIds}
                 disabled={busy}
@@ -966,6 +950,7 @@ function PersonRow({
           ) : null}
           {grant && grant.role !== "owner" ? (
             <BranchMultiSelect
+              plain
               branches={assignableBranches}
               selectedIds={personBranchIds}
               disabled={busy}
@@ -1024,7 +1009,7 @@ function CashierRulesPanel({ hasCashiers, onDirtyChange }: { hasCashiers: boolea
       title="Rules for all cashiers"
       label="Rules for all cashiers"
       tip={<>Cashiers can always sell, take payment and apply valid coupons. Anything that needs a manager becomes a request.</>}
-      action={hasCashiers === false ? <Badge variant="muted" className="rounded-full">No cashiers</Badge> : <Badge variant="muted" className="rounded-full">Every branch</Badge>}
+      action={<span className="text-[13px] text-muted-foreground">{hasCashiers === false ? "No cashiers" : "Every branch"}</span>}
     >
       {rules === undefined ? <div className="grid place-items-center py-8"><Spinner label="Loading cashier rules" /></div> : <RulesForm rules={rules} onDirtyChange={onDirtyChange} />}
     </Section>
@@ -1111,7 +1096,7 @@ function RulesForm({ rules, onDirtyChange }: { rules: CashierRules; onDirtyChang
       ))}
       {state.error ? <p role="alert" className="pt-2 text-sm text-destructive">{state.error}</p> : null}
       {stale || rules.revision > revision || state.saved ? <div role="status" className="pt-3 text-sm text-muted-foreground">
-        {stale || rules.revision > revision ? <>Rules changed on another device. Review latest before saving. <Button type="button" variant="outline" size="sm" disabled={state.saving || stale && rules.revision <= revision} onClick={() => { load(rules); setState({ saving: false, saved: false, error: "" }); }}>Reload latest</Button></> : state.saved ? <span className={cn("inline-flex items-center gap-1", TONES.success.text)}><Check aria-hidden className="size-4" /> Saved</span> : ""}
+        {stale || rules.revision > revision ? <>Rules changed on another device. Review latest before saving. <Button type="button" variant="ghost" size="sm" disabled={state.saving || stale && rules.revision <= revision} onClick={() => { load(rules); setState({ saving: false, saved: false, error: "" }); }}>Reload latest</Button></> : state.saved ? <span className={cn("inline-flex items-center gap-1", TONES.success.text)}><Check aria-hidden className="size-4" /> Saved</span> : ""}
       </div> : null}
       {dirty ? (
         <StickyActionBar className="mt-3 justify-end" data-testid="rules-save-bar">

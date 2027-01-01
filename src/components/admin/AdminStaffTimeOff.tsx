@@ -102,7 +102,8 @@ export function TimeOffFields({
               key={option}
               type="button"
               size="sm"
-              variant={preset === option ? "default" : "outline"}
+              variant={preset === option ? "secondary" : "ghost"}
+              className="aria-pressed:underline aria-pressed:underline-offset-4"
               aria-pressed={preset === option}
               onClick={() => { setPreset(option); change({ preset: option }); }}
             >
@@ -287,7 +288,7 @@ export function BulkTimeOffDialog({ staff, initial, onClose }: { staff: readonly
             {selected.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one person.</p> : null}
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => void close()}>
+              <Button type="button" variant="ghost" onClick={() => void close()}>
                 Cancel
               </Button>
               <Button type="submit" disabled={saving || selected.size === 0}>

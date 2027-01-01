@@ -87,7 +87,7 @@ export function PayMonthTab() {
             />
           </div>
         </div>
-        {report ? <StatusBadge {...monthBadge(report)} /> : null}
+        {report ? <StatusBadge plain {...monthBadge(report)} /> : null}
       </div>
 
       {result === undefined ? (
@@ -96,7 +96,7 @@ export function PayMonthTab() {
         <p className="text-sm text-muted-foreground">Staff pay is switched off.</p>
       ) : (
         <>
-          <StatStrip items={statItems(report)} />
+          <StatStrip plain items={statItems(report)} />
           {report.partial ? (
             <p className="text-xs text-amber-800 dark:text-amber-300">Some records weren’t counted, so these totals may be low.</p>
           ) : null}

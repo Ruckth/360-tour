@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { metricText } from "@/lib/staff-pay/format";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
+import { LIST } from "./staff-pay-copy";
 import { LevelMedal } from "./LevelMedal";
 import { errorText } from "@/shared/format/errors";
 
@@ -25,7 +26,6 @@ export type PendingPayRequestItem = PendingQueryResult extends infer Result
     : never
   : never;
 
-const LIST = "divide-y divide-border overflow-hidden rounded-lg border border-border bg-background";
 const SALARY_STEP = 50_000; // ฿500 in satang
 const SALARY_MAX = 100_000_000; // ฿1,000,000 in satang
 const DECLINE_CHIPS = ["Keep current plan", "Wait another month", "Discussed with therapist"] as const;
@@ -265,12 +265,12 @@ function ApproveLevelSheetBody({
             }
             meta={
               item.group.follows ? (
-                <StatusBadge
+                <StatusBadge plain
                   tone={item.request.applied ? "success" : "info"}
                   label={item.request.applied ? "Automatic" : "On approval"}
                 />
               ) : (
-                <StatusBadge tone="muted" label="Unchanged" />
+                <StatusBadge plain tone="muted" label="Unchanged" />
               )
             }
           />
@@ -281,7 +281,7 @@ function ApproveLevelSheetBody({
               tone="warning"
               title="Salary"
               subtitle={`${formatMoney(currentSalary)} → ${formatMoney(effectiveSalary)} a month`}
-              meta={<StatusBadge tone="warning" label="Needs you" />}
+              meta={<StatusBadge plain tone="warning" label="Needs you" />}
               controls={
                 <QuantityStepper
                   value={effectiveSalary}
@@ -305,6 +305,7 @@ function ApproveLevelSheetBody({
           <>
             <ReasonField
               compact
+              className="[&_button]:max-w-full [&_button]:whitespace-normal"
               value={reason}
               onChange={(next) => {
                 setReason(next);
@@ -371,7 +372,7 @@ function ApproveLevelSheetBody({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   className="flex-1"
                   disabled={busy}
                   onClick={() => onOpenChange(false)}
@@ -427,7 +428,7 @@ function ApproveLevelSheetBody({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 className="flex-1"
                 disabled={busy}
                 onClick={() => {

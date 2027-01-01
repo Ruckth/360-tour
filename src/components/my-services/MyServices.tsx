@@ -60,7 +60,7 @@ function Visit({ visit, day }: { visit: Assigned; day?: boolean }) {
         <span className="grid min-w-0 flex-1 justify-items-start gap-1">
           {forWhom(visit) ? <span className="font-semibold [overflow-wrap:anywhere]">{forWhom(visit)}</span> : null}
           <span className="[overflow-wrap:anywhere]">{visit.service}</span>
-          <StatusBadge {...appointmentStatus(visit.status)} />
+          <StatusBadge plain {...appointmentStatus(visit.status)} />
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />
       </ButtonLink>

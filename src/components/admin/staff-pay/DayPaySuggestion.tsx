@@ -74,7 +74,7 @@ function DayPayForm({ staffId, month, name, topUp, onSaved, found: { stretches, 
       {topUp ? <p className="text-xs text-muted-foreground">The {baht(topUp)} top-up to their guaranteed minimum is added as well: {kind.toLowerCase()} pay doesn’t count towards it.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div>
-        <Button size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1" disabled={saving || !total} onClick={() => void save()}>
+        <Button size="sm" variant="ghost" className="h-auto min-h-9 max-w-full whitespace-normal py-1" disabled={saving || !total} onClick={() => void save()}>
           {saving ? <Spinner label="Saving" className="text-current" /> : null}
           Add {kind.toLowerCase()} pay of {baht(total)}
         </Button>

@@ -81,7 +81,7 @@ function SupplyPicker({ added, onPick, onClose, onCloseAutoFocus }: {
           <DialogDescription>Choose an active stock item used in this service.</DialogDescription>
         </DialogHeader>
         <SearchBox label="Search items by name or SKU" value={search} onChange={setSearch} maxLength={100} />
-        <div className="max-h-[45dvh] overflow-y-auto rounded-lg border border-border">
+        <div className="max-h-[45dvh] overflow-y-auto border-y border-border">
           {status === "LoadingFirstPage" ? (
             <SkeletonRows label="Loading stock items" rows={4} />
           ) : results.length === 0 ? (
@@ -108,7 +108,7 @@ function SupplyPicker({ added, onPick, onClose, onCloseAutoFocus }: {
           )}
         </div>
         {status === "CanLoadMore" || status === "LoadingMore" ? (
-          <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE_SIZE)}>
+          <Button type="button" variant="ghost" size="sm" className="-ms-3 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE_SIZE)}>
             Load more items
           </Button>
         ) : null}
@@ -133,11 +133,11 @@ export function ServiceSuppliesEditor({ supplies, disabled }: { supplies: Return
           : "Deducted from stock each time a visit is marked Completed, at the branch of its paid bill or else the primary branch. Correcting the visit’s status puts them back."}
       </p>
       {lines.length ? (
-        <ul className="grid gap-2">
+        <ul className="divide-y divide-border border-t border-border">
           {lines.map(line => {
             const valid = validQuantity(line.quantity);
             return (
-              <li key={line.variantId} className="flex items-center gap-2 rounded-lg border border-border/60 p-2.5">
+              <li key={line.variantId} className="flex items-center gap-2 py-2.5">
                 <span className="min-w-0 flex-1 text-sm">
                   <ItemText item={line} />
                   {line.active ? null : <span className="block text-xs text-amber-700 dark:text-amber-300">Inactive item · still deducted until removed</span>}
@@ -160,7 +160,7 @@ export function ServiceSuppliesEditor({ supplies, disabled }: { supplies: Return
       {full ? (
         <p className="text-xs text-muted-foreground">A service can use up to {SERVICE_SUPPLY_LIMIT} supplies. Remove one to add another.</p>
       ) : (
-        <Button ref={addButton} type="button" size="sm" className="justify-self-start" variant="outline" onClick={() => setPicking(true)}>
+        <Button ref={addButton} type="button" size="sm" className="-ms-3 justify-self-start" variant="ghost" onClick={() => setPicking(true)}>
           <Plus aria-hidden className="size-4" />Add supply
         </Button>
       )}
