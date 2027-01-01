@@ -107,7 +107,7 @@ function TickStep({ step, visit, customerId, permissions, onDone }: StepBodyProp
   return (
     <>
       {photo && customerId && permissions.includes("photoAdd") ? (
-        <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button>
+        <Button type="button" variant="ghost" className="min-h-11 -ml-4 justify-self-start" onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button>
       ) : null}
       {camera && customerId ? <CameraPanel customerId={customerId} earlier={[]} area={visit.activityKey} visit={visit} onClose={() => setCamera(false)} /> : null}
       <StepActions error={error}>
@@ -131,7 +131,7 @@ function Behind(props: StepBodyProps) {
       <Who step={step} />
       {step.state === "done" && isOwnStep(step) && step.mine && step.kind !== "tick" && step.kind !== "photo" ? (
         again ? <Content {...props} onCancel={() => setAgain(false)} />
-          : <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setAgain(true)}>Change</Button>
+          : <Button type="button" variant="ghost" className="min-h-11 -ml-4 justify-self-start" onClick={() => setAgain(true)}>Change</Button>
       ) : null}
     </>
   );

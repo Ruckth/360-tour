@@ -6,6 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import BodyFigure from "./BodyFigure";
 import { MarkSign, MARKS } from "./MapWords";
+import { PICK } from "../../look";
 
 /**
  * The body map being marked. One tap on the picture marks a part with the chosen mark; the same tap
@@ -39,7 +40,7 @@ export default function BodyMap({ spots, onChange, split = false, children }: {
       {kept && markOf(kept.side, kept.zone) === "avoid" ? (
         <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
           <span>{zoneName(kept.side, kept.zone)} is marked Avoid. Remove it first.</span>
-          <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => { onChange(without(kept.side, kept.zone)); setKept(null); }}>Remove</Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => { onChange(without(kept.side, kept.zone)); setKept(null); }}>Remove</Button>
         </div>
       ) : null}
     </>
@@ -59,7 +60,7 @@ export default function BodyMap({ spots, onChange, split = false, children }: {
             <div key={mark} role="group" aria-label={label} className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 text-sm font-semibold"><MarkSign mark={mark} />{label}</span>
               {marked.map(({ side, zone }) => (
-                <Button key={`${side}:${zone}`} type="button" size="sm" variant="outline" className="h-auto min-h-11 whitespace-normal"
+                <Button key={`${side}:${zone}`} type="button" size="sm" variant="secondary" className="h-auto min-h-11 whitespace-normal"
                   aria-label={`Remove ${zoneName(side, zone).toLowerCase()} from ${label.toLowerCase()}`} onClick={() => onChange(without(side, zone))}>
                   {zoneName(side, zone)}<X aria-hidden="true" />
                 </Button>
@@ -69,7 +70,7 @@ export default function BodyMap({ spots, onChange, split = false, children }: {
         })}
         {spots.length ? null : <p className="text-sm text-muted-foreground">Nothing marked</p>}
       </div>
-      <Button type="button" variant="ghost" size="sm" className="min-h-11 justify-self-start" aria-expanded={listed} aria-controls={listId} onClick={() => setListed(!listed)}>
+      <Button type="button" variant="ghost" size="sm" className="-ml-3 min-h-11 justify-self-start" aria-expanded={listed} aria-controls={listId} onClick={() => setListed(!listed)}>
         {listed ? "Hide the list" : "Choose from a list"}
       </Button>
       <div id={listId} hidden={!listed} className="grid min-w-0 gap-3">
@@ -80,7 +81,7 @@ export default function BodyMap({ spots, onChange, split = false, children }: {
               {BODY_ZONES[side].map(({ zone, name }) => {
                 const mark = markOf(side, zone);
                 return (
-                  <Button key={zone} type="button" size="sm" variant={mark ? "secondary" : "outline"} className="h-auto min-h-11 whitespace-normal"
+                  <Button key={zone} type="button" size="sm" variant="ghost" className={cn(PICK, "h-auto min-h-11 whitespace-normal")}
                     aria-pressed={mark === tool} aria-label={mark ? `${name}, marked ${mark}` : name} onClick={() => pick(side, zone)}>
                     {mark ? <MarkSign mark={mark} /> : null}{name}
                   </Button>

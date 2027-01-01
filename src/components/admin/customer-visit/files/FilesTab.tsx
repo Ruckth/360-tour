@@ -58,7 +58,7 @@ function Failed({ onRetry }: { onRetry: () => void }) {
   return (
     <div role="alert" className="grid justify-items-start gap-3 text-sm">
       <p>Couldn’t show the files. They may not be open to you.</p>
-      <Button type="button" variant="outline" onClick={onRetry}>Try again</Button>
+      <Button type="button" variant="ghost" onClick={onRetry}>Try again</Button>
     </div>
   );
 }
@@ -171,20 +171,20 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
         <SearchBox value={search} onChange={setSearch} label="Search files" maxLength={120} className="min-w-[10rem]" />
         {areas.length > 1 ? <SelectField aria-label="Activity" className="w-auto" value={area} onValueChange={setArea} options={[{ value: "", label: "All activities" }, ...areas.map(key => ({ value: key, label: areaName(key) }))]} /> : null}
         <SelectField aria-label="Sort" className="w-auto" value={sort} onValueChange={value => setSort(value as Sort)} options={SORTS} />
-        <ToggleGroup value={view} onValueChange={(value: "grid" | "list") => setView(value)} aria-label="View">
+        <ToggleGroup variant="segmented" sizing="fit" value={view} onValueChange={(value: "grid" | "list") => setView(value)} aria-label="View">
           <ToggleGroupItem value="grid" aria-label="Grid"><LayoutGrid aria-hidden className="size-4" /></ToggleGroupItem>
           <ToggleGroupItem value="list" aria-label="List"><List aria-hidden className="size-4" /></ToggleGroupItem>
         </ToggleGroup>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {permissions.includes("photoAdd") && !bin ? <Button type="button" data-add onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button> : null}
+        {permissions.includes("photoAdd") && !bin ? <Button type="button" variant={selected ? "ghost" : "default"} data-add onClick={() => setCamera(true)}><Camera aria-hidden className="size-4" />Take photos</Button> : null}
         {mayAdd && !bin ? (
           <>
-            <Button type="button" variant="outline" onClick={() => picker.current?.click()}><Upload aria-hidden className="size-4" />Add files</Button>
+            <Button type="button" variant="ghost" onClick={() => picker.current?.click()}><Upload aria-hidden className="size-4" />Add files</Button>
             <input ref={picker} type="file" multiple accept="image/*,application/pdf" className="hidden" data-testid="file-picker" onChange={pick} />
           </>
         ) : null}
-        {files.length && !bin ? <Button type="button" variant="outline" aria-pressed={!!selected} onClick={() => setSelected(selected ? null : [])}>Select</Button> : null}
+        {files.length && !bin ? <Button type="button" variant="ghost" aria-pressed={!!selected} onClick={() => setSelected(selected ? null : [])}>Select</Button> : null}
         {permissions.includes("del") ? <Button type="button" variant="ghost" aria-pressed={bin} onClick={() => { setBin(!bin); setSelected(null); setGroup("all"); setArea(""); }}>{bin ? <ArrowLeft aria-hidden className="size-4" /> : <Trash2 aria-hidden className="size-4" />}{bin ? "Back to files" : "Bin"}</Button> : null}
       </div>
       {bin ? <p className="text-sm text-muted-foreground">Deleted files stay 30 days, then go for good.</p> : null}
@@ -192,13 +192,13 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
       {groups.length > 2 ? <SegmentedTabs variant="pill" label="Type" value={group} onValueChange={setGroup} tabs={groups.map(item => ({ value: item.id, label: complete ? `${item.label} ${inArea.filter(item.has).length}` : item.label }))} /> : null}
       {!files.length && (waiting || noFiles === undefined) ? <SkeletonRows label="Loading files" rows={3} />
         : !shown.length && status !== "LoadingMore" && status !== "CanLoadMore" ? (
-          <EmptyState action={term || group !== "all" || area ? <Button type="button" variant="outline" onClick={() => { setSearch(""); setGroup("all"); setArea(""); }}>Clear filters</Button> : undefined}>
+          <EmptyState action={term || group !== "all" || area ? <Button type="button" variant="ghost" onClick={() => { setSearch(""); setGroup("all"); setArea(""); }}>Clear filters</Button> : undefined}>
             {files.length ? "No file matches." : bin ? "The bin is empty." : noFiles}
           </EmptyState>
         ) : sections.map(([day, items]) => (
           <section key={day || "all"} className="grid min-w-0 gap-2">
             {day ? <h2 className="text-sm font-semibold text-muted-foreground">{day}</h2> : null}
-            <ul className={view === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2" : "grid divide-y divide-border rounded-xl border border-border"}>
+            <ul className={view === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2" : "grid divide-y divide-border border-y border-border max-sm:-mx-4"}>
               {items.map(file => {
                 const on = selected?.includes(file.id);
                 return (
@@ -207,7 +207,7 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
                       type="button" data-file={file.id} onClick={() => open(file)} disabled={bin && !selected}
                       role={selected ? "checkbox" : undefined} aria-checked={selected ? on : undefined}
                       className={cn("min-h-11 min-w-0 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        view === "grid" ? "grid w-full content-start gap-1 p-1" : "flex flex-1 items-center gap-3 p-2", on && "bg-muted ring-2 ring-primary")}
+                        view === "grid" ? "grid w-full content-start gap-1 p-1" : "flex flex-1 items-center gap-3 p-2 max-sm:px-4", on && "bg-muted ring-2 ring-primary")}
                     >
                       {bin ? <span aria-hidden className={cn("grid aspect-square place-items-center rounded-lg bg-muted", view === "list" && "size-14 shrink-0")}><Trash2 className="size-6 text-muted-foreground" /></span>
                         : <Thumb file={file} className={view === "list" ? "size-14 shrink-0" : "w-full"} />}
@@ -217,20 +217,20 @@ function Files({ customerId, permissions, attempt }: CustomerTabProps & { attemp
                         {file.name ? <span className="line-clamp-2 text-xs [overflow-wrap:anywhere]">{file.name}</span> : null}
                       </span>
                     </button>
-                    {bin ? <Button type="button" variant="outline" size="sm" className={view === "grid" ? "w-full" : ""} onClick={() => void putBack(file)}>Put back</Button> : null}
+                    {bin ? <Button type="button" variant="ghost" size="sm" className={view === "grid" ? "w-full" : ""} onClick={() => void putBack(file)}>Put back</Button> : null}
                   </li>
                 );
               })}
             </ul>
           </section>
         ))}
-      {status === "CanLoadMore" && !narrowed ? <Button type="button" variant="outline" className="justify-self-center" onClick={() => loadMore(60)}>Load more</Button> : null}
+      {status === "CanLoadMore" && !narrowed ? <Button type="button" variant="ghost" className="justify-self-center" onClick={() => loadMore(60)}>Load more</Button> : null}
       {selected ? (
         <StickyActionBar role="group" aria-label="Chosen files">
           <p aria-live="polite" className="min-w-0 flex-1 text-sm font-semibold">{chosen.length ? `${chosen.length} chosen` : "Tap the files"}</p>
           {twoPhotos ? <Button type="button" size="sm" onClick={() => { setComparing(chosen); compare.open("file"); }}>Compare</Button> : null}
-          {canShare ? <Button type="button" variant="outline" size="sm" onClick={() => void share()}><Share2 aria-hidden className="size-4" />Share</Button> : null}
-          {chosen.length && chosen.every(file => file.canDelete) ? <Button type="button" variant="outline" size="sm" onClick={() => { setSelected(null); void deleteFiles(chosen); }}><Trash2 aria-hidden className="size-4" />Delete</Button> : null}
+          {canShare ? <Button type="button" variant="ghost" size="sm" onClick={() => void share()}><Share2 aria-hidden className="size-4" />Share</Button> : null}
+          {chosen.length && chosen.every(file => file.canDelete) ? <Button type="button" variant="ghost" size="sm" onClick={() => { setSelected(null); void deleteFiles(chosen); }}><Trash2 aria-hidden className="size-4" />Delete</Button> : null}
           <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(null)}>Cancel</Button>
         </StickyActionBar>
       ) : null}

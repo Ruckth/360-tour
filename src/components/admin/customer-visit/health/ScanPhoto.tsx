@@ -46,7 +46,7 @@ export default function ScanPhoto({ onRead }: { onRead: (read: ScanRead, photo: 
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" tabIndex={-1} aria-label="Photo of the printout"
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void choose(file); }} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" disabled={state === "reading"} onClick={() => input.current?.click()}>
+        <Button type="button" variant="ghost" disabled={state === "reading"} onClick={() => input.current?.click()}>
           <Camera aria-hidden className="size-4" />
           {photo ? "Read another photo" : "Read numbers from the printout"}
         </Button>

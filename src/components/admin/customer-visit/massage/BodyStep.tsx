@@ -102,7 +102,7 @@ function Step(props: StepBodyProps) {
       <RuleLine customerId={customerId} permissions={permissions} />
       <div className='grid min-w-0 content-start gap-4 [grid-template-areas:"map"_"key"_"ask"] @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] @xl:grid-rows-[auto_1fr] @xl:[grid-template-areas:"map_ask"_"key_ask"] @[52rem]:grid-cols-[15rem_minmax(0,1fr)_minmax(0,1.3fr)] @[52rem]:grid-rows-[auto] @[52rem]:[grid-template-areas:"map_key_ask"]'>
         {folded ? (
-          <div className="relative flex min-w-0 items-center gap-3 rounded-lg border border-border p-3 [grid-area:map]">
+          <div className="relative -mx-2 flex min-w-0 items-center gap-3 rounded-lg px-2 py-1 hover:bg-muted [grid-area:map]">
             <div className="grid min-w-0 flex-1 gap-1">
               <MapWords spots={spots} />
               {filled ? <p className="text-xs text-muted-foreground">From {formatDate(filled.date)}</p> : null}
@@ -140,7 +140,7 @@ function Step(props: StepBodyProps) {
         <Button type="button" variant="ghost" disabled={working} onClick={() => void confirm({ saveOnly: true })}>Save map only</Button>
       ) : null}>
         {run && starting.short ? (
-          <Button type="button" variant="outline" disabled={working || starting.unanswered > 0} onClick={() => void confirm({ anyway: true })}>Start anyway</Button>
+          <Button type="button" variant="ghost" disabled={working || starting.unanswered > 0} onClick={() => void confirm({ anyway: true })}>Start anyway</Button>
         ) : null}
         <Button type="button" disabled={working || !!run && starting.unanswered > 0} onClick={() => void (run && visit.ask && !starting.check() ? undefined : confirm())}>
           {working ? "Saving…" : run ? starting.reading ? "Start with this warning" : run.button : visit.steps[at]?.button ?? "Save map"}

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { CompanyForm, type Company } from "../../papers/MakePaper";
+import { PART } from "../../look";
 
 /** The companies this customer's tax invoices can be made out to. Only with tax papers on. */
 export default function Companies({ customerId, onSaved }: { customerId: Id<"customers">; onSaved: (message: string) => void }) {
@@ -23,15 +24,15 @@ export default function Companies({ customerId, onSaved }: { customerId: Id<"cus
   const opener = useRef<HTMLElement | null>(null);
   const edit = (company: Company | "new") => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setEditing(company); };
   return (
-    <section aria-labelledby={headingId} className="grid content-start gap-3 rounded-xl border border-border bg-card p-4">
+    <section aria-labelledby={headingId} className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">Companies</h3>
         <Button type="button" variant="ghost" className="min-h-11" aria-label="Add a company" onClick={() => edit("new")}><Plus aria-hidden className="size-4" />Add</Button>
       </div>
       {companies === undefined ? <SkeletonRows label="Loading companies" rows={1} /> : !companies.length ? <p className="text-sm text-muted-foreground">No company saved.</p> : (
-        <ul className="grid gap-2">
+        <ul className="grid divide-y divide-border">
           {companies.map((company) => (
-            <li key={company.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-border py-2 pr-2 pl-3">
+            <li key={company.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
               <span className="grid min-w-0 text-sm [overflow-wrap:anywhere]">
                 <span className="font-medium">{company.name}</span>
                 <span className="text-xs text-muted-foreground">{taxIdLine(company)}</span>

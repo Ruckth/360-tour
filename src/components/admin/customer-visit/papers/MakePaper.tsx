@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
 import { useOperationKey } from "../use-operation-key";
 import { lockedWhile } from "../locked";
+import { PICK } from "../look";
 
 export type Company = FunctionReturnType<typeof api.pos.customerCompanies.list>[number];
 type Source = FunctionReturnType<typeof api.pos.taxDocuments.get>["paper"]["source"];
@@ -103,11 +104,11 @@ function PaperForm({ customerId, task, person, renews = [], onDone, onCancel, co
         </div>
       </div>
       {company ? (
-        <div data-testid="paper-company" className="grid gap-1 rounded-lg border border-border p-4 text-sm [overflow-wrap:anywhere]">
+        <div data-testid="paper-company" className="grid gap-1 text-sm [overflow-wrap:anywhere]">
           <p className="font-semibold">{company.name}</p>
           <p className="whitespace-pre-line text-muted-foreground">{company.address}</p>
           <p className="text-muted-foreground">{taxIdLine(company)}</p>
-          <Button type="button" variant="outline" size="sm" className="mt-2 justify-self-start" onClick={() => setEditing(company)}><Pencil aria-hidden className="size-4" />Edit</Button>
+          <Button type="button" variant="ghost" size="sm" className="mt-2 -ml-3 justify-self-start" onClick={() => setEditing(company)}><Pencil aria-hidden className="size-4" />Edit</Button>
         </div>
       ) : (
         <div className="grid gap-4">
@@ -180,7 +181,7 @@ export function CompanyForm({ customerId, company, onSaved, onCancel }: { custom
 }
 
 function Chip({ on = false, onClick, children }: { on?: boolean; onClick: () => void; children: ReactNode }) {
-  return <Button type="button" variant={on ? "default" : "outline"} aria-pressed={on} className="h-auto min-h-10 max-w-full shrink whitespace-normal text-left [overflow-wrap:anywhere]" onClick={onClick}>{children}</Button>;
+  return <Button type="button" variant="ghost" aria-pressed={on} className={cn(PICK, "h-auto min-h-10 max-w-full shrink whitespace-normal text-left [overflow-wrap:anywhere]")} onClick={onClick}>{children}</Button>;
 }
 export function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
   return <div className="grid min-w-0 content-start gap-2"><Label htmlFor={id}>{label}</Label>{children}{hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}</div>;
@@ -209,7 +210,7 @@ export function FormButtons({ busy, label, onCancel, destructive = false }: { bu
   return (
     <div className="flex flex-wrap gap-2">
       <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={busy}>{busy ? "Saving…" : label}</Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Back</Button>
+      <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Back</Button>
     </div>
   );
 }

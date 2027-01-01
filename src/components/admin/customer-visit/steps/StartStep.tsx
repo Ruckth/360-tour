@@ -47,7 +47,7 @@ export default function StartStep(props: StepBodyProps) {
       {answering ? null : (
         <StepActions error={error}>
           {!stopped && (count || short) ? (
-            <Button type="button" variant="outline" disabled={busy || unanswered > 0} onClick={() => void go({ anyway: true })}>{reading ? "Start with this warning" : "Start anyway"}</Button>
+            <Button type="button" variant="ghost" disabled={busy || unanswered > 0} onClick={() => void go({ anyway: true })}>{reading ? "Start with this warning" : "Start anyway"}</Button>
           ) : null}
           {count ? (
             next && customerId && permissions.includes("forms") ? <Button type="button" onClick={() => setAnswering(next.key)}>Answer now</Button> : null

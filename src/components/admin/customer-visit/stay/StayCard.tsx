@@ -11,6 +11,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { day } from "../page/visit-status";
 import { visitPath } from "../page/visit-links";
 import type { VisitCardComponent } from "../types";
+import { PART } from "../look";
 
 const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";
 
@@ -26,7 +27,7 @@ function Stay({ visitKey, customerId }: { visitKey: string; customerId: string |
   if (!stay) return <SkeletonRows label="Loading stay details" rows={3} />;
   const { car, preferences } = stay;
   return (
-    <section aria-label="Stay details" className="grid min-w-0 gap-2 rounded-xl border border-border p-4">
+    <section aria-label="Stay details" className={PART}>
       <h2 className="text-base font-semibold">This stay</h2>
       {stay.status === "cancelled" ? <p className="text-sm text-destructive">This stay was cancelled.</p> : null}
       <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-sm">

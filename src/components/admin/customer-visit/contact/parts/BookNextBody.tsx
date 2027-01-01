@@ -14,7 +14,9 @@ import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney, formatMoneyRange } from "@/shared/format/money";
 import { staffDate, staffTime, useResortBusinessDate } from "@/shared/format/dates";
+import { cn } from "@/lib/utils";
 import { AHEAD, addMonths, aheadDate } from "./dates";
+import { PICK } from "../../look";
 
 type Options = FunctionReturnType<typeof api.visits.day.bookOptions>;
 type Coming = Options["coming"][number];
@@ -109,7 +111,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
       {done ? (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-primary p-3 text-sm font-medium">
           <p className="min-w-0 flex-1">{done.text}</p>
-          {done.undo ? <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void drop(done.undo!, "Booked by mistake", "Booking undone.")}>Undo</Button> : null}
+          {done.undo ? <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => void drop(done.undo!, "Booked by mistake", "Booking undone.")}>Undo</Button> : null}
         </div>
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -117,9 +119,9 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
       {coming.length ? (
         <section aria-label="Coming bookings" className="grid gap-2">
           <h3 className="text-sm font-semibold">Coming bookings</h3>
-          <ul className="grid gap-2">
+          <ul className="grid divide-y divide-border">
             {coming.map((item) => (
-              <li key={item.appointmentId} className="grid gap-2 rounded-lg border border-border p-3 text-sm">
+              <li key={item.appointmentId} className="grid gap-1 py-2 text-sm">
                 <p className="[overflow-wrap:anywhere]">{when(item.start)} · {item.what} · {item.withName}{item.paid ? " · paid" : ""}</p>
                 {cancelling?.appointmentId === item.appointmentId ? (
                   <div className="grid gap-2">
@@ -131,8 +133,8 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" className="min-h-11" aria-pressed={moving?.appointmentId === item.appointmentId}
+                  <div className="-ml-4 flex flex-wrap gap-2">
+                    <Button variant="ghost" className="min-h-11" aria-pressed={moving?.appointmentId === item.appointmentId}
                       onClick={() => { setDone(null); setError(""); setTell(true); setMoving(moving?.appointmentId === item.appointmentId ? null : item); }}>
                       {moving?.appointmentId === item.appointmentId ? "Keep the time" : "Move"}
                     </Button>
@@ -186,7 +188,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
           <div role="group" aria-label="When" className="flex flex-wrap gap-2">
             {AHEAD.map((choice) => {
               const value = aheadDate(today, choice);
-              return <Button key={choice.id} variant={date === value ? "default" : "outline"} aria-pressed={date === value} className="min-h-11" onClick={() => setPicked(value)}>{choice.label}</Button>;
+              return <Button key={choice.id} variant="ghost" aria-pressed={date === value} className={cn(PICK, "min-h-11")} onClick={() => setPicked(value)}>{choice.label}</Button>;
             })}
           </div>
           {known.planMonths ? <p className="text-sm text-muted-foreground">The doctor’s plan: back in {known.planMonths === 1 ? "1 month" : `${known.planMonths} months`}.</p> : null}
@@ -197,7 +199,7 @@ export default function BookNextBody({ customerId, visit }: { customerId: Id<"cu
                 const person = slot.staff[0];
                 return (
                   <li key={slot.start} className="min-w-0">
-                    <Button variant="outline" disabled={busy} className="h-auto min-h-12 w-full flex-col gap-0 whitespace-normal py-1" onClick={() => void take(slot.start, person)}>
+                    <Button variant="ghost" disabled={busy} className="h-auto min-h-12 w-full flex-col bg-muted hover:bg-muted/70 gap-0 whitespace-normal py-1" onClick={() => void take(slot.start, person)}>
                       <span className="font-semibold tabular-nums">{staffTime(slot.start)}</span>
                       <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{person.name}</span>
                     </Button>

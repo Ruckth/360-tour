@@ -44,6 +44,8 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
   ] : [];
   const empty = unpaid && !bills.length && !unpaid.items.length;
   const open = (shared: boolean, blocked?: string) => shared ? "Open shared bill" : blocked ? "Open at checkout" : "Take payment";
+  // One thing to pay: its button is the one to press. Several: none stands out, as any may come first.
+  const take = bills.length + (unpaid?.items.length ?? 0) > 1 ? "secondary" : "default";
   return (
     <section aria-labelledby="money-to-pay" className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -57,7 +59,7 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
       {unpaid === undefined ? <SkeletonRows label="Loading what is to pay" rows={1} />
         : empty ? <p className="text-sm text-muted-foreground">{unpaid.mayBeMore ? "There may be more to pay. Check Checkout and the bookings." : "Nothing to pay."}</p>
         : (
-          <ul className="grid divide-y divide-border rounded-xl border border-border bg-card">
+          <ul className="grid divide-y divide-border border-y border-border">
             {bills.map((bill) => {
               const invoice = bill.own ? invoiceOf(bill._id) : undefined;
               const blocked = BLOCKED[bill.state as Bill["state"]];
@@ -68,9 +70,9 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
                 : [`On a shared bill · their part of ${moneyText(bill.whole, bill.currency)} on the bill`, blocked];
               return (
                 <ToPayRow key={bill._id} testId="to-pay-bill" title={bill.title} amount={moneyText(busy ? bill.whole : bill.due, bill.currency)} detail={about.filter(Boolean).join(" · ")}>
-                  <Button className="min-h-11" disabled={busy} onClick={() => onTake({ orderId: bill._id })}>{open(bill.shared, blocked)}</Button>
-                  {invoice ? <><Button variant="outline" className="min-h-11" onClick={() => onOpen(invoice)}>Open invoice</Button><SendRow paper={invoice} all={papers} onOpen={onOpen} /></> : null}
-                  {bill.own && !invoice && taxOn && !blocked ? <Button variant="outline" className="min-h-11" onClick={() => setInvoicing(bill._id)}><FilePlus2 aria-hidden className="size-4" />Pay later: make invoice</Button> : null}
+                  <Button variant={take} className="min-h-11" disabled={busy} onClick={() => onTake({ orderId: bill._id })}>{open(bill.shared, blocked)}</Button>
+                  {invoice ? <><Button variant="ghost" className="min-h-11" onClick={() => onOpen(invoice)}>Open invoice</Button><SendRow paper={invoice} all={papers} onOpen={onOpen} /></> : null}
+                  {bill.own && !invoice && taxOn && !blocked ? <Button variant="ghost" className="min-h-11" onClick={() => setInvoicing(bill._id)}><FilePlus2 aria-hidden className="size-4" />Pay later: make invoice</Button> : null}
                 </ToPayRow>
               );
             })}
@@ -81,8 +83,8 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
               return (
                 <ToPayRow key={item.key} testId="to-pay-row" title={item.title} amount={item.owed === null ? "Price not set" : moneyText(item.owed, item.currency)}
                   detail={[when, paid, item.shared ? "On a shared bill" : item.goesOn && `Goes on ${item.goesOn}`, item.note].filter(Boolean).join(" · ")}>
-                  {!item.note && !item.elsewhere ? <Button className="min-h-11" disabled={busy} onClick={() => onTake(target)}>{open(item.shared)}</Button>
-                    : item.bookingId && !item.elsewhere ? <Button asChild variant="outline" className="min-h-11"><Link href={bookingPath(item.bookingId)}>Open booking</Link></Button> : null}
+                  {!item.note && !item.elsewhere ? <Button variant={take} className="min-h-11" disabled={busy} onClick={() => onTake(target)}>{open(item.shared)}</Button>
+                    : item.bookingId && !item.elsewhere ? <Button asChild variant="ghost" className="min-h-11"><Link href={bookingPath(item.bookingId)}>Open booking</Link></Button> : null}
                 </ToPayRow>
               );
             })}
@@ -96,7 +98,7 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
 
 function ToPayRow({ title, detail, amount, testId, children }: { title: string; detail: string; amount: string; testId: string; children: React.ReactNode }) {
   return (
-    <li data-testid={testId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 p-3">
+    <li data-testid={testId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 py-3">
       <div className="grid min-w-0 gap-0.5"><span className="font-medium [overflow-wrap:anywhere]">{title}</span><span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{detail}</span></div>
       <span className="text-lg font-semibold tabular-nums">{amount}</span>
       {children ? <div className="col-span-2 flex flex-wrap items-start gap-2">{children}</div> : null}

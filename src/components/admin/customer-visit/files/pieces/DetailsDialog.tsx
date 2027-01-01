@@ -68,12 +68,12 @@ export function DetailsDialog({ file, customerId, permissions, onClose, onSaved,
           <Input type="date" value={date} max={resortTodayIso()} onChange={event => { if (event.target.value) setDate(event.target.value); }} />
         </label>
         {kinds.length > 1 ? (
-          <ToggleGroup value={kind} onValueChange={(value: Kind) => setKind(value)} aria-label="Type" sizing="fit">
+          <ToggleGroup variant="segmented" value={kind} onValueChange={(value: Kind) => setKind(value)} aria-label="Type" sizing="fit">
             {kinds.map(choice => <ToggleGroupItem key={choice.kind} value={choice.kind}>{choice.label}</ToggleGroupItem>)}
           </ToggleGroup>
         ) : null}
         {kind === "photo" && !retyped ? (
-          <ToggleGroup value={angle as Angle} onValueChange={(value: Angle) => setAngle(value)} aria-label="Angle" sizing="fit">
+          <ToggleGroup variant="segmented" value={angle as Angle} onValueChange={(value: Angle) => setAngle(value)} aria-label="Angle" sizing="fit">
             {ANGLES.map(item => <ToggleGroupItem key={item.id} value={item.id}>{item.label}</ToggleGroupItem>)}
           </ToggleGroup>
         ) : null}

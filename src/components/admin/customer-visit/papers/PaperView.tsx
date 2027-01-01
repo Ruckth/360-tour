@@ -148,7 +148,7 @@ function PaperPage({ paper, size, history, onView, onSend, onOpen, onRefundPaper
       {paper.status !== "issued" ? (
         <Alert variant="warning" role="status" className="flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 basis-56">{paper.status === "replaced" ? "A newer paper took its place." : "This paper no longer counts."}{paper.over ? <> {paper.over.reason ? `${paper.over.reason}. ` : ""}<span className="text-muted-foreground">{paper.over.by}, {staffDateTime(paper.over.at)}</span></> : null}</p>
-          {paper.replacedBy ? <Button type="button" size="sm" variant="outline" onClick={() => onOpen(paper.replacedBy!)}>Open the new one</Button> : null}
+          {paper.replacedBy ? <Button type="button" size="sm" variant="ghost" onClick={() => onOpen(paper.replacedBy!)}>Open the new one</Button> : null}
         </Alert>
       ) : null}
       {paper.payerChanged ? <Alert variant="warning" role="status">Someone else is named as the payer of this sale now. This tax invoice still has the first name on it, so make a new one for the person who paid.</Alert> : null}
@@ -158,24 +158,24 @@ function PaperPage({ paper, size, history, onView, onSend, onOpen, onRefundPaper
         {address ? <>
           <SendRow paper={paper} all={history ?? [paper]} onOpen={() => onSend()} />
           <MoreMenu label="Other ways to send" align="start" items={otherWays(address.way).map(([way, label]) => ({ label, onSelect: () => onSend(way) }))} />
-        </> : actions.send ? <Button type="button" variant="outline" disabled={!actions.send.ok} onClick={() => onSend()}><Send aria-hidden className="size-4" />Send</Button> : null}
-        {actions.send ? <Button type="button" variant="outline" aria-pressed={secret !== null} disabled={busy || (!actions.send.ok && !secret)} onClick={() => void showCode()}><QrIcon aria-hidden className="size-4" />{secret ? "Hide the code" : "Show a code"}</Button> : null}
+        </> : actions.send ? <Button type="button" variant="ghost" disabled={!actions.send.ok} onClick={() => onSend()}><Send aria-hidden className="size-4" />Send</Button> : null}
+        {actions.send ? <Button type="button" variant="ghost" aria-pressed={secret !== null} disabled={busy || (!actions.send.ok && !secret)} onClick={() => void showCode()}><QrIcon aria-hidden className="size-4" />{secret ? "Hide the code" : "Show a code"}</Button> : null}
       </div>
       {actions.send && !actions.send.ok && paper.status === "issued" && paper.billState !== "closed" ? <p className="text-sm text-muted-foreground">{actions.send.why}</p> : null}
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {secret ? <PaperCode secret={secret} thai={paper.language === "th"} /> : null}
       {paper.refunded > 0 ? (
-        <div data-testid="paper-refunds" className="grid gap-2 rounded-lg border border-border p-3 text-sm">
+        <div data-testid="paper-refunds" className="grid gap-2 text-sm">
           <p className="font-medium tabular-nums">{paperTotal(paper.refunded, paper.currency)} refunded</p>
           {paper.refunds.map((refund) => (
             <div key={refund.snapshotId} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 tabular-nums">{paperTotal(refund.total, paper.currency)}, {staffDateTime(refund.at)}</span>
-              <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => onRefundPaper(refund.snapshotId)}>Open refund receipt</Button>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => onRefundPaper(refund.snapshotId)}>Open refund receipt</Button>
             </div>
           ))}
         </div>
       ) : null}
-      <div className="rounded-lg border border-border bg-muted p-2 sm:p-4"><PaperDocument ref={sheet} paper={paper} size={size} mark={printing ?? "copy"} /></div>
+      <div className="rounded-lg bg-muted p-2 sm:p-4"><PaperDocument ref={sheet} paper={paper} size={size} mark={printing ?? "copy"} /></div>
       <div className="grid gap-2 empty:hidden">
         <Step icon={FilePlus2} label="Make a tax invoice" step={actions.taxInvoice} live={paper.status === "issued"} onClick={() => onView("taxInvoice")} />
         <Step icon={ReceiptText} label="Make a credit note" step={actions.creditNote} live={paper.status === "issued"} onClick={() => onView("creditNote")} />
@@ -183,15 +183,15 @@ function PaperPage({ paper, size, history, onView, onSend, onOpen, onRefundPaper
         {paper.noCredit ? <p className="px-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">No credit note needed: {paper.noCredit.reason}. {paper.noCredit.by}, {staffDateTime(paper.noCredit.at)}</p> : null}
         <Step icon={Pencil} label={paper.payerChanged ? "Make it for the person who paid" : "Fix the name or address"} step={actions.replace} live={paper.status === "issued"} onClick={() => onView("replace")} />
         <Step icon={XCircle} label="Cancel this paper" step={actions.cancel} live={paper.status === "issued"} onClick={() => onView("cancel")} />
-        {paper.replaces ? <Button type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onOpen(paper.replaces!)}>Open {paper.replacesNumber}, the one it replaced</Button> : null}
-        {paper.creditFor ? <Button type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onOpen(paper.creditFor!)}>Open {paper.correction?.number ?? "the first paper"}</Button> : null}
+        {paper.replaces ? <Button type="button" variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onOpen(paper.replaces!)}>Open {paper.replacesNumber}, the one it replaced</Button> : null}
+        {paper.creditFor ? <Button type="button" variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onOpen(paper.creditFor!)}>Open {paper.correction?.number ?? "the first paper"}</Button> : null}
       </div>
       <Disclosure label="History" hint={last ? `${eventWords(last)}, ${staffDateTime(last.at)}` : undefined}>
         <ul className="grid gap-2 pt-2 text-sm">
           {events.map((event, index) => (
             <li key={index} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{eventWords(event)} <span className="text-muted-foreground">{event.by}, {staffDateTime(event.at)}</span></span>
-              {event.kind !== "sent" ? null : event.link === "stopped" ? <span className="text-muted-foreground">No longer works</span> : actions.send ? <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void stopLink(event.linkId!)}>Stop this link</Button> : null}
+              {event.kind !== "sent" ? null : event.link === "stopped" ? <span className="text-muted-foreground">No longer works</span> : actions.send ? <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void stopLink(event.linkId!)}>Stop this link</Button> : null}
             </li>
           ))}
           <li className="[overflow-wrap:anywhere]">Made <span className="text-muted-foreground">{paper.by ?? "Online payment"}, {staffDateTime(paper.at)}</span></li>
@@ -210,7 +210,7 @@ function Step({ icon: Icon, label, step, live, onClick }: { icon: ComponentType<
   // A paper that no longer counts says so once, at the top.
   if (!step || (!step.ok && !live)) return null;
   if (!step.ok) return <p className="flex items-start gap-2 px-1 text-sm text-muted-foreground"><Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{label}: {step.why}</span></p>;
-  return <Button type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={onClick}><Icon aria-hidden className="size-4 shrink-0" />{label}</Button>;
+  return <Button type="button" variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={onClick}><Icon aria-hidden className="size-4 shrink-0" />{label}</Button>;
 }
 
 const REASON_WORDS = {

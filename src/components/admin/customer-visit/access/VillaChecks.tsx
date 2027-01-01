@@ -12,7 +12,7 @@ export default function VillaChecks({ selected, onChange, disabled = false }: { 
         {villas === undefined ? <span className="text-xs text-muted-foreground">Loading villas…</span> : villas.length === 0 ? <span className="text-xs text-muted-foreground">No villas yet.</span> : villas.map((villa) => {
           const checked = selected.includes(villa._id);
           return (
-            <label key={villa._id} className="inline-flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted has-checked:border-foreground/60 has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring">
+            <label key={villa._id} className="-ml-2 inline-flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted has-checked:font-semibold has-focus-visible:ring-2 has-focus-visible:ring-ring">
               <input type="checkbox" className="size-4 shrink-0 accent-foreground" checked={checked} onChange={() => onChange(checked ? selected.filter((id) => id !== villa._id) : [...selected, villa._id])} />
               <span className="min-w-0 [overflow-wrap:anywhere]">{villa.name}</span>
             </label>

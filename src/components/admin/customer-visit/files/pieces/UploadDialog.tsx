@@ -91,12 +91,12 @@ export function UploadDialog({ customerId, permissions, files, area: startArea, 
                 <Button type="button" variant="ghost" size="icon" aria-label={`Take out file ${index + 1}`} onClick={() => takeOut(entry.key)}><X aria-hidden className="size-4" /></Button>
               </div>
               {choicesFor(entry.file).length ? (
-                <ToggleGroup value={entry.kind ?? ""} onValueChange={(value: string) => change(entry.key, { kind: value as Kind })} aria-label={`Type of file ${index + 1}`} sizing="fit">
+                <ToggleGroup variant="segmented" value={entry.kind ?? ""} onValueChange={(value: string) => change(entry.key, { kind: value as Kind })} aria-label={`Type of file ${index + 1}`} sizing="fit">
                   {choicesFor(entry.file).map(choice => <ToggleGroupItem key={choice.kind} value={choice.kind}>{choice.label}</ToggleGroupItem>)}
                 </ToggleGroup>
               ) : <p className="text-sm text-destructive">You can’t add this kind of file.</p>}
               {entry.kind === "photo" ? (
-                <ToggleGroup value={entry.angle ?? ""} onValueChange={(value: string) => change(entry.key, { angle: value as Angle })} aria-label={`Angle of file ${index + 1}`} sizing="fit">
+                <ToggleGroup variant="segmented" value={entry.angle ?? ""} onValueChange={(value: string) => change(entry.key, { angle: value as Angle })} aria-label={`Angle of file ${index + 1}`} sizing="fit">
                   {ANGLES.map(item => <ToggleGroupItem key={item.id} value={item.id}>{item.label}</ToggleGroupItem>)}
                 </ToggleGroup>
               ) : null}

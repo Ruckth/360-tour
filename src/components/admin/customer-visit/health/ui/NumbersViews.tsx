@@ -180,8 +180,8 @@ function Goals({ data, metrics, points, customerId, add }: {
             {editing === metric.key ? (
               <form {...lockedWhile(saving === metric.key)} className="flex flex-wrap items-center gap-2" noValidate onSubmit={(event) => { event.preventDefault(); const next = readNumber(value); if (typeof next !== "number") return setError(next === "comma" ? USE_A_DOT : "Enter a number."); void set(metric, next); }}>
                 <Input aria-label={`Goal for ${metric.label}`} inputMode="decimal" autoFocus className="w-28" value={value} onChange={(event) => setValue(event.target.value)} />
-                <Button size="sm" type="submit">Save goal</Button>
-                {goal ? <Button size="sm" type="button" variant="outline" onClick={() => void set(metric, null)}>End goal</Button> : null}
+                <Button size="sm" type="submit" variant="secondary">Save goal</Button>
+                {goal ? <Button size="sm" type="button" variant="ghost" onClick={() => void set(metric, null)}>End goal</Button> : null}
                 <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
               </form>
             ) : null}

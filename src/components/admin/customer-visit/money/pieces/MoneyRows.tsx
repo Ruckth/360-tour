@@ -11,7 +11,7 @@ const TONES = {
   quiet: "border-transparent bg-muted text-muted-foreground",
 } as const;
 /** Date, What, Amount, Status by the room the list has; narrower, What and Amount. */
-const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-3 @lg:grid-cols-[4.5rem_minmax(0,1fr)_auto_7.5rem]";
+const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 sm:px-2 @lg:grid-cols-[4.5rem_minmax(0,1fr)_auto_7.5rem]";
 
 export const StatusBadge = ({ status }: { status: ReturnType<typeof entryStatus> }) => status
   ? <Badge data-testid="row-status" className={cn("whitespace-nowrap", TONES[status.tone])}>{status.text}</Badge> : null;
@@ -21,7 +21,7 @@ export default function MoneyRows({ entries, about, papers, onOpen }: {
   entries: readonly Entry[]; about: ReadonlyMap<string, About>; papers: ReadonlyMap<string, Paper[]>; onOpen: (entry: Entry) => void;
 }) {
   return (
-    <div className="@container min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+    <div className="@container min-w-0 border-y border-border max-sm:-mx-4">
       <div aria-hidden className={cn(COLUMNS, "hidden border-b border-border py-2 text-xs font-medium text-muted-foreground @lg:grid")}>
         <span>Date</span><span>What</span><span className="text-right">Amount</span><span>Status</span>
       </div>

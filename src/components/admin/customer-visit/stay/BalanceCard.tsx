@@ -13,6 +13,7 @@ import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
 import { saveReturn } from "../money/pieces/return-link";
 import type { VisitCardComponent } from "../types";
+import { PART } from "../look";
 
 const HEADLINE = {
   due: "Balance due", deposit: "Deposit due", deposit_paid: "Deposit received · final price pending",
@@ -50,7 +51,7 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
   }
 
   return (
-    <section aria-label="Balance" className="grid min-w-0 gap-2 rounded-xl border border-border p-4">
+    <section aria-label="Balance" className={PART}>
       <h2 className="text-base font-semibold">Balance</h2>
       <div>
         {site && balance.state === "paid" && balance.paid === 0 ? <p className="text-xl font-semibold">{site}</p> : <>
@@ -64,7 +65,7 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
         {balance.complete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
       </div>
       {balance.collect !== null ? (
-        <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
+        <Button variant="secondary" className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
           {opening ? <Spinner className="text-current" /> : null}
           Collect {money(balance.ahead.reduce((sum, visit) => sum + visit.due, balance.collect))}
         </Button>
