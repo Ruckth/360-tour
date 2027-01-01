@@ -3,6 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ChoiceButton } from "./ChoiceButton";
 import { DayRail } from "@/components/ui/day-rail";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -112,17 +113,15 @@ export function AppointmentTimeSection({
   const timeChip = (slot: Slot) => {
     const active = slot.start === selectedSlot?.start;
     return (
-      <Button
+      <ChoiceButton
         key={slot.start}
-        type="button"
         size="sm"
-        variant={active ? "default" : "outline"}
-        aria-pressed={active}
+        chosen={active}
         className="px-0 tabular-nums"
         onClick={() => onChooseStart(slot.start, false)}
       >
         {resortTime24(slot.start)}
-      </Button>
+      </ChoiceButton>
     );
   };
 
@@ -151,7 +150,7 @@ export function AppointmentTimeSection({
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">Time</legend>
           {loading ? (
-            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
               {Array.from({ length: 8 }, (_, i) => (
                 <Skeleton key={i} className="h-9" />
               ))}
@@ -176,12 +175,12 @@ export function AppointmentTimeSection({
                 addOnsLabel={`Add-ons +${rail.addOnsDurationMin}`}
                 turnaroundLabel={`Turnaround ${rail.turnaroundMin}`}
               />
-              {openSlots?.length === 0 ? noOpenTimes : <div className="flex flex-wrap gap-2">{otherTimeChip}</div>}
+              {openSlots?.length === 0 ? noOpenTimes : <div className="-ms-2 flex flex-wrap">{otherTimeChip}</div>}
             </>
           ) : openSlots?.length === 0 ? (
             noOpenTimes
           ) : (
-            <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-8">
+            <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-6">
               {openSlots?.map(timeChip)}
               {otherTimeChip}
             </div>
@@ -192,19 +191,19 @@ export function AppointmentTimeSection({
         {notice}
       </p>
       {rail && closedStart !== null && fix ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="-ms-3 flex flex-wrap">
           {fix.nearestStart !== null ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => onChooseStart(fix.nearestStart!, false)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onChooseStart(fix.nearestStart!, false)}>
               Nearest time: {resortTime24(fix.nearestStart)}
             </Button>
           ) : null}
           {fix.otherStaff ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => onOtherStaff(fix.otherStaff!._id, closedStart)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onOtherStaff(fix.otherStaff!._id, closedStart)}>
               {fix.otherStaff.name} at {resortTime24(closedStart)}
             </Button>
           ) : null}
           {fix.extraMin ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => onDropAddOnMinutes(closedStart)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => onDropAddOnMinutes(closedStart)}>
               {keepsSomeAddOns ? `Keep ${resortTime24(closedStart)} without the extra ${fix.extraMin} min` : `Keep ${resortTime24(closedStart)} without add-ons`}
             </Button>
           ) : null}

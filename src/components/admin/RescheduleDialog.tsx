@@ -15,7 +15,7 @@ import { DayRail } from "@/components/ui/day-rail";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { ChoiceButton } from "./ChoiceButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
@@ -190,19 +190,17 @@ export function RescheduleDialog({
                 // The booked time itself is never flagged; a moved time that isn't open is.
                 const closed = active && !open && proposal !== null;
                 return (
-                  <Button
+                  <ChoiceButton
                     key={time}
-                    type="button"
                     size="sm"
-                    variant={active ? "default" : "outline"}
-                    aria-pressed={active}
+                    chosen={active}
                     data-selected={active || undefined}
                     className={cn("px-0 tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
                     onClick={() => setStart(time)}
                   >
                     {staffTime(time)}
                     {closed ? <span className="sr-only"> (not open)</span> : null}
-                  </Button>
+                  </ChoiceButton>
                 );
               })}
             </div>
@@ -219,9 +217,9 @@ export function RescheduleDialog({
         </fieldset>
       )}
       {date === today ? (
-        <Button type="button" variant={recordPast ? "secondary" : "ghost"} size="sm" className="h-11 justify-self-start" aria-pressed={recordPast} onClick={() => setRecordPast(!recordPast)}>
+        <ChoiceButton chosen={recordPast} size="sm" className="-ms-2 h-11 justify-self-start px-2" onClick={() => setRecordPast(!recordPast)}>
           Record past work
-        </Button>
+        </ChoiceButton>
       ) : null}
       <CommissionMove appointment={original} staffId={staffId} nameOf={staffName} />
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}

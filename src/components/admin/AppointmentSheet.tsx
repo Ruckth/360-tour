@@ -52,7 +52,6 @@ import { sourceLabel } from "@/components/admin/labels";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { staffLabel } from "@/components/admin/admin-bookings-shared";
-import { Card } from "@/components/ui/card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Dialog as Modal, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -228,7 +227,7 @@ export function AppointmentSheet({
   const statusLine = appointment && status ? (
     <SheetDescription className={cn("mt-2 flex flex-wrap items-center gap-2", visitPage && "order-last col-span-2")}><StatusBadge {...status} />
       {!editing && next ? (
-        <Button variant={balanceDue ? "outline" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
+        <Button variant={balanceDue ? "ghost" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
           {pending === next ? <Spinner className="text-current" /> : null}
           {next === "book_again" ? <><Repeat aria-hidden className="size-4" />Book again</> : ACTION_LABELS[next]}
         </Button>
@@ -237,7 +236,7 @@ export function AppointmentSheet({
       <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }}
         // With the visit page off, the guest's own page is the way to them, as in Chats.
         off={appointment.attendeeId && access.companyScope && canOpenCustomers(access) ? <ButtonLink href={customerPath(appointment.attendeeId)} variant="ghost">View customer</ButtonLink> : null}>
-        {href => <ButtonLink href={href} variant="outline">Open visit</ButtonLink>}
+        {href => <ButtonLink href={href} variant="ghost">Open visit</ButtonLink>}
       </PageLink>
     </SheetDescription>
   ) : null;
@@ -308,7 +307,7 @@ export function AppointmentSheet({
                 {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
                 <ToastLine {...toast} />
                 {canBookAgain(appointment) && services.length === 0 ? <p className="text-sm text-muted-foreground">Add an active service before booking again.</p> : null}
-                <Card className="p-4 shadow-none"><dl className="divide-y divide-border">
+                <dl className="divide-y divide-border border-t border-border">
                   <Detail label="Service">
                     {appointment.serviceNameSnapshot ?? service?.name ?? "—"}
                     {addOns.length ? ` · ${serviceMinutes(appointment)} min · ${formatMoney(appointment.price, appointment.currency)}` : ""}
@@ -392,13 +391,13 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                   <WhatsappYesRow record={{ appointmentId: appointment._id }} />
-                </dl></Card>
+                </dl>
                 <InlineErrorBoundary resetKey={appointment._id} message="Couldn't load the messages."><SubjectMessages subjectType="appointment" subjectId={appointment._id} /></InlineErrorBoundary>
                 {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
-                  <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
+                  <div className="border-t border-border pt-4"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></div>
                 ) : null}
-                <Card className="grid gap-4 p-4 shadow-none">
+                <div className="grid gap-1 border-t border-border pt-2">
                 <BookingOrders
                   source={{ appointmentId: appointment._id }}
                   currency={appointment.currency}
@@ -410,7 +409,7 @@ export function AppointmentSheet({
                   appointmentId={appointment._id}
                   staffName={staffName}
                   serviceName={(id) => serviceById.get(id)?.name ?? "Former service"}
-                /></Card>
+                /></div>
               </>
             )}
           </div>
@@ -486,10 +485,10 @@ function CorrectChoiceDialog({
           <DialogTitle className="pe-8">Correct</DialogTitle>
           <DialogDescription className="sr-only">Choose what to correct</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2">
+        <div className="divide-y divide-border">
           {choices.filter((choice) => !choice.hidden).map((choice) => (
-            <Button key={choice.value} variant="outline" className="min-h-11 justify-start" onClick={() => onPick(choice.value)}>
-              {choice.label}
+            <Button key={choice.value} variant="ghost" className="min-h-12 w-full justify-between rounded-none px-0 font-medium" onClick={() => onPick(choice.value)}>
+              {choice.label}<ChevronRight aria-hidden className="size-4 text-muted-foreground" />
             </Button>
           ))}
         </div>
@@ -507,7 +506,7 @@ function AddAnotherPerson({ appointment, service, onAdd }: { appointment: Appoin
   const free = slots?.some((slot) => slot.start === appointment.start);
   return (
     <div className="grid justify-items-start gap-1 py-2">
-      <Button variant="ghost" className="h-11" disabled={!free} onClick={onAdd}>
+      <Button variant="ghost" className="-ms-4 h-11" disabled={!free} onClick={onAdd}>
         <UserPlus aria-hidden className="size-4" />Add another person · {resortTime24(appointment.start)}
       </Button>
       {free === false ? <p className="text-xs text-muted-foreground">Nobody else is free at that time.</p> : null}

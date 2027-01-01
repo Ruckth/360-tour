@@ -20,7 +20,6 @@ import { MONEY_METHOD_LABELS, staffLabel } from "./admin-bookings-shared";
 import { useRouter } from "@/platform/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -61,7 +60,7 @@ export function AppointmentFinancials({ appointment }: { appointment: Appointmen
     {data.orders.map(order => <div key={order.orderId} className="grid gap-2 border-t border-border pt-3 text-sm">
       <Link className="underline underline-offset-2" href={receiptPath(order.orderId)}>Receipt {order.receiptNumber ?? "record"} · {money(order.charged)}</Link>
       <p className="text-muted-foreground">Correct the tender or payment date, or void a payment recorded in error, from this receipt.</p>
-      {data.money.net > 0 && order.refundable > 0 ? <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "refund", orderId: order.orderId, max: Math.min(order.refundable, data.money.net) })}>Refund from receipt</Button> : null}
+      {data.money.net > 0 && order.refundable > 0 ? <Button size="sm" variant="ghost" className="-ms-3 justify-self-start" onClick={() => setDialog({ kind: "refund", orderId: order.orderId, max: Math.min(order.refundable, data.money.net) })}>Refund from receipt</Button> : null}
     </div>)}
     {data.addOns.map(addOn => <div key={addOn.lineId} className="grid gap-1 border-t border-border pt-3 text-sm">
       <p>{addOn.name} {money(addOn.charged)}{addOn.returned > 0 ? ` · ${money(addOn.returned)} given back` : ""}</p>
@@ -71,9 +70,9 @@ export function AppointmentFinancials({ appointment }: { appointment: Appointmen
       <p>{money(payment.amount)} · {MONEY_METHOD_LABELS[payment.method] ?? payment.method} · {paymentLabel(payment)}</p>
       <p className="text-muted-foreground">Received {staffDateTime(payment.effectiveAt)} · Recorded {staffDateTime(payment.recordedAt)} · {staffLabel(payment.recordedBy)}</p>
       {payment.cancelReason ? <p>{payment.cancelReason}</p> : null}
-      {payment.status === "recorded" ? <div className="flex flex-wrap gap-2">
-        {!data.orders.length && payment.origin !== "online" && (payment.method === "unrecorded" || MANUAL_PAYMENT_METHODS.some(method => method === payment.method)) ? <><Button size="sm" variant="outline" onClick={() => setDialog({ kind: "amend", payment })}>Correct…</Button><Button size="sm" variant="outline" disabled={data.money.refunded > 0} onClick={() => setDialog({ kind: "cancel", payment })}>Entered by mistake…</Button></> : null}
-        {data.money.net > 0 && payment.amount > payment.refunded ? <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "refund", paymentId: payment._id, max: Math.min(payment.amount - payment.refunded, data.money.net) })}>Refund from payment</Button> : null}
+      {payment.status === "recorded" ? <div className="-ms-3 flex flex-wrap">
+        {!data.orders.length && payment.origin !== "online" && (payment.method === "unrecorded" || MANUAL_PAYMENT_METHODS.some(method => method === payment.method)) ? <><Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "amend", payment })}>Correct…</Button><Button size="sm" variant="ghost" disabled={data.money.refunded > 0} onClick={() => setDialog({ kind: "cancel", payment })}>Entered by mistake…</Button></> : null}
+        {data.money.net > 0 && payment.amount > payment.refunded ? <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "refund", paymentId: payment._id, max: Math.min(payment.amount - payment.refunded, data.money.net) })}>Refund from payment</Button> : null}
       </div> : null}
     </div>)}
     {data.refunds.map(refund => <div key={refund._id} className="grid gap-1 border-t border-border pt-3 text-sm">
@@ -84,7 +83,7 @@ export function AppointmentFinancials({ appointment }: { appointment: Appointmen
       <p>{refund.reason}</p>
       <p className="text-muted-foreground">Returned {staffDateTime(refund.effectiveAt)} · Recorded {staffDateTime(refund.recordedAt)} · {staffLabel(refund.recordedBy)}</p>
       {refund.method === "stripe" && !refund.providerEventId && !refund.providerRefundId ? (
-        <Button size="sm" variant="outline" className="w-fit" onClick={() => setDialog({ kind: "linkStripeRefund", refund })}>Link Stripe refund…</Button>
+        <Button size="sm" variant="ghost" className="-ms-3 w-fit" onClick={() => setDialog({ kind: "linkStripeRefund", refund })}>Link Stripe refund…</Button>
       ) : null}
     </div>)}
     {appointment.paymentStatus === "refunded" && data.refunds.length === 0 ? <p className="text-sm text-muted-foreground">Legacy full refund. Its original amount, method and actor were not recorded separately.</p> : null}
@@ -152,13 +151,13 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
     }
   }
 
-  return <Card role="region" aria-labelledby={`appointment-money-${appointment._id}`} className="grid gap-4 p-4 shadow-none">
+  return <section aria-labelledby={`appointment-money-${appointment._id}`} className="grid gap-3">
     <div data-sentence-budget="ignore">
       <h3 id={`appointment-money-${appointment._id}`} className="text-xs font-medium text-muted-foreground">{data ? headline.label : "Balance due"}</h3>
       {data ? <p className="money font-sans text-4xl font-semibold tracking-tight tabular-nums">{format(headline.amount)}</p> : <Skeleton className="mt-1 h-10 w-32" />}
     </div>
     {offer ? (
-      <div className="grid gap-1.5 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
+      <div className="grid gap-1.5 text-xs text-muted-foreground">
         <p className="font-medium text-foreground tabular-nums">
           {payableOffer ? "Current range" : "Saved range"}: {format(offer.minimum)}–{format(offer.maximum)} · Deposit: {format(offer.dueNow)}
           {appointment.receiptNumber ? ` · Receipt ${appointment.receiptNumber}` : ""}
@@ -188,7 +187,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
             <Button disabled={disabled} onClick={() => setDialog({ kind: "deposit", offer: payableOffer })}>Record desk deposit…</Button>
           ) : null}
           {(payableOffer || depositCheckoutActive) && !closed ? (
-            <Button variant="outline" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy guest payment link"}</Button>
+            <Button variant="ghost" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy guest payment link"}</Button>
           ) : null}
           {data && !closed && (data.money.net > 0 || appointment.coverage) && !final ? (
             <Button disabled={disabled} onClick={() => setDialog({ kind: "finalize" })}>Set final price…</Button>
@@ -196,12 +195,12 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
           {data && !closed && final && owed > 0 ? (
             <>
               <Button disabled={disabled} onClick={() => setDialog({ kind: "pay", amount: owed })}>Record balance ({format(owed)})…</Button>
-              <Button variant="outline" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy balance link"}</Button>
+              <Button variant="ghost" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy balance link"}</Button>
               <Button variant="ghost" disabled={disabled} onClick={() => setDialog({ kind: "finalize" })}>Adjust final price…</Button>
             </>
           ) : null}
           {data && !closed && final && appointment.paymentStatus === "paid" ? (
-            <Button variant="outline" disabled={disabled} onClick={() => setDialog({ kind: "finalize" })}>Apply discount…</Button>
+            <Button variant="ghost" disabled={disabled} onClick={() => setDialog({ kind: "finalize" })}>Apply discount…</Button>
           ) : null}
           {data && surplus > 0 && refundablePayment ? (
             <Button variant="destructive" disabled={disabled} onClick={() => setDialog({ kind: "refund", paymentId: refundablePayment._id, max: Math.min(refundablePayment.amount - refundablePayment.refunded, data.money.net), initialAmount: Math.min(surplus, refundablePayment.amount - refundablePayment.refunded, data.money.net) })}>
@@ -212,7 +211,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
       )}
     </div>
     {dialog && data ? <AppointmentMoneyDialog appointment={appointment} revision={data.revision} data={data} dialog={dialog} onClose={() => setDialog(null)} /> : null}
-  </Card>;
+  </section>;
 }
 
 /** The visit's payments as the bar draws them, with `back` taken from the payment or receipt being refunded. */
@@ -436,13 +435,13 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
     {isRefund && data ? <PaidBar parts={refundParts(data, dialog, validAmount ? parsedAmount : 0, MONEY_METHOD_LABELS[method] ?? method)} currency={appointment.currency} /> : null}
     <fieldset disabled={submitted} className="grid gap-4">
       {isRefund && offer ? (
-        <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           <p className="font-medium text-foreground">Saved cancellation terms</p>
           <p className="mt-1 whitespace-pre-wrap">{offer.cancellationPolicy}</p>
         </div>
       ) : null}
       {isDeposit && offer ? (
-        <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           <p className="font-medium text-foreground">Disclosed terms</p>
           <p className="mt-1">{offer.conditions}</p>
           <p className="mt-1">{offer.cancellationPolicy}</p>
@@ -450,7 +449,7 @@ export function AppointmentMoneyDialog({ appointment, revision, data, dialog, on
       ) : null}
       {isFinalize && offer ? (
         <>
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             <p className="font-medium text-foreground">Original disclosed conditions</p>
             <p className="mt-1 whitespace-pre-wrap">{offer.conditions}</p>
           </div>
