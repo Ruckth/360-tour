@@ -15,27 +15,20 @@ import { RefundRows, useRefundRows } from "./RefundRows";
 import { agreedNightsPrice } from "./StayNightPrices";
 import { displayDate, newAttemptKey, serverTodayIso, type AdminProperty } from "./admin-bookings-shared";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
+import { earliestCheckOut } from "./leaving-early";
 import { paidByThaiQr, stayRefundSources, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { useBookingEditQuote } from "./useBookingEditQuote";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 const REASONS = ["Changed plans", "Unwell", "Travel problem", "Not happy"];
 
-/** The first day a stay under way can end on: today, but never without a night. */
-const earliestCheckOut = (stay: { checkIn: string }, today: string) => {
-  const oneNight = addDaysIso(stay.checkIn, 1);
-  return oneNight > today ? oneNight : today;
-};
-/** A guest in the villa with nights left that can be given up. */
-export const canLeaveEarly = (stay: { status: string; stayStatus?: string; checkIn: string; checkOut: string }, today: string) =>
-  stay.status !== "cancelled" && stay.stayStatus === "checked_in" && stay.checkOut > earliestCheckOut(stay, today);
 
 /**
  * A checked-in guest who leaves before the booked day: the stay gets a new check-out date through the stay edit,
  * at that edit's own price. What was paid over it goes back here, or is kept, which then is the price of the stay.
  * A price-range stay ends the same way: at its final rate, or without one at what staff keep of the payment.
  */
-export function LeavingEarlyDialog({ booking, properties, onClose }: { booking: BookingDetail; properties: AdminProperty[]; onClose: () => void }) {
+export function LeavingEarlyDialog({ booking, properties, onClose, onSaved }: { booking: BookingDetail; properties: AdminProperty[]; onClose: () => void; /** Saved from the calendar, which says so; `undo`: with this key the server can take it back. */ onSaved?: (saved: { checkOut: string; total: number; undo?: string }) => void }) {
   const editBooking = useMutation(api.bookings.commands.editBooking.editBooking);
   const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("leaving-early"), at: Date.now(), today: serverTodayIso() }));
   const { money, rangeOffer: range } = booking;
@@ -91,7 +84,8 @@ export function LeavingEarlyDialog({ booking, properties, onClose }: { booking: 
           ...(giving ? { refunds: refund.refunds({ reason: `Left early: ${why}`, effectiveAt: reviewed.at }) } : {}),
         };
         if (giving) setAttempt(args);
-        await editBooking(args);
+        const done = await editBooking(onSaved ? { ...args, undoKey: reviewed.key } : args);
+        onSaved?.({ checkOut, total: total!, ...(done?.undo ? { undo: reviewed.key } : {}) });
       }}
       onClose={onClose}
     >

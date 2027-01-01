@@ -50,10 +50,11 @@ test('hotel calendar refuses a browser-local day that is already past at the res
     await expect(night('2030-01-10T08:00:00Z')).toHaveCount(1);
     await expect(night('2030-01-10T08:00:00Z').getByRole('button')).toHaveCount(0);
     await night('2030-01-10T08:00:00Z').click({ position: { x: 4, y: 4 } });
+    await expect(page.getByTestId('stay-hand')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // The same real calendar accepts the resort's current day.
     await night('2030-01-11T08:00:00Z').getByRole('button').click();
-    await expect(page.getByRole('dialog', { name: 'New booking' })).toBeVisible();
+    await expect(page.getByTestId('stay-hand')).toBeVisible();
   } finally {
     await context.close();
   }

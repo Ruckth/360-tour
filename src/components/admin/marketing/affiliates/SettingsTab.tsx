@@ -16,7 +16,7 @@ import { ReasonField } from "@/components/ui/reason-field";
 import { SaveStatus, useSaveStatus } from "@/components/ui/save-status";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { Callout } from "../MarketingBits";
+import { ProgrammeOff } from "./ProgrammeOff";
 import { MONEY_CHIPS, isStale, programmeErrorText, shortDate } from "./programme-copy";
 import { SettingsHistory } from "./settings/SettingsHistory";
 import { newOffer, newOverride, newType, settingSections, type Partner, type RowsContext, type SettingRow } from "./settings/rows";
@@ -47,10 +47,8 @@ export function SettingsTab() {
     <div className="mx-auto grid w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6">
       {current === undefined ? <Spinner label="Loading programme settings" />
         : !current.enabled ? (
-          <Callout title="The affiliate programme is off">
-            Partner rates, guest invite rewards, payouts and the partner portal are set here once the programme is switched on
-            (AFFILIATE_PROGRAMME_ENABLED). Until then referrals are tracked and reviewed as today, with nothing paid.
-          </Callout>
+          <ProgrammeOff title="The affiliate programme is off" settings="AFFILIATE_PROGRAMME_ENABLED"
+            what="Partner rates, guest invite rewards, payouts and the partner portal are set here once it is on. Until then referrals are tracked and reviewed as today, with nothing paid." />
         ) : <SettingsPane current={current} partners={(partners?.rows ?? []) as Partner[]} />}
     </div>
   );

@@ -22,7 +22,7 @@ export function heardLine(heard: Heard, message: MessageId): string {
   if (heard.nothing === "no_app") return "No app can reach this guest, so nothing is sent. Tell them yourself.";
   if (heard.held) return `Sending is paused: ${name} waits under Notifications until someone sends it.`;
   const goes = `${by(heard.apps)}, ${heard.soon ? "in about 5 minutes" : "right away"}.`;
-  if (heard.confirmation) return `The guest hasn’t had their confirmation yet. They get it with the new time, ${goes}`;
+  if (heard.confirmation) return `The guest hasn’t had their confirmation yet. They get it with ${message === "changed" ? "this change" : "the new time"}, ${goes}`;
   return `The guest gets ${name} ${goes}${heard.canSkip || message === "dropped" ? "" : " An earlier change hasn’t reached them yet."}`;
 }
 

@@ -11,6 +11,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { InfoTip } from "@/components/ui/info-tip";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,7 @@ import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { SpendDialog } from "../SpendDialog";
-import { DashboardBreakdown } from "./DashboardBreakdown";
+import { ChannelBars, DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
 import { DashboardNotes, type DashboardNote } from "./DashboardNotes";
 import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
@@ -230,13 +231,10 @@ function ViewOptions({ touch, onTouch }: { touch: Touch; onTouch: (touch: Touch)
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
-        <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
-          <span>{touch === "first" ? "Credit: first link the guest opened." : "Credit: last link opened ≤ 30 days before booking."}</span>
-          <InfoTip label="About attribution">
-            {touch === "first"
-              ? "Each sale goes to the first tracked link the guest opened. These are the same sales as last touch, credited differently, so never add the two together."
-              : "Each sale goes to the last tracked link the guest opened within 30 days before booking. First touch credits the same sales to the first link, so never add the two together."}
-          </InfoTip>
+        {/* The attribution rule stands here and nowhere else (350). */}
+        <p className="text-xs leading-5 text-muted-foreground">
+          {touch === "first" ? "Credit: first link the guest opened." : "Credit: last link opened ≤ 30 days before booking."}
+          {" "}Both split the same sales, so never add them together.
         </p>
       </PopoverContent>
     </Popover>
@@ -309,6 +307,7 @@ export function DashboardView({
   const [sheet, setSheet] = useState<(SalesSheetTarget & { snapshot: Prepared }) | null>(null);
   const [definitions, setDefinitions] = useState(false);
   const definitionsTrigger = useRef<HTMLButtonElement>(null);
+  const isPhone = useIsMobile(640);
   const rangeTrigger = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState(false);
   const [spendFor, setSpendFor] = useState<string[] | null>(null);
@@ -374,6 +373,13 @@ export function DashboardView({
     } else {
       changeScope({ path: [...(breakdown?.path ?? path), row.drill], link: undefined });
     }
+  }
+
+  /** From the bars on a phone, whatever the breakdown below shows now: it opens there, and the page goes to it. */
+  function openFromBars(row: BreakdownRow) {
+    if (row.drill.level === "sales") return openRow(row);
+    changeScope({ view: "source", path: [row.drill], link: undefined });
+    document.getElementById("marketing-breakdown")?.focus();
   }
 
   function addSpend(campaignIds: string[]) {
@@ -548,8 +554,9 @@ export function DashboardView({
   else if (p && totals && breakdown)
     body = (
       <>
-        <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref} />
-        <DashboardChart p={p} />
+        <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref}
+          afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} onOpen={openFromBars} /><DashboardChart p={p} /></> : null} />
+        {isPhone ? null : <DashboardChart p={p} />}
         <DashboardBreakdown
           p={p}
           b={breakdown}
@@ -562,6 +569,7 @@ export function DashboardView({
           onPath={(next) => { changeScope({ path: next }); setDrillNotice(""); }}
           onOpen={openRow}
           onAddSpend={addSpend}
+          barsAbove={isPhone}
         />
       </>
     );
@@ -670,7 +678,6 @@ export function DashboardView({
         defaults={spendCampaigns[0] && report ? { campaignId: spendCampaigns[0].id, from: report.from, to: report.to } : undefined}
         onSave={async (draft) => {
           await onSaveSpend(draft);
-          setSpendFor(null);
         }}
         now={now}
       />

@@ -51,6 +51,22 @@ test.describe("phone, real taps", () => {
     await fits(page, PHONE.width);
   });
 
+  test("Insert › Answer… › a fact goes after what was typed, ready to edit", async ({ page }) => {
+    await scenario(page, chat, { plays: false });
+    await box(page).fill("Hi Ploy! ");
+    await page.getByTestId("reply-insert").tap();
+    await page.getByRole("menuitem", { name: "Answer…" }).tap();
+    const picker = page.getByRole("dialog", { name: "Answer" });
+    await picker.getByRole("searchbox", { name: "Search approved facts" }).fill("warm");
+    await expect(picker.getByRole("button", { name: /Breakfast/ })).toHaveCount(0);
+    await fits(page, PHONE.width);
+    await picker.getByRole("button", { name: /Pool heating/ }).tap();
+    await expect(picker).toHaveCount(0);
+    await expect(box(page)).toHaveValue("Hi Ploy! The pool is heated from November to February.");
+    await expect(box(page)).toBeFocused();
+    expect(await sentCalls(page)).not.toContain("messaging/adminChat:sendReply");
+  });
+
   test("Insert › Tracked link… › /line-menu adds the link to the reply", async ({ page }) => {
     await scenario(page, chat, { plays: false });
     await page.getByTestId("reply-insert").tap();
@@ -133,6 +149,23 @@ for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as con
       await menu.getByRole("menuitem", { name: /COMEBACK10/ }).click();
       await expect(page.getByText("COMEBACK10 link copied. Paste it in your message.")).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https?:\/\/[^/]+\/welcome-back$/);
+      await fits(page, viewport.width);
+    });
+
+    test("the coupon copied on one To chase row is one tap on the next, and can be changed", async ({ page }) => {
+      await scenario(page, "customer-profile.html?scenario=chase-two", { plays: false });
+      const birthday = page.getByRole("button", { name: /^Copy offer link for/ }).first();
+      await birthday.click();
+      await page.getByTestId("chase-offer-menu").getByRole("menuitem", { name: /COMEBACK10/ }).click();
+      // Both offer rows now name it; one tap copies it, the arrow picks another.
+      const again = page.getByTestId("chase-copy-last");
+      await expect(again).toHaveCount(2);
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await again.nth(1).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/welcome-back$/);
+      await page.getByRole("button", { name: /^Another offer for/ }).first().click();
+      await page.getByTestId("chase-offer-menu").getByRole("menuitem", { name: /SONGKRAN15/ }).click();
+      await expect(again.first()).toHaveText(/Copy SONGKRAN15 link/);
       await fits(page, viewport.width);
     });
 

@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import { type MutationCtx } from '../../_generated/server';
 import { holdLapsed } from '../../shared/stayHold';
@@ -16,5 +17,6 @@ export async function expireHold(ctx: MutationCtx, booking: Doc<'bookings'>) {
     { status: 'cancelled', cancelledAt: Date.now(), cancelledBy: 'system:expiry', stripeCheckoutUrl: undefined },
     { actor: 'system:expiry', kind: 'pending_expired' }
   );
+  await ctx.runMutation(internal.pos.stayExtraRows.drop, { bookingId: booking._id, actor: 'system:expiry', why: 'The hold ran out' });
   return true;
 }

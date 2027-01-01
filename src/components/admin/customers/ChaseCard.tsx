@@ -50,6 +50,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
 
 function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void; onViewLedger?: (section: "unpaid" | "packages") => void }) {
   const visitPage = useContext(ProfileTabsOnly) !== null;
+  const [offer, setOffer] = useState<string>();
   // On the visit page, no row at all means nothing is queued to work it out: it isn't on its way.
   if (!data && visitPage) return <p className="text-sm text-muted-foreground">Not worked out for this customer yet.</p>;
   // No row yet, or not counted yet: say it is updating rather than "nothing to chase".
@@ -75,7 +76,7 @@ function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: Ch
               <div className="flex flex-wrap items-center gap-2">
                 {(action.label === "View ledger" || action.label === "See unpaid") && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={() => onViewLedger(action.label === "See unpaid" ? "unpaid" : "packages")}>{action.label}</Button>
                   : action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
-                <ChaseShareAction item={item} name={name} onCopied={onSaved} />
+                <ChaseShareAction item={item} name={name} onCopied={onSaved} offer={offer} onOffer={setOffer} />
                 <ChaseItemActions customerId={customerId} item={item} name={name} onSaved={onSaved} outcomeButton={!action.href} />
               </div>
             </li>

@@ -68,6 +68,8 @@ export type AppointmentDraft = {
   /** What was in the hand on the calendar, for a start or work the bar can't take. */
   held?: HeldForm;
   stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
+  /** Made once by a page that offers Undo after it (undoTogether). */
+  undoKey?: string;
 };
 
 /** Up to this many services show as one-tap chips; more get the searchable picker. */
@@ -315,6 +317,7 @@ export function NewAppointmentDialog({
         ...(pressure ? { pressure } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         guestLocale: language,
+        ...(draft.undoKey ? { undoKey: draft.undoKey } : {}),
       });
       rememberMassage(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       // Booked: nothing is lost by leaving, so where the page goes next is not asked about.

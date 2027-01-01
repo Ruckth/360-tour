@@ -1,13 +1,16 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { deskCustomerMutation, deskCustomerQuery, internalMutation, staffMutation, type MutationCtx } from '../auth/model';
 import { appendRecordHistory } from '../audit/model';
-import { tagColorValidator, tagName, tagNameKey, tagNameProblem, TAG_CAP_TOTAL, TAGS_TOTAL } from '../shared/customerTags';
+import { tagColorValidator, tagName, tagNameKey, tagNameProblem, TAG_CAP_TOTAL, TAGS_PER_CUSTOMER, TAGS_TOTAL } from '../shared/customerTags';
 import { refuse } from '../shared/refuse';
 import { hasOwnList, openCustomerSection, requireCustomerSection, staffCustomerLens } from './private/customerAccess';
-import { allErasing, openCustomer } from './private/customerScope';
+import { allErasing, erasingProfiles, openCustomer, reachReader } from './private/customerScope';
 import { customerTagChips, customerTagLinks, linkTag, moveTagLinks, TAG_HISTORY, taggableCustomer, unlinkTag } from './private/customerTagModel';
+
+/** How many ticked customers one tap may tag. */
+const BULK = 100;
 
 /**
  * Customer tags (Customers redesign PR 2). Every endpoint asks the customer lens: tagsView to read,
@@ -101,6 +104,81 @@ export const removeTag = deskCustomerMutation({
 		const customer = await taggableCustomer(ctx, args.customerId);
 		await unlinkTag(ctx, customer, args.tagId, ctx.staff.email);
 		return null;
+	},
+});
+
+/** A ticked customer whose tags can't change now. `name` only where this person may open them. */
+type Closed = { id: Id<'customers'>; name?: string; why: string };
+/** How many of them a sentence names. */
+const NAMED = 3;
+
+/** "“Ben” is archived, “Lek” was merged into another profile, one is being erased". */
+function closedText(closed: readonly Closed[]) {
+	const named = closed.filter(one => one.name !== undefined), more = named.length - NAMED;
+	const unnamed = [...new Set(closed.filter(one => one.name === undefined).map(one => one.why))].map(why => {
+		const count = closed.filter(one => one.name === undefined && one.why === why).length;
+		return count === 1 ? `one ${why}` : `${count} ${why.replace(/^is /, 'are ').replace(/^isn/, 'aren')}`;
+	});
+	return [...named.slice(0, NAMED).map(one => `“${one.name}” ${one.why}`), ...(more > 0 ? [`${more} more can’t change`] : []), ...unnamed].join(', ');
+}
+
+/** The ticked customers, each asked as for one: those whose tags can change, and those whose can't, with why. */
+async function tickedCustomers(ctx: MutationCtx & { staff: Parameters<typeof openCustomer>[1] }, customerIds: Id<'customers'>[]) {
+	openCustomerSection(ctx.staff, 'tagsEdit');
+	const ids = [...new Set(customerIds)];
+	if (!ids.length || ids.length > BULK) refuse('tag_bulk_size', `Tick 1 to ${BULK} customers.`);
+	const erasing = await erasingProfiles(ctx, ids), reach = reachReader(ctx, ctx.staff);
+	const open: Doc<'customers'>[] = [], closed: Closed[] = [];
+	for (const id of ids) {
+		const row = await ctx.db.get(id);
+		// One answer for "no such customer" and "not yours today", as when one is opened.
+		if (!row || !await reach.customer(id) || (hasOwnList(ctx.staff) && erasing.has(id))) closed.push({ id, why: 'isn’t open to you now' });
+		else if (erasing.has(id)) closed.push({ id, why: 'is being erased' });
+		else if (row.erasedAt !== undefined) closed.push({ id, why: 'is erased' });
+		else if (row.mergedInto) closed.push({ id, name: row.name, why: 'was merged into another profile' });
+		else if (row.archivedAt) closed.push({ id, name: row.name, why: 'is archived' });
+		else open.push(row);
+	}
+	return { open, closed };
+}
+
+/**
+ * {@link addTag} for ticked customers. Returns the ones it was added to: what Undo takes back. One whose tags can't
+ * change refuses the whole tap, so nobody is skipped in silence; `customers` are those to leave out.
+ */
+export const addTagToCustomers = deskCustomerMutation({
+	capability: 'checkout',
+	permission: 'book',
+	args: { customerIds: v.array(v.id('customers')), tagId: v.id('customerTags') },
+	returns: v.array(v.id('customers')),
+	handler: async (ctx, args) => {
+		const { open, closed } = await tickedCustomers(ctx, args.customerIds);
+		const tag = await usableTag(ctx, args.tagId);
+		for (const customer of open) {
+			const links = await customerTagLinks(ctx, customer._id);
+			if (links.length >= TAGS_PER_CUSTOMER && !links.some(link => link.tagId === tag._id)) closed.push({ id: customer._id, name: customer.name, why: `already has ${TAGS_PER_CUSTOMER} tags, the most allowed` });
+		}
+		if (closed.length) refuse('tag_bulk_closed', `Nobody was tagged: ${closedText(closed)}.`, { customers: closed.map(one => one.id) });
+		const added: Id<'customers'>[] = [];
+		for (const customer of open) if (await linkTag(ctx, customer, tag, ctx.staff.email)) added.push(customer._id);
+		return added;
+	},
+});
+
+/**
+ * Undo of {@link addTagToCustomers}: takes the tag off the customers that tap added it to. Whoever was archived, merged
+ * or taken out of reach meanwhile keeps it, and is in the sentence this returns; null when it went from everyone.
+ */
+export const removeTagFromCustomers = deskCustomerMutation({
+	capability: 'checkout',
+	permission: 'book',
+	args: { customerIds: v.array(v.id('customers')), tagId: v.id('customerTags') },
+	returns: v.union(v.string(), v.null()),
+	handler: async (ctx, args) => {
+		const { open, closed } = await tickedCustomers(ctx, args.customerIds);
+		if (!open.length) refuse('tag_bulk_closed', `The tag stays: ${closedText(closed)}.`);
+		for (const customer of open) await unlinkTag(ctx, customer, args.tagId, ctx.staff.email);
+		return closed.length ? `Taken off ${open.length === 1 ? '1 customer' : `${open.length} customers`}. It stays on the rest: ${closedText(closed)}.` : null;
 	},
 });
 

@@ -58,57 +58,68 @@ export async function personLevel(ctx: QueryCtx, staff: Doc<'staff'>, rows: Doc<
 const amounts = (totals: TypeTotals) => Object.fromEntries(SALE_TYPES.map(type => [type, totals[type].amount])) as Record<SaleType, number>;
 
 /**
- * This month's and last month's pay for one person, with the chart only when `chart` is set. `lastMonth.status`:
- * open = not closed yet, closed = owed, paid = paid. `payLines`: this month's active bonus and adjustment lines.
+ * One person's one month, by Pay › Month's own arithmetic. Commission by type of a closed or paid month is what was stored
+ * when it closed; the counts come from their ledger rows, which nothing adds to once a month is closed.
  */
-export async function personPay(ctx: QueryCtx, staff: Doc<'staff'>, now: number, { chart }: { chart: boolean }) {
-  const staffId = staff._id;
-  const today = resortTodayIso(now);
-  const month = monthOf(today);
-  const lastMonth = shiftMonth(month, -1);
-  const { programme } = await payProgrammeAt(ctx, now);
-  const rows = await planRows(ctx, staffId);
-  const plan = planAt(rows, today, programme);
-  const group = programme.groups.find(item => item.id === plan.groupId);
-
-  const months = chart ? chartMonths(today) : [month, lastMonth];
-  const read = new Map<string, Entry[]>();
-  let partial = false;
-  for (const key of new Set([month, lastMonth, ...months])) {
-    const { rows: entries, cut } = await monthEntries(ctx, staffId, key);
-    read.set(key, entries);
-    partial ||= cut;
-  }
-  const thisMonth = read.get(month) ?? [];
-  const previous = read.get(lastMonth) ?? [];
-  const totals = byType(thisMonth);
-  const commission = amounts(totals);
-  const commissionTotal = SALE_TYPES.reduce((sum, type) => sum + totals[type].amount, 0);
-  const subtitles = Object.fromEntries(SALE_TYPES.map(type => [type, typeSubtitle(type, totals[type].units, totals[type].base)])) as Record<SaleType, string>;
-  const counts = Object.fromEntries(SALE_TYPES.map(type => [type, totals[type].units])) as Record<SaleType, number>;
-
-  const pay = await personMonthPay(ctx, staff, month, { now, rows, commission });
-  const last = await personMonthPay(ctx, staff, lastMonth, { now, rows, commission: amounts(byType(previous)) });
+export async function personMonth(ctx: QueryCtx, staff: Doc<'staff'>, month: string, { now, rows }: { now: number; rows: Doc<'staffPayPlans'>[] }) {
+  const { rows: entries, cut } = await monthEntries(ctx, staff._id, month);
+  const totals = byType(entries);
+  const pay = await personMonthPay(ctx, staff, month, { now, rows, commission: amounts(totals) });
   return {
-    today, programme, rows, plan,
-    month: {
+    entries, payLines: pay.lines, pending: pay.pending, partial: cut || pay.partial,
+    status: pay.state, closedAt: pay.closedAt, paidAt: pay.paidAt,
+    subtitles: Object.fromEntries(SALE_TYPES.map(type => [type, typeSubtitle(type, totals[type].units, totals[type].base)])) as Record<SaleType, string>,
+    figures: {
       month,
       salary: pay.salary,
-      commission,
-      commissionTotal,
-      counts,
+      commission: pay.commission,
+      commissionTotal: pay.commissionTotal,
+      counts: Object.fromEntries(SALE_TYPES.map(type => [type, totals[type].units])) as Record<SaleType, number>,
       bonus: pay.bonus,
       topUp: pay.topUp,
       adjustments: pay.adjustments,
       /** Salary figure + commission + bonuses + top-ups + adjustments, as Pay › Month totals the person. */
       paySoFar: pay.total,
-      lastMonthSamePoint: amountThrough(previous, samePointLastMonth(today)),
     },
-    payLines: pay.lines,
-    lastMonth: { month: lastMonth, total: last.total, status: last.state },
-    subtitles,
-    daily: chart ? dailySeries(months.flatMap(key => read.get(key) ?? []), today) : [],
-    rates: ownRates(group),
-    partial: partial || pay.partial || last.partial,
+  };
+}
+
+/** The person's own commission group as it stands on `today`: rates and exceptions. */
+export async function ownRatesOn(ctx: QueryCtx, rows: Doc<'staffPayPlans'>[], today: string, now: number) {
+  const { programme } = await payProgrammeAt(ctx, now);
+  const plan = planAt(rows, today, programme);
+  return { programme, plan, rates: ownRates(programme.groups.find(item => item.id === plan.groupId)) };
+}
+
+/**
+ * This month's and last month's pay for one person, with the daily chart. `lastMonth.status`: open = not closed yet,
+ * closed = owed, paid = paid. `payLines`: this month's active bonus and adjustment lines.
+ */
+export async function personPay(ctx: QueryCtx, staff: Doc<'staff'>, now: number) {
+  const today = resortTodayIso(now);
+  const month = monthOf(today);
+  const lastMonth = shiftMonth(month, -1);
+  const rows = await planRows(ctx, staff._id);
+  const { programme, rates } = await ownRatesOn(ctx, rows, today, now);
+
+  const current = await personMonth(ctx, staff, month, { now, rows });
+  const last = await personMonth(ctx, staff, lastMonth, { now, rows });
+  const charted = [...current.entries, ...last.entries];
+  let partial = current.partial || last.partial;
+  for (const key of chartMonths(today)) {
+    if (key === month || key === lastMonth) continue;
+    const { rows: entries, cut } = await monthEntries(ctx, staff._id, key);
+    charted.push(...entries);
+    partial ||= cut;
+  }
+  return {
+    today, programme, rows,
+    month: { ...current.figures, lastMonthSamePoint: amountThrough(last.entries, samePointLastMonth(today)) },
+    payLines: current.payLines,
+    lastMonth: { month: lastMonth, total: last.figures.paySoFar, status: last.status },
+    subtitles: current.subtitles,
+    daily: dailySeries(charted, today),
+    rates,
+    partial,
   };
 }

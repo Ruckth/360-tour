@@ -6,7 +6,11 @@ import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
 
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
-export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown> };
+export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown>;
+  /** How long it works, when that is longer than a message usually shows: the toast stays that long. */
+  lasts?: number;
+  /** A second, quieter one after it. */
+  also?: Pick<ToastAction, "label" | "run"> };
 
 /**
  * `tone: "error"`: a failure to report where the person is looking (the row it came from may be gone).
@@ -54,15 +58,16 @@ export function useToast(ms = 8000) {
       setError("");
       setBusy(false);
       setCurrent({ id, message, action, ...(tone ? { tone } : {}) });
-      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), ms);
+      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), action?.lasts ?? ms);
     };
     reveal();
   }, [ms]);
 
   const fail = useCallback((message: string) => show(message, undefined, "error"), [show]);
 
-  const run = useCallback(async () => {
-    const action = current?.action;
+  const run = useCallback(async (also = false) => {
+    if (!current) return;
+    const action = also ? current.action?.also : current.action;
     if (!action || current.id !== seq.current) return;
     const id = current.id;
     // Hold the toast while the action runs, and on an error until it is dismissed.
@@ -110,7 +115,7 @@ export function Toast({
   current: ToastState | null;
   busy?: boolean;
   error?: string;
-  run?: () => void | Promise<void>;
+  run?: (also?: boolean) => void | Promise<void>;
   dismiss?: () => void;
   className?: string;
   /** Where it stands, when a page measures its own bars. */
@@ -143,15 +148,16 @@ export function Toast({
       {current ? (
         <div
           key={current.id}
-          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
+          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md items-center gap-2 has-[[data-also]]:flex-wrap rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
         >
-          <p className={cn("min-w-0 flex-1 py-1 font-medium [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
+          <p className={cn("min-w-0 flex-1 py-1 font-medium [[data-slot=toast]:has([data-also])_&]:basis-48 [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
           {action && (!error || action.retryOnError) ? (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
               {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <ActionIcon aria-hidden className="size-4" />}
               {action.label}
             </Button>
           ) : null}
+          {action?.also && !error ? <Button type="button" size="sm" variant="ghost" data-also="" disabled={busy} onClick={() => void run?.(true)}>{action.also.label}</Button> : null}
           {action || failure ? (
             <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close notice" onClick={dismiss}>
               <X aria-hidden className="size-4" />

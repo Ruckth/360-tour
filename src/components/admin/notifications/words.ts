@@ -59,6 +59,7 @@ const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
   receipt: "Right away, on a payment or a refund",
   moved: "Right away, when it changes",
   dropped: "Right away, when it is cancelled",
+  monthend: "The next morning, at 09:00",
 };
 
 export const whenWords = (id: MessageId, setting: MessageSetting) =>

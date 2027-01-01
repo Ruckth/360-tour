@@ -76,6 +76,9 @@ export type BookingInput = StayInput & {
 	whatsappUpdates?: boolean;
 	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
 	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
+	/** Staff only: unconfirmed, its nights are the guest's until the time to pay by in Settings has passed, as for a booking made online. */
+	holdUntilPaid?: boolean;
+	adminNotes?: string;
 	/** Staff New booking only: how the guest said they heard of us (shared/heardFrom). */
 	heardFrom?: HeardFrom;
 	/** Staff only: where the booking was made (shared/bookedThrough), and by which agent. */
@@ -295,7 +298,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const guestPolicy = await getGuestPolicy(ctx);
 	const marketingAttribution = input.source !== 'admin' && input.marketing
 		? await resolveMarketingAttribution(ctx, input.marketing, createdAt) : undefined;
-	const unpaidHoldExpiresAt = input.source === 'admin' && !rangeOffer ? undefined
+	const holds = input.source !== 'admin' || rangeOffer !== undefined || input.holdUntilPaid === true;
+	const unpaidHoldExpiresAt = !holds ? undefined
 		: createdAt + guestPolicy.newStayHoldMinutes * 60_000;
 	const bookingId = await ctx.db.insert('bookings', {
 		propertyId: property._id,
@@ -311,6 +315,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		...(input.source === 'admin' && input.heardFrom ? { heardFrom: input.heardFrom } : {}),
 		...(input.source === 'admin' && input.bookedThrough ? { bookedThrough: input.bookedThrough, agentName: agentNameOf(input.bookedThrough, input.agentName) } : {}),
 		...(input.siteStay ? { siteStay: input.siteStay } : {}),
+		...(input.adminNotes ? { adminNotes: input.adminNotes } : {}),
 		checkIn: input.checkIn,
 		checkOut: input.checkOut,
 		guests: input.guests,
@@ -354,7 +359,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	// The staying guest's customer profile, when the contact matches exactly one (guestLinks.ts).
 	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor, { exact: policy.exactGuestLink });
 	const created = (await ctx.db.get(bookingId))!;
-	if (input.source !== 'admin' || rangeOffer) {
+	if (holds) {
 		await blockBookingDates(ctx, created, bookingId);
 		await ctx.scheduler.runAt(
 			unpaidHoldExpiresAt!,

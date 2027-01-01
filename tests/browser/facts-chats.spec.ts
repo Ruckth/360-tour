@@ -214,7 +214,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await open(page, "/tests/browser/chats.html?path=/admin/chats&session=chat-somchai&view=needs_reply");
       if (size === "phone") await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
-      await expect(page.getByText("LINE push quota: unlimited", { exact: true })).toBeVisible();
+      // An everyday quota says nothing in the chat (28).
+      await expect(page.getByText(/LINE push quota/)).toHaveCount(0);
       await page.getByRole("button", { name: "Chat details", exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Chat details", exact: true });
       const technical = sheet.locator("details", { has: page.locator("summary", { hasText: "More · technical" }) });

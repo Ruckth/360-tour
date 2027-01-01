@@ -18,6 +18,8 @@ type CalendarProps = {
 const observed = vi.hoisted(() => ({
   calendar: null as CalendarProps | null, branch: undefined as string | undefined, draft: null as ComponentProps<typeof NewBookingDialog>["prefill"] | null,
   /** This account's saved staff calendar layout (settings/calendarPreferences:get), and every write and next-appointment lookup. */
+  /** What the bar on the hotel calendar was started with; its code is a file of its own. */
+  hand: null as Record<string, unknown> | null,
   prefs: null as Record<string, unknown> | null, writes: [] as unknown[], lookups: [] as Record<string, unknown>[],
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ userId: "user_test" }) }));
@@ -51,7 +53,7 @@ vi.mock("@/platform/navigation", () => ({
 vi.mock("convex/react", () => ({
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
   useMutation: () => (args: unknown) => { observed.writes.push(args); return Promise.resolve(null); },
-  useConvex: () => ({ query: async (_ref: unknown, args: Record<string, unknown>) => { observed.lookups.push(args); return null; } }),
+  useConvex: () => ({ prewarmQuery: () => {}, query: async (_ref: unknown, args: Record<string, unknown>) => { observed.lookups.push(args); return null; } }),
   // Today strip guest-profile links (Customers Phase 2): no linked guests in this fixture.
   useQueries: () => ({}),
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
@@ -83,12 +85,16 @@ vi.mock("@/components/admin/OtaRatesDialog", () => ({ OtaRatesDialog: () => null
 vi.mock("@/components/admin/NewBookingDialog", () => ({
   NewBookingDialog: (props: ComponentProps<typeof NewBookingDialog>) => { observed.draft = props.prefill; return createElement("span", null, "Booking form opened"); },
 }));
+vi.mock("@/components/admin/in-hand/stay-chunk", () => ({
+  StayHand: ({ start }: { start: Record<string, unknown> }) => { observed.hand = start; return createElement("span", null, "Bar opened"); },
+  MoveStayHand: () => null, MoreNight: () => null,
+}));
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-10T14:32:00+07:00"));
-  observed.calendar = null; observed.branch = undefined; observed.draft = null; nav.search = ""; nav.path = "/admin/staff/calendar";
+  observed.calendar = null; observed.branch = undefined; observed.draft = null; observed.hand = null; nav.search = ""; nav.path = "/admin/staff/calendar";
   observed.prefs = null; observed.writes = []; observed.lookups = [];
   window.localStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -96,11 +102,12 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it("opens a one-night stay from the clicked villa/date cell without creating anything", async () => {
+it("holds a one-night stay from the clicked villa/date cell in the bar, without creating anything", async () => {
   await act(async () => root.render(createElement(AdminBookingsView)));
   await act(async () => observed.calendar!.onSlotClick({ date: new Date("2026-11-17T00:00:00"), view: "resource", allDay: true, resourceId: "p1" }));
-  expect(observed.draft).toEqual({ propertyId: "p1", checkIn: "2026-11-17", checkOut: "2026-11-18" });
-  expect(document.body.textContent).toContain("Booking form opened");
+  await act(async () => { await vi.waitFor(() => expect(observed.hand).toMatchObject({ kind: "new", at: { from: "2026-11-17", villaId: "p1" }, stay: { nights: 1 } })); });
+  expect(observed.draft).toBeNull();
+  expect(observed.writes).toEqual([]);
 });
 
 it("allows a future drag and preserves its villa and exclusive end date", async () => {
@@ -108,7 +115,7 @@ it("allows a future drag and preserves its villa and exclusive end date", async 
   const start = new Date("2026-11-14T00:00:00"), end = new Date("2026-11-17T00:00:00");
   expect(observed.calendar!.canSelectSlot?.({ start }) ?? true).toBe(true);
   await act(async () => observed.calendar!.onSelectSlot({ start, end, allDay: true, resourceId: "p1" }));
-  expect(observed.draft).toEqual({ propertyId: "p1", checkIn: "2026-11-14", checkOut: "2026-11-17" });
+  await act(async () => { await vi.waitFor(() => expect(observed.hand).toMatchObject({ kind: "new", at: { from: "2026-11-14", villaId: "p1" }, stay: { nights: 3 } })); });
 });
 
 it("refuses past calendar taps and drags while leaving explicit past-stay entry to its form", async () => {
@@ -117,8 +124,8 @@ it("refuses past calendar taps and drags while leaving explicit past-stay entry 
   expect(observed.calendar!.canSelectSlot?.({ start })).toBe(false);
   await act(async () => observed.calendar!.onSlotClick({ date: start, view: "resource", allDay: true, resourceId: "p1" }));
   await act(async () => observed.calendar!.onSelectSlot({ start, end, allDay: true, resourceId: "p1" }));
-  expect(observed.draft).toBeNull();
-  expect(document.body.textContent).not.toContain("Booking form opened");
+  expect([observed.draft, observed.hand]).toEqual([null, null]);
+  expect(document.body.textContent).not.toMatch(/Booking form opened|Bar opened/);
 });
 
 it("keeps the resort’s remembered villa filter when switching the working branch", async () => {

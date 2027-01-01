@@ -1,6 +1,6 @@
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { bedsShortText } from "convex/shared/beds";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
@@ -53,27 +53,50 @@ export function PlaceLine({ places, error, saving, savingText, mayChangeBeds, ch
   /** Said while nothing more pressing is, with what follows it. */
   children: ReactNode;
 }) {
-  const { plan, place, day, time, note, problem, canStep, step } = places, line = "min-w-0 flex-1 text-sm", connected = useConnected();
+  const { plan, place, day, time, note, problem, canStep, step } = places;
   const none = plan && !place ? plan.day.rostered ? `No place ${time === "any" ? "left" : TIMES[time].label.toLowerCase()} on ${formatDate(day, { style: "short", weekday: true })}.` : `Nobody who does this works on ${formatDate(day, { style: "short", weekday: true })}.` : "";
   return (
+    <SayLine
+      error={error || problem} note={note || none} noted={Boolean(note)} saving={saving} savingText={savingText}
+      warning={place?.short ? <>
+        {bedsShortText(place.short)} Got a spare? Just book.
+        {mayChangeBeds ? <> <Link href={adminSettingsTabPath("bookingRules")} target="_blank" className="underline underline-offset-2">Change beds</Link></> : null}
+      </> : null}
+      steps={place ? { canStep, step, icons: [ChevronUp, ChevronDown] } : null}
+    >{children}</SayLine>
+  );
+}
+
+/** One line in the bar: a problem, else what just changed, else what others say about the place. With the way to the next one. */
+export function SayLine({ error, note, noted, warning, saving, savingText, steps, children }: {
+  error: string | null;
+  note: string;
+  /** It changed just now, so it stands out. */
+  noted: boolean;
+  /** Said after it, in amber: it can be booked, and there is something to know first. */
+  warning: ReactNode;
+  saving: boolean;
+  savingText: string;
+  steps: { canStep: (by: 1 | -1) => boolean; step: (by: 1 | -1) => void; icons: [LucideIcon, LucideIcon]; labels?: [string, string] } | null;
+  children: ReactNode;
+}) {
+  const line = "min-w-0 flex-1 text-sm", connected = useConnected();
+  return (
     <div className="flex min-h-9 min-w-0 items-center gap-1 @max-[38rem]:py-1">
-      {error || problem ? <p role="alert" className={cn(line, "text-destructive")}>{error || problem}</p>
+      {error ? <p role="alert" className={cn(line, "text-destructive")}>{error}</p>
         : saving && !connected ? <p role="status" className={cn(line, "font-medium")}>{savingText}</p>
         : (
-          <p role="status" className={cn(line, note ? "font-medium" : "text-muted-foreground")}>
-            {note || none || children}
-            {place?.short ? (
-              <span className="text-amber-800 dark:text-amber-300">
-                {" "}{bedsShortText(place.short)} Got a spare? Just book.
-                {mayChangeBeds ? <> <Link href={adminSettingsTabPath("bookingRules")} target="_blank" className="underline underline-offset-2">Change beds</Link></> : null}
-              </span>
-            ) : null}
+          <p role="status" className={cn(line, noted ? "font-medium" : "text-muted-foreground")}>
+            {note || children}
+            {warning ? <span className="text-amber-800 dark:text-amber-300">{" "}{warning}</span> : null}
           </p>
         )}
-      {place ? (
+      {steps ? (
         <span className="flex shrink-0 items-center @max-[38rem]:-me-1">
-          <Button variant="ghost" size="icon" className="size-9 border-0" aria-label="Earlier" disabled={saving || !canStep(-1)} onClick={() => step(-1)}><ChevronUp aria-hidden className="size-4" /></Button>
-          <Button variant="ghost" size="icon" className="size-9 border-0" aria-label="Later" disabled={saving || !canStep(1)} onClick={() => step(1)}><ChevronDown aria-hidden className="size-4" /></Button>
+          {([-1, 1] as const).map((by, i) => {
+            const Icon = steps.icons[i];
+            return <Button key={by} variant="ghost" size="icon" className="size-9 border-0" aria-label={steps.labels?.[i] ?? (i ? "Later" : "Earlier")} disabled={saving || !steps.canStep(by)} onClick={() => steps.step(by)}><Icon aria-hidden className="size-4" /></Button>;
+          })}
         </span>
       ) : null}
     </div>

@@ -6,7 +6,7 @@ import type { MutationCtx } from '../../auth/model';
 import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
-import { holdLapsed, keepsNights } from '../../shared/stayHold';
+import { holdLapsed, keepsNights, onlyNoted } from '../../shared/stayHold';
 import { assertDeskStayReleased } from '../../pos/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
@@ -294,7 +294,7 @@ export async function closeSession(ctx: MutationCtx, booking: Doc<'bookings'>, s
   }, { actor: 'system:stripe', kind, details: { sessionId } });
   const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).unique();
   if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: bookingRevision(closed) });
-  if (closed.status === 'pending' && (closed.source !== 'admin' || closed.rangeOffer)) await expireHold(ctx, closed);
+  if (closed.status === 'pending' && !onlyNoted(closed)) await expireHold(ctx, closed);
 }
 
 export async function reviewProcessing(ctx: MutationCtx, sessionId: string) {

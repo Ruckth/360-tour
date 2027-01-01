@@ -209,11 +209,11 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     stayChanged: forOrder ? order?.revision !== check.bookingRevision : !booking || bookingRevision(booking) !== check.bookingRevision,
     stayStillHeld: forOrder ? check.state === 'reserved' || check.state === 'submitted' : booking?.activeTransferCheckId === check._id,
     /**
-     * When the stay's date hold ends (a pending guest stay), else null: closing the check after this
+     * When the stay's date hold ends (a stay still to be paid), else null: closing the check after this
      * cancels the stay and frees its dates. The page compares it with the clock when staff press the
      * button, since a query does not re-run as time passes.
      */
-    releasesStayAt: booking && booking.source !== 'admin' ? ownHoldUntil(booking) : null,
+    releasesStayAt: booking ? ownHoldUntil(booking) : null,
     /** What the stay owes online now; differs from the check only if refunded card money changed it. */
     owedMinor: forOrder ? order?.due ?? null : booking ? checkoutBalance(booking) : null,
     createdAt: check.createdAt,

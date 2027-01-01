@@ -38,11 +38,12 @@ export type StatStripItem = {
 /**
  * The Stat variant for several numbers on one surface: one hairline-split strip instead of a card each.
  * Side by side once the strip itself is `@sm` wide; label-and-value rows when it is narrower (a phone,
- * a side column). A description list, so each value is read with its label.
+ * a side column), or always with `rows`, for amounts too long for a third of the page. A description list,
+ * so each value is read with its label.
  */
-export function StatStrip({ items, className }: { items: StatStripItem[]; className?: string }) {
+export function StatStrip({ items, rows = false, className }: { items: StatStripItem[]; rows?: boolean; className?: string }) {
   return (
-    <div data-slot="stat-strip" className={cn("@container", className)}>
+    <div data-slot="stat-strip" className={cn(!rows && "@container", className)}>
       <dl
         className="grid divide-y divide-border rounded-lg border border-border bg-card @sm:grid-cols-[repeat(var(--stat-count),minmax(0,1fr))] @sm:divide-x @sm:divide-y-0"
         style={{ "--stat-count": items.length } as CSSProperties}

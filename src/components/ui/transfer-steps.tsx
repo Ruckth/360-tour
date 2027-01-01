@@ -87,28 +87,7 @@ export function TransferSteps({ status, amount, currency = "THB", from, to, step
         {note ? <span className="block">{note}</span> : null}
       </p>
 
-      <ol className="m-0 mt-4 list-none p-0">
-        {steps.map((step, index) => {
-          const state = stateOf(index);
-          const last = index === steps.length - 1;
-          return (
-            <li key={`${index}-${step.title}`} data-state={state} className="flex gap-3">
-              <div className="flex flex-col items-center">
-                <Node state={state} />
-                {last ? null : (
-                  <span aria-hidden className="relative my-1 w-[1.5px] flex-1 overflow-hidden rounded-full bg-border">
-                    <span className={cn("absolute inset-0 origin-top bg-foreground transition-transform duration-300 motion-reduce:transition-none", index < finished ? "scale-y-100" : "scale-y-0")} />
-                  </span>
-                )}
-              </div>
-              <div className={cn("min-w-0 flex-1", !last && "pb-3")}>
-                <p className={cn("text-sm leading-5", state === "pending" ? "text-muted-foreground" : state === "failed" ? "text-destructive" : "text-foreground")}>{step.title}<span className="sr-only">, {stepLabels[state]}</span></p>
-                {step.detail ? <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{step.detail}</p> : null}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+      <StepList className="mt-4" steps={steps.map((step, index) => ({ ...step, state: stateOf(index) }))} stepLabels={stepLabels} />
 
       {reference || footer ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-3 text-xs">
@@ -122,17 +101,55 @@ export function TransferSteps({ status, amount, currency = "THB", from, to, step
 
 const clampDone = (value: number, total: number) => Math.max(0, Math.min(total, value));
 
-/** Empty ring; a ring with a turning arc while active; a filled tick when done; a red cross when it failed. */
-function Node({ state }: { state: TransferStepState }) {
+/**
+ * The steps alone, each with its own state. `still`: for something that stays on a step for weeks, such as a pay month
+ * still being counted: the step it is on gets a dot instead of a turning ring.
+ */
+export function StepList({ steps, stepLabels = TRANSFER_STEP_LABELS, still = false, label, className }: {
+  steps: (TransferStep & { state: TransferStepState })[];
+  stepLabels?: Record<TransferStepState, string>;
+  still?: boolean;
+  /** Accessible name, when no heading beside it says what these are steps of. */
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <ol aria-label={label} className={cn("m-0 list-none p-0", className)}>
+      {steps.map((step, index) => {
+        const last = index === steps.length - 1;
+        return (
+          <li key={`${index}-${step.title}`} data-state={step.state} className="flex gap-3">
+            <div className="flex flex-col items-center">
+              <Node state={step.state} still={still} />
+              {last ? null : (
+                <span aria-hidden className="relative my-1 w-[1.5px] flex-1 overflow-hidden rounded-full bg-border">
+                  <span className={cn("absolute inset-0 origin-top bg-foreground transition-transform duration-300 motion-reduce:transition-none", step.state === "done" ? "scale-y-100" : "scale-y-0")} />
+                </span>
+              )}
+            </div>
+            <div className={cn("min-w-0 flex-1", !last && "pb-3")}>
+              <p className={cn("text-sm leading-5", step.state === "pending" ? "text-muted-foreground" : step.state === "failed" ? "text-destructive" : "text-foreground")}>{step.title}<span className="sr-only">, {stepLabels[step.state]}</span></p>
+              {step.detail ? <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{step.detail}</p> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Empty ring; a ring with a turning arc (or a dot, `still`) while active; a filled tick when done; a red cross when it failed. */
+function Node({ state, still }: { state: TransferStepState; still: boolean }) {
   return (
     <span aria-hidden className="relative grid size-5 shrink-0 place-items-center">
       <span
         className={cn(
           "absolute inset-0 rounded-full border-[1.5px] transition-colors",
-          state === "done" ? "border-foreground bg-foreground" : state === "failed" ? "border-destructive bg-destructive" : "border-border",
+          state === "done" ? "border-foreground bg-foreground" : state === "failed" ? "border-destructive bg-destructive" : state === "active" && still ? "border-foreground" : "border-border",
         )}
       />
-      {state === "active" ? <span className={`absolute inset-0 rounded-full border-[1.5px] border-transparent border-t-foreground ${SPIN_CLASSES} motion-safe:[animation-duration:750ms]`} /> : null}
+      {state === "active" && still ? <span className="size-2 rounded-full bg-foreground" /> : null}
+      {state === "active" && !still ? <span className={`absolute inset-0 rounded-full border-[1.5px] border-transparent border-t-foreground ${SPIN_CLASSES} motion-safe:[animation-duration:750ms]`} /> : null}
       {state === "done" ? <Check className="relative size-3 text-background" strokeWidth={3} /> : null}
       {state === "failed" ? <X className="relative size-3 text-destructive-foreground" strokeWidth={3} /> : null}
     </span>

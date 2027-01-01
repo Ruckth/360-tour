@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openDesk } from "./helpers/desk-taps";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /*
  * A deposit on a stay (booking-desk-fixture.tsx): "Paid now" right after Create booking, 30% and 50% beside the amount,
@@ -27,8 +28,7 @@ const axe = async (page: Page) => {
 };
 async function book(page: Page, { pending = false, query = "" } = {}) {
   await openDesk(page, query);
-  await page.getByRole("button", { name: "New booking", exact: true }).first().click();
-  const form = page.getByRole("dialog", { name: "New booking", exact: true });
+  const form = await openBookingForm(page);
   await form.locator("#nb-name").fill("Nora Sample");
   await form.getByTestId("booking-check-in").click();
   await page.locator('[data-day="2026-11-20"] button').click();

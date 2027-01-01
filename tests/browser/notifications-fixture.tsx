@@ -213,7 +213,7 @@ function forSubject({ subjectType }: { subjectType: string }) {
 }
 
 /* The team, for the staff messages: one with LINE, one with email only, one nobody can reach. */
-const person = (ref: string, name: string, patch: object = {}) => ({ ref, refs: [ref], name: guest(name), therapist: false, team: true, line: false, email: true, ...patch });
+const person = (ref: string, name: string, patch: object = {}) => ({ ref, refs: [ref], name: guest(name), owner: ref.endsWith(":owner"), therapist: false, team: true, line: false, email: true, ...patch });
 const PEOPLE = [
   person("staffGrant:desk", "Ben Sample", { line: true }),
   person("staff:dao", "Dao Sample", { therapist: true, team: false, email: false }),
