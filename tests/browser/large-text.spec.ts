@@ -72,6 +72,15 @@ test("a sold package: every dot, what it counts and the money that can go back",
   for (const mark of [drawn.locator("[data-session-row] svg").last(), drawn.getByText("13 paid, not used"), drawn.getByText(/^฿21,240 can still go back/), page.getByTestId("money-back")]) await acrossTheScreen(mark);
 });
 
+test("guest transfers: the line to look for on the statement, and both answers", async ({ page }) => {
+  await open(page, "guest-transfers.html?view=transfers&path=/admin/transfers", (page) => button(page, "Money found"));
+  await noSideways(page);
+  const line = page.locator("[data-statement-line]").first();
+  for (const mark of await line.locator("mark").all()) await acrossTheScreen(mark);
+  await inOnePiece(line.getByText("฿12,000.00", { exact: true }));
+  for (const name of ["Money found", "Not found", "Money with no check"]) await acrossTheScreen(button(page, name));
+});
+
 test("stock balances: the expired lots in words, not letters", async ({ page }) => {
   await open(page, "stock.html?path=/admin/stock/balances&as=owner&scenario=day", (page) => page.getByTestId("expired-lots-card"));
   await noSideways(page);

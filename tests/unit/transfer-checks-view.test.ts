@@ -57,6 +57,12 @@ const setInput = (el: HTMLInputElement, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 });
+/** Recent is folded, its amounts not on the page until it is opened. */
+const recent = () => [...host.querySelectorAll("details")].find(item => item.querySelector("summary")?.textContent?.startsWith("Recent"));
+const openRecent = () => act(async () => {
+  recent()!.open = true;
+  recent()!.dispatchEvent(new Event("toggle"));
+});
 const submit = (form: HTMLFormElement) => act(async () => { form.requestSubmit(); });
 
 beforeEach(() => {
@@ -227,6 +233,7 @@ describe("staff guest transfers (W1a)", () => {
   it("shows a part paid stay with what is left now", async () => {
     state.queue = queue({ recent: [row({ state: "confirmed", closedAt: NOW, owedMinor: 67_500, postedMinor: 2_100_000, credit: { reference: "FT 1", amountMinor: 2_100_000, receivedAt: NOW, recordedAt: NOW, recordedBy: "desk@example.com" } })] });
     await render();
+    await openRecent();
     expect(host.textContent).toContain("Part paid ฿21,000.00 · ฿675.00 left");
   });
 
@@ -235,6 +242,7 @@ describe("staff guest transfers (W1a)", () => {
     state.queue = queue({ recent: [row(wrong)] });
     state.correct.mockResolvedValue({ replayed: false });
     await render("cashier");
+    await openRecent();
     await click(button("Correct amount"));
     const amount = host.querySelector<HTMLInputElement>("#correct-check1")!;
     await setInput(amount, "20000");
@@ -257,6 +265,7 @@ describe("staff guest transfers (W1a)", () => {
       row({ checkId: "bill", obligation: "order", state: "confirmed", closedAt: NOW, receiptNumber: "R-000042" }), row({ checkId: "shut", state: "closed", closeReason: "not_found", closedAt: NOW }),
     ] });
     await render("cashier");
+    await openRecent();
     expect(host.textContent).toContain("Payment cancelled");
     expect(host.textContent).not.toContain("Part paid");
     expect([...host.querySelectorAll("button")].map(item => item.textContent)).toEqual(["Correct amount"]);
@@ -275,6 +284,7 @@ describe("staff guest transfers (W1a)", () => {
   it("lets booking staff record extra or unmatched money and resolve it by credit", async () => {
     state.queue = queue({ recent: [row({ state: "confirmed", receiptNumber: "R-000042", closedAt: NOW })], exceptions: [credit] });
     await render();
+    await openRecent();
     expect(host.textContent).toContain("the check was for ฿5,000.00");
     await click(button("More money arrived"));
     await click(button("Money with no check"));
@@ -293,9 +303,67 @@ describe("staff guest transfers (W1a)", () => {
   it("shows cashiers the list without the money-to-resolve actions", async () => {
     state.queue = queue({ recent: [row({ state: "closed", closeReason: "deadline", closedAt: NOW })], exceptions: [credit] });
     await render("cashier");
+    await openRecent();
     expect(host.textContent).toContain("Check window ended");
     expect(button("Money arrived")).toBeUndefined();
     expect(button("Money with no check")).toBeUndefined();
     expect(host.querySelector('input[aria-label="How it was resolved"]')).toBeNull();
+  });
+
+  it("shows only the lists that have something, and always the button for money with no check (17)", async () => {
+    state.queue = queue();
+    await render();
+    expect([...host.querySelectorAll("h2")].map(item => item.textContent)).toEqual([]);
+    expect(recent()).toBeUndefined();
+    expect(host.textContent).toContain("No transfers waiting.");
+    expect(button("Money with no check")).toBeDefined();
+    state.queue = queue({ waiting: [row()], exceptions: [credit] });
+    await render();
+    expect([...host.querySelectorAll("h2")].map(item => item.textContent)).toEqual(["To check (1)", "Money to resolve (1)"]);
+    expect(host.textContent).not.toContain("No transfers waiting.");
+  });
+
+  it("keeps what is typed about money with no check when a colleague's row arrives or goes", async () => {
+    state.queue = queue();
+    await render();
+    await click(button("Money with no check"));
+    await setInput(host.querySelector<HTMLInputElement>("#unmatched-credit")!, "FT 2611-0099");
+    state.queue = queue({ exceptions: [credit], waiting: [row()] });
+    await render();
+    expect(host.querySelector<HTMLInputElement>("#unmatched-credit")!.value).toBe("FT 2611-0099");
+    state.queue = queue();
+    await render();
+    expect(host.querySelector<HTMLInputElement>("#unmatched-credit")!.value).toBe("FT 2611-0099");
+  });
+
+  it("folds Recent, and opens it by itself after an answer here or for a link to an answered transfer", async () => {
+    const answered = row({ checkId: "check7", state: "confirmed", closedAt: NOW, owedMinor: 67_500, postedMinor: 2_100_000 });
+    state.queue = queue({ waiting: [row()], recent: [answered] });
+    await render();
+    expect(recent()!.open).toBe(false);
+    expect(recent()!.textContent).toBe("Recent · 1");
+    await click(button("Money found"));
+    await setInput(host.querySelector<HTMLInputElement>("#credit-check1")!, "FT 2611-1403-0001");
+    await submit(host.querySelector<HTMLInputElement>("#credit-check1")!.form!);
+    expect(recent()!.open).toBe(true);
+    await act(async () => root.render(null));
+    await render("owner", "check7");
+    expect(host.textContent).toContain("This transfer is answered. See Recent.");
+    expect(recent()!.open).toBe(true);
+  });
+
+  it("draws the line to look for: the exact amount, the bank, from when, and that the reference may be missing (18)", async () => {
+    state.queue = queue({ waiting: [row(), row({ checkId: "check2", obligation: "order", bookingId: null, orderId: "order1", amountMinor: 350_000, owedMinor: 350_000 })] });
+    await render();
+    const [stay, bill] = [...host.querySelectorAll("[data-check]")].map(item => item.querySelector("[data-statement-line]")!);
+    const marked = (line: Element) => [...line.querySelectorAll("mark")].map(item => item.textContent);
+    expect(stay!.textContent).toContain("Kasikornbank · 123-4-56789-0");
+    // A stay waits until somebody answers, so money from any time after the guest saw the details counts.
+    expect(marked(stay!)).toEqual(["14 Nov, 09:00 or later", "฿21,675.00"]);
+    expect(stay!.textContent).toContain("No reference, unless the guest typed MIA-2611");
+    // A bill takes money until its check window ends.
+    expect(marked(bill!)).toEqual(["14 Nov, 09:00 – 12:00", "฿3,500.00"]);
+    // The amount stands once in a waiting row.
+    expect(host.querySelector("[data-check]")!.textContent!.split("฿21,675.00")).toHaveLength(2);
   });
 });
