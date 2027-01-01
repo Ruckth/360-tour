@@ -248,6 +248,7 @@ export const displaysCurrentResult = v.union(v.object({
 "deposit": v.number(),
 "total": v.number(),
 "vat": v.number(),
+"vatUnknown": v.optional(v.literal(true)),
 "due": v.number(),
 "activeAt": v.number(),
 "goodwillDiscount": v.optional(v.number()),

@@ -409,7 +409,7 @@ registerFixtureFunctions({
       const svc = services.find((s) => s._id === a.serviceId)!;
       return { staff: staff.filter((p) => svc.staffIds.includes(p._id)).map(({ _id, name }) => ({ _id, name })), slots: openSlots({ serviceId: svc._id, date }) };
     },
-    "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
+    "services/admin:findNextOpenSlot": () => ({ slot: null, from: day(1), through: day(14) }),
     "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({
       limited: false,
       stays: desk.stays.filter((s) => s.status !== "cancelled" && s.checkIn <= date && s.checkOut >= date && s.guestName.toLowerCase().includes(query.trim().toLowerCase())).map((s) => ({

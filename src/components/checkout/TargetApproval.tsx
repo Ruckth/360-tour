@@ -111,7 +111,7 @@ function Decide({ requestId, what, stale, onResult }: { requestId: ApprovalId; w
   return (
     <>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { void decide(choice).then((result) => { if (result) onResult(result); }); }} />
+      <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { onResult(""); void decide(choice).then((result) => { if (result) onResult(result); }); }} />
     </>
   );
 }
