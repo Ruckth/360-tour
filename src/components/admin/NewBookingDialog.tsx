@@ -63,7 +63,8 @@ import { agreedWith, throughArgs, throughText, type Through } from "./booked-thr
 import { BookedThroughField } from "./booked-through/BookedThroughField";
 import { Guess } from "./paste-booking/Guess";
 import { PasteBooking } from "./paste-booking/PasteBooking";
-import { placePasted, type PastedField } from "./paste-booking/place-pasted";
+import { placePasted } from "./paste-booking/place-pasted";
+import { useGuesses, withPasted } from "./paste-booking/use-pasted-guest";
 import { extraWords, handArgs, type FromHand } from "@/lib/admin/in-hand/stay";
 
 export type NewBookingPrefill = {
@@ -160,12 +161,11 @@ export function NewBookingDialog({
   const [agreed, setAgreed] = useState<Agreed>(firstPrice.agreed);
   const agentPrice = through.through === "agent" && approve;
   /** What a pasted text filled in by a guess, until somebody looks at it. */
-  const [guessed, setGuessed] = useState<ReadonlySet<PastedField>>(new Set());
+  const { guess, looked, mark, any: guessing } = useGuesses();
   const phoneLayout = useIsMobile(640);
   /** On a phone the rest of the form is one tap away. An email there decides whether the guest is written to, so it opens itself. */
   const [more, setMore] = useState(Boolean(prefilled.guest.email || held && (firstPrice.total || firstPrice.agreed.text || held.untilPaid)));
   const moreButton = useRef<HTMLButtonElement>(null);
-  const looked = (fields: readonly PastedField[]) => setGuessed((now) => new Set([...now].filter((other) => !fields.includes(other))));
   /** "More" opened for a picked guest's email: the guest stays in view, so a wrong pick is seen. */
   const openedByPick = useRef(false);
   /** What a picked guest puts into the form. A saved phone the field can't read is shown beside it, to be typed again. */
@@ -342,8 +342,6 @@ export function NewBookingDialog({
     },
   });
 
-  const guess = (name: PastedField) => ({ on: guessed.has(name), onLook: () => looked([name]) });
-
   function chooseThrough(next: Through) {
     // A total typed before "agent" was chosen goes into the one box.
     if (next.through === "agent" && through.through !== "agent" && approve && customOn && customTotal && !agreed.text) setAgreed({ text: customTotal, per: "stay" });
@@ -363,7 +361,7 @@ export function NewBookingDialog({
       maxGuests: property ? capacityFor(property, { staff: true }) : undefined,
     });
     const { set } = placed;
-    setGuest((current) => ({ name: set.name ?? current.name, phone: set.phone ?? current.phone, email: set.email ?? current.email }));
+    setGuest(withPasted(set));
     if (set.phone) setPhoneError("");
     // Somebody pasted may have been here before: looked for by the surest part of what was read.
     const by = (["phone", "email", "name"] as const).find((name) => set[name]);
@@ -385,7 +383,7 @@ export function NewBookingDialog({
       openedByPick.current = false;
       setMore(true);
     }
-    setGuessed(new Set(placed.guesses));
+    mark(placed.guesses);
     return placed;
   }
 
@@ -672,7 +670,7 @@ export function NewBookingDialog({
                   <span>More <span className="font-normal text-muted-foreground">· price, email, where from</span></span>
                   <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform motion-reduce:transition-none", moreOpen && "rotate-180")} />
                 </Button>
-                <ExpandableContent open={moreOpen} id="nb-more" onOpened={() => { if (!guessed.size && !openedByPick.current) moreButton.current?.scrollIntoView({ block: "start", behavior: "instant" }); }}>
+                <ExpandableContent open={moreOpen} id="nb-more" onOpened={() => { if (!guessing && !openedByPick.current) moreButton.current?.scrollIntoView({ block: "start", behavior: "instant" }); }}>
                   <div className="grid gap-6 pt-3">
                     {throughField}
                     {priceSection}

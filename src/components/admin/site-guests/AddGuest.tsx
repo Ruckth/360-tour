@@ -17,7 +17,8 @@ import { GuestCountField } from "../GuestCountField";
 import type { PastedBooking } from "@/lib/admin/pasted-booking";
 import { Guess } from "../paste-booking/Guess";
 import { PasteBooking } from "../paste-booking/PasteBooking";
-import { placePasted, type PastedField } from "../paste-booking/place-pasted";
+import { placePasted } from "../paste-booking/place-pasted";
+import { useGuesses, withPasted } from "../paste-booking/use-pasted-guest";
 import type { GuestAdded } from "./use-guest-added";
 
 type Range = { start: string; end: string };
@@ -38,8 +39,7 @@ export function AddGuest({ stayId, site, name = "", free, joins, maxGuests, onAd
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
-  const [guessed, setGuessed] = useState<ReadonlySet<PastedField>>(new Set());
-  const guess = (name: PastedField) => ({ on: guessed.has(name), onLook: () => setGuessed((now) => new Set([...now].filter((other) => other !== name))) });
+  const { guess, mark } = useGuesses();
   const phoneWrong = Boolean(guest.phone.trim()) && !isPossiblePhoneNumber(guest.phone);
   /** More than one night of a site that doesn’t say where one guest ends. */
   const mayBeTwo = joins && nightsBetweenIso(free.start, free.end) > 1;
@@ -50,9 +50,9 @@ export function AddGuest({ stayId, site, name = "", free, joins, maxGuests, onAd
       ...guest, guests, guestsTouched: guests !== String(Math.min(2, maxGuests)), dates, through: null, priced: true, mayPrice: false, currency: "THB", maxGuests,
     });
     const { set } = placed;
-    setGuest((current) => ({ name: set.name ?? current.name, phone: set.phone ?? current.phone, email: set.email ?? current.email }));
+    setGuest(withPasted(set));
     if (set.guests) setGuests(String(set.guests));
-    setGuessed(new Set(placed.guesses));
+    mark(placed.guesses);
     return placed;
   }
 
