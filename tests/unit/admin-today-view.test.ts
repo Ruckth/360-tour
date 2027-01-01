@@ -587,7 +587,7 @@ describe("what is left of the month before", () => {
   const settle = () => act(async () => idle?.());
 
   it("is asked for the owner once the rest of the page is there, and opens its rows on a tap", async () => {
-    mocks.reads[LEFT] = [row("visits", 1, { at: "2026-12-28" }), row("bills", 2, { at: "bill1" }), row("payClosed"), row("costs", 100, { more: true })];
+    mocks.reads[LEFT] = [row("visits", 1, { at: "2026-12-28" }), row("bills", 2, { at: "bill1" }), row("payClosed"), row("payPaid", 1), row("costs", 100, { more: true })];
     mocks.reads["bookings/admin:listForAdmin"] = undefined;
     await on("2027-01-01");
     expect(idle).toBeUndefined();
@@ -598,9 +598,10 @@ describe("what is left of the month before", () => {
     expect(asked()[0]).toEqual([LEFT, { month: "2026-12" }]);
     const month = region("Left of December")!;
     expect(month.querySelectorAll("a")).toHaveLength(0);
-    await tap(button("December: 3 things left", month));
+    await tap(button("December: 4 things left", month));
     expect([...month.querySelectorAll("a")].map((one) => [one.textContent, one.getAttribute("href")])).toEqual([
-      ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost"],
+      ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"],
+      ["Staff pay not marked as paid", "/admin/staff/pay?month=2026-12"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost"],
     ]);
     expect(month.textContent).not.toContain("Staff pay closed");
     await tap(button("1 done", month));

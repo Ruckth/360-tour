@@ -43,6 +43,10 @@ export const staffAbout = v.object({
 	inbox: v.optional(v.boolean()),
 	/** The resort day of "Your work tomorrow". */
 	day: v.optional(v.string()),
+	/** The month whose pay was sent (`staffId`: to them), or that is ready to close. Never an amount. */
+	month: v.optional(v.string()),
+	/** The last day of a partners' payout run that closed. */
+	run: v.optional(v.string()),
 	/** What the therapist knew of the appointment before the first change they have not been told of. */
 	known: v.optional(v.object({ mine: v.boolean(), start: v.number(), service: v.string() })),
 });

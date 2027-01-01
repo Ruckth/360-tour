@@ -20,6 +20,8 @@ export { scheduleOrderCommission } from './private/pay/ledger';
 export { payMonthClosed } from './private/pay/months';
 /** For the owner's list of what is left of a month (marketing/monthEnd). */
 export { linesWithoutSeller, openVisitsOf, payOf } from './private/monthEnd';
+/** For the messages about pay. */
+export { monthToClose, myPayOn, paidByTick, unpaidPeople } from './private/pay/telling';
 
 export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
 export { activeServiceStaff } from './private/serviceSlots';

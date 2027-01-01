@@ -30,8 +30,11 @@ export async function staffRefusal(ctx: QueryCtx, job: Job, now: number): Promis
 	const row = await settingsRow(ctx);
 	// Who is chosen does not depend on today's email days.
 	const setting = configFrom(row?.config, BOOKING_RULE_DEFAULTS).messages[job.message as MessageId];
-	if (!isChosen(one, setting.people)) return 'not_chosen';
+	// The box beside Mark paid chose them. A month or run ready to close is the owner's to hear.
+	if (job.message !== 'paysent' && (!isChosen(one, setting.people) || (job.message === 'monthend' && !one.owner))) return 'not_chosen';
 	if (job.last !== undefined && now > job.last) return 'too_late';
+	// Whether it is still so is asked as it is written (`aboutStaff`): pay and partners have models of their own.
+	if (job.message === 'paysent' || job.message === 'monthend') return null;
 	if (job.message === 'help') return about.conversationId && await ctx.db.get(about.conversationId) ? null : 'gone';
 	if (job.message === 'transfer') {
 		const check = about.checkId ? await ctx.db.get(about.checkId) : null;

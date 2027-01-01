@@ -17,9 +17,9 @@ export type Person = FunctionReturnType<typeof api.notifications.staff.choices>[
 const THERAPIST_ONLY = new Set<MessageId>(["smoved", "tomorrow"]);
 
 const isTicked = (person: Person, setting: MessageSetting) => person.refs.some((ref) => setting.people?.includes(ref));
-/** Only people who can do something about it: therapists, those with Checkout, those who approve. */
+/** Only people who can do something about it: therapists, those with Checkout, those who approve, the owners. */
 const offered = (id: MessageId, people: readonly Person[]) => THERAPIST_ONLY.has(id) ? people.filter((person) => person.therapist)
-  : id === "transfer" ? people.filter((person) => person.checkout) : id === "approval" ? people.filter((person) => person.approve) : people;
+  : id === "transfer" ? people.filter((person) => person.checkout) : id === "approval" ? people.filter((person) => person.approve) : id === "monthend" ? people.filter((person) => person.owner) : people;
 
 /** "2 people", for the closed row: those who can be reached now. Empty while the people load. */
 export function peopleWords(id: MessageId, setting: MessageSetting, people: readonly Person[] | undefined, apps: StaffApps) {
@@ -67,6 +67,7 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
               ))}
             </ul>
           )}
+        {id === "monthend" ? <p className="text-sm">Staff pay once the month has ended, and a partner payout run once it closed. No amounts.</p> : null}
         {id === "newb" ? <p className="text-sm">Your ‘New direct booking’ email still comes, unless an owner you choose here gets it.</p> : null}
       </div>
       <fieldset disabled={readOnly} className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-5">

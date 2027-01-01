@@ -12,9 +12,11 @@ import { isIsoDate } from '../../shared/dates';
 import { refuse } from '../../shared/refuse';
 import { commissionReason, validShares } from '../../shared/staffPay/commission';
 import { saleTypeOfLine } from '../../shared/staffPay/lines';
+import { lineDates } from '../../shared/staffPay/mine';
 import { rateProblem, rateValidator, saleTypeValidator } from '../../shared/staffPay/programme';
 import { DAY_MS, resortTodayIso } from '../../shared/time';
 import { requirePayOn } from '../private/pay/access';
+import { noteCounting } from '../private/pay/counting';
 import { billCommission, commissionAlerts, visitBill } from '../private/pay/commissionViews';
 import {
   linkedVisit, orderRows, personEntries, postingMonth, reconcileSource, scheduleCommission, scheduleOrderCommission,
@@ -76,6 +78,7 @@ export const sweep = internalMutation({
       });
     };
     if (phase === 'orders') {
+      if (cursor === null) await noteCounting(ctx, start, now);
       const page = await ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', start)).paginate(opts);
       for (const order of page.page) {
         const reason = order.status === 'void' ? 'void' : 'resync';
@@ -287,10 +290,11 @@ export const personLines = staffQuery({
     };
     const lines = await Promise.all(rows.map(async entry => {
       const order = entry.orderId ? await ctx.db.get(entry.orderId) : entry.appointmentId ? await billOf(entry.appointmentId) : null;
-      return { ...entry, day: resortTodayIso(entry.eventAt),
+      const visit = entry.appointmentId ? await ctx.db.get(entry.appointmentId) : null;
+      return { ...entry, day: resortTodayIso(entry.eventAt), ...lineDates({ ...entry, start: visit?.start }),
         orderId: entry.orderId ?? order?._id,
         receiptNumber: order?.receiptNumber,
-        confirmationCode: entry.appointmentId ? (await ctx.db.get(entry.appointmentId))?.confirmationCode : undefined };
+        confirmationCode: visit?.confirmationCode };
     }));
     return { enabled: true as const, lines, partial };
   },

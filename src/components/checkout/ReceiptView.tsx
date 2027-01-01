@@ -95,14 +95,16 @@ function printCss(paper: Paper, lengthMm: number) {
   `;
 }
 
+type BillSources = Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>;
+const billSources = (view: BillSources) => view.sources?.length ? view.sources : view.source ? [view.source] : [];
 /** The stays this bill is for. */
-const billStays = (view: Pick<OrderView, "source"> & Partial<Pick<OrderView, "sources">>) =>
-  (view.sources?.length ? view.sources : view.source ? [view.source] : []).flatMap((ref) => ref.kind === "booking" ? [ref.id as Id<"bookings">] : []);
+const billStays = (view: BillSources) =>
+  billSources(view).flatMap((ref) => ref.kind === "booking" ? [ref.id as Id<"bookings">] : []);
 
 /** The records this bill leads to (466), as far as this person may open them. */
 function billLinks(view: OrderView, access: StaffAccessView) {
   const active = view.links.filter((link) => link.status === "active");
-  const stays = [...billStays(view), ...view.lines.flatMap((line) => line.bookingId ?? []), ...active.flatMap((link) => (link.kind === "booking" ? [link.target.id] : []))];
+  const stays = [...billStays(view), ...billSources(view).flatMap((ref) => ref.stayId ?? []), ...view.lines.flatMap((line) => line.bookingId ?? []), ...active.flatMap((link) => (link.kind === "booking" ? [link.target.id] : []))];
   const massages = [...view.lines.flatMap((line) => line.appointmentId ?? []), ...active.flatMap((link) => (link.kind === "appointment" ? [link.target.id] : []))];
   const named = (label: string, ids: string[], href: (id: string) => AppHref) =>
     [...new Set(ids)].map((id, index, all) => ({ label: all.length > 1 ? `${label} ${index + 1}` : label, href: href(id) }));

@@ -177,9 +177,19 @@ export function salaryText(salary: Salary): string {
   return `${baht(salary.amount)} ${unit}`;
 }
 
-/** "Challenge bonus", "Top-up", or a hand-added "Bonus" / "Deduction" by its sign. */
-export function payLineKind({ kind, amount }: { kind: "bonus" | "top_up" | "adjustment"; amount: number }): string {
-  return kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
+/** "Challenge bonus", "Top-up", "From the roster" for day or hour pay, or a hand-added "Bonus" / "Deduction" by its sign. */
+export function payLineKind({ kind, amount, origin }: { kind: "bonus" | "top_up" | "adjustment"; amount: number; origin?: "roster" }): string {
+  return origin ? "From the roster" : kind === "bonus" ? "Challenge bonus" : kind === "top_up" ? "Top-up" : amount < 0 ? "Deduction" : "Bonus";
+}
+
+/**
+ * When a commission line is from: its day, or both days when the treatment and its payment (or the prepaid session it
+ * used) fall in different months, and the month it corrects: "Treatment 30 Dec, paid 2 Jan", "10 Jan · from December".
+ */
+export function payLineWhen({ day, treated, counted, from }: { day: string; treated?: string; counted?: string; from?: string }, saleType: SaleType): string {
+  const short = (iso: string) => formatDate(iso, { style: "short" });
+  const both = treated && counted ? `Treatment ${short(treated)}, ${saleType === "session" ? "session used" : "paid"} ${short(counted)}` : "";
+  return [both && counted === day ? "" : short(day), both, from ? `from ${monthOnlyLabel(from)}` : ""].filter(Boolean).join(" · ");
 }
 
 /** Readable summary of one plan change row (scheduled or history). */

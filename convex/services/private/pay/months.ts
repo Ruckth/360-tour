@@ -6,7 +6,7 @@ import { monthBounds, monthOf, shiftMonth } from '../../../shared/calendar';
 import { refuse } from '../../../shared/refuse';
 import { METRICS_FINAL_DAY, monthWindow } from '../../../shared/staffPay/metrics';
 import {
-  adjustmentProblem, challengeAwards, closable, floorForMonth, isMonthKey, onPayTeam, paidThrough, personTotal, reasonProblem,
+  challengeAwards, closable, floorForMonth, isMonthKey, onPayTeam, paidThrough, personTotal, reasonProblem,
   salaryForMonth, salarySegments, topUp,
 } from '../../../shared/staffPay/month';
 import { SALE_TYPES, type Metal, type SaleType } from '../../../shared/staffPay/programme';
@@ -19,11 +19,11 @@ import { planAt, planRows } from './plans';
 import { payProgrammeAt } from './programme';
 
 /**
- * Pay months (Pay › Month): the month report, closing (top-ups and challenge bonuses), reopening, marking paid, and
- * manual bonuses or deductions. An open month is computed live from the ledger, plans and lines. Closing stores each
- * person's figures in `payMonthPeople`; a closed or paid month reads only those rows, its pay lines (which no longer
- * change) and its stored totals, so later plan, level or staff changes never alter it. Later ledger entries go to the
- * current month.
+ * Pay months (Pay › Month): the month report, closing (top-ups and challenge bonuses) and reopening. Marking paid is in
+ * `paid.ts`, bonuses and deductions added by hand in `adjustments.ts`. An open month is computed live from the ledger,
+ * plans and lines. Closing stores each person's figures in `payMonthPeople`; a closed or paid month reads only those
+ * rows, its pay lines (which no longer change) and its stored totals, so later plan, level or staff changes never alter
+ * it. Later ledger entries go to the current month.
  */
 
 /** The report lists at most this many people; more sets `partial`, and a partial month can't be closed. */
@@ -31,10 +31,6 @@ export const MONTH_PEOPLE_LIMIT = 200;
 /** Lines read for one month, and for one person's month. */
 const MONTH_LINE_SCAN = 2000;
 const PERSON_LINE_SCAN = 200;
-/** Manual bonuses and deductions one person may have in one month. */
-export const ADJUSTMENTS_PER_PERSON = 50;
-/** Mark paid can be undone this long, by the person who marked it. */
-export const UNDO_PAID_MS = 60_000;
 
 type PayLine = Doc<'payLines'>;
 type PlanRow = Doc<'staffPayPlans'>;
@@ -53,6 +49,10 @@ type ReportPerson = {
   underFloor: { now: number; floor: number } | null;
   pending: { topUp: number; bonuses: PendingBonus[] };
   lines: ReturnType<typeof lineView>[];
+  /** What of the commission corrects bills of earlier months. */
+  earlier: { month: string; amount: number }[];
+  /** Set once this person's pay is ticked as sent, or the whole month was. */
+  paid: { at?: number; by?: string } | null;
 };
 
 function lineTotals(rows: readonly PayLine[]): LineTotals {
@@ -87,11 +87,11 @@ export async function payMonthClosed(ctx: QueryCtx, month: string) {
   return !!row && row.status !== 'open';
 }
 
-function checkMonth(month: string) {
+export function checkMonth(month: string) {
   if (!isMonthKey(month)) refuse('INVALID_MONTH', 'Choose a month.');
 }
 
-function checkRevision(row: { revision: number } | null, expectedRevision: number) {
+export function checkRevision(row: { revision: number } | null, expectedRevision: number) {
   if ((row?.revision ?? 0) !== expectedRevision) refuse('STALE_MONTH', 'This month changed. Review it and try again.');
 }
 
@@ -202,26 +202,42 @@ function payFigures({ staff, rows, month, projecting, commission, lines, awarded
 const lineView = (line: PayLine) => ({
   lineId: line._id, kind: line.kind, amount: line.amount, label: line.label, fromClose: line.fromClose,
   createdAt: line.createdAt, actor: line.actor, ...(line.reason !== undefined ? { reason: line.reason } : {}),
+  ...(line.origin ? { origin: line.origin } : {}),
 });
+
+/** One person's row in a closed or paid month, as stored when it closed. */
+const storedPerson = (ctx: QueryCtx, month: string, staffId: Id<'staff'>) => ctx.db.query('payMonthPeople')
+  .withIndex('by_month_and_staffId', q => q.eq('month', month).eq('staffId', staffId)).unique();
+
+/** A person is paid once they are ticked, or their month was marked paid (before there were ticks: for everybody). */
+const paidOf = (month: Doc<'payMonths'>, person: Doc<'payMonthPeople'> | null) =>
+  person?.paidAt !== undefined ? { at: person.paidAt, by: person.paidBy } : month.status === 'paid' ? { at: month.paidAt, by: month.paidBy } : null;
+
+/** Where one person's month stands: `row` is what was stored for them when it closed. Closed without a row: nothing was due. */
+export async function personMonthState(ctx: QueryCtx, month: string, staffId: Id<'staff'>) {
+  const closed = await payMonthRow(ctx, month);
+  if (!closed || closed.status === 'open') return { state: 'open' as const, row: null };
+  const row = await storedPerson(ctx, month, staffId), paid = paidOf(closed, row);
+  return { state: paid ? 'paid' as const : 'closed' as const, row, closedAt: closed.closedAt, paidAt: paid?.at };
+}
 
 /**
  * One person's pay for one month as Pay › Month shows it, for the profile and My pay. A closed or paid month reads the
  * row stored when it closed (none: they weren't paid in it). An open month is live from `commission` (their ledger
  * totals by sale type, which the caller has read), their plan rows and pay lines, with what closing would add for an
- * open past month. `lines`: their active pay lines in the month.
+ * open past month (also in `pending`). `lines`: their active pay lines in the month.
  */
 export async function personMonthPay(ctx: QueryCtx, staff: Doc<'staff'>, month: string, args: {
   now: number; rows: readonly PlanRow[]; commission: Record<SaleType, number>;
 }) {
-  const row = await payMonthRow(ctx, month);
-  const state = row?.status ?? 'open';
+  const { state, row: stored, closedAt, paidAt } = await personMonthState(ctx, month, staff._id);
   const lines = await monthPayLines(ctx, staff._id, month);
   if (state !== 'open') {
-    const stored = await ctx.db.query('payMonthPeople')
-      .withIndex('by_month_and_staffId', q => q.eq('month', month).eq('staffId', staff._id)).unique();
     return {
-      state, salary: stored?.salary ?? NO_SALARY, commissionTotal: stored?.commissionTotal ?? 0, bonus: stored?.bonus ?? 0,
-      topUp: stored?.topUp ?? 0, adjustments: stored?.adjustments ?? 0, total: stored?.total ?? 0, lines: lines.rows, partial: lines.partial,
+      state, closedAt, paidAt, salary: stored?.salary ?? NO_SALARY, commission: stored?.commission ?? emptyCommission(),
+      commissionTotal: stored?.commissionTotal ?? 0, bonus: stored?.bonus ?? 0, topUp: stored?.topUp ?? 0,
+      adjustments: stored?.adjustments ?? 0, total: stored?.total ?? 0, pending: { topUp: 0, bonuses: [] as PendingBonus[] },
+      lines: lines.rows, partial: lines.partial,
     };
   }
   const today = resortTodayIso(args.now);
@@ -230,13 +246,15 @@ export async function personMonthPay(ctx: QueryCtx, staff: Doc<'staff'>, month: 
   const figures = payFigures({ staff, rows: args.rows, month, projecting, commission: args.commission, lines: lines.rows,
     awarded: bonuses?.awards.get(staff._id) ?? [] });
   return {
-    state, salary: figures.salary, commissionTotal: figures.commissionTotal, bonus: figures.bonus, topUp: figures.topUp,
-    adjustments: figures.adjustments, total: figures.total, lines: lines.rows, partial: lines.partial,
+    state, closedAt, paidAt, salary: figures.salary, commission: figures.commission, commissionTotal: figures.commissionTotal,
+    bonus: figures.bonus, topUp: figures.topUp, adjustments: figures.adjustments, total: figures.total, pending: figures.pending,
+    lines: lines.rows, partial: lines.partial,
   };
 }
 
 /** A closed or paid month's people, from the rows stored when it closed; only the photo and colour are current. */
-async function storedPeople(ctx: QueryCtx, month: string, linesByStaff: Map<Id<'staff'>, PayLine[]>) {
+async function storedPeople(ctx: QueryCtx, monthRow: Doc<'payMonths'>, linesByStaff: Map<Id<'staff'>, PayLine[]>) {
+  const { month } = monthRow;
   const stored = await readCapped(ctx, ctx.db.query('payMonthPeople').withIndex('by_month_and_staffId', q => q.eq('month', month)), MONTH_PEOPLE_LIMIT);
   const people: ReportPerson[] = [];
   for (const person of stored.rows) {
@@ -248,6 +266,7 @@ async function storedPeople(ctx: QueryCtx, month: string, linesByStaff: Map<Id<'
       bonus: person.bonus, topUp: person.topUp, adjustments: person.adjustments, total: person.total,
       underFloor: null, pending: { topUp: 0, bonuses: [] },
       lines: (linesByStaff.get(person.staffId) ?? []).map(lineView),
+      earlier: person.earlier ?? [], paid: paidOf(monthRow, person),
     });
   }
   return { people, partial: stored.cut };
@@ -274,8 +293,8 @@ export async function computeMonth(ctx: QueryCtx, month: string, now = Date.now(
   }
   const sortPeople = (people: ReportPerson[]) => people.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
-  if (state !== 'open') {
-    const stored = await storedPeople(ctx, month, linesByStaff);
+  if (row && row.status !== 'open') {
+    const stored = await storedPeople(ctx, row, linesByStaff);
     return {
       month, today, currentMonth, state, row, partial: stored.partial || lines.cut, people: sortPeople(stored.people),
       challenges: null, challengeWarnings: [] as ChallengeWarning[],
@@ -328,6 +347,8 @@ export async function computeMonth(ctx: QueryCtx, month: string, now = Date.now(
       underFloor: figures.floor !== null && reached < figures.floor ? { now: reached, floor: figures.floor } : null,
       pending: figures.pending,
       lines: own.map(lineView),
+      earlier: commission.earlier.filter(row => row.staffId === staffId).map(({ month: paidIn, amount }) => ({ month: paidIn, amount })).sort((x, y) => x.month.localeCompare(y.month)),
+      paid: null,
     });
   }
   sortPeople(people);
@@ -358,6 +379,9 @@ export async function monthReport(ctx: QueryCtx, month: string) {
   const data = await computeMonth(ctx, month);
   const { row, state } = data;
   const sums = state !== 'open' && row?.totals ? row.totals : sumTotals(data.people);
+  // One or two people tick them all: each name is looked up once.
+  const names = new Map<string, string | undefined>();
+  for (const by of new Set(data.people.flatMap(person => person.paid?.by ?? []))) names.set(by, await actorName(ctx, by));
   return {
     enabled: true as const,
     month, today: data.today, currentMonth: data.currentMonth,
@@ -377,9 +401,23 @@ export async function monthReport(ctx: QueryCtx, month: string) {
     challenges: data.challenges,
     /** Open past month: challenges with incomplete results. They don't block closing; the bonuses go by what's there. */
     challengeWarnings: data.challengeWarnings,
-    people: data.people.map(({ pending, ...person }) => ({ ...person, pendingTopUp: pending.topUp, pendingBonuses: pending.bonuses })),
+    people: data.people.map(({ pending, paid, ...person }) => ({
+      ...person, pendingTopUp: pending.topUp, pendingBonuses: pending.bonuses,
+      paid: paid && { at: paid.at, ...(paid.by ? { by: names.get(paid.by) } : {}) },
+    })),
     partial: data.partial,
   };
+}
+
+/** The report Pay › Month opens on: last month until it is closed, when anybody has pay in it; else this month. */
+export async function openingReport(ctx: QueryCtx) {
+  const current = monthOf(resortTodayIso()), last = shiftMonth(current, -1);
+  const row = await payMonthRow(ctx, last);
+  if (!row || row.status === 'open') {
+    const report = await monthReport(ctx, last);
+    if (report.people.length) return report;
+  }
+  return monthReport(ctx, current);
 }
 
 const CSV_HEADER = [
@@ -406,13 +444,18 @@ export async function monthExport(ctx: QueryCtx, month: string) {
   return { enabled: true as const, month, header: CSV_HEADER, rows, partial: data.partial };
 }
 
-const monthName = (month: string) => `${fullMonthName(month)} ${month.slice(0, 4)}`;
+export const monthName = (month: string) => `${fullMonthName(month)} ${month.slice(0, 4)}`;
+
+/** Everyone in a closed month, as stored; refused rather than read in part. */
+export async function closedPeople(ctx: QueryCtx, month: string) {
+  const { rows, cut } = await readCapped(ctx, ctx.db.query('payMonthPeople').withIndex('by_month_and_staffId', q => q.eq('month', month)), MONTH_PEOPLE_LIMIT);
+  if (cut) refuse('MONTH_PARTIAL', `${monthName(month)} has too many people to change safely.`);
+  return rows;
+}
 
 /** Deletes a month's stored people (`payMonthPeople`): reopening clears them, and closing writes them afresh. */
 async function clearMonthPeople(ctx: MutationCtx, month: string) {
-  const { rows, cut } = await readCapped(ctx, ctx.db.query('payMonthPeople').withIndex('by_month_and_staffId', q => q.eq('month', month)), MONTH_PEOPLE_LIMIT);
-  if (cut) refuse('MONTH_PARTIAL', `${monthName(month)} has too many people to change safely.`);
-  for (const row of rows) await ctx.db.delete(row._id);
+  for (const row of await closedPeople(ctx, month)) await ctx.db.delete(row._id);
 }
 
 /**
@@ -447,6 +490,7 @@ export async function closePayMonth(ctx: MutationCtx, args: { month: string; exp
       month, staffId: person.staffId, name: person.name, onTeam: person.onTeam, level: person.level, groupName: person.groupName,
       salary: person.salary, floor: person.floor, commission: person.commission, commissionTotal: person.commissionTotal,
       bonus: person.bonus, topUp: person.topUp, adjustments: person.adjustments, total: person.total,
+      ...(person.earlier.length ? { earlier: person.earlier } : {}),
     });
   }
   const totals = sumTotals(data.people);
@@ -471,6 +515,8 @@ export async function reopenPayMonth(ctx: MutationCtx, args: { month: string; re
   if (before?.status === 'paid') refuse('MONTH_PAID', `${monthName(month)} is marked paid, so it can’t be reopened.`);
   if (before?.status !== 'closed') refuse('MONTH_NOT_CLOSED', `${monthName(month)} isn’t closed.`);
   checkRevision(before, args.expectedRevision);
+  const paid = (await closedPeople(ctx, month)).filter(person => person.paidAt !== undefined);
+  if (paid.length) refuse('MONTH_PAID', `${paid[0]!.name}${paid.length > 1 ? ` and ${paid.length - 1} more are` : ' is'} marked paid for ${monthName(month)}. Take that back first.`);
   const lines = await readCapped(ctx, ctx.db.query('payLines').withIndex('by_month_and_staffId', q => q.eq('month', month)), MONTH_LINE_SCAN);
   if (lines.cut) refuse('MONTH_PARTIAL', `${monthName(month)} has too many pay lines to reopen safely.`);
   for (const line of lines.rows) {
@@ -482,79 +528,4 @@ export async function reopenPayMonth(ctx: MutationCtx, args: { month: string; re
   await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: month, actor, kind: 'reopened', reason: args.reason.trim(),
     before, after: { month, status: 'open', revision } });
   return { revision };
-}
-
-/** Records that a closed month was paid. No money moves. */
-export async function markPayMonthPaid(ctx: MutationCtx, args: { month: string; expectedRevision: number; actor: string }) {
-  const { month, actor } = args;
-  checkMonth(month);
-  const before = await payMonthRow(ctx, month);
-  if (before?.status === 'paid') refuse('MONTH_PAID', `${monthName(month)} is already marked paid.`);
-  if (before?.status !== 'closed') refuse('MONTH_NOT_CLOSED', `Close ${monthName(month)} before marking it paid.`);
-  checkRevision(before, args.expectedRevision);
-  const after = { ...before, status: 'paid' as const, paidAt: Date.now(), paidBy: actor, revision: before.revision + 1 };
-  await ctx.db.patch(before._id, { status: after.status, paidAt: after.paidAt, paidBy: actor, revision: after.revision });
-  await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: month, actor, kind: 'paid', before, after });
-  return { revision: after.revision };
-}
-
-/** Undoes Mark paid within 60 seconds, by the person who marked it, while the month hasn't changed since. */
-export async function undoPayMonthPaid(ctx: MutationCtx, args: { month: string; expectedRevision: number; actor: string }) {
-  const { month, actor } = args;
-  checkMonth(month);
-  const before = await payMonthRow(ctx, month);
-  if (before?.status !== 'paid' || before.paidAt === undefined) refuse('MONTH_NOT_PAID', `${monthName(month)} isn’t marked paid.`);
-  checkRevision(before, args.expectedRevision);
-  if (before.paidBy !== actor || Date.now() - before.paidAt > UNDO_PAID_MS) {
-    refuse('UNDO_EXPIRED', 'Mark paid can be undone only within a minute, by the person who marked it.');
-  }
-  const revision = before.revision + 1;
-  await ctx.db.patch(before._id, { status: 'closed', paidAt: undefined, paidBy: undefined, revision });
-  const after = { ...before, status: 'closed' as const, paidAt: undefined, paidBy: undefined, revision };
-  await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: month, actor, kind: 'paid_undone', before, after });
-  return { revision: after.revision };
-}
-
-/** Refuses unless `month` is this month or an earlier one that is still open. */
-async function requireOpenMonth(ctx: QueryCtx, month: string) {
-  checkMonth(month);
-  if (month > monthOf(resortTodayIso())) refuse('INVALID_MONTH', 'Choose this month or an earlier one.');
-  const row = await payMonthRow(ctx, month);
-  if (row && row.status !== 'open') refuse('MONTH_CLOSED', `${monthName(month)} is ${row.status}. Reopen it to change it.`);
-}
-
-/** A manual bonus (positive) or deduction (negative) for one person in an open month. */
-export async function addPayAdjustment(ctx: MutationCtx, args: {
-  staffId: Id<'staff'>; month: string; amount: number; label: string; reason: string; actor: string;
-}) {
-  const problem = adjustmentProblem(args);
-  if (problem) refuse('INVALID_ADJUSTMENT', problem);
-  await requireOpenMonth(ctx, args.month);
-  if (!await ctx.db.get(args.staffId)) refuse('NOT_FOUND', 'Staff member not found.');
-  const { rows } = await monthPayLines(ctx, args.staffId, args.month);
-  if (rows.filter(row => row.kind === 'adjustment').length >= ADJUSTMENTS_PER_PERSON) {
-    refuse('TOO_MANY_ADJUSTMENTS', `One person can have at most ${ADJUSTMENTS_PER_PERSON} bonuses or deductions a month.`);
-  }
-  const line = {
-    staffId: args.staffId, month: args.month, kind: 'adjustment' as const, amount: args.amount, label: args.label.trim(),
-    reason: args.reason.trim(), fromClose: false, status: 'active' as const, actor: args.actor, createdAt: Date.now(),
-  };
-  const lineId = await ctx.db.insert('payLines', line);
-  await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: args.month, actor: args.actor, kind: 'adjustment_added',
-    reason: line.reason, after: { lineId, ...line } });
-  return lineId;
-}
-
-/** Removes a manual bonus or deduction from an open month. */
-export async function removePayAdjustment(ctx: MutationCtx, args: { lineId: Id<'payLines'>; reason: string; actor: string }) {
-  const problem = reasonProblem(args.reason);
-  if (problem) refuse('INVALID_REASON', problem);
-  const line = await ctx.db.get(args.lineId);
-  if (!line || line.status !== 'active') refuse('NOT_FOUND', 'That bonus or deduction is already gone.');
-  if (line.kind !== 'adjustment') refuse('NOT_ADJUSTMENT', 'Only a bonus or deduction added by hand can be removed. Reopen the month to redo its top-ups and challenge bonuses.');
-  await requireOpenMonth(ctx, line.month);
-  await ctx.db.patch(line._id, { status: 'removed' });
-  await appendRecordHistory(ctx, { entityType: 'staffPayMonth', entityId: line.month, actor: args.actor, kind: 'adjustment_removed',
-    reason: args.reason.trim(), before: line, after: { ...line, status: 'removed' } });
-  return null;
 }
