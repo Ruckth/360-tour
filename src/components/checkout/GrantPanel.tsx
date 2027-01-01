@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { ArrowRight } from "lucide-react";
 import { useId, useState } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Badge } from "@/components/ui/badge";
@@ -9,12 +10,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { sessionsExtended } from "convex/shared/commerce/returns";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { PACKAGE_SALE } from "convex/shared/commerce/vouchers";
+import { resortMidnight } from "convex/shared/time";
 import { ConsentField } from "./ConsentField";
 import { EditFrame, endOf, LastDayField, type EditInput, type EditReason, type EditResult } from "./BenefitEdit";
 import { useCommerceCopy } from "./commerce-copy";
 import { GuestPicker, type PickedGuest } from "./GuestPicker";
+import { SessionDots } from "./SessionDots";
 
 type Sold = NonNullable<FunctionReturnType<typeof api.pos.packages.detail>>;
 type Kind = Sold["edits"][number]["kind"];
@@ -33,7 +37,7 @@ const STATE = { active: "statusActive", paused: "statusPaused", expired: "status
 
 /** One sold package's sessions: whose they are, what is left, until when, and the changes this person may make. */
 export default function GrantPanel({ grantId }: { grantId: Id<"sessionGrants"> }) {
-  const { t, date } = useCommerceCopy();
+  const { t, date, money } = useCommerceCopy();
   const sold = useQuery(api.pos.packages.detail, useForReach({ grantId }));
   const [editing, setEditing] = useState<Kind | null>(null);
   const [notice, setNotice] = useState("");
@@ -43,9 +47,7 @@ export default function GrantPanel({ grantId }: { grantId: Id<"sessionGrants"> }
   const edit = editing && sold.edits.find((item) => item.kind === editing);
   const left = sold.paid + sold.goodwill;
   const facts = [
-    sold.goodwill ? t("packages.paidPlusGoodwill", { paid: sold.paid, goodwill: sold.goodwill }) : null,
     [sold.services.map((service) => service.name).join(", "), sold.durationMins?.map((minutes) => t("packages.minutes", { count: minutes })).join(", ")].filter(Boolean).join(" · "),
-    t("vouchers.validUntil", { date: date(lastUsableAt(endOf(sold))) }),
     sold.guest ? t("vouchers.forName", { name: sold.guest.name }) : null,
     sold.branchName ? t("vouchers.useAt", { branch: sold.branchName }) : null,
     t("vouchers.soldOn", { date: date(sold.soldAt) }),
@@ -55,11 +57,13 @@ export default function GrantPanel({ grantId }: { grantId: Id<"sessionGrants"> }
   ].filter((fact) => fact !== null);
   return (
     <section aria-label={sold.name} className="grid gap-3" data-testid="package-panel">
-      <div className="grid gap-1 rounded-xl bg-muted/50 p-4">
+      <div className="grid gap-2 rounded-xl bg-muted/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="font-sans text-2xl font-semibold tabular-nums">{t("packages.left", { count: left })}</p>
           <Badge variant={sold.state === "active" ? "secondary" : "outline"}>{t(`vouchers.${STATE[sold.state]}`)}</Badge>
         </div>
+        <SessionDots sessions={sold} end={t("vouchers.validUntil", { date: date(lastUsableAt(endOf(sold))) })} />
+        {sold.refund?.amount ? <p className="text-sm font-medium" data-testid="money-back">{t("packages.moneyNow", { amount: money(sold.refund.amount), count: sold.refund.sessions })}</p> : null}
         <ul className="grid gap-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
       </div>
       {notice ? <p role="status" className="text-sm font-medium">{notice}</p> : null}
@@ -104,6 +108,7 @@ function GrantEdit({ sold, edit, onClose, onDone }: { sold: Sold; edit: Sold["ed
         <>
           {kind === "extend" && sold.state === "expired" && sold.paid && !sold.keepsValue ? <p className="text-sm text-muted-foreground">{t("packages.backAsGoodwill", { count: sold.paid })}</p> : null}
           {kind === "extend" || kind === "shorten" ? <LastDayField kind={kind} value={day} onChange={setDay} benefit={sold} maxDays={PACKAGE_SALE.maxDays} disabled={saving} /> : null}
+          {kind === "extend" ? <AfterExtending sold={sold} day={day} /> : null}
           {goodwill ? (
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-count`}>{t("packages.sessions")}</Label>
@@ -117,6 +122,7 @@ function GrantEdit({ sold, edit, onClose, onDone }: { sold: Sold; edit: Sold["ed
                 {sold.together.map((row, index) => <li key={index}>{t("packages.passOnAlso", { count: row.left, service: row.services.join(", ") })}</li>)}
                 {sold.voucherInside ? <li>{t("packages.voucherStays")}</li> : null}
               </ul>
+              <PassedOn sold={sold} />
               <GuestPicker label={t("packages.passOnTo")} hint={t("packages.guestHint")} name={search} onName={setSearch} guest={guest} onGuest={setGuest} disabled={saving} />
             </>
           ) : null}
@@ -140,5 +146,44 @@ function GrantEdit({ sold, edit, onClose, onDone }: { sold: Sold; edit: Sold["ed
         </>
       )}
     </EditFrame>
+  );
+}
+
+/** The sessions and the last day after Extend, and whether money can still go back: the rule the change itself follows. */
+function AfterExtending({ sold, day }: { sold: Sold; day: string }) {
+  const { t, date, money } = useCommerceCopy();
+  const next = sessionsExtended({ paid: sold.paid, goodwill: sold.goodwill, ended: sold.state === "expired", keepsValue: sold.keepsValue });
+  return (
+    <div className="grid gap-2" data-testid="after-extending">
+      <p className="text-sm font-medium">{t("packages.afterThis")}</p>
+      <SessionDots sessions={{ used: sold.used, returned: sold.returned, ...next }} end={day ? t("vouchers.validUntil", { date: date(resortMidnight(day)) }) : undefined} />
+      {!sold.refund?.amount ? null : next.paid
+        ? <p className="text-sm">{t("packages.moneyStill", { amount: money(sold.refund.amount) })}</p>
+        : <p className="rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">{t("packages.moneyEnds", { amount: money(sold.refund.amount) })}</p>}
+    </div>
+  );
+}
+
+/** Which sessions stay in this guest's history and which the new guest gets, the package's other ones included, and the money that can still go back. */
+function PassedOn({ sold }: { sold: Sold }) {
+  const { t, money } = useCommerceCopy();
+  const moving = [{ services: sold.services.map((service) => service.name), paid: sold.paid, goodwill: sold.goodwill, refund: sold.refund }, ...sold.together];
+  const back = moving.reduce((sum, row) => sum + (row.refund?.amount ?? 0), 0);
+  return (
+    <div className="grid gap-3" data-testid="pass-on-drawn">
+      {sold.used + sold.returned ? (
+        <div className="grid gap-1.5">
+          <p className="text-sm font-medium">{t("packages.stays")}</p>
+          <SessionDots sessions={{ used: sold.used, returned: sold.returned }} testId="sessions-stay" />
+        </div>
+      ) : null}
+      {moving.map(({ services, paid, goodwill }, index) => (
+        <div key={index} className="grid gap-1.5">
+          <p className="flex items-center gap-1.5 text-sm font-medium"><ArrowRight aria-hidden className="size-4 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{[t("packages.moves"), ...(moving.length > 1 ? [services.join(", ")] : [])].join(" · ")}</span></p>
+          <SessionDots sessions={{ paid, goodwill }} testId="sessions-move" />
+        </div>
+      ))}
+      {back ? <p className="text-sm">{t("packages.moneyStill", { amount: money(back) })}</p> : null}
+    </div>
   );
 }

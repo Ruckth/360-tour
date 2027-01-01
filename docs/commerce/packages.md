@@ -68,6 +68,14 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
   compare with it: Extend can only add days. A day chosen then counts the days paused so far and moves on only by those still
   to come. Past its old last day it is still "Paused", never "Ended", on every screen.
 
+## The package sheet
+
+- Edit · History draws one dot for each session: used, paid and not used, goodwill, returned, each in its own shape, with the
+  last day at the end of the row. Under it stands what a return of the paid ones gives back now, by the rule the return
+  itself follows. It isn't shown while a return is open, nor to staff who can't open that receipt.
+- Extend draws the sessions as they will be. Where extending turns paid sessions into goodwill while their money could
+  still go back, it says so. Pass on draws which ones stay in this guest's history and which go, and the money that can still go back.
+
 ## VAT
 
 - **At sale** is the default: all VAT counts when the package is paid, and none when a session is used.

@@ -233,7 +233,17 @@
       "whoFor": "¿Quién usa las sesiones?",
       "guestHint": "Escribe un nombre, teléfono o correo y elige al huésped.",
       "servicesKept": "Servicios que siguen contando",
-      "paysVisit": "{name} paga esta visita"
+      "paysVisit": "{name} paga esta visita",
+      "drawnUsed": "{count, plural, one {# usada} other {# usadas}}",
+      "drawnPaid": "{count, plural, one {# pagada, sin usar} other {# pagadas, sin usar}}",
+      "drawnGoodwill": "{count} de cortesía",
+      "drawnReturned": "{count, plural, one {# devuelta} other {# devueltas}}",
+      "moneyNow": "Ahora se pueden devolver {amount} por {count, plural, one {la sesión pagada} other {las # sesiones pagadas}}.",
+      "moneyStill": "Aún se pueden devolver {amount}, por donde se pagaron.",
+      "moneyEnds": "Ahora se pueden devolver {amount}. Después de ampliar, ya no.",
+      "afterThis": "Después de ampliar",
+      "stays": "Se queda",
+      "moves": "Pasa"
     },
     "pay": {
       "cash": "Efectivo",

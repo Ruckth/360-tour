@@ -21,7 +21,7 @@ import { orderLines } from './private/orderLines';
 import { readOrderProjection } from './private/orderLifecycle';
 import { assertRoom, CURRENCY, editableLine, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { assertRetailQuantity } from './private/retailStock';
-import { coversVisit, grantEnded, packageName, packagesFor, sessionProblem, sessionRefusal, sessionsLeft, usedOnBill, type SessionRefusal } from './private/sessionDesk';
+import { coversVisit, grantEnded, grantRefund, packageName, packagesFor, sessionProblem, sessionRefusal, sessionsLeft, usedOnBill, type SessionRefusal } from './private/sessionDesk';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
 import { readOrderStockDemand } from './private/stockDemand';
 import { chosenVariant } from './validators';
@@ -246,6 +246,8 @@ export const undoSession = staffMutation({
 
 const route = v.union(v.literal('direct'), v.literal('approval'));
 
+const refundNow = v.union(v.null(), v.object({ sessions: v.number(), amount: v.number() }));
+
 /** One sold package for its sheet: whose it is, what is left, until when, and what this person may do. */
 export const detail = staffQuery({
   capability: 'checkout',
@@ -259,8 +261,10 @@ export const detail = staffQuery({
     soldAt: v.number(), expiresAt: v.number(), pausedAt: v.union(v.null(), v.number()), passedOnAt: v.union(v.null(), v.number()),
     /** The money of unused paid sessions after the last day: kept and still refundable, or lost. */
     keepsValue: v.boolean(),
+    /** The paid sessions a return gives money for now, and how much. Null while a return is open, and for who can't open the receipt. */
+    refund: refundNow,
     /** Passing on moves these too: the other unused sessions of the same sold package. */
-    together: v.array(v.object({ services: v.array(v.string()), left: v.number() })),
+    together: v.array(v.object({ services: v.array(v.string()), left: v.number(), paid: v.number(), goodwill: v.number(), refund: refundNow })),
     /** A gift voucher sold in the package still has value: it stays with whoever holds its code. */
     voucherInside: v.boolean(),
     edits: v.array(v.object({ kind: v.union(...GRANT_EDITS.map(kind => v.literal(kind))), route })),
@@ -272,10 +276,12 @@ export const detail = staffQuery({
     // eslint-disable-next-line convex-queries/no-clock -- package expiry: whether its sessions can still be used
     const now = Date.now(), read = packageReader(ctx);
     const names = async (ids: readonly Id<'services'>[]) => await Promise.all(ids.map(async serviceId => ({ serviceId, name: (await read.service(serviceId))?.name ?? 'Service' })));
-    const [name, branch, owner, services, sold] = await Promise.all([
+    const [name, branch, owner, services, sold, order] = await Promise.all([
       packageName(ctx, grant), readOrderProjection(ctx, () => ctx.db.get(grant.branchId)), reachedProfile(ctx, reach, grant.ownerId),
-      names(grant.issuedTerms.serviceIds), soldTogether(ctx, grant),
+      names(grant.issuedTerms.serviceIds), soldTogether(ctx, grant), readOrderProjection(ctx, () => ctx.db.get(grant.orderId)),
     ]);
+    const paidAt = canReadCheckoutOrder(ctx.staff, order) ? order?.paidAt : undefined;
+    const refund = (row: typeof grant) => paidAt === undefined || row.pendingReturnId ? null : grantRefund(row, paidAt, now);
     const ended = grantEnded(grant, now), left = sessionsLeft(grant);
     const others = sold.grants.filter(row => row._id !== grant._id && sessionsLeft(row) > 0);
     const edits = grant.pendingReturnId ? [] : (await Promise.all(GRANT_EDITS.filter(kind => grantEditFits(kind, grant, ctx.staff, now)).map(async kind => {
@@ -287,8 +293,8 @@ export const detail = staffQuery({
       guest: owner && { customerId: owner._id, name: owner.name },
       state: ended ? 'expired' as const : grant.pendingReturnId ? 'held' as const : grant.pause ? 'paused' as const : left > 0 ? 'active' as const : 'usedUp' as const,
       total: grant.total, paid: grant.paidUnits, goodwill: grant.goodwillUnits, used: grant.used, returned: grant.returnedUnits,
-      soldAt: grant._creationTime, expiresAt: grant.expiresAt, pausedAt: grant.pause?.startedAt ?? null, passedOnAt: grant.passedOnAt ?? null, keepsValue: grant.terms.preserveExpiredPackageValue,
-      together: await Promise.all(others.map(async row => ({ services: (await names(row.issuedTerms.serviceIds)).map(service => service.name), left: sessionsLeft(row) }))),
+      soldAt: grant._creationTime, expiresAt: grant.expiresAt, pausedAt: grant.pause?.startedAt ?? null, passedOnAt: grant.passedOnAt ?? null, keepsValue: grant.terms.preserveExpiredPackageValue, refund: refund(grant),
+      together: await Promise.all(others.map(async row => ({ services: (await names(row.issuedTerms.serviceIds)).map(service => service.name), left: sessionsLeft(row), paid: row.paidUnits, goodwill: row.goodwillUnits, refund: refund(row) }))),
       voucherInside: sold.voucherLeft, edits,
     };
   },

@@ -63,6 +63,15 @@ test("checkout: View order and Cash, side by side or one above the other", async
   for (const name of ["Orders", "More"]) await acrossTheScreen(button(page, new RegExp(`^${name}`)));
 });
 
+test("a sold package: every dot, what it counts and the money that can go back", async ({ page }) => {
+  await open(page, "commerce-screens.html?commerce=live&receipt=1&package=mixed", (page) => button(page, /^Edit · History/));
+  await button(page, /^Edit · History/).click();
+  await button(page, "Pass sessions on").click();
+  const drawn = page.getByTestId("pass-on-drawn");
+  await noSideways(page);
+  for (const mark of [drawn.locator("[data-session-row] svg").last(), drawn.getByText("13 paid, not used"), drawn.getByText(/^฿21,240 can still go back/), page.getByTestId("money-back")]) await acrossTheScreen(mark);
+});
+
 test("stock balances: the expired lots in words, not letters", async ({ page }) => {
   await open(page, "stock.html?path=/admin/stock/balances&as=owner&scenario=day", (page) => page.getByTestId("expired-lots-card"));
   await noSideways(page);
