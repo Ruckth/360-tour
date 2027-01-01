@@ -69,7 +69,7 @@
       "off": "Aus",
       "managers": "Nur Manager",
       "everyone": "Alle",
-      "offHelp": "Niemand kann diese bisher verkaufen. Bereits Verkauftes bleibt gültig.",
+      "offHelp": "Aus: niemand kann diese bisher verkaufen. Bereits Verkauftes bleibt gültig.",
       "managersHelp": "Inhaber und Manager können diese verkaufen, zum Testlauf an der Rezeption.",
       "everyoneHelp": "Alle an der Kasse können diese verkaufen.",
       "notOnSale": "Noch nicht im Verkauf"
@@ -697,7 +697,6 @@
       "checkoutRules": "Kassenregeln",
       "saleSwitches": "Was die Kasse verkaufen darf",
       "rulesDisclaimer": "Die Standardwerte folgen gängiger Praxis in Thailand. Prüfen Sie sie mit Ihren eigenen Beratern; Sie sind für die festgelegten Regeln verantwortlich.",
-      "rulesApplyToNewSales": "Änderungen gelten für Verkäufe nach dem Speichern. Bereits Verkauftes behält seine Bedingungen.",
       "pinnedToFrequent": "Unter Häufig angeheftet · {count} von {max}",
       "variantCount": "{count, plural, one {# Variante} other {# Varianten}}",
       "archive": "Archivieren",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Nur Inhaber",
-      "intro": "Regeln, die von Recht, Steuern oder Buchhaltung abhängen, für Pakete, Gutscheine und Erstattungen.",
       "managerNote": "Nur der Inhaber ändert Kassenregeln und was die Kasse verkaufen darf. Manager können eine Kasse abmelden.",
       "rulesTitle": "Regeln für Pakete, Gutscheine und Erstattungen",
       "rulesOwnerOnly": "Nur der Inhaber kann diese Regeln ändern.",
@@ -875,7 +873,9 @@
         "adviser": "Empfehlung des Beraters",
         "correction": "Korrektur"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Warum",
+      "whyAbout": "Warum: {name}"
     },
     "terms": {
       "expiry": {
@@ -1930,7 +1930,8 @@
           "label": "Bereiche der Bewertung",
           "value": "Wert",
           "margins": "Margen",
-          "losses": "Verluste"
+          "losses": "Verluste",
+          "used": "In Behandlungen verbraucht"
         },
         "title": "Bewertung",
         "loading": "Bestandsbewertung wird geladen",
@@ -2221,6 +2222,17 @@
           "correction": "Korrektur",
           "opening_stock": "Anfangsbestand"
         }
+      },
+      "used": {
+        "about": "Über den Verbrauch in Behandlungen",
+        "intro": "Was die in Behandlungen verbrauchten Artikel nach der Methode des Unternehmens gekostet haben. Ein korrigierter Besuch gibt seine Artikel zurück.",
+        "loading": "Verbrauch in Behandlungen wird geladen",
+        "notStarted": "Der Verbrauch in Behandlungen erscheint, sobald die Bewertung gestartet ist.",
+        "total": "Verbraucht im {date}",
+        "items": "Wert je Artikel",
+        "noCost": "Nicht in der Summe, weil keine Kosten erfasst sind: {items}.",
+        "empty": "Im {date} wurde in Behandlungen kein Bestand verbraucht.",
+        "more": "{count, plural, one {# weiterer Artikel ist} other {# weitere Artikel sind}} in der Summe."
       },
       "compare": {
         "tab": "Alle Filialen",
@@ -2776,7 +2788,7 @@
       "page": {
         "ownersOnlyTitle": "KI fragen ist für Inhaber",
         "ownersOnlyBody": "Bitten Sie einen Inhaber, diese Aufgaben auszuführen.",
-        "subtitle": "Jede Änderung erscheint zuerst als Karte, und Sie können sie rückgängig machen.",
+        "subtitle": "Nichts läuft, bevor Sie eine Karte bestätigen, und Sie können es rückgängig machen.",
         "ownerOnly": "Nur Inhaber",
         "tasks": "Aufgaben",
         "panes": "Bereiche von „KI fragen“",
@@ -2790,7 +2802,7 @@
         "fromMenu": "Aus dem Aufgabenmenü (ohne KI)",
         "empty": {
           "title": "Was soll erledigt werden?",
-          "body": "Für seltene Aufgaben ohne eigene Seite. Wählen Sie eine unter „Aufgaben“: Eine Karte zeigt genau, was sich ändert, und nichts läuft, bevor Sie bestätigen.",
+          "body": "Für seltene Aufgaben ohne eigene Seite.",
           "cta": "Aufgaben öffnen"
         },
         "dismiss": "Schließen"
@@ -3394,7 +3406,7 @@
         "typing": "„KI fragen“ antwortet…",
         "empty": {
           "title": "Was soll erledigt werden?",
-          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“. Die KI bereitet nur eine Karte vor: Nichts läuft, bevor Sie bestätigen."
+          "body": "Fragen Sie in eigenen Worten oder wählen Sie eine Aufgabe unter „Aufgaben“."
         },
         "starters": {
           "howTo": "Wie zähle ich den Bestand?",

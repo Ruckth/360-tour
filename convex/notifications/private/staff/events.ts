@@ -29,7 +29,7 @@ export type StaffEvent =
 	| { type: 'transfer'; checkId: Id<'guestTransferChecks'> }
 	| { type: 'approval'; requestId: Id<'staffApprovalRequests'> };
 
-type Message = 'newb' | 'help' | 'transfer' | 'approval' | 'smoved' | 'tomorrow';
+type Message = 'newb' | 'help' | 'transfer' | 'approval' | 'smoved' | 'tomorrow' | 'monthend' | 'paysent';
 
 /** The settings while staff may hear of anything; null when sending is off. */
 export async function staffConfig(ctx: Pick<QueryCtx, 'db'>) {
@@ -62,7 +62,7 @@ export async function makeStaffJob(ctx: MutationCtx, { subject, key, message, ab
 	await ctx.scheduler.runAfter(wait, internal.notifications.run.step, { jobId });
 }
 
-const subjectJobs = (ctx: Pick<QueryCtx, 'db'>, subject: string) =>
+export const subjectJobs = (ctx: Pick<QueryCtx, 'db'>, subject: string) =>
 	ctx.db.query('notificationJobs').withIndex('by_subjectType_and_subjectId', (q) => q.eq('subjectType', 'day').eq('subjectId', subject)).take(200);
 
 /**

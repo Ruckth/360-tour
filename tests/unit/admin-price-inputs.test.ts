@@ -29,6 +29,7 @@ vi.mock('@/components/admin/RecordHistoryPanel', () => ({
   RecordHistoryPanel: () => null, ConfigurationHistoryRecords: () => null,
   HistoryDisclosure: ({ children }: { children: ReactNode }) => children,
 }));
+const villaCurrency = vi.hoisted(() => ({ value: 'THB' }));
 vi.mock('convex/react', () => ({
   useMutation: () => state.save,
   useAction: () => vi.fn(),
@@ -37,7 +38,7 @@ vi.mock('convex/react', () => ({
     if (name === 'get') return {
       property: {
         _id: args?.propertyId, slug: args?.propertyId, name: 'Villa', status: 'active', tagline: '', description: '',
-        pricePerNight: 10050, currency: 'THB', directDiscountPercent: 0, maxGuests: 2,
+        pricePerNight: 10050, get currency() { return villaCurrency.value; }, directDiscountPercent: 0, maxGuests: 2,
         bedrooms: 1, bathrooms: 1, area: 40, amenities: [], images: [], tourRoomIds: [],
       }, deleteBlocker: null, slugLocked: false, rooms: [],
     };
@@ -144,11 +145,12 @@ it('shows a service price error for three decimals, then saves an exact two-deci
 });
 
 it('uses the current villa price and currency when switching pricing modes', async () => {
+  // A villa saved in another currency keeps it: there is no box to type one in.
+  villaCurrency.value = 'usd';
   await render(createElement(AdminPropertyEditor, { propertyId: 'villa' }));
   const form = document.querySelector<HTMLInputElement>('#pr-price')!.form!;
   const mode = form.querySelector<HTMLButtonElement>('fieldset button[role="combobox"]')!;
   await setValue(form.querySelector<HTMLInputElement>('#pr-price')!, '123.45');
-  await setValue(form.querySelector<HTMLInputElement>('#pr-currency')!, 'usd');
   await chooseOption(mode, 'Range');
   expect(form.querySelector<HTMLInputElement>('input[id$="minimum"]')?.value).toBe('123.45');
   expect(form.querySelector('label[for$="minimum"]')?.textContent).toContain('USD');
@@ -156,8 +158,10 @@ it('uses the current villa price and currency when switching pricing modes', asy
   expect(form.querySelector<HTMLInputElement>('#pr-price')?.value).toBe('123.45');
   await submit(form);
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    pricePerNight: 12345, rangedPrice: null, currency: 'usd',
+    pricePerNight: 12345, rangedPrice: null,
   }));
+  // Nothing converts it or writes it again.
+  expect((state.save.mock.calls as unknown[][])[0][0]).not.toHaveProperty('currency');
 });
 
 it('rejects malformed Standard variant prices and seeds a grouped price into Range exactly', async () => {

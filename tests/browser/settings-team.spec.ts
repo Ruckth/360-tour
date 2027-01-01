@@ -55,7 +55,8 @@ test("compact Team and Branches open above setup tasks", async ({ page }) => {
 
   await open(page, "?view=settings&incompleteSetup");
   await expect(page.getByText("Finish setting up", { exact: true })).toBeVisible();
-  const completed = page.getByTestId("setup-checklist-completed");
+  // The sign-in row is with what the person who looks after the website does.
+  const completed = page.getByTestId("setup-checklist-developer");
   const team = completed.getByRole("link", { name: "Team", exact: true });
   await expect(team).toBeHidden();
   await completed.locator("summary").press("Enter");
@@ -208,11 +209,12 @@ test.describe("Settings panels", () => {
       await open(page, `?view=settings&tab=${tab}`);
       const panel = page.getByRole("region", { name: title, exact: true });
       // Notifications carries the state of sending, when the messages start and what WhatsApp and LINE still need, besides the sender's note.
-      await expectAtMostSentences(panel, tab === "email" ? 6 : tab === "business" ? 4 : 1);
+      // The AI panel also says what happens once the reply limit is reached.
+      await expectAtMostSentences(panel, tab === "email" ? 6 : tab === "business" ? 4 : tab === "ai" ? 2 : 1);
       if (tab === "ai") {
         const models = panel.getByRole("region", { name: "AI models" });
         await expect(models).toContainText("gpt-6-luna · OpenAI");
-        await expect(models).toContainText("Off: ANTHROPIC_API_KEY is missing");
+        await expect(models).toContainText("Off: not set up");
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
         await expect(fastReplies).not.toBeChecked();
         await expect(fastReplies).toHaveAccessibleDescription("2× OpenAI token rates");
@@ -221,15 +223,16 @@ test.describe("Settings panels", () => {
         await expect(confirm).toContainText("OpenAI charges 2× its standard token rates");
         await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(fastReplies).not.toBeChecked();
-        await expect(panel.getByText("Default total: 2,500 guest messages/hour across five channels", { exact: true })).toBeVisible();
-        // The page glides back to the switch after the dialog, and any scroll closes a tooltip: end the glide first.
+        await expect(panel.getByRole("img", { name: /Reply limits:.*Total 2,500 guest messages per hour.*Each chat 20 per hour/ })).toBeVisible();
+        await expect(panel.getByText("2,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByText("Default 2,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByRole("button", { name: "About reply limits" })).toHaveCount(0);
         await expect(fastReplies).toBeFocused();
-        const about = panel.getByRole("button", { name: "About reply limits" });
-        await about.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
-        await about.click();
-        await expect(page.getByRole("tooltip")).toContainText("The five channel allowances add together");
-        await expect(page.getByRole("tooltip")).toContainText("website guests keep their unsent draft");
-        await page.keyboard.press("Escape");
+        const lineLimit = panel.getByRole("textbox", { name: "LINE" });
+        await lineLimit.fill("1500");
+        await expect(panel.getByText("3,500/hr", { exact: true })).toBeVisible();
+        await expect(panel.getByText("Preview · Default 2,500/hr", { exact: true })).toBeVisible();
+        await lineLimit.fill("500");
       }
       const save = panel.getByRole("button", { name: "Save", exact: true });
       // Deleted villa history lives on Properties, not under every Settings tab.
@@ -363,16 +366,11 @@ test.describe("Round 1 settings drafts", () => {
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(0, { timeout: 5000 });
   });
 
-  test("currency, searchable time zone and required times use structured pickers", async ({ page }) => {
+  test("no currency or time zone box, and required times use structured pickers", async ({ page }) => {
     await open(page, "?view=settings&tab=business");
-    await page.getByRole("combobox", { name: "Currency", exact: true }).click();
-    await page.getByRole("option", { name: "THB", exact: true }).click();
-    // The closing list gives the focus back first; typing before that would be undone by it.
-    await expect(page.getByRole("combobox", { name: "Currency", exact: true })).toBeFocused();
-    const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
-    await zone.fill("Tokyo");
-    await page.getByRole("option", { name: "Asia/Tokyo", exact: true }).click();
-    await expect(zone).toHaveValue("Asia/Tokyo");
+    await expect(page.getByText("Prices are in ฿; dates and times are Bangkok time.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Currency" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Time zone" })).toHaveCount(0);
     const checkIn = page.getByRole("button", { name: /^Check-in time,/ });
     await checkIn.click();
     await page.getByRole("combobox", { name: "Check-in time hour" }).click();
@@ -434,7 +432,7 @@ test("Channels explains an unavailable setup check without hiding observed deliv
   await expect(page.getByText("Couldn't check channel setup. Recent message activity is still shown.", { exact: true })).toBeVisible();
   const technical = page.getByText("Request failed (404)", { exact: true });
   await expect(technical).not.toBeVisible();
-  await page.getByText("Technical details", { exact: true }).click();
+  await page.getByRole("region", { name: "Messaging channels", exact: true }).getByText("Technical details", { exact: true }).click();
   await expect(technical).toBeVisible();
   const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
   await expect(rows.nth(0)).toContainText("Receiving");
@@ -443,9 +441,10 @@ test("Channels explains an unavailable setup check without hiding observed deliv
   await expect(rows.nth(3)).toContainText("Not checked");
   setupReady = true;
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByText("Technical details", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Request failed (404)", { exact: true })).toHaveCount(0);
   await expect(rows.nth(3)).toContainText("Not set up");
-  await expect(rows.nth(3)).not.toContainText("INSTAGRAM_APP_SECRET");
+  // The server's name for what is missing stays folded under Technical details.
+  await expect(rows.nth(3).getByText(/INSTAGRAM_APP_SECRET/)).not.toBeVisible();
 });
 
 test("Team role saves return focus to Change, final removal moves focus, and expired invites renew", async ({ page }) => {
@@ -476,4 +475,26 @@ test("Team role saves return focus to Change, final removal moves focus, and exp
   await confirm.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(mint).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change roles for Ploy", exact: true })).toBeFocused();
+});
+
+test("with very large text each channel keeps its name whole and its choice beside nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "?view=settings&tab=channels");
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) {
+    // One or two lines: never one letter under the other.
+    const name = row.getByRole("heading", { level: 3 });
+    expect(await name.evaluate((node) => node.getClientRects().length && node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(2.1);
+    const staff = (await row.getByRole("radio", { name: "Staff only" }).boundingBox())!;
+    const info = (await row.getByRole("button", { name: /^About who answers/ }).boundingBox())!;
+    expect(staff.x + staff.width <= info.x + 0.5 || staff.y + staff.height <= info.y + 0.5, "the ⓘ covers Staff only").toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
+test("Website settings open with the guest switches and the Google links", async ({ page }) => {
+  await open(page, "?view=settings&tab=website");
+  await expect(page.getByRole("heading", { name: /Google review/ }).first()).toBeVisible();
 });

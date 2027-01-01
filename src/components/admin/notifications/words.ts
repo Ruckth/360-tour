@@ -17,9 +17,10 @@ import { staffDateTime } from "@/shared/format/dates";
 
 export const APP_NAMES: Record<App, string> = { whatsapp: "WhatsApp", email: "Email", line: "LINE" };
 
-/** Convex variables an app still needs, as the owner knows them. The server names them to the owner only. */
-const KEY_WORDS: Record<string, string> = { RESEND_API_KEY: "the email key (RESEND_API_KEY)", EMAIL_FROM: "the sender address (EMAIL_FROM)" };
-export const missingWords = (app: App, keys: readonly string[]) => `${APP_NAMES[app]} is missing ${keys.map((key) => `${KEY_WORDS[key] ?? key} in Convex`).join(" and ")}.`;
+/** What an app still needs, as the owner knows it. The server names its settings to the owner only; those stay under Technical details. */
+const KEY_WORDS: Record<string, string> = { RESEND_API_KEY: "the email key", EMAIL_FROM: "the sender address" };
+export const missingWords = (app: App, keys: readonly string[]) =>
+  `${APP_NAMES[app]} is missing ${[...new Set(keys.map((key) => KEY_WORDS[key] ?? "a setting on the website"))].join(" and ")}.`;
 
 /** The tabs of the message list. Staff is for whoever manages the team. */
 export const MESSAGE_GROUPS: readonly { id: string; label: string; messages: readonly MessageId[] }[] = [
@@ -58,6 +59,7 @@ const RIGHT_AWAY: Partial<Record<MessageId, string>> = {
   receipt: "Right away, on a payment or a refund",
   moved: "Right away, when it changes",
   dropped: "Right away, when it is cancelled",
+  monthend: "The next morning, at 09:00",
 };
 
 export const whenWords = (id: MessageId, setting: MessageSetting) =>

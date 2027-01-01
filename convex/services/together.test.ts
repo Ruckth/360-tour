@@ -382,7 +382,8 @@ describe('taking it back right after', () => {
 		const booked = await spa.book('14:00', [{}, {}]), ids = booked.map(one => one.appointmentId);
 		await spa.admin.mutation(commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: ids[1], status: 'arrived' });
 		await spa.t.run(ctx => ctx.db.patch(ids[0], { paymentStatus: 'paid', amountPaid: 100, paidAt: NOW }));
-		const plain = ({ revision, ...one }: Doc<'appointments'>) => ({ ...one, revision: typeof revision });
+		// `statusStep` undoes one tap at one revision, so like the revision it doesn't come back.
+		const plain = ({ revision, ...one }: Doc<'appointments'>) => ({ ...one, statusStep: undefined, revision: typeof revision });
 		const before = (await Promise.all(ids.map(spa.row))).map(one => ({ ...plain(one), revision: 'number' }));
 		const people = [booked[0], { ...booked[1], revision: 1 }];
 		const cancelled = await spa.cancel(people, { key });

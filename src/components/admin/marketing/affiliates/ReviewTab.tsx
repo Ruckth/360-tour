@@ -340,14 +340,14 @@ function Decisions() {
       <div className="flex flex-wrap justify-end gap-2">
         {conflict ? (
           <>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void refuse(row, "Nobody gets this sale", "No commission on this sale")}>Nobody</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void refuse(row, "Nobody gets this sale", "No commission on this sale")}>Nobody</Button>
             <Button size="sm" disabled={busy || !pick || unsettled} onClick={() => pick && void credit(row, options, pick, `Picked ${pick.label}`)}>
               <Check className="size-4" aria-hidden="true" />Credit my pick
             </Button>
           </>
         ) : (
           <>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
               const why = needReason();
               if (why) void refuse(row, why, payee ? `No credit for ${payee.name}` : "No credit on this sale");
             }}>No credit</Button>
@@ -425,7 +425,7 @@ function Decisions() {
             {pickGroup(row, options, value, true)}
             {reasonField(row, ["Partner confirmed", "Guest told us", "Fix a mistake"])}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => toggle(row._id)}>Cancel</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => toggle(row._id)}>Cancel</Button>
               <Button size="sm" disabled={busy || value === (frozenValue(row) ?? "nobody")} onClick={() => {
                 const why = needReason();
                 if (why) void moveTo(row, options, target, why);
@@ -561,7 +561,7 @@ function BulkBar({ count, group, onSelectAll, allCount, reason, error, onReason,
       <p className="text-xs text-muted-foreground" data-testid="bulk-picks">{approve}: {picks}</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {approveBlocked ? <span className="me-auto text-xs text-muted-foreground">{approveBlocked}</span> : null}
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide("rejected")}>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDecide("rejected")}>
           {conflict ? `Nobody for ${count}` : `No credit for ${count}`}
         </Button>
         <Button size="sm" disabled={busy || approveBlocked !== null} onClick={() => onDecide("approved")}>

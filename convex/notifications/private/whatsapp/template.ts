@@ -166,3 +166,9 @@ export function sampleValues(id: TextId, language: TextLanguage): Filled {
 	const button = buttonOf(id, language), { body } = textOf(id);
 	return { values: Object.fromEntries(placesOf(body[language]).map((name) => [name, example(name, language) ?? name])), ...(button && button !== 'card' ? { suffix: EXAMPLE_END[button] } : {}) };
 }
+/** A text as a guest reads it, for a screen: these values where there are any, an invented guest's for the rest. */
+export function readAs(id: TextId, language: TextLanguage, given: Values = {}) {
+	const body = textOf(id).body[language], button = buttonOf(id, language), values = sampleValues(id, language).values;
+	for (const place of placesOf(body)) values[place] = tidy(given[ourName(place)]) || values[place];
+	return { body: readText(body, values), footer: FOOTER[language], button: button ? BUTTONS[button][language] : null };
+}

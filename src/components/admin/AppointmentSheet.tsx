@@ -1,3 +1,4 @@
+import { ToastLine, useToast } from "@/components/ui/toast";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
 import { PAY_PLAN_TITLE, payPlanToShow } from "convex/shared/payPlan";
 import { needsServiceDeposit } from "convex/shared/serviceRange";
@@ -102,6 +103,8 @@ const ACTION_LABELS: Record<StatusAction, string> = {
   no_show: "No-show",
 };
 
+const RECORDED: Record<StatusAction, string> = { arrived: "Marked arrived.", in_service: "Service started.", completed: "Completed.", no_show: "Marked no-show." };
+
 const CANCELLABLE: AppointmentStatus[] = ["booked", "arrived"];
 
 type Dialog = "choose" | "reschedule" | "turnaround" | "cancel" | "correct" | "attendee" | "addons" | null;
@@ -138,6 +141,8 @@ export function AppointmentSheet({
   const access = useStaffAccess();
   const canLinkAttendee = access.capabilities.checkout && worksAtResort(access);
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
+  const takeBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
+  const toast = useToast();
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
   const [pending, setPending] = useState<StatusAction | null>(null);
@@ -197,7 +202,10 @@ export function AppointmentSheet({
     setPending(action);
     setError("");
     try {
-      await updateStatus({ appointmentId: appointment._id, status: action, expectedRevision: appointmentRevision(appointment) });
+      const { _id: appointmentId } = appointment, revision = appointmentRevision(appointment);
+      const result = await updateStatus({ appointmentId, status: action, expectedRevision: revision });
+      if (result?.undo) toast.show(RECORDED[action], { label: "Undo", run: () => takeBack({ appointmentId, expectedRevision: revision + 1 }) });
+      else toast.dismiss();
     } catch (err) {
       setError(errorText(err, "Could not update the appointment."));
     } finally {
@@ -298,6 +306,7 @@ export function AppointmentSheet({
                 <AppointmentMoneyBlock appointment={appointment} disabled={feePending || pending !== null} />
                 {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
                 {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
+                <ToastLine {...toast} />
                 {canBookAgain(appointment) && services.length === 0 ? <p className="text-sm text-muted-foreground">Add an active service before booking again.</p> : null}
                 <Card className="p-4 shadow-none"><dl className="divide-y divide-border">
                   <Detail label="Service">

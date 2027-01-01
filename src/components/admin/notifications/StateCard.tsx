@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
@@ -8,7 +9,6 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
@@ -23,6 +23,9 @@ type Held = Problems["held"][number];
 
 const HELD_AT_ONCE = 50;
 const SHOWN = 20;
+
+/** The long ones go over two lines on a small screen with large text. */
+const WRAPS = "h-auto min-h-11 max-w-full shrink whitespace-normal";
 
 /** Start, Pause and Stop: what is happening to guest messages now, and what waits. */
 export function StateCard({ state, unsaved, own }: {
@@ -101,41 +104,42 @@ export function StateCard({ state, unsaved, own }: {
   // Wanted and not set up: whoever has no other app gets nothing. Said before Start and after it.
   const noEmail = state.config.allowed.email && email && !email.ready && (state.on || canStart) ? email : null;
   const heading = !state.on ? "Guest messages are off" : paused ? "Guest messages are paused" : "Guest messages are on";
-  const line = !state.on ? "Guests get these emails now."
+  // Off says it once: the card below is headed "Emails guests get now".
+  const line = !state.on ? null
     : paused ? `Paused ${staffDateTime(state.paused!.at)}. Messages due now wait here.`
     : `Sending since ${staffDateTime(state.since!)}.`;
 
   return (
-    <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-4 sm:p-5 lg:p-6" data-testid="notification-state">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 py-2" data-testid="notification-state">
       <div className="min-w-0">
         <h3 ref={title} tabIndex={-1} className="text-lg font-semibold">{heading}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">{line}</p>
+        {line ? <p className="mt-1 text-sm text-muted-foreground">{line}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {!state.on ? (
           <>
-            {state.desk ? (
-              <Button type="button" variant="outline" className="min-h-11" aria-expanded={preview} onClick={() => setPreview((open) => !open)}>
-                {preview ? "Hide what would go out" : "See what would go out"}
-              </Button>
-            ) : null}
             {!readOnly ? (
               // Still reachable by keyboard when it can't start, so a screen reader says why.
               <Button type="button" className="min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" disabled={unsaved || busy}
                 aria-disabled={!canStart || undefined} aria-describedby={canStart ? undefined : "cannot-start"} onClick={() => { if (canStart) setStarting(true); }}>Start sending</Button>
             ) : null}
+            {state.desk ? (
+              <Button type="button" variant="ghost" className={WRAPS} aria-expanded={preview} onClick={() => setPreview((open) => !open)}>
+                {preview ? "Hide what would go out" : "See what would go out"}
+              </Button>
+            ) : null}
           </>
         ) : (
           <>
             {!readOnly ? paused
-              ? <Button key="resume" type="button" className="min-h-11" disabled={busy || (state.desk && problems === undefined)} onClick={() => void resumeSending()}>Resume sending</Button>
-              : <Button key="pause" type="button" className="min-h-11" disabled={busy} onClick={() => void run(pause)}>Pause guest messages</Button> : null}
+              ? <Button key="resume" type="button" className={WRAPS} disabled={busy || (state.desk && problems === undefined)} onClick={() => void resumeSending()}>Resume sending</Button>
+              : <Button key="pause" type="button" className={WRAPS} disabled={busy} onClick={() => void run(pause)}>Pause guest messages</Button> : null}
             {state.desk ? (
-              <Button type="button" variant="outline" className="min-h-11" aria-expanded={preview} onClick={() => setPreview((open) => !open)}>
+              <Button type="button" variant="ghost" className={WRAPS} aria-expanded={preview} onClick={() => setPreview((open) => !open)}>
                 {preview ? "Hide what goes out next" : "See what goes out next"}
               </Button>
             ) : null}
-            {!readOnly ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void stopSending()}>Stop and go back to the old emails</Button> : null}
+            {!readOnly ? <Button type="button" variant="ghost" className={WRAPS} disabled={busy} onClick={() => void stopSending()}>Stop and go back to the old emails</Button> : null}
           </>
         )}
       </div>
@@ -146,6 +150,7 @@ export function StateCard({ state, unsaved, own }: {
             {lineOnly ? <p>LINE only reaches guests who linked it.</p> : null}
             {state.apps.map((app) => app.keys.length ? <p key={app.id} className="break-words">{missingWords(app.id, app.keys)}</p>
               : app.ready ? <p key={app.id}>{APP_NAMES[app.id]} is set up but turned off under General rules.</p> : null)}
+            {state.apps.some((app) => app.keys.length) ? <TechnicalDetails>Not set: {state.apps.flatMap((app) => app.keys).join(", ")}</TechnicalDetails> : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -154,10 +159,16 @@ export function StateCard({ state, unsaved, own }: {
           <AlertDescription className="grid gap-1">
             <p className="break-words font-medium">{noEmail.keys.length ? missingWords("email", noEmail.keys) : "Email is not set up."}</p>
             <p>Guests who can&apos;t be reached on another app are only put on the contact list.</p>
+            {noEmail.keys.length ? <TechnicalDetails>Not set: {noEmail.keys.join(", ")}</TechnicalDetails> : null}
           </AlertDescription>
         </Alert>
       ) : null}
-      {state.returnsUnnoticed ? <p className="break-words text-sm text-muted-foreground">Returned emails can&apos;t be noticed yet: the inbound email secret (RESEND_INBOUND_WEBHOOK_SECRET) is missing in Convex.</p> : null}
+      {state.returnsUnnoticed ? (
+        <div className="text-sm text-muted-foreground">
+          <p>Returned emails can&apos;t be noticed yet: not set up.</p>
+          <TechnicalDetails>Not set: RESEND_INBOUND_WEBHOOK_SECRET</TechnicalDetails>
+        </div>
+      ) : null}
       {readOnly ? <p className="text-sm text-muted-foreground">Only the owner can start, pause or stop.</p> : null}
       {!state.on && !readOnly && unsaved ? <p className="text-sm text-muted-foreground">Save or discard your changes before you start.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -165,7 +176,7 @@ export function StateCard({ state, unsaved, own }: {
       {state.on && state.desk ? <HeldList problems={problems} paused={paused} title={title} /> : null}
       {preview ? <Preview paused={paused} /> : null}
       {starting ? <StartDialog onClose={() => setStarting(false)} onStart={async () => { if (await run(start)) setPreview(false); setStarting(false); }} busy={busy} /> : null}
-    </Card>
+    </section>
   );
 }
 
@@ -187,7 +198,7 @@ function StartDialog({ onClose, onStart, busy }: { onClose: () => void; onStart:
         <p className="text-sm text-muted-foreground">Confirmations, changes and cancellations also go, as they happen.</p>
         {busy ? <p role="status" className="text-sm font-medium">Still trying to start. Keep this page open.</p> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Not now</Button>
+          <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onClose}>Not now</Button>
           <Button type="button" className="min-h-11" disabled={!numbers || busy} onClick={() => void onStart()}>
             {!numbers || busy ? <Spinner label={busy ? "Starting" : "Counting"} className="text-current" /> : null}Start sending
           </Button>
@@ -233,7 +244,7 @@ function Preview({ paused }: { paused: boolean }) {
           ))}
         </ul>
       )}
-      {!all && shown.length > SHOWN ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setAll(true)}>Show all {shown.length} guests</Button> : null}
+      {!all && shown.length > SHOWN ? <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={() => setAll(true)}>Show all {shown.length} guests</Button> : null}
     </section>
   );
 }
@@ -278,20 +289,20 @@ function HeldList({ problems, paused, title }: { problems: Problems | undefined;
       <h4 className="text-[15px] font-semibold">{count(held.length, "message")} waiting{more ? ", and more" : ""}</h4>
       <p className="text-sm text-muted-foreground">{paused ? "To send them, resume first." : "They came due during the pause. Choose what happens."}</p>
       <div className="flex flex-wrap gap-2">
-        {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void chooseAll(true)}>Send {more ? "these" : "all"} {held.length}</Button> : null}
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void chooseAll(false)}>Don&apos;t send {more ? "these" : "any"}</Button>
+        {!paused ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void chooseAll(true)}>Send {more ? "these" : "all"} {held.length}</Button> : null}
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void chooseAll(false)}>Don&apos;t send {more ? "these" : "any"}</Button>
       </div>
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-      <ul ref={list} onClickCapture={onClickCapture} className="grid gap-2">
+      <ul ref={list} onClickCapture={onClickCapture} className="divide-y divide-border border-t border-border">
         {held.map((job) => (
-          <li key={job.id} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
+          <li key={job.id} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
             <span className="min-w-0">
               <span className="block break-words font-medium">{job.guestName}</span>
               <span className="text-muted-foreground">{MESSAGE_NAMES[job.message]} · due {staffDateTime(job.at)}</span>
             </span>
-            <span className="flex gap-2">
-              {!paused ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Send now: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], true)}>Send now</Button> : null}
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false)}>Don&apos;t send</Button>
+            <span className="flex flex-wrap gap-2">
+              {!paused ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Send now: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], true)}>Send now</Button> : null}
+              <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Don't send: ${MESSAGE_NAMES[job.message]} for ${job.guestName}`} onClick={() => void choose([job.id], false)}>Don&apos;t send</Button>
             </span>
           </li>
         ))}

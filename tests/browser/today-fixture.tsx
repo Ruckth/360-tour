@@ -1,6 +1,8 @@
+import type { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
+import type { FunctionReturnType } from "convex/server";
 import { createRoot } from "react-dom/client";
 import { AdminTodayView } from "@/components/admin/AdminTodayView";
 import type { StaffAccessView } from "@/components/admin/admin-access";
@@ -13,10 +15,11 @@ import "@/app.css";
 /*
  * Today on a made-up day. ?day=full (12 arrivals, 9 leaving, 8 owing, things waiting) or empty.
  * ?who=owner (sees money), manager (no money), spa (spa desk only). ?fail=1: the messages and the spa day can't be read.
- * ?visit=1: the guest's visit page is on.
+ * ?visit=1: the guest's visit page is on. ?month=left (the default on a full day), done: what is left of the month before, for the owner.
  */
 const params = new URLSearchParams(location.search);
 const full = params.get("day") !== "empty", who = params.get("who") ?? "owner", fail = params.get("fail") === "1";
+const monthLeft = full && params.get("month") !== "done";
 const none = { checkout: false, approve: false, operations: false, manageTeam: false, settings: false, bookings: false, services: false, customers: false, orders: false, chats: false, properties: false, roster: false, reports: false, marketing: false };
 const all = Object.fromEntries(Object.keys(none).map((key) => [key, true])) as typeof none;
 const access: StaffAccessView = {
@@ -79,6 +82,13 @@ registerFixtureFunctions({
     // `?cover`: a therapist is off over two bookings of this afternoon.
     "services/cover:needsCover": () => ({ more: false, rows: params.has("cover") ? [15, 17].map((hour, n) => ({ appointmentId: `fxaway${n}`, staffId: "fxstaff1", start: start + hour * HOUR, until: start + (hour + 1) * HOUR })) : [] }),
     "marketing/report:dayMoney": () => money,
+    "marketing/monthEnd:left": (): FunctionReturnType<typeof api.marketing.monthEnd.left> => {
+      const row = (key: "visits" | "bills" | "sellers" | "payClosed" | "payPaid" | "partners" | "stock" | "costs" | "papers" | "counts", left = 0, more: object = {}) => ({ key, left: monthLeft ? left : 0, more: false, ...more });
+      return [
+        row("visits", 3, { at: "2026-10-28" }), row("bills", 2, { at: "fxord9" }), row("sellers"), row("payClosed"), row("payPaid", 1), row("partners"),
+        row("stock", 2, { branches: ["Koh Samui", "Tideglass Pool Residence at Chaweng Beach"] }), row("costs", 100, { more: true }), row("papers"), row("counts", 1, { at: "2026-10-04" }),
+      ];
+    },
   },
   mutations: {
     "services/commands/updateAppointmentStatus:updateAppointmentStatus": (args) => {

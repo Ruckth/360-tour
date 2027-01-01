@@ -235,9 +235,9 @@ export function TestQuotePanel({
           <Button
             type="button"
             disabled={!catalog.length || services.length >= 50}
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="justify-self-start"
+            className="justify-self-start hover:bg-muted"
             onClick={() => setServices((current) => [...current, { key: nextEditorKey(), serviceId: "", amount: "" }])}
           >
             <Plus aria-hidden className="size-4" />

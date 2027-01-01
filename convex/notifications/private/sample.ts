@@ -1,5 +1,6 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { guestSiteBase, tripLinkUrl } from '../../bookings/model';
 import { getEffectiveSettings } from '../../settings/model';
 import { addDaysIso } from '../../shared/dates';
 import { guestPolicyFrom } from '../../shared/guestPolicy';
@@ -9,9 +10,14 @@ import { resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
 import { appointmentContent } from './appointmentContent';
 import { stayContent, type Content } from './content';
+import { lineText } from './line/guest';
 import type { StaySubject } from './subjects';
+import { chooseText, isTextLanguage, readAs } from './whatsapp/template';
 
 const NIGHTS = 5;
+/** A stay's message always brings the guest's own page. In a sample: one that nobody has. */
+const samplePage = (locale: MessageLanguage) => { const base = guestSiteBase(); return base ? tripLinkUrl(base, locale, 'sample') : null; };
+
 /** An invented stay in one of the resort's villas: no guest's data, and no link that opens anything. */
 async function sampleStay(ctx: QueryCtx, locale: MessageLanguage, now: number): Promise<StaySubject | null> {
 	const property = await ctx.db.query('properties').first();
@@ -58,13 +64,21 @@ export async function previewContent(ctx: QueryCtx, message: StayMessage | Appoi
 	let content;
 	if ((STAY_MESSAGES as readonly string[]).includes(message)) {
 		const subject = await sampleStay(ctx, locale, now);
-		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: null, more: true });
+		content = subject && await stayContent(ctx, message as StayMessage, subject, { locale, link: samplePage(locale), more: true });
 	} else {
 		const sample = await sampleAppointment(ctx, locale, now);
 		content = sample && await appointmentContent(ctx, message as AppointmentMessage, [sample.appointment], { locale, person: sample.person, settings: await getEffectiveSettings(ctx), now, link: null });
 	}
 	if (!content) return null;
 	const { subject, title, blocks } = content;
-	// Links of a sample open nothing, so only their words are sent.
-	return { subject, title, blocks: blocks.map((block) => block.type === 'button' ? { type: 'button' as const, label: block.label } : block) };
+	const text = chooseText(message, content.values, content.link);
+	return {
+		subject, title,
+		// Links of a sample open nothing, so only their words are sent.
+		blocks: blocks.map((block) => block.type === 'button' ? { type: 'button' as const, label: block.label } : block),
+		/** As WhatsApp shows it; null when none of our texts says this, or not in this language. */
+		whatsapp: text && isTextLanguage(locale) ? readAs(text, locale, content.values) : null,
+		/** As LINE shows it: plain text, addresses written out. */
+		line: lineText(message, content),
+	};
 }

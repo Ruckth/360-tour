@@ -5,7 +5,6 @@ import { useState, type FormEvent } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useServerTillId } from "@/components/checkout/pay-desk";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,15 +21,15 @@ export function Tills({ onSaved }: { onSaved: (message: string) => void }) {
   const here = useServerTillId();
   const [retiring, setRetiring] = useState<Till | null>(null);
   return (
-    <Card role="region" aria-labelledby="rules-tills-title" className="grid gap-4 p-5 lg:p-6" data-testid="checkout-tills">
+    <section aria-labelledby="rules-tills-title" className="grid gap-4 border-t border-border pt-5" data-testid="checkout-tills">
       <header>
         <h3 id="rules-tills-title" className="text-[15px] font-semibold">{t("tills.title")}</h3>
         <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{t("tills.intro")}</p>
       </header>
       {!result ? <Spinner label={t("rules.loading")} className="size-5" /> : result.tills.length ? (
-        <ul aria-labelledby="rules-tills-title" className="grid divide-y divide-border rounded-lg border border-border">
+        <ul aria-labelledby="rules-tills-title" className="grid divide-y divide-border border-t border-border">
           {result.tills.map((till) => (
-            <li key={till.tillId} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+            <li key={till.tillId} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="font-medium">{till.label}</span>
               {till.tillId === here ? <StatusBadge tone="info" label={t("tills.thisDevice")} /> : null}
               <span className="min-w-0 flex-1 text-muted-foreground">{t("tills.since", { time: when(till.since) })}</span>
@@ -39,7 +38,7 @@ export function Tills({ onSaved }: { onSaved: (message: string) => void }) {
               </Button>
               {/* Never the till in use: retiring it can't be undone, and this browser could not take payment again. */}
               {till.tillId === here ? null : (
-                <Button type="button" variant="outline" size="sm" className="h-11" aria-label={t("tills.retireTitle", { till: till.label })} onClick={() => setRetiring(till)}>
+                <Button type="button" variant="ghost" size="sm" className="h-11 text-destructive hover:text-destructive" aria-label={t("tills.retireTitle", { till: till.label })} onClick={() => setRetiring(till)}>
                   {t("tills.retire")}
                 </Button>
               )}
@@ -62,7 +61,7 @@ export function Tills({ onSaved }: { onSaved: (message: string) => void }) {
           onClose={() => setRetiring(null)}
         />
       ) : null}
-    </Card>
+    </section>
   );
 }
 

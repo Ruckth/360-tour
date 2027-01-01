@@ -4,13 +4,15 @@ import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { NumberField } from "@/components/admin/marketing/MarketingBits";
+import { PackageSplitBar } from "@/components/admin/packages/PackageSplitBar";
+import { EXAMPLE_PACKAGE } from "@/components/admin/packages/package-split";
 import { cn } from "@/lib/utils";
 import { t } from "./checkout-rules-copy";
+import { PackageLifeTimeline } from "./PackageLifeTimeline";
 import { ReasonDialog } from "./ReasonDialog";
 import type { Terms } from "./use-checkout-rules";
 
@@ -78,6 +80,32 @@ function countError(rule: Count, value: string) {
 }
 const sameTerms = (a: Terms, b: Terms) => JSON.stringify(draftOf(a)) === JSON.stringify(draftOf(b));
 
+/** Who a rule is for, on the row; what it does and its default open under "Why". */
+function RuleWhy({ rule, label }: { rule: Rule; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p className="mt-0.5 text-pretty text-xs leading-5 text-muted-foreground">
+        {t("rules.affects", { who: t(`${rule.copy}.affects`) })}{" "}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`rules-${rule.id}-hint`}
+          aria-label={t("rules.whyAbout", { name: label })}
+          onClick={() => setOpen((value) => !value)}
+          className="-my-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {t("rules.why")}
+        </button>
+      </p>
+      <p id={`rules-${rule.id}-hint`} hidden={!open} className="mt-2 text-pretty text-xs leading-5 text-muted-foreground">
+        {t(`${rule.copy}.hint`)}{" "}
+        <span className="whitespace-nowrap">{t("rules.defaultIs", { value: valueText(rule, textOf(rule.read(DEFAULT_TERMS))) })}</span>
+      </p>
+    </>
+  );
+}
+
 /**
  * The D20 rules: each says what it changes, who it affects and its default. The owner saves with a
  * reason; the change applies to sales made after it. If the rules change on another screen while
@@ -120,16 +148,16 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
   };
 
   return (
-    <Card role="region" aria-labelledby="rules-terms-title" className="grid gap-0 p-0" data-testid="terms-form">
-      <header className="grid gap-1 px-5 pt-5 pb-4 lg:px-6 lg:pt-6">
+    <section role="region" aria-labelledby="rules-terms-title" className="grid gap-0 border-t border-border pt-5" data-testid="terms-form">
+      <header className="grid gap-1 pb-4">
         <h3 id="rules-terms-title" className="text-[15px] font-semibold">{t("rules.rulesTitle")}</h3>
-        <p className="text-pretty text-[13px] leading-5 text-muted-foreground">{t("admin.rulesApplyToNewSales")}{readOnly ? ` ${t("rules.rulesOwnerOnly")}` : ""}</p>
+        {readOnly ? <p className="text-pretty text-[13px] leading-5 text-muted-foreground">{t("rules.rulesOwnerOnly")}</p> : null}
       </header>
       {stale ? (
-        <Alert variant="warning" className="mx-5 mb-4 lg:mx-6" data-testid="rules-stale">
+        <Alert variant="warning" className="mb-4" data-testid="rules-stale">
           <AlertDescription className="grid gap-2">
             <span className="block"><strong className="font-semibold">{t("rules.staleTitle")}</strong> {t("rules.staleDraft")}</span>
-            <Button type="button" variant="outline" className="h-11 justify-self-start" onClick={loadCurrent}>{t("rules.loadCurrent")}</Button>
+            <Button type="button" variant="ghost" className="h-11 justify-self-start" onClick={loadCurrent}>{t("rules.loadCurrent")}</Button>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -140,17 +168,14 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
           const error = showErrors ? errors[rule.id] : undefined;
           const changed = draft[rule.id] !== textOf(rule.read(base.terms));
           return (
-            <li key={rule.id} className="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] md:items-center md:gap-6 lg:px-6" data-testid={`rule-${rule.id}`}>
+            <li key={rule.id} className="grid gap-2 py-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] md:items-center md:gap-6" data-testid={`rule-${rule.id}`}>
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   {rule.kind === "count" ? <label htmlFor={id}>{label}</label> : <span id={`${id}-label`}>{label}</span>}
-                  {rule.loyalty ? <StatusBadge tone="info" label={t("rules.loyaltyRelease")} /> : null}
+                  {rule.loyalty ? <StatusBadge tone="info" className="shrink whitespace-normal" label={t("rules.loyaltyRelease")} /> : null}
                   {changed ? <StatusBadge tone="accent" label={t("rules.changed")} /> : null}
                 </p>
-                <p id={`${id}-hint`} className="mt-1 text-pretty text-xs leading-5 text-muted-foreground">
-                  {t(`${rule.copy}.hint`)} {t("rules.affects", { who: t(`${rule.copy}.affects`) })}{" "}
-                  <span className="whitespace-nowrap">{t("rules.defaultIs", { value: valueText(rule, textOf(rule.read(DEFAULT_TERMS))) })}</span>
-                </p>
+                <RuleWhy rule={rule} label={label} />
               </div>
               <div className="min-w-0">
                 {rule.kind === "choice" ? <>
@@ -183,12 +208,15 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
                   </div>
                 )}
               </div>
+              {rule.id === "expiry" ? <div className="pt-1 md:col-span-2"><PackageLifeTimeline terms={{ ...base.terms, ...patch() }} /></div>
+                : rule.id === "split" ? <div className="pt-1 md:col-span-2"><PackageSplitBar title={`Example, ${EXAMPLE_PACKAGE.name}`} price={EXAMPLE_PACKAGE.price} contents={EXAMPLE_PACKAGE.contents} rule={draft.split === "normalPrice" ? "relative_standalone" : "voucher_face_value"} /></div>
+                : null}
             </li>
           );
         })}
       </ul>
       {dirty ? (
-        <StickyActionBar data-testid="rules-save-bar" className="mx-0 rounded-none border-x-0 border-b-0 sm:rounded-b-xl sm:rounded-t-none sm:border-0 sm:border-t sm:shadow-none">
+        <StickyActionBar data-testid="rules-save-bar" className="mx-0 rounded-none border-x-0 border-b-0 sm:border-0 sm:border-t sm:shadow-none">
           <span role="status" className="mr-auto text-sm text-muted-foreground">{t("rules.unsaved", { count: changes.length })}</span>
           <Button type="button" variant="ghost" className="h-11" onClick={loadCurrent}>{t("rules.discard")}</Button>
           <Button type="button" className="h-11" onClick={openSave}>{t("rules.save")}</Button>
@@ -211,7 +239,7 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
           }}
           onClose={() => setConfirming(false)}
         >
-          <section aria-label={t("rules.beforeAfter")} className="grid gap-2 rounded-xl border border-gold/70 bg-gold/5 p-3" data-testid="rules-diff">
+          <section aria-label={t("rules.beforeAfter")} className="grid gap-2 border-y border-gold/70 py-3" data-testid="rules-diff">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("rules.beforeAfter")}</p>
             {changes.map((rule) => (
               <p key={rule.id} className="text-sm">
@@ -223,6 +251,6 @@ export function TermsForm({ terms, revision, readOnly = false, onSaved, onDirtyC
           </section>
         </ReasonDialog>
       ) : null}
-    </Card>
+    </section>
   );
 }

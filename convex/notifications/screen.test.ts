@@ -48,6 +48,14 @@ describe('preview', () => {
 			const shown = (await admin.query(desk.preview, { message, locale }))!;
 			expect(shown.subject, `${message} ${locale}`).not.toBe('');
 			expect(JSON.stringify(shown.blocks)).not.toContain('href');
+			// LINE is plain text: what the button opens stands in it as an address, as the guest gets it.
+			expect(shown.line, `${message} ${locale}`).toContain(shown.subject);
+			if ((STAY_MESSAGES as readonly string[]).includes(message)) expect(shown.line, `${message} ${locale}`).toContain('/trip/sample');
+			if (message !== 'receipt' && ['en', 'de', 'fr', 'th'].includes(locale)) {
+				expect(shown.whatsapp?.footer, `${message} ${locale}`).toBeTruthy();
+				expect(shown.whatsapp?.body, `${message} ${locale}`).not.toContain('{{');
+				expect(shown.whatsapp?.body, `${message} ${locale}`).toContain((STAY_MESSAGES as readonly string[]).includes(message) ? 'Sample Guest' : 'Sample');
+			} else expect(shown.whatsapp, `${message} ${locale}`).toBeNull();
 		}
 		expect(JSON.stringify(await admin.query(desk.preview, { message: 'before', locale: 'en' }))).toContain('Sample Guest');
 	});

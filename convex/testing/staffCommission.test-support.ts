@@ -57,7 +57,12 @@ export async function commissionSetup() {
     await takePayment(owner, { orderId, idempotencyKey: 'pay:' + orderId,
       expectedRevision: current.order.revision, expectedDue: current.totals.due, tenders: [{ method: 'cash', amount: current.totals.due }] });
   };
-  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  // The harness counts turns, not time, while a scheduled function's file loads, and gives up after 10,000. On a busy
+  // machine these files take longer than that, so they are loaded first.
+  const drain = async () => {
+    await Promise.all(['../pos/customerFollowUps.ts', '../pos/customerValue.ts', '../services/pay/commission.ts'].map(file => modules[file]()));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
   const rows = (key: string) => t.run(ctx => sourceEntries(ctx, key));
   const sync = (sourceKey: string) => t.mutation(internal.services.pay.commission.reconcile, { sourceKey, eventAt: Date.now(), reason: 'resync' });
   return { t, owner, manager, a, b, c, programme, visit, walkIn, serviceId, pay, drain, rows, sync };

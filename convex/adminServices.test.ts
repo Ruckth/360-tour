@@ -664,8 +664,12 @@ describe('admin services', () => {
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('10:00') + maxTimeOff + 1, label: 'Leave' })).rejects.toThrow(`${MAX_TIME_OFF_DAYS} days`);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('09:00'), label: 'Leave' })).rejects.toThrow('must be positive');
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('11:00'), label: ' ' })).rejects.toThrow('Label is required');
+		// Removing it from a screen that still shows the older hours: its Undo would put those back.
+		const seen = { start: at('13:00'), end: at('15:00'), label: 'Dentist' };
+		await expect(admin.mutation(api.services.commands.removeTimeOff.removeTimeOff, { timeOffId, expected: { ...seen, end: at('14:00') } })).rejects.toThrow('changed since you opened it');
 		vi.setSystemTime(at('15:30'));
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toEqual([]); // ended
+		await admin.mutation(api.services.commands.removeTimeOff.removeTimeOff, { timeOffId, expected: seen });
 	});
 
 	it('edits appointment details, changes service and records refunds', async () => {

@@ -31,7 +31,7 @@ export default function SoldList() {
     <section aria-labelledby={id} className="grid gap-2" data-testid="sold-list">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id={id} className="font-semibold">Sold</h2>
-        <Input value={text} onChange={(event) => setText(event.target.value)} aria-label="Find a sold voucher or package by name, amount or day" placeholder="Name, amount or day" autoComplete="off" className="h-11 min-w-48 flex-1 sm:max-w-sm" />
+        <Input value={text} onChange={(event) => setText(event.target.value)} aria-label="Find a sold voucher or package by name, amount or day" placeholder="Name, amount or day" autoComplete="off" className="h-11 min-w-0 flex-1 basis-48 sm:max-w-sm" />
       </div>
       {status === "LoadingFirstPage" ? <Spinner label="Loading what was sold" /> : results.length ? (
         <ul className="divide-y divide-border border-y border-border">

@@ -294,7 +294,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
               Delete
             </Button>
           ) : null}
-          <Button type="button" variant="outline" disabled={busy !== null} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           {entry ? null : (

@@ -86,6 +86,7 @@ const ROWS = table(`
   marketing/referralLedger:partnerBalances                  $     -     $     $
   marketing/report:dayMoney                                 N$    -     $     $
   marketing/report:getReport                                N$    -     $     $
+  marketing/report:givenAway                                $     -     $     $
   marketing/report:listSpend                                $     -     $     $
   marketing/statements:printData                            $     -     $     $
   marketing/statements:run                                  $     -     $     $
@@ -178,6 +179,7 @@ const ROWS = table(`
   services/pay/programme:current                            $     -     -     -
   services/payments/stripe:pendingCaptureReviews            $     -     -     $
   settings/recordHistory:list                               NCW$  -     -     N$
+  pos/cashCounts:day                                        $     -     -     $
   pos/customerCompanies:list                                NC    -     -     -
   pos/packages:detail                                       N$    -     -     -
   pos/taxDocuments:get                                      NC$   -     -     -
@@ -185,6 +187,7 @@ const ROWS = table(`
   pos/vouchers:detail                                       N$    -     N$    N$
   pos/vouchers:onOrder                                      $     -     -     -
   pos/vouchers:openSlip                                     N$    -     N$    N$
+  pos/vouchers:owed                                         $     -     -     -
   pos/vouchers:sold                                         N$    -     -     $
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -

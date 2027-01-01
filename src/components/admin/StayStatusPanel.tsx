@@ -1,3 +1,4 @@
+import { ToastLine, useToast } from "@/components/ui/toast";
 import { useMutation } from "convex/react";
 import { useState, type ReactNode } from "react";
 import { api } from "convex/_generated/api";
@@ -61,11 +62,16 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
   /** Open `only`'s question at once: its button was already pressed, before the stay was read. For a press that always asks. */
   ask?: boolean;
   beforeTakePayment?: () => Promise<boolean>;
-  onDone: (notice: string) => void;
+  /** `undo`: takes a check-in or check-out back, for a few seconds. */
+  onDone: (notice: string, undo?: () => Promise<unknown>) => void;
 }) {
   const today = useResortBusinessDate();
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const record = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
+  const takeBack = useMutation(api.bookings.commands.updateBooking.undoStayStatus);
+  const takeStepBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
+  // Inside the question, where a toast would hide behind it.
+  const marked = useToast();
   const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
   // Spa visits are marked by whoever runs the spa calendar.
@@ -98,7 +104,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     await record({ bookingId: stay._id, expectedRevision: stay.revision, status: next, ...(reason.trim() ? { reason: reason.trim() } : {}) });
     setAsking(null);
     setReason("");
-    onDone(ACTIONS[next].done);
+    onDone(ACTIONS[next].done, next === "not_checked_in" ? undefined : () => takeBack({ bookingId: stay._id, expectedRevision: stay.revision + 1 }));
   });
   const press = (next: Status) => {
     setError("");
@@ -148,7 +154,10 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                     <div className="grid grid-cols-2 gap-2">
                       {([["completed", "Done"], ["no_show", "No-show"]] as const).map(([status, label]) => (
                         <Button key={status} variant="outline" disabled={pending !== null} onClick={() => void run(visit._id, async () => {
-                          await mark({ appointmentId: visit._id, status, expectedRevision: visit.revision });
+                          const result = await mark({ appointmentId: visit._id, status, expectedRevision: visit.revision });
+                          if (status === "no_show" && result?.undo) {
+                            marked.show(`${visit.serviceName} marked no-show.`, { label: "Undo", run: () => takeStepBack({ appointmentId: visit._id, expectedRevision: visit.revision + 1 }) });
+                          }
                         })}>{label}</Button>
                       ))}
                     </div>
@@ -156,6 +165,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                 ))}
               </ul>
             ) : null}
+            <ToastLine {...marked} />
             {why === "balance" && toPay > 0 ? (<div className="grid gap-1.5">
               <DisabledReason reason={stay.checkoutLive && CHECKOUT_LIVE}>
                 <Button className="w-full" disabled={pending !== null || stay.checkoutLive} onClick={() => void run("pay", async () => {
@@ -189,12 +199,18 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
 /** Where the guest is, with the buttons to record it. `onNoShow`: offered for a guest who should have arrived and did not. */
 export function StayStatusPanel({ stay, beforeTakePayment, onNoShow, children }: { stay: StayAtDesk; beforeTakePayment: () => Promise<boolean>; onNoShow?: () => void; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
+  const toast = useToast();
   return (
     <section className="grid gap-2 rounded-lg border border-border p-3" aria-label="Guest stay status">
       <p className="text-sm font-medium">{stay.stayStatus === "checked_in" ? "Checked in" : stay.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
       {children}
-      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} className="max-md:min-h-11" beforeTakePayment={beforeTakePayment} onDone={setNotice} />{onNoShow ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
+      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} className="max-md:min-h-11" beforeTakePayment={beforeTakePayment} onDone={(done, undo) => {
+        setNotice(undo ? "" : done);
+        if (undo) toast.show(done, { label: "Undo", run: undo });
+        else toast.dismiss();
+      }} />{onNoShow ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
+      <ToastLine {...toast} />
     </section>
   );
 }

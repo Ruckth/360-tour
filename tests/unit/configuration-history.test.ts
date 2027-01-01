@@ -287,7 +287,8 @@ it("edits reply limits in the AI form, validates, saves all channels and discard
   });
   for (const key of ["web", "line", "whatsapp", "facebook", "instagram"]) expect(field(key).value).toBe("500");
   expect(field("perChat").value).toBe("20");
-  expect(document.body.textContent).toContain("Default total: 2,500 guest messages/hour across five channels");
+  expect(document.body.textContent).toContain("Default 2,500/hr");
+  expect(document.body.textContent).toContain("At the limit the AI stops answering: messages from the apps still reach your inbox, and website guests keep theirs to send later.");
   await edit("web", "600");
   expect(document.querySelector("output")?.textContent).toContain("2,600");
   await edit("web", "0");
@@ -335,7 +336,7 @@ it("shows what each use of the AI runs on, why one is off, and fast replies only
   state.confirm.mockResolvedValueOnce(false);
   await render(createElement(AdminSettingsView));
   const rows = [...document.querySelectorAll('[aria-label="AI models"] dl > div')].map((row) => row.textContent);
-  expect(rows).toEqual(["Guest chatclaude-haiku-5-5 · Anthropic", "Guest planning questionsgpt-6.2-sol · OpenAIOff: OPENAI_API_KEY is missing", "Ask AIz-ai/glm-5.3 · OpenRouterOff: OPENROUTER_API_KEY is missing"]);
+  expect(rows).toEqual(["Guest chatclaude-haiku-5-5 · Anthropic", "Guest planning questionsgpt-6.2-sol · OpenAIOff: not set upTechnical detailsOPENAI_API_KEY is missing", "Ask AIz-ai/glm-5.3 · OpenRouterOff: not set upTechnical detailsOPENROUTER_API_KEY is missing"]);
   expect(document.querySelector("#settings-ai-fastReplies")).toBeNull();
   // Nor does a restore warn about a price nobody pays.
   await openHistory();

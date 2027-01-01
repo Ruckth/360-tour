@@ -21,7 +21,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
     });
 
     test("a price and a discount keep every key, and save what was typed", async ({ page }) => {
-      const price = field(page, "Price per night, incl. VAT and service charge");
+      const price = field(page, "Price per night (฿), incl. VAT and service charge");
       await add(price, ".05");
       await expect(price).toHaveValue("8500.05");
       const discount = field(page, "Direct discount (%)");
@@ -76,7 +76,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
       await expect(field(page, "Area (m²)")).toHaveValue("130");
       await description.pressSequentially("Quiet.");
       await expect(description).toHaveValue("Above the bay. Sea view. Quiet.");
-      const price = field(page, "Price per night, incl. VAT and service charge");
+      const price = field(page, "Price per night (฿), incl. VAT and service charge");
       await add(price, ".");
       await colleague(page, { pricePerNight: 850000, area: 140 });
       await price.pressSequentially("05");
@@ -85,6 +85,8 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
 
     test("an arrow label I am typing is not replaced", async ({ page }) => {
       await page.goto(`${EDITOR}&tab=tourScenes`);
+      // A room is one row until it is opened.
+      await page.getByRole("button", { name: "1. Living deck", exact: true }).click();
       await page.locator("summary", { hasText: "exact hotspot positions" }).first().click();
       const label = page.getByLabel("Hotspot label").first();
       await add(label, " ");

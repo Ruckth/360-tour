@@ -32,7 +32,7 @@ test.describe("desktop", () => {
   test("off: the emails guests get now, look first, then Start asks once with real numbers", async ({ page }) => {
     await open(page);
     await expect(card(page)).toContainText("Guest messages are off");
-    await expect(card(page)).toContainText("Guests get these emails now.");
+    await expect(page.getByRole("region", { name: "Emails guests get now" })).toBeVisible();
     await card(page).getByRole("button", { name: "See what would go out" }).click();
     const coming = page.getByRole("region", { name: "Next 7 days" });
     await expect(coming.getByRole("heading")).toContainText("message");
@@ -102,11 +102,11 @@ test.describe("desktop", () => {
       await open(page, "&email=unset");
       const start = card(page).getByRole("button", { name: "Start sending" });
       await expect(card(page)).toContainText("Guest messages can't start yet: no app is ready, so nothing would reach your guests.");
-      await expect(card(page)).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex and the sender address (EMAIL_FROM) in Convex.");
-      await expect(card(page)).toContainText("the inbound email secret (RESEND_INBOUND_WEBHOOK_SECRET) is missing in Convex.");
+      await expect(card(page)).toContainText("Email is missing the email key and the sender address.");
+      await expect(card(page)).toContainText("Returned emails can't be noticed yet: not set up.");
       // The keyboard reaches the button, a screen reader hears why, and pressing it asks nothing.
       await expect(start).toHaveAttribute("aria-disabled", "true");
-      await expect(start).toHaveAccessibleDescription(/can't start yet.*EMAIL_FROM/);
+      await expect(start).toHaveAccessibleDescription(/can't start yet.*the sender address/);
       await start.focus();
       await expect(start).toBeFocused();
       await page.keyboard.press("Enter");
@@ -129,7 +129,7 @@ test.describe("desktop", () => {
     const start = card(page).getByRole("button", { name: "Start sending" });
     await expect(card(page)).toContainText("Guest messages can't start yet: set up email or WhatsApp first.");
     await expect(card(page)).toContainText("LINE only reaches guests who linked it.");
-    await expect(card(page)).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex");
+    await expect(card(page)).toContainText("Email is missing the email key");
     await expect(start).toHaveAttribute("aria-disabled", "true");
     await expect(card(page).getByTestId("email-missing")).toHaveCount(0);
   });
@@ -139,7 +139,7 @@ test.describe("desktop", () => {
       await page.setViewportSize(PHONE);
       await open(page, `&state=${state}&email=unset&whatsapp=on`);
       const warning = card(page).getByTestId("email-missing");
-      await expect(warning).toContainText("Email is missing the email key (RESEND_API_KEY) in Convex and the sender address (EMAIL_FROM) in Convex.");
+      await expect(warning).toContainText("Email is missing the email key and the sender address.");
       await expect(warning).toContainText("Guests who can't be reached on another app are only put on the contact list.");
       await expect(card(page)).not.toContainText("can't start yet");
       if (state === "off") await expect(card(page).getByRole("button", { name: "Start sending" })).not.toHaveAttribute("aria-disabled");

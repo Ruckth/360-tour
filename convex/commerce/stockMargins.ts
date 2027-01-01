@@ -153,12 +153,13 @@ function lossesAtOnce(ctx: QueryCtx) {
   return size;
 }
 
-/** What one movement lost or found; null when it is neither, `noRoom` when its cost rows don't fit in what the report may still read. */
-async function lossOf(ctx: QueryCtx, movement: Doc<'stockMovements'>, original: (id: Id<'stockMovements'>) => Promise<Doc<'stockMovements'> | null>) {
+type Kind = Doc<'stockMovements'>['kind'];
+/** What one movement took off or put back; null when it did neither, `noRoom` when its cost rows don't fit in what the report may still read. */
+async function movedBy(ctx: QueryCtx, movement: Doc<'stockMovements'>, undoes: (kind: Kind) => boolean, original: (id: Id<'stockMovements'>) => Promise<Doc<'stockMovements'> | null>) {
   if (movement.kind === 'correction') {
-    // A correction counts when it undoes (part of) a loss, a find or a return.
+    // A correction counts when it undoes (part of) what the report is about.
     const undone = movement.originalMovementId ? await original(movement.originalMovementId) : null;
-    if (!undone || !(isLossKind(undone.kind) || undone.kind === 'return')) return null;
+    if (!undone || !undoes(undone.kind)) return null;
   }
   const short = movement.kind === 'transfer_short';
   if (movement.delta === 0 && !short) return null;
@@ -171,6 +172,41 @@ async function lossOf(ctx: QueryCtx, movement: Doc<'stockMovements'>, original: 
     // A movement with more cost rows than one read takes can't be valued whole.
     flags: qualityCount(more ? 'missing' : moved?.cost ?? 'missing'),
   };
+}
+
+type Moved = Exclude<Awaited<ReturnType<typeof movedBy>>, null | 'noRoom'>;
+
+/**
+ * Adds up one Bangkok month's movements of these kinds, branch by branch in the order of the log, with their
+ * corrections (of any kind `undoes` names). `partial`: one report can't read them all; `counted` are the branches read in full.
+ */
+async function scanMonth<K extends Kind>(ctx: QueryCtx, branchNames: Map<Id<'branches'>, string>, month: string, kinds: readonly K[], undoes: (kind: Kind) => boolean, add: (moved: Moved, kind: K | 'correction') => void) {
+  const window = resortMonthWindow(month);
+  const original = readOnce((id: Id<'stockMovements'>) => stockRead(ctx, () => ctx.db.get('stockMovements', id)));
+  const counted: string[] = [];
+  let partial = false;
+  for (const [id, name] of branchNames) {
+    let whole = true;
+    for (const kind of [...kinds, 'correction' as const]) {
+      if (!roomFor(ctx, 1, LOSS_READ_LIMIT + 1)) return { partial: true, counted };
+      const movements = await stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
+        q.eq('branchId', id).eq('kind', kind).gte('createdAt', window.from).lt('createdAt', window.to)).take(LOSS_READ_LIMIT + 1));
+      if (movements.length > LOSS_READ_LIMIT) whole = false;
+      const listed = movements.slice(0, LOSS_READ_LIMIT);
+      for (let from = 0, size = 0; from < listed.length; from += size) {
+        size = lossesAtOnce(ctx);
+        // Answered in the order of the log, so a report that runs out of room stops where it would have one by one.
+        const read = size > 0 ? await inGroups(listed.slice(from, from + size).map(movement => () => movedBy(ctx, movement, undoes, original)), size) : null;
+        for (const moved of read ?? ['noRoom' as const]) {
+          if (moved === 'noRoom') return { partial: true, counted };
+          if (moved) add(moved, kind);
+        }
+      }
+    }
+    if (whole) counted.push(name);
+    else partial = true;
+  }
+  return { partial, counted };
 }
 
 type LossRow = {
@@ -197,50 +233,21 @@ export const losses = staffQuery({
     if (!isMonth(month)) stockError('INVALID_PERIOD', 'Choose a month.');
     const valuation = await valuationState(ctx);
     if (!valuation) return { started: false as const };
-    const window = resortMonthWindow(month);
     const groups = new Map<string, LossRow>();
-    const original = readOnce((id: Id<'stockMovements'>) => stockRead(ctx, () => ctx.db.get('stockMovements', id)));
-    const counted: string[] = [];
-    let partial = false;
-    scan: for (const [id, name] of branchNames) {
-      let whole = true;
-      for (const kind of [...LOSS_KINDS, 'correction'] as const) {
-        if (!roomFor(ctx, 1, LOSS_READ_LIMIT + 1)) {
-          partial = true;
-          break scan;
-        }
-        const movements = await stockRead(ctx, () => ctx.db.query('stockMovements').withIndex('by_branch_and_kind_and_date', q =>
-          q.eq('branchId', id).eq('kind', kind).gte('createdAt', window.from).lt('createdAt', window.to)).take(LOSS_READ_LIMIT + 1));
-        if (movements.length > LOSS_READ_LIMIT) whole = false;
-        const listed = movements.slice(0, LOSS_READ_LIMIT);
-        for (let from = 0, size = 0; from < listed.length; from += size) {
-          size = lossesAtOnce(ctx);
-          // Answered in the order of the log, so a report that runs out of room stops where it would have one by one.
-          const read = size > 0 ? await inGroups(listed.slice(from, from + size).map(movement => () => lossOf(ctx, movement, original)), size) : null;
-          for (const loss of read ?? ['noRoom' as const]) {
-            if (loss === 'noRoom') {
-              partial = true;
-              break scan;
-            }
-            if (!loss) continue;
-            const { movement, units, value, lost, flags } = loss;
-            const key = `${movement.branchId}:${kind}:${movement.reasonCode ?? ''}`;
-            const row = groups.get(key) ?? {
-              branchId: movement.branchId, kind, reasonCode: movement.reasonCode ?? null,
-              lostUnits: 0, lostValue: 0, foundUnits: 0, foundValue: 0, movements: 0, estimated: 0, missing: 0,
-            };
-            groups.set(key, {
-              ...row,
-              lostUnits: row.lostUnits + (lost ? units : 0), lostValue: row.lostValue + (lost ? 0 - value : 0),
-              foundUnits: row.foundUnits + (lost ? 0 : units), foundValue: row.foundValue + (lost ? 0 : value),
-              movements: row.movements + 1, estimated: row.estimated + flags.estimated, missing: row.missing + flags.missing,
-            });
-          }
-        }
-      }
-      if (whole) counted.push(name);
-      else partial = true;
-    }
+    // Corrections of a loss, a find or a return.
+    const { partial, counted } = await scanMonth(ctx, branchNames, month, LOSS_KINDS, kind => isLossKind(kind) || kind === 'return', ({ movement, units, value, lost, flags }, kind) => {
+      const key = `${movement.branchId}:${kind}:${movement.reasonCode ?? ''}`;
+      const row = groups.get(key) ?? {
+        branchId: movement.branchId, kind, reasonCode: movement.reasonCode ?? null,
+        lostUnits: 0, lostValue: 0, foundUnits: 0, foundValue: 0, movements: 0, estimated: 0, missing: 0,
+      };
+      groups.set(key, {
+        ...row,
+        lostUnits: row.lostUnits + (lost ? units : 0), lostValue: row.lostValue + (lost ? 0 - value : 0),
+        foundUnits: row.foundUnits + (lost ? 0 : units), foundValue: row.foundValue + (lost ? 0 : value),
+        movements: row.movements + 1, estimated: row.estimated + flags.estimated, missing: row.missing + flags.missing,
+      });
+    });
     const rows = [...groups.values()]
       .map(row => ({ ...row, branchName: branchNames.get(row.branchId) ?? '', net: row.lostValue - row.foundValue, incomplete: row.estimated > 0 || row.missing > 0 }))
       .sort((a, b) => b.net - a.net || a.kind.localeCompare(b.kind) || (a.reasonCode ?? '').localeCompare(b.reasonCode ?? ''));
@@ -252,6 +259,45 @@ export const losses = staffQuery({
     return {
       started: true as const, method: valuation.method, valuing: valuation.valuing, rows,
       totals: { ...totals, net: totals.lostValue - totals.foundValue, incomplete: totals.estimated > 0 || totals.missing > 0 },
+      partial, counted: partial ? counted : [],
+    };
+  },
+});
+
+/** Items one report of treatment use lists, by value; the totals still count every item read. */
+const USED_ITEMS_SHOWN = 100;
+/**
+ * What treatments used in one Bangkok month, by item: the units taken off when a visit was finished, less what a
+ * corrected visit gave back, valued by the same cost rows as Losses. An item with no cost on some of its uses says so
+ * and is named, so the total is never taken for all of it (`missing`; its value holds only what is known).
+ */
+export const used = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: { ...scopeArgs, month: v.string() },
+  handler: async (ctx, { branchId, allBranches, month }) => {
+    const branchNames = await requireCostReader(ctx, ctx.staff, branchId, allBranches);
+    if (!isMonth(month)) stockError('INVALID_PERIOD', 'Choose a month.');
+    const valuation = await valuationState(ctx);
+    if (!valuation) return { started: false as const };
+    const items = new Map<Id<'productVariants'>, { units: number; value: number; estimated: number; missing: number }>();
+    const { partial, counted } = await scanMonth(ctx, branchNames, month, ['service_use'], kind => kind === 'service_use', ({ movement, units, value, lost, flags }) => {
+      const item = items.get(movement.variantId) ?? { units: 0, value: 0, estimated: 0, missing: 0 };
+      items.set(movement.variantId, {
+        units: item.units + (lost ? units : 0 - units), value: item.value + (0 - value),
+        estimated: item.estimated + flags.estimated, missing: item.missing + flags.missing,
+      });
+    });
+    // A visit finished and corrected again in the same month used nothing.
+    const all = [...items].filter(([, item]) => item.units || item.value).sort(([, a], [, b]) => b.value - a.value || b.units - a.units);
+    const itemOf = stockItemReader(ctx), named = async ([variantId, item]: typeof all[number]) => {
+      const { variant, label } = await itemOf(variantId);
+      return { variantId, itemLabel: label, stockUnit: variant?.stockUnit, purchasePack: variant?.purchasePack, ...item };
+    };
+    const shown = all.slice(0, USED_ITEMS_SHOWN), noCost = all.filter(([, item]) => item.missing > 0);
+    return {
+      started: true as const, valuing: valuation.valuing, rows: await Promise.all(shown.map(named)), hidden: all.length - shown.length,
+      total: all.reduce((sum, [, item]) => sum + item.value, 0), estimated: all.some(([, item]) => item.estimated > 0),
+      noCost: await Promise.all(noCost.slice(0, USED_ITEMS_SHOWN).map(async row => (await named(row)).itemLabel)),
       partial, counted: partial ? counted : [],
     };
   },

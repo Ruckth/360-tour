@@ -10,8 +10,10 @@ import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { PaneHeader } from "@/components/ui/layout/pane-header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -156,11 +158,13 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
               <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
               <VillaTranslations property={data.property} onDirtyChange={setDirtyLanguage} />
-              <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
-              <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
               {access.capabilities.manageTeam && data.property.status !== "archived" ? (
                 <PropertyIntakeEditor propertyId={data.property._id} onDirtyChange={setDirtyIntake} />
               ) : null}
+              <div>
+                <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
+                <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
+              </div>
             </div>
             {visitedPricing ? (
               <div hidden={tab !== "pricing"}>
@@ -181,25 +185,29 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
                     </Link>
                   }
                 >
-                  <OtaRatesPanel propertyId={data.property._id} onDirtyChange={setDirtyRates} />
+                  <OtaRatesPanel propertyId={data.property._id} property={data.property} onDirtyChange={setDirtyRates} />
                 </Section>
               </div>
             ) : null}
-            {tab === "photos" ? (
-              <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
-            ) : tab === "tourScenes" ? (
-              <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
-            ) : tab === "calendar" ? (
-              <>
-              <VillaCalendarColor property={data.property} />
-              <Section title="Calendar links" description="A night sold on one site closes on all of them.">
-                <IcalSourcesPanel propertyId={data.property._id} />
-              </Section>
-              </>
-            ) : null}
+            <div className="grid gap-4 empty:hidden">
+              {tab === "photos" ? (
+                <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
+              ) : tab === "tourScenes" ? (
+                <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
+              ) : tab === "calendar" ? (
+                <>
+                  <VillaCalendarColor property={data.property} />
+                  <Section title="Calendar links" description="A night sold on one site closes on all of them.">
+                    <IcalSourcesPanel propertyId={data.property._id} />
+                  </Section>
+                </>
+              ) : null}
+            </div>
           </div>
-          <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
-          <HistoryDisclosure hint="deleted villas"><ConfigurationHistoryRecords /></HistoryDisclosure>
+          <HistoryDisclosure hint="changes and deleted villas">
+            <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
+            <ConfigurationHistoryRecords />
+          </HistoryDisclosure>
         </>
       )}
     </div>
@@ -251,8 +259,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
   const actions = (
     <>
       <Button
-        variant="outline"
+        variant="ghost"
         size="sm"
+        className="min-h-11"
         disabled={busy || dirty}
         title={dirty ? "Save changes before duplicating this villa" : "New draft with these details, photos, 360 rooms and OTA rates"}
         onClick={() =>
@@ -267,8 +276,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
       {property.status === "draft" ? (
         <>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
             disabled={busy || deleteBlocker !== null}
             aria-describedby={deleteBlocker ? "delete-blocker" : undefined}
             onClick={remove}
@@ -288,8 +298,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
         </>
       ) : property.status === "active" ? (
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="min-h-11"
           disabled={busy}
           onClick={() =>
             changeStatus("archived", "Archive this villa?", "It's hidden from guests and chat. Existing bookings stay as they are. You can restore it later.", "Archive")
@@ -311,7 +322,7 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
   );
   // The admin shell already has the page's h1 (for screen readers); the villa name is the h2.
   return (
-    <section className="grid gap-2 border border-border bg-card px-4 py-3">
+    <section className="grid gap-2 border-b border-border pb-3">
       <PaneHeader
         level="page"
         title={<><VillaSwitcher propertyId={property._id} name={property.name} tab={tab} /><TabTitle record={property.name} /></>}
@@ -446,13 +457,18 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         <Field label="Description" htmlFor="pr-description">
           <Textarea id="pr-description" {...text("description")} className="min-h-24" />
         </Field>
+        {draft.currency.trim().toUpperCase() !== "THB" ? (
+          <Alert variant="warning" data-testid="villa-currency">
+            <AlertDescription className="grid justify-items-start gap-2">
+              <p>This villa is stored in {draft.currency}, so Checkout leaves it out. To correct it, change it to ฿ and check every price: the numbers are not converted.</p>
+              <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => set("currency", "THB")}>Change to ฿</Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {!rangedPrice && <Field label="Price per night, incl. VAT and service charge" htmlFor="pr-price">
+          {!rangedPrice && <Field label={draft.currency.trim().toUpperCase() === "THB" ? "Price per night (฿), incl. VAT and service charge" : "Price per night, incl. VAT and service charge"} htmlFor="pr-price">
             <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={draft.price.fixed} onChange={event => set("price", { fixed: event.target.value, ranged: undefined })} required />
           </Field>}
-          <Field label="Currency" htmlFor="pr-currency">
-            <Input id="pr-currency" maxLength={3} {...text("currency")} required />
-          </Field>
           <Field label="Direct discount (%)" htmlFor="pr-discount">
             <Input id="pr-discount" type="number" step="0.01" min={0} max={100} {...text("directDiscountPercent")} required />
           </Field>
@@ -513,6 +529,25 @@ function VillaCalendarColor({ property }: { property: Property }) {
   );
 }
 
+/**
+ * A villa setting that is seldom changed, folded. It opens by itself when it gets something unsaved or
+ * a mistake, and says so on its closed line if staff close it again.
+ */
+function VillaFold({ title, value, unsaved, problem, children }: { title: string; value: string; unsaved: boolean; problem: boolean; children: ReactNode }) {
+  const flag = problem ? "needs a look" : unsaved ? "not saved" : "";
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState("");
+  if (flag !== seen) {
+    setSeen(flag);
+    if (flag) setOpen(true);
+  }
+  return (
+    <Disclosure label={title} hint={flag || value} open={open} onOpenChange={setOpen} className="border-t border-border" contentClassName="space-y-3">
+      {children}
+    </Disclosure>
+  );
+}
+
 /** This resort's promised callback time; guests of other villas never see it. */
 function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onDirtyChange: (dirty: boolean) => void }) {
   const locale = useLocale();
@@ -522,7 +557,8 @@ function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onD
   const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
   const preview = handoffAcceptedReply(locale, Number(hours) || 0);
   return (
-    <Section title="Callback time" description="Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.">
+    <VillaFold title="Callback time" value={property.staffReplyHours ? `${property.staffReplyHours} h` : "as soon as possible"} unsaved={form.mine.length > 0} problem={Boolean(save.error) || form.clash.length > 0}>
+      <p className="text-muted-foreground">Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.</p>
       <form
         className="grid gap-3"
         onSubmit={(event) => {
@@ -540,7 +576,7 @@ function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onD
         </div>
         <p id="pr-callback-preview" className="text-sm text-muted-foreground">Guests see: “{preview}”</p>
       </form>
-    </Section>
+    </VillaFold>
   );
 }
 
@@ -551,7 +587,8 @@ function SlugForm({ property, locked, onDirtyChange }: { property: Property; loc
   const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
 
   return (
-    <Section title="Web address" description="The villa page lives at /rooms/<web address>. Lowercase letters, numbers and dashes.">
+    <VillaFold title="Web address" value={`/rooms/${property.slug}`} unsaved={form.mine.length > 0} problem={Boolean(save.error) || form.clash.length > 0}>
+      <p className="text-muted-foreground">The villa page lives at /rooms/&lt;web address&gt;. Lowercase letters, numbers and dashes.</p>
       {locked ? (
         <p className="flex items-start gap-2 text-sm text-muted-foreground">
           <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -578,6 +615,6 @@ function SlugForm({ property, locked, onDirtyChange }: { property: Property; loc
           <SaveBar save={save} compact />
         </form>
       )}
-    </Section>
+    </VillaFold>
   );
 }

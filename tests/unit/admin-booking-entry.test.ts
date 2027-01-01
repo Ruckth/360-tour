@@ -14,7 +14,7 @@ import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn() }));
+const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn(), undoStayStatus: vi.fn(), undoAppointmentStep: vi.fn() }));
 const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
 const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));
@@ -449,7 +449,7 @@ describe("Today's balances", () => {
     }));
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const onOpen = vi.fn();
-    await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen }));
+    await render(createElement(TodayStrip, { villaName: () => "Pool Villa", say: () => {}, onOpen }));
     const tile = document.querySelector('button[aria-label^="Balance due"]');
     expect(tile?.getAttribute("aria-label")).toBe("Balance due ฿200 THB, $12 USD");
     await click(tile);
@@ -472,7 +472,7 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
     status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
   queries.listForAdmin.mockReturnValue({ bookings: [gone], complete: true });
   queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, dueComplete: true, spaComplete: true });
-  await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen: vi.fn() }));
+  await render(createElement(TodayStrip, { villaName: () => "Pool Villa", say: () => {}, onOpen: vi.fn() }));
   await click([...document.querySelectorAll("button[aria-expanded]")].find((tile) => tile.textContent?.startsWith("Leaving")));
   expect(document.querySelector("#today-list")?.textContent).toContain(`Due out`);
   expect(button("Cancel as no-show")).toBeDefined();

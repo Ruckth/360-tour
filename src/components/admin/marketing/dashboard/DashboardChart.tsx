@@ -86,8 +86,8 @@ export function DashboardChart({ p }: { p: Prepared }) {
   );
 
   return (
-    <Card role="region" aria-labelledby="chart-title" className="flex min-w-0 flex-col overflow-hidden ">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
+    <Card role="region" aria-labelledby="chart-title" className="flex min-w-0 flex-col overflow-hidden max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:bg-transparent max-sm:shadow-none">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 max-sm:px-0">
         <div className="min-w-0 flex-1 basis-48">
           <h2 id="chart-title" className="text-base font-semibold text-foreground">
             {title}
@@ -113,7 +113,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
           </Button>
         </div>
       </header>
-      <div role="group" aria-label="Series (select to hide or show)" className="flex flex-wrap gap-1 px-3 pt-3">
+      <div role="group" aria-label="Series (select to hide or show)" className="flex flex-wrap gap-1 px-3 pt-3 max-sm:px-0">
         <span aria-hidden className="self-center px-1 text-xs text-muted-foreground">Show</span>
         {data.series.map((s) => {
           const on = !hidden.has(s.key);
@@ -139,7 +139,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
         })}
       </div>
       {!visible.length ? (
-        <p role="status" className="flex items-center gap-2 px-4 py-3 text-sm">All sources are hidden. <Button variant="outline" size="sm" onClick={() => setHidden(new Set())}>Show all</Button></p>
+        <p role="status" className="flex items-center gap-2 px-4 py-3 text-sm max-sm:px-0">All sources are hidden. <Button variant="ghost" size="sm" onClick={() => setHidden(new Set())}>Show all</Button></p>
       ) : asTable ? (
         <div className="mt-3 max-h-80 overflow-auto border-t border-border">{table}</div>
       ) : (
@@ -149,7 +149,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
             role="group"
             tabIndex={-1}
             aria-label={`${title}. ${data.buckets.length} ${data.interval === "day" ? "days" : "weeks"}, highest ${fmt(totals[peak] ?? 0)} (${data.buckets[peak]?.long ?? ""}). The table after the chart has every value.`}
-            className="relative mx-3 mb-3 mt-2 h-60 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative mx-3 mb-3 mt-2 h-60 rounded-md max-sm:mx-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {/* Plot box: y labels on the left, bars on the right, x labels in the 1.5rem below. */}
             <div className="absolute inset-x-0 bottom-6 top-3">
@@ -197,7 +197,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
               ))}
             </div>
           </div>
-          {bucket ? <div className="grid gap-2 border-t px-4 py-3 text-sm">
+          {bucket ? <div className="grid gap-2 border-t border-border px-4 py-3 text-sm max-sm:px-0">
             {inspecting ? <>
             <label className="flex flex-wrap items-center gap-2">Inspect date
               <SelectField
@@ -217,7 +217,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
             </label>
             <p role="status" className="flex flex-wrap gap-x-4 gap-y-1"><strong>Total {fmt(totals[bucketIndex])}</strong>{visible.filter((series) => bucket.values[series.key]).map((series) => <span key={series.key}>{series.label} {fmt(bucket.values[series.key])}</span>)}</p>
             <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => { setInspecting(false); chart.current?.focus(); }}>Close date inspector</Button>
-            </> : <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => inspectBucket(bucketIndex)}>Inspect dates</Button>}
+            </> : <Button type="button" size="sm" variant="ghost" className="w-fit -ms-2" onClick={() => inspectBucket(bucketIndex)}>Inspect dates</Button>}
           </div> : null}
           <div className="sr-only">{table}</div>
         </>

@@ -237,9 +237,9 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
   const sourceMedium = (campaign: CampaignRow) => `${campaign.source} · ${campaign.medium}`;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6">
+    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6 max-sm:px-0">
       <Toast {...toast} />
-      <section className="min-w-0 border border-border bg-card">
+      <section className="min-w-0 border border-border bg-card max-sm:border-x-0 max-sm:bg-transparent">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
           <p className="hidden min-w-60 flex-1 items-center gap-1 text-sm text-muted-foreground sm:flex">
             One campaign per push: its links, coupons and spend.
@@ -290,7 +290,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
               <p className="admin-eyebrow">Or start with an always-on one</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {PRESETS.map((preset) => (
-                  <Button key={preset.name} type="button" size="sm" variant="outline" onClick={() => openNew(preset)}>
+                  <Button key={preset.name} type="button" size="sm" variant="ghost" onClick={() => openNew(preset)}>
                     {preset.name}
                   </Button>
                 ))}
@@ -315,11 +315,11 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                 <EmptyState
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
-                    {q && <Button type="button" size="sm" variant="outline" onClick={() => setQuery("")}>Clear search</Button>}
+                    {q && <Button type="button" size="sm" variant="ghost" onClick={() => setQuery("")}>Clear search</Button>}
                     {(tab !== "all" || !q) && <Button
                       type="button"
                       size="sm"
-                      variant="outline"
+                      variant="ghost"
                       onClick={() => {
                         setTab("all");
                         setQuery("");
@@ -414,7 +414,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
                         trailing={<RowMenu label={`Actions for ${campaign.name}`} actions={menu(campaign)} />}
                         body={<>
                           <span className="text-xs text-muted-foreground">{dates(campaign)}</span>
-                          <span className="grid grid-cols-3 gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+                          <span className="grid grid-cols-3 gap-2 py-1 text-xs">
                             <span>
                               <span className="block text-muted-foreground">Links</span>
                               <span className="font-semibold tabular-nums text-foreground">{countLabel(campaign.linkCount, campaign.countsCapped)}</span>
@@ -445,8 +445,8 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
             {listing && listing.pageCount > 1 ? (
               <nav aria-label="Campaign pages" className="flex flex-wrap items-center justify-end gap-3 border-t border-border px-4 py-3">
                 <span className="text-sm text-muted-foreground" aria-live="polite">Page {listing.page + 1} of {listing.pageCount}</span>
-                <Button type="button" size="sm" variant="outline" disabled={listing.page === 0} onClick={() => listing.setPage(listing.page - 1)}>Previous</Button>
-                <Button type="button" size="sm" variant="outline" disabled={listing.page + 1 === listing.pageCount} onClick={() => listing.setPage(listing.page + 1)}>Next</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={listing.page === 0} onClick={() => listing.setPage(listing.page - 1)}>Previous</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={listing.page + 1 === listing.pageCount} onClick={() => listing.setPage(listing.page + 1)}>Next</Button>
               </nav>
             ) : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground">
@@ -643,10 +643,10 @@ export function CampaignEditor({
                 key={item.name}
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 aria-pressed={form.name === item.name && form.source === item.source && form.medium === item.medium}
                 onClick={() => applyPreset(item)}
-                className="aria-pressed:border-foreground/50 aria-pressed:bg-muted max-sm:min-h-11"
+                className="aria-pressed:bg-muted max-sm:min-h-11"
               >
                 <PresetMark source={item.source} />
                 {item.name}
@@ -662,9 +662,9 @@ export function CampaignEditor({
               key={status}
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               disabled={pending}
-              className={destructive ? "text-destructive" : undefined}
+              className={destructive ? "text-destructive hover:bg-destructive/10" : "hover:bg-muted"}
               onClick={() => void onStatus(campaign, status, destructive)}
             >
               <Icon aria-hidden className="size-4" />

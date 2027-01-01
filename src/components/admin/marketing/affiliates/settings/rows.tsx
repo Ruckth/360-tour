@@ -319,7 +319,7 @@ export function settingSections(s: P, ctx: RowsContext): Section[] {
                 ))}
               </ul>
               {v.length < 5 ? (
-                <Button type="button" size="sm" variant="outline" className="justify-self-start"
+                <Button type="button" size="sm" variant="ghost" className="justify-self-start"
                   onClick={() => set([...v, { friends: Math.min(50, Math.max(2, ...v.map((m) => m.friends + 2), 2)), bonus: 100_000 }])}>
                   <Plus className="size-4" />Add a milestone
                 </Button>

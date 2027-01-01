@@ -136,6 +136,9 @@ export const stockValuation: SceneMaker = () => {
       partial: false,
       counted: [],
     })),
+    answer(api.commerce.stockMargins.used)(() => ({
+      started: true as const, valuing: false, rows: [], hidden: 0, total: 0, estimated: false, noCost: [], partial: false, counted: [],
+    })),
     answer(api.commerce.stockValuation.listItems)(({ search, flag }) => {
       const q = search?.trim().toLowerCase();
       return items.filter((row) =>

@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { staffDateTime } from "@/shared/format/dates";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -37,7 +38,7 @@ export function ChannelsPanel() {
                   <p className="break-words py-2 [overflow-wrap:anywhere]">{config.message}</p>
                 </details>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={config.retry}>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={config.retry}>
                 <RotateCw aria-hidden="true" className="size-4" />
                 Retry
               </Button>
@@ -60,7 +61,7 @@ export function ChannelsPanel() {
                 return (
                   <li key={channel.channel} className="min-w-0 py-4 first:pt-0 last:pb-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <h3 className="min-w-0 flex-1 break-words text-[15px] font-medium text-foreground">{sourceLabel(channel.channel)}</h3>
+                      <h3 className="min-w-0 flex-auto text-base font-medium text-foreground [overflow-wrap:break-word]">{sourceLabel(channel.channel)}</h3>
                       <StatusBadge {...channelHealthMeta(config, env?.configured, channel, now)} />
                     </div>
                     {missing.length ? (
@@ -102,6 +103,9 @@ export function ChannelsPanel() {
               ))}
             </ul>
           )}
+          {server === undefined ? null : (
+            <TechnicalDetails>{Object.keys(server).map((name) => `${channelSetupLabel(name)}: ${name}`).join(" · ")}</TechnicalDetails>
+          )}
         </Panel>
       </div>
     </Panel>
@@ -127,12 +131,12 @@ function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" 
     owner ? null : "Only an owner can change this.",
     ai ? null : "Messages wait in Chats; nobody is alerted until notifications are started.",
     channel === "line" ? `Answer LINE guests from Chats: a reply typed in the LINE app ${ai ? "doesn't pause the AI and " : ""}isn't saved here.` : null,
-    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until META_APP_ID is set." : null,
+    channel !== "line" && ai && appReplies === false ? "Replies typed in Meta's apps don't pause the AI until your Meta app is set up." : null,
   ].filter((note) => note !== null);
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-1">
-        <ToggleGroup variant="segmented" tone="subtle" className="min-w-0 flex-1 sm:w-72 sm:flex-none" aria-label={`Who answers on ${sourceLabel(channel)}`}
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label={`Who answers on ${sourceLabel(channel)}`}
           value={ai ? "ai" : "staff"} disabled={!owner || state.saving} onValueChange={(value) => void save(value === "ai")}>
           <ToggleGroupItem value="ai" className="min-h-11">AI answers</ToggleGroupItem>
           <ToggleGroupItem value="staff" className="min-h-11">Staff only</ToggleGroupItem>
@@ -160,7 +164,7 @@ function channelSetupLabel(name: string) {
     EMAIL_FROM: "Sender address", OWNER_NOTIFICATION_EMAIL: "Staff notification address",
     STRIPE_SECRET_KEY: "Stripe payments", STRIPE_WEBHOOK_SECRET: "Stripe payment notifications",
     CONVEX_SERVER_SECRET: "Website connection", LINE_CHANNEL_SECRET: "LINE message verification",
-    META_APP_ID: "Meta app replies pause the AI (META_APP_ID)",
+    META_APP_ID: "Meta app replies pause the AI",
   };
   if (services[name]) return services[name];
   if (name.includes("SECRET")) return "Message verification";

@@ -130,6 +130,29 @@ describe("Today home (D01)", () => {
     expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
   });
 
+  it("links an empty day to the setup list, for who may do it, until it is done (171)", async () => {
+    const facts = { profileSaved: false, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true, ownCancellationPolicy: true, reviewsLink: true, mapsLink: true, paymentMethods: ["card"], notUsed: [], channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true }, channelsAi: {}, channelConfig: Object.fromEntries(["line", "facebook", "instagram", "whatsapp"].map((key) => [key, { configured: true, vars: {} }])) };
+    const link = () => [...host.querySelectorAll('a[href="/admin/settings"]')].map((a) => a.textContent);
+    localStorage.clear();
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    mocks.reads["settings/settings:setupChecklist"] = facts;
+    mocks.reads["services/admin:listSchedule"] = { appointments: [] };
+    mocks.reads["pos/customerFollowUps:chaseDueCount"] = { count: 0, more: false };
+    // A day with guests on it says nothing, and asks nothing.
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(mocks.calls.some(([name]) => name === "settings/settings:setupChecklist")).toBe(false);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("manager"));
+    expect(link()).toEqual([]);
+    await show(boss());
+    expect(link()).toEqual(["Finish setting up · 1 left"]);
+    mocks.reads["settings/settings:setupChecklist"] = { ...facts, profileSaved: true };
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(localStorage.getItem("setup-done")).toBe("1");
+  });
+
   it("keeps a count of nothing in its place, quietly", async () => {
     mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
     await show();
@@ -320,9 +343,10 @@ describe("Today home (D01)", () => {
     expect(money.textContent).toContain("In yesterday");
   });
 
-  it("links a cashier directly to Checkout with no queries for other desks", async () => {
+  it("links a cashier directly to Checkout and the drawer's count, with no queries for other desks", async () => {
     await show(staffAccessFor("cashier"));
-    expect(host.querySelectorAll("a")).toHaveLength(1);
+    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(linkCount("/admin/cash-count")).toBe("Count the drawer");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
     expect(host.textContent).toContain("Nothing is waiting.");
@@ -404,7 +428,7 @@ describe("Today home (D01)", () => {
     mocks.search = "today=arriving";
     vi.useFakeTimers();
     vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect([...host.querySelectorAll("#today-list li")].map(row => row.textContent).find(text => text?.includes("late"))).toContain("Due yesterday");
   });
 
@@ -414,7 +438,7 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2+");
     expect(region("Hotel")!.textContent).toContain("could not be loaded");
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Partial");
   });
 
@@ -437,7 +461,7 @@ describe("Today home (D01)", () => {
     expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
     expect(mocks.calls.filter(([name, args]) => name === "bookings/guestLinks:todayCustomerLinks" && args !== "skip").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -451,7 +475,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     expect(mocks.calls.filter(([name]) => name === "pos/customerFollowUps:chaseDueCount").at(-1)?.[1]).toEqual({ today });
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -466,7 +490,7 @@ describe("Today home (D01)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
     const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
-    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} }));
     const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
     await act(async () => root.render(strip()));
     expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
@@ -505,7 +529,7 @@ describe("Today home (D01)", () => {
 
   it("opens Hotel's Today strip on the linked group", async () => {
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Arriving");
   });
 });
@@ -591,3 +615,71 @@ describe("other booking sites on Today", () => {
     expect(mocks.saved[1]).toEqual(["bookings/calendar/siteStays:seen", { stayIds: ["stay-1", "stay-2", "stay-3", "stay-4"] }]);
   });
 });
+
+describe("what is left of the month before", () => {
+  const LEFT = "marketing/monthEnd:left";
+  const row = (key: string, left = 0, more = {}) => ({ key, left, more: false, ...more });
+  const asked = () => mocks.calls.filter(([name, args]) => name === LEFT && args !== "skip");
+  let idle: (() => void) | undefined;
+  const on = async (day: string, access = staffAccessFor("owner")) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${day}T09:00:00+07:00`) });
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => { idle = run; return 1; });
+    vi.stubGlobal("cancelIdleCallback", () => { idle = undefined; });
+    idle = undefined;
+    await show(access);
+  };
+  const settle = () => act(async () => idle?.());
+
+  it("is asked for the owner once the rest of the page is there, and opens its rows on a tap", async () => {
+    mocks.reads[LEFT] = [row("visits", 1, { at: "2026-12-28" }), row("bills", 2, { at: "bill1" }), row("payClosed"), row("payPaid", 1), row("costs", 100, { more: true })];
+    mocks.reads["bookings/admin:listForAdmin"] = undefined;
+    await on("2027-01-01");
+    expect(idle).toBeUndefined();
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("owner"));
+    expect(asked()).toEqual([]);
+    await settle();
+    expect(asked()[0]).toEqual([LEFT, { month: "2026-12" }]);
+    const month = region("Left of December")!;
+    expect(month.querySelectorAll("a")).toHaveLength(0);
+    await tap(button("December: 4 things left", month));
+    expect([...month.querySelectorAll("a")].map((one) => [one.textContent, one.getAttribute("href")])).toEqual([
+      ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"],
+      ["Staff pay not marked as paid", "/admin/staff/pay?month=2026-12"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost&scope=all"],
+    ]);
+    expect(month.textContent).not.toContain("Staff pay closed");
+    await tap(button("1 done", month));
+    expect(month.textContent).toContain("Staff pay closed");
+  });
+
+  it("stays away when everything is done, and after the 20th", async () => {
+    mocks.reads[LEFT] = [row("visits"), row("bills")];
+    await on("2027-01-20");
+    await settle();
+    expect(asked()).not.toEqual([]);
+    expect(region("Left of December")).toBeNull();
+    mocks.calls = [];
+    await act(async () => root.render(null));
+    await on("2027-01-21");
+    await settle();
+    expect(asked()).toEqual([]);
+  });
+
+  it.each(["manager", "cashier"] as const)("asks nothing more for a %s", async (role) => {
+    await on("2027-01-01", staffAccessFor(role));
+    await settle();
+    expect(mocks.calls.filter(([name]) => name === LEFT)).toEqual([]);
+  });
+
+  it("says when it could not be read, and asks again", async () => {
+    mocks.reads[LEFT] = new Error("down");
+    await on("2027-01-02");
+    await settle();
+    expect(host.textContent).toContain("Could not check what is left of December.");
+    mocks.reads[LEFT] = [row("bills", 1)];
+    await tap(host.querySelector<HTMLButtonElement>('button[aria-label="Try again: December"]')!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(button("December: 1 thing left")).toBeTruthy();
+  });
+});
+

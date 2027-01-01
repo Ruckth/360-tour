@@ -129,7 +129,7 @@ test("time off from the roster opens with the people and days that are picked th
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/roster&date=2026-11-12&staff=fxstaff1");
   await expect(page.getByRole("grid")).toBeVisible();
-  await page.getByRole("button", { name: "Time off…" }).click();
+  await page.getByRole("button", { name: "Time off…", exact: true }).click();
   const off = page.getByRole("dialog", { name: "Add time off" });
   await expect(off.getByRole("checkbox", { name: "Malee" })).toBeChecked();
   await expect(off.getByLabel("From", { exact: true })).toContainText("12");

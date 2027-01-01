@@ -117,7 +117,8 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		? {costScheduleId: undefined, ...((patch.status ?? appointment.status) === 'completed'
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
-	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(appointment.undone && patch.status !== undefined && patch.status !== 'cancelled' && { undone: undefined }), ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined, addOnsPaid: undefined, addOnsBilled: undefined, addOnsRefunded: undefined, addOnsVat: undefined}), revision: appointmentRevision(appointment) + 1 });
+	// `statusStep` undoes the last tap only while nothing came after it: kept longer, every visit would carry it for good.
+	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(appointment.undone && patch.status !== undefined && patch.status !== 'cancelled' && { undone: undefined }), ...(appointment.statusStep && { statusStep: undefined }), ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined, addOnsPaid: undefined, addOnsBilled: undefined, addOnsRefunded: undefined, addOnsVat: undefined}), revision: appointmentRevision(appointment) + 1 });
 	if (patch.status !== appointment.status && (patch.status === 'cancelled' || patch.status === 'no_show')) {
 		await dropSourceRow(ctx, { appointmentId: appointment._id }, entry.actor, patch.status === 'no_show' ? 'marked no-show' : 'cancelled');
 	}

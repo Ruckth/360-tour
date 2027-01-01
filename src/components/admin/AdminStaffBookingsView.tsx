@@ -14,7 +14,7 @@ import { useWaitingList, waitingWords } from "@/components/admin/waiting/use-wai
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes, wasUndone } from "convex/shared/appointmentWindow";
 import { format, isSameDay, isSameMonth, isSameYear, subMilliseconds } from "date-fns";
 import { Ban, BedDouble, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { minuteBlockStyle } from "@/components/reui/event-calendar/event-calendar-time-grid";
@@ -1035,6 +1035,7 @@ function StaffCalendar() {
 
   return (
     <FreedTime.Provider value={(freed) => void whoFits(freed)}>
+    <SteppedContext.Provider value={(message, undo) => toast.show(message, { label: "Undo", run: undo })}>
       <ServiceStripeCaptureReviews />
       {linkedId && linked === null && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
@@ -1418,6 +1419,7 @@ function StaffCalendar() {
         <TimeOffDialog
           key={editingTimeOff._id}
           timeOff={editingTimeOff}
+          onRemoved={(row, key) => toast.show(`Removed “${row.label}” time off.`, { label: "Undo", run: () => undoSave({ key }) })}
           staffName={staffById.get(editingTimeOff.staffId)?.name}
           onClose={() => setEditingTimeOff(null)}
         />
@@ -1442,6 +1444,7 @@ function StaffCalendar() {
           }}
         />
       ) : null}
+    </SteppedContext.Provider>
     </FreedTime.Provider>
   );
 }
@@ -1493,9 +1496,14 @@ export function inlineNextStatus(appointment: Pick<Appointment, "status">): "arr
 }
 const INLINE_LABELS = { arrived: "Mark arrived", in_service: "Start service" } as const;
 
+/** Where the chip's button says what it did: the chip changes under it, so the notice is the calendar's. */
+const SteppedContext = createContext<(message: string, undo: () => Promise<unknown>) => void>(() => {});
+
 /** D16: one genuine next-status action on the calendar chip, through the same mutation and revision check as the sheet. */
 export function InlineNextStatus({ appointment, compact = false }: { appointment: Appointment; compact?: boolean }) {
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
+  const takeBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
+  const stepped = useContext(SteppedContext);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const next = inlineNextStatus(appointment);
@@ -1523,7 +1531,9 @@ export function InlineNextStatus({ appointment, compact = false }: { appointment
           setPending(true);
           setError("");
           try {
-            await updateStatus({ appointmentId: appointment._id, status: next, expectedRevision: appointmentRevision(appointment) });
+            const { _id: appointmentId } = appointment, revision = appointmentRevision(appointment);
+            const result = await updateStatus({ appointmentId, status: next, expectedRevision: revision });
+            if (result?.undo) stepped(`${appointmentGuestLabel(appointment)}: ${next === "arrived" ? "marked arrived" : "service started"}.`, () => takeBack({ appointmentId, expectedRevision: revision + 1 }));
           } catch (err) {
             setError(errorText(err, "Could not update the appointment."));
             if (opener && document.activeElement === opener) button.focus({ preventScroll: true });

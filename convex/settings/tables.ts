@@ -50,6 +50,8 @@ export const settingsTables = {
 		chatReplyLimits: v.optional(chatReplyLimitsValidator),
 		/** Whether the AI answers on each connected chat app (settings.ts `setChannelAi`); missing: model.ts `channelAiOn`. */
 		channelAi: v.optional(channelAiValidator),
+		/** Setup list rows the owner said the resort does not use (settings.ts `setSetupUse`). */
+		setupNotUsed: v.optional(v.array(v.string())),
 		revision: v.optional(v.number()),
 		businessName: v.optional(settingsPublicProfileResult.fields.businessName),
 		tagline: v.optional(settingsPublicProfileResult.fields.tagline),

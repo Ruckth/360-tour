@@ -7,7 +7,7 @@ import { DashboardView, DEFAULT_REQUEST, type DashboardViewProps, type ReportSta
 import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { marketingCapabilities } from 'convex/shared/marketingAccess';
 import { csvMeta, salesCsv, summaryCsv } from "@/components/admin/marketing/dashboard/report-csv";
-import { formatDateTime } from "@/shared/format";
+import { formatDateTime, formatMoney } from "@/shared/format";
 import { buildBreakdown, businessTotals, prepareReport } from "@/components/admin/marketing/dashboard/report-model";
 import type { ReportData, ReportSale } from "convex/shared/marketingReport";
 import { dashboardReport, FIXTURE_TODAY, firstRunReport, emptyRangeReport, PROPERTIES, previousPeriodReport, untrackedReport } from "../browser/marketing-dashboard-data";
@@ -149,6 +149,22 @@ describe("dashboard view", () => {
     expect(split.textContent).toContain("an appointment in the month it takes place");
     expect(document.querySelector('[data-slot="refunded-after"]')).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("Finance draws the net by how it was paid; Marketing and one property don't", () => {
+    const bars = () => document.querySelector('[data-testid="money-by-method"]');
+    const cash = december("cash");
+    cash.tenderByDay = [
+      { day: "2026-12-10", method: "transfer", moneyIn: 3_000_000, moneyOut: 0 }, { day: "2026-12-10", method: "cash", moneyIn: 200_000, moneyOut: 0 },
+      { day: "2026-12-11", method: "cash", moneyIn: 20_000, moneyOut: 6_000 }, { day: "2026-12-10", method: "order", moneyIn: 0, moneyOut: 0 },
+    ];
+    const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
+    render(ready(cash), finance);
+    expect([...bars()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Cash฿2,140฿2,200 in · ฿60 given back", "Transfer฿30,000"]);
+    render(ready(cash), { ...finance, request: { ...finance.request, property: "prop-canopy" } });
+    expect(bars()?.textContent ?? "").not.toContain("฿30,000");
+    render(ready(december("cohort")), january);
+    expect(bars()).toBeNull();
   });
 
   it("Finance says so, without a split, when not every sale could be looked at", () => {
@@ -352,13 +368,49 @@ describe("dashboard view", () => {
     expect(document.querySelector('[data-testid="channel-bars"]')).toBeNull();
   });
 
-  it("states the attribution rule in one place (350)", () => {
+  it("puts each metric explanation on its number and makes the tracking bar tappable (335, 350)", () => {
     render(ready());
+    // Metric definitions sheet and button are gone.
+    expect(buttons("Metric definitions")).toHaveLength(0);
+    // Attribution rule lives inside the Attribution popover with the 30-day timeline (91, 350).
     click(buttons("Attribution · Last touch")[0]!);
     expect(text()).toContain("so never add them together");
     expect(buttons("About attribution")).toHaveLength(0);
-    click(buttons("Metric definitions")[0]!);
-    expect(text()).not.toContain("Last touch and first touch");
+    const timeline = document.querySelector('[data-slot="attribution-timeline"]');
+    expect(timeline).not.toBeNull();
+    // A real sale of these dates, by its reference and never by the guest's name.
+    const sale = dashboardReport().sales.find((s) => s.kind === "stay" && s.first && s.last && s.first.linkId !== s.last.linkId)!;
+    expect(timeline!.textContent).toContain(sale.ref);
+    expect(timeline!.textContent).not.toContain(sale.label);
+    // Pressing a part of the bar, or its line in the list, says what it counts.
+    const line = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Net collected by tracking"] button')].find((b) => b.textContent?.startsWith("Tracked links"))!;
+    act(() => document.querySelector<HTMLButtonElement>('[data-slot="tracking-bar"] button')!.click());
+    expect(line.getAttribute("aria-pressed")).toBe("true");
+    expect(text()).toContain("campaign link or a QR code scanned at checkout");
+    // Pressing again hides it.
+    click(line);
+    expect(line.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("moves the money between the first and the last link, and says Example when no sale has two (91)", () => {
+    const base = dashboardReport();
+    const open = (touch: "first" | "last", data = base) => {
+      act(() => root.render(null));
+      render(ready(data), { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), touch } });
+      click(buttons(`Attribution · ${touch === "first" ? "First" : "Last"} touch`)[0]!);
+      const timeline = document.querySelector('[data-slot="attribution-timeline"]')!;
+      return { text: timeline.textContent!, chip: timeline.querySelector<HTMLElement>('[data-slot="money-chip"]')! };
+    };
+    const sale = base.sales.find((s) => s.kind === "stay" && s.first && s.last && s.first.linkId !== s.last.linkId)!;
+    const last = open("last");
+    expect(last.text).toContain(`credited to /${sale.last!.slug}, the last link opened, not to /${sale.first!.slug}`);
+    expect(last.text).not.toContain("Example");
+    // The same money the dashboard counts for that sale.
+    expect(last.chip.textContent).toBe(formatMoney(sale.collected - sale.refunded));
+    const first = open("first");
+    expect(first.text).toContain(`credited to /${sale.first!.slug}, the first link opened`);
+    expect(first.chip.style.left).not.toBe(last.chip.style.left);
+    expect(open("last", { ...base, sales: base.sales.map((s) => ({ ...s, first: s.last })) }).text).toContain("Example");
   });
 
   it("asks for a new read when the basis changes", () => {

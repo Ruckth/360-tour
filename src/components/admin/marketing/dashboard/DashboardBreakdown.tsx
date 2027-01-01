@@ -95,7 +95,7 @@ function RoasCell({ roas, onAddSpend, tracked, eligible = [] }: { roas?: Roas; o
       <button
         type="button"
         onClick={() => onAddSpend(addable)}
-        className="relative z-10 inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-border px-2 text-xs font-semibold text-foreground transition hover:border-solid hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        className="relative z-10 inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       >
         <Plus aria-hidden className="size-3.5" />
         Add spend
@@ -439,7 +439,7 @@ export function DashboardBreakdown({
             <button
               type="button"
               onClick={() => onSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" })}
-              className="inline-flex h-10 pointer-coarse:min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 pointer-coarse:min-h-11 items-center gap-2 rounded-lg px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {sort.dir === "asc" ? <ArrowUp aria-hidden className="size-4" /> : <ArrowDown aria-hidden className="size-4" />}
               {sortLabel}
@@ -474,7 +474,7 @@ export function DashboardBreakdown({
   }
 
   return (
-    <Card role="region" id="breakdown" aria-labelledby="marketing-breakdown" className="@container min-w-0 ">
+    <Card role="region" id="breakdown" aria-labelledby="marketing-breakdown" className="@container min-w-0 max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none">
       <div className="grid gap-3 border-b border-border px-4 pt-3">
         <div className="min-w-0">
           <h2 ref={heading} id="marketing-breakdown" tabIndex={-1} className="text-base font-semibold text-foreground">

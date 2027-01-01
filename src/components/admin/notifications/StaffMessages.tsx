@@ -17,9 +17,9 @@ export type Person = FunctionReturnType<typeof api.notifications.staff.choices>[
 const THERAPIST_ONLY = new Set<MessageId>(["smoved", "tomorrow"]);
 
 const isTicked = (person: Person, setting: MessageSetting) => person.refs.some((ref) => setting.people?.includes(ref));
-/** Only people who can do something about it: therapists, those with Checkout, those who approve. */
+/** Only people who can do something about it: therapists, those with Checkout, those who approve, the owners. */
 const offered = (id: MessageId, people: readonly Person[]) => THERAPIST_ONLY.has(id) ? people.filter((person) => person.therapist)
-  : id === "transfer" ? people.filter((person) => person.checkout) : id === "approval" ? people.filter((person) => person.approve) : people;
+  : id === "transfer" ? people.filter((person) => person.checkout) : id === "approval" ? people.filter((person) => person.approve) : id === "monthend" ? people.filter((person) => person.owner) : people;
 
 /** "2 people", for the closed row: those who can be reached now. Empty while the people load. */
 export function peopleWords(id: MessageId, setting: MessageSetting, people: readonly Person[] | undefined, apps: StaffApps) {
@@ -67,6 +67,7 @@ export function StaffEditor({ id, config, ready, tells, people, readOnly, onChan
               ))}
             </ul>
           )}
+        {id === "monthend" ? <p className="text-sm">Staff pay once the month has ended, and a partner payout run once it closed. No amounts.</p> : null}
         {id === "newb" ? <p className="text-sm">Your ‘New direct booking’ email still comes, unless an owner you choose here gets it.</p> : null}
       </div>
       <fieldset disabled={readOnly} className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-5">
@@ -95,9 +96,9 @@ export function StaffFailed() {
   return (
     <section aria-label="These staff messages didn't arrive" className="mt-4 grid min-w-0 gap-2 border-t border-border pt-4">
       <h4 className="text-[15px] font-semibold">These staff messages didn&apos;t arrive</h4>
-      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border">
         {rows.map((row) => (
-          <li key={row.id} className="min-w-0 rounded-md border border-border p-3 text-sm [overflow-wrap:anywhere]">
+          <li key={row.id} className="min-w-0 py-3 text-sm [overflow-wrap:anywhere]">
             <p className="font-medium">{row.name ?? "Someone who has left"}</p>
             <p className="text-muted-foreground">{MESSAGE_NAMES[row.message]} · {staffDateTime(row.at)}{row.state === "unsure" ? " · may have arrived" : ""}</p>
             {row.tries.map((item, index) => item.code ? <p key={index} className="text-muted-foreground">{APP_NAMES[item.app]}: {staffReasonWords(item.code)}</p> : null)}

@@ -22,11 +22,13 @@ import { Callout, FirstRunEmpty } from "../MarketingBits";
 import { formatDateRange } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { SpendDialog } from "../SpendDialog";
+import { AttributionTimeline } from "./AttributionTimeline";
 import { ChannelBars, DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
 import { DashboardNotes, type DashboardNote } from "./DashboardNotes";
-import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
+import { ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
 import { DashboardTiles, type ComparedWith } from "./DashboardTiles";
+import { MoneyByMethod } from "./MoneyByMethod";
 import { comparisonWindow, headlineChanges, reportThrough } from "./period-change";
 import { rememberRange, rememberedRange } from "./remembered-range";
 import { SPIN_CLASSES } from "@/components/ui/spinner";
@@ -46,6 +48,7 @@ import {
   type Prepared,
   type PresetId,
   type RangeChoice,
+  type SaleLine,
   type Sort,
   type Touch,
 } from "./report-model";
@@ -82,6 +85,8 @@ export type DashboardViewProps = {
   previous?: ReportData;
   /** Nights and money by "Booked through", under the figures and for the same dates and property. */
   bookedThrough?: (scope: { from: string; to: string; property: string | null }) => ReactNode;
+  /** Finance, all properties: what was given away in the dates. `asOf` changes when the figures are read again. */
+  givenAway?: (scope: { from: string; to: string; asOf: number }) => ReactNode;
 };
 
 export const DEFAULT_REQUEST = (today: string): ReportRequest => ({ range: { preset: "last30", ...presetRange("last30", today) }, basis: "cohort" });
@@ -123,7 +128,7 @@ function RangePicker({ range, today, onChange, accounts, onAccounts, triggerRef 
       }}
     >
       <PopoverTrigger asChild>
-        <Button ref={triggerRef} type="button" variant="outline" className="h-10 w-full min-w-0 justify-start gap-2 px-3 shadow-sm sm:h-10 pointer-coarse:h-12 sm:w-auto" aria-label={`Dates: ${label}, ${formatDateRange(range.from, range.to)}`}>
+        <Button ref={triggerRef} type="button" variant="ghost" className="h-10 w-full min-w-0 justify-start gap-2 px-2.5 sm:h-10 pointer-coarse:h-12 sm:w-auto hover:bg-muted" aria-label={`Dates: ${label}, ${formatDateRange(range.from, range.to)}`}>
           <CalendarRange aria-hidden className="size-4 text-muted-foreground" />
           <span className="truncate">{label}</span>
           <ChevronDown aria-hidden className="ml-auto size-4 opacity-75" />
@@ -205,19 +210,19 @@ function RangePicker({ range, today, onChange, accounts, onAccounts, triggerRef 
   );
 }
 
-/** Rarely changed choices about how sales are credited, with what each one means. */
-function ViewOptions({ touch, onTouch }: { touch: Touch; onTouch: (touch: Touch) => void }) {
+/** Rarely changed choices about how sales are credited, with a 30-day visual of the rule. */
+function ViewOptions({ touch, onTouch, lines }: { touch: Touch; onTouch: (touch: Touch) => void; lines: readonly SaleLine[] }) {
   const id = useId();
   const label = touch === "first" ? "First touch" : "Last touch";
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-10 pointer-coarse:h-12">
+        <Button type="button" variant="ghost" size="sm" className="h-auto min-h-10 max-w-full shrink whitespace-normal px-2.5 text-left hover:bg-muted pointer-coarse:min-h-12">
           <SlidersHorizontal aria-hidden className="size-4" />
           Attribution · {label}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-3">
+      <PopoverContent align="end" className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-3.5">
         <div className="grid gap-2">
           <span id={id} className="text-sm font-medium text-foreground">
             Attribution
@@ -231,11 +236,8 @@ function ViewOptions({ touch, onTouch }: { touch: Touch; onTouch: (touch: Touch)
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
-        {/* The attribution rule stands here and nowhere else (350). */}
-        <p className="text-xs leading-5 text-muted-foreground">
-          {touch === "first" ? "Credit: first link the guest opened." : "Credit: last link opened ≤ 30 days before booking."}
-          {" "}Both split the same sales, so never add them together.
-        </p>
+        {/* The attribution rule stands here as a 30-day rail (91, 350). */}
+        <AttributionTimeline touch={touch} lines={lines} />
       </PopoverContent>
     </Popover>
   );
@@ -283,6 +285,7 @@ export function DashboardView({
   now,
   previous,
   bookedThrough,
+  givenAway,
 }: DashboardViewProps) {
   const [localProperty, setLocalProperty] = useState("all");
   const [localTouch, setLocalTouch] = useState<Touch>("last");
@@ -305,8 +308,6 @@ export function DashboardView({
   };
   const [drillNotice, setDrillNotice] = useState("");
   const [sheet, setSheet] = useState<(SalesSheetTarget & { snapshot: Prepared }) | null>(null);
-  const [definitions, setDefinitions] = useState(false);
-  const definitionsTrigger = useRef<HTMLButtonElement>(null);
   const isPhone = useIsMobile(640);
   const rangeTrigger = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState(false);
@@ -429,13 +430,13 @@ export function DashboardView({
       </div>
       <div className="flex justify-end gap-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end sm:ml-auto">
         {/* The phone menu keeps secondary report actions out of the filter controls. */}
-        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" disabled={!p || emptyWithoutSetup || older} onClick={() => setExporting(true)}>
+        <Button type="button" variant="ghost" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none hover:bg-muted" disabled={!p || emptyWithoutSetup || older} onClick={() => setExporting(true)}>
           <Download aria-hidden className="size-4" />
           Export CSV
         </Button>
         <MoreMenu
           label="More dashboard actions"
-          className="size-10 pointer-coarse:size-12 border border-border sm:hidden"
+          className="size-10 pointer-coarse:size-12 sm:hidden hover:bg-muted"
           items={[
             { label: busy ? "Updating…" : "Refresh", disabled: busy, onSelect: onRetry },
             { label: "Export CSV", disabled: !p || emptyWithoutSetup || older, onSelect: () => setExporting(true) },
@@ -487,7 +488,7 @@ export function DashboardView({
           role="alert"
           title="Couldn’t load marketing results"
           action={
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
               <RotateCw aria-hidden className="size-4" />
               Try again
             </Button>
@@ -500,7 +501,7 @@ export function DashboardView({
   else if (report && !p)
     body = (
       <Card>
-        <EmptyState action={<Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>Check again</Button>}><strong className="font-medium text-foreground">{notReadyNote().title}.</strong> {notReadyNote().text}</EmptyState>
+        <EmptyState action={<Button type="button" variant="ghost" size="sm" onClick={onRetry} disabled={busy}>Check again</Button>}><strong className="font-medium text-foreground">{notReadyNote().title}.</strong> {notReadyNote().text}</EmptyState>
       </Card>
     );
   else if (emptyWithoutSetup)
@@ -511,13 +512,13 @@ export function DashboardView({
           title="No marketing activity in the selected dates"
           description={capabilities.draft ? "No campaigns or links are configured. Create a campaign and a link or QR code to measure future bookings." : "No campaigns or links are configured. Ask a manager to set them up to measure future bookings."}
         >
-          <Button type="button" variant="outline" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
           {capabilities.draft && <div className="flex flex-wrap justify-center gap-2">
             <ButtonLink href={campaignsHref} size="sm">
               <Megaphone aria-hidden className="size-4" />
               Create a campaign
             </ButtonLink>
-            <ButtonLink href={linksHref} size="sm" variant="outline">
+            <ButtonLink href={linksHref} size="sm" variant="ghost">
               <Link2 aria-hidden className="size-4" />
               Make a link
             </ButtonLink>
@@ -537,10 +538,10 @@ export function DashboardView({
         <EmptyState
           action={
             request.range.preset !== "last90" ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => changeRange({ preset: "last90", ...presetRange("last90", today) })}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => changeRange({ preset: "last90", ...presetRange("last90", today) })}>
                 Show the last 90 days
               </Button>
-            ) : <Button type="button" variant="outline" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
+            ) : <Button type="button" variant="ghost" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
           }
         >
           {report?.basis === "cash"
@@ -554,8 +555,10 @@ export function DashboardView({
   else if (p && totals && breakdown)
     body = (
       <>
-        <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref}
+        <DashboardTiles p={p} totals={totals} changes={changes} comparedWith={comparedWith} onAddSpend={addSpend} campaignsHref={campaignsHref}
           afterTotal={isPhone ? <><ChannelBars p={p} onAddSpend={addSpend} onOpen={openFromBars} /><DashboardChart p={p} /></> : null} />
+        {p.cash ? <MoneyByMethod report={p.report} everywhere={propertyFilter === "all"} /> : null}
+        {p.cash && propertyFilter === "all" ? givenAway?.({ from: shown.from, to: shown.to, asOf: p.report.asOf }) : null}
         {isPhone ? null : <DashboardChart p={p} />}
         <DashboardBreakdown
           p={p}
@@ -584,7 +587,7 @@ export function DashboardView({
             <Megaphone aria-hidden className="size-4" />
             Create a campaign
           </ButtonLink>
-          <ButtonLink href={linksHref} size="sm" variant="outline" className="flex-1 sm:flex-none">
+          <ButtonLink href={linksHref} size="sm" variant="ghost" className="flex-1 sm:flex-none">
             <Link2 aria-hidden className="size-4" />
             Make a link
           </ButtonLink>
@@ -630,7 +633,7 @@ export function DashboardView({
     }] : []),
     ...(report && emptyRange && !noSetup && capabilities.spend && !report.campaigns.some((campaign) => campaign.status === "active") ? [{
       key: "spend", title: "Add spend is available for active campaigns",
-      node: <Callout action={<ButtonLink href={campaignsHref} size="sm" variant="outline">Review campaigns</ButtonLink>}>Add spend is available for active campaigns.</Callout>,
+      node: <Callout action={<ButtonLink href={campaignsHref} size="sm" variant="ghost">Review campaigns</ButtonLink>}>Add spend is available for active campaigns.</Callout>,
     }] : []),
   ];
 
@@ -640,7 +643,7 @@ export function DashboardView({
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p><strong>{formatDateRange(shown.from, shown.to)}</strong> · Bangkok · {shown.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
-        <ViewOptions touch={touch} onTouch={setTouch} />
+        <ViewOptions touch={touch} onTouch={setTouch} lines={p?.lines ?? []} />
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
         {context}
       </section>
@@ -651,7 +654,7 @@ export function DashboardView({
           role="alert"
           title="Couldn’t update the figures"
           action={
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
               <RotateCw aria-hidden className="size-4" />
               Try again
             </Button>
@@ -669,7 +672,6 @@ export function DashboardView({
 
       {shownSheet ? <SalesSheet target={shownSheet} p={shownSheet.snapshot} onClose={() => (sheet ? setSheet(null) : changeScope({ link: undefined }))} onOpenStay={onOpenStay} orderHref={orderHref} /> : null}
       {p && breakdown ? <ExportDialog open={exporting} onOpenChange={setExporting} p={p} breakdown={breakdown} pathLabel={pathLabel} propertyName={propertyName} stale={state.status === "ready" && !!state.refreshError} /> : null}
-      <DefinitionsSheet open={definitions} onClose={() => setDefinitions(false)} onCloseAutoFocus={(event) => { event.preventDefault(); definitionsTrigger.current?.focus(); }} />
       <SpendDialog
         open={!!spendFor && spendCampaigns.length > 0}
         onOpenChange={(open) => !open && setSpendFor(null)}

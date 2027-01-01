@@ -6,6 +6,7 @@ import { includedVat } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
 import { ReadBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { ATTRIBUTION_MODEL, touchFromLink } from '../shared/marketingAttribution';
+import { isGoodwill } from './private/givenAway';
 import { filled, readState } from './private/reportHealth';
 import { addTenderDay, projectVoucherMovement, type projectOrderSale, type TenderDay, type VoucherDay } from '../shared/tenderProjection';
 
@@ -134,9 +135,7 @@ export async function readMarketingReport(
 		}
 		const goodwill = new Map<string, GoodwillCommitment>();
 		for await (const row of scan(ctx.db.query('commerceAdjustments').withIndex('by_businessDate_and_kind', q => q.gte('businessDate', from).lte('businessDate', to)))) {
-			// Bringing back an expired voucher gives its lost value as goodwill, in its `extend`.
-			if (row.kind !== 'addGoodwill' && row.kind !== 'removeGoodwill' && !(row.kind === 'extend' && row.goodwillFaceValueDelta)) continue;
-			if (row.targetType !== 'grant' && row.targetType !== 'voucher') continue;
+			if (!isGoodwill(row)) continue;
 			const day = row.businessDate;
 			const key = JSON.stringify([day, row.targetType, row.reasonCode]);
 			const commitment = goodwill.get(key);

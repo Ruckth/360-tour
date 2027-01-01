@@ -47,7 +47,7 @@ export function HotspotEditorButton({ room, rooms }: { room: Room; rooms: Room[]
   return (
     <>
       <DisabledReason reason={rooms.length < 2 && "Add another room first: hotspots move guests between rooms."}>
-        <Button ref={trigger} size="sm" variant="outline" disabled={rooms.length < 2} onClick={openEditor}>
+        <Button ref={trigger} size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={rooms.length < 2} onClick={openEditor}>
           <MapPin aria-hidden className="size-4" />
           Edit hotspots ({room.hotspots.length})
         </Button>

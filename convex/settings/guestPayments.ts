@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import type { QueryCtx } from '../_generated/server';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
 import { cardReadiness, currentCardProof, currentPromptPayProof, embeddedPromptPayReadiness, guestStripeKey, onLiveSite, promptPayReadiness, stripeTestMode, transferSetup } from '../bookings/model';
 import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
@@ -211,6 +212,27 @@ export const update = staffMutation({
 
 const publicPayMethodValidator = v.union(v.literal('transfer'), v.literal('promptpay'), v.literal('card'));
 
+/** The ways a guest can pay right now. */
+async function readyPayMethods(ctx: QueryCtx) {
+  const [settings, effective, configKey] = await Promise.all([
+    readGuestPayments(ctx),
+    getEffectiveSettings(ctx),
+    guestStripeKey(),
+  ]);
+  const setup = settings.stayGuestTransfer && settings.transferAccount ? await transferSetup(ctx) : null;
+  const paymentMethods: Array<'transfer' | 'promptpay' | 'card'> = [];
+  if (setup && !('blocker' in setup)) paymentMethods.push('transfer');
+  if (
+    promptPayReadiness(settings, configKey) === 'on' &&
+    effective.bookingRules.unpaidHoldMinutes >= PROMPTPAY_MIN_STAY_HOLD_MINUTES
+  ) {
+    paymentMethods.push('promptpay');
+  }
+  if (cardReadiness(settings, configKey) === 'on') paymentMethods.push('card');
+  return { rememberGuestDetails: settings.rememberGuestDetails, paymentMethods };
+}
+export { readyPayMethods };
+
 /**
  * The guest-side switches and currently ready public ways to pay; no bank details or trial proof
  * (bank details are shown per booking, to its link holder; Thai QR is listed only once proven and confirmed).
@@ -222,22 +244,5 @@ export const publicSwitches = publicQuery({
   }),
   reason: 'Anonymous guest switches and ready public payment method names with no account or booking data.',
   args: {},
-  handler: async (ctx) => {
-    const [settings, effective, configKey] = await Promise.all([
-      readGuestPayments(ctx),
-      getEffectiveSettings(ctx),
-      guestStripeKey(),
-    ]);
-    const setup = settings.stayGuestTransfer && settings.transferAccount ? await transferSetup(ctx) : null;
-    const paymentMethods: Array<'transfer' | 'promptpay' | 'card'> = [];
-    if (setup && !('blocker' in setup)) paymentMethods.push('transfer');
-    if (
-      promptPayReadiness(settings, configKey) === 'on' &&
-      effective.bookingRules.unpaidHoldMinutes >= PROMPTPAY_MIN_STAY_HOLD_MINUTES
-    ) {
-      paymentMethods.push('promptpay');
-    }
-    if (cardReadiness(settings, configKey) === 'on') paymentMethods.push('card');
-    return { rememberGuestDetails: settings.rememberGuestDetails, paymentMethods };
-  },
+  handler: async (ctx) => readyPayMethods(ctx),
 });

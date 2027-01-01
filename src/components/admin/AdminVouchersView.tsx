@@ -8,10 +8,10 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { PackagesCard } from "@/components/admin/packages/PackagesCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { StillOwed } from "@/components/admin/StillOwed";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { useCatchFocus } from "@/components/ui/hold-button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InfoTip, escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
@@ -34,8 +34,8 @@ const DAYS = [90, 180, 365] as const;
 const LIMITS = `${formatMoney(VOUCHER_SALE.min)} to ${formatMoney(VOUCHER_SALE.max)}`;
 
 /**
- * Staff bookings › Packages & vouchers: the packages and gift vouchers Checkout offers, a voucher looked up by its code, and what
- * guests paid for and never used. Making them works while selling is off.
+ * Staff bookings › Packages & vouchers: the packages and gift vouchers Checkout offers, a voucher looked up by its code, what
+ * guests paid for and can still use, and what they never used. Making them works while selling is off.
  */
 export function AdminVouchersView() {
   const branchId = useAdminBranch().current?.id;
@@ -50,9 +50,9 @@ export function AdminVouchersView() {
   if (list.status === "pending") return <Spinner label="Loading vouchers" />;
   if (list.status === "error") return <p role="alert" className="text-sm text-destructive">Vouchers didn&apos;t load. Check the connection and try again.</p>;
   const { products, selling, canTurnOn, defaultDays } = list.data;
-  const add = <Button className="h-11" onClick={() => { setEditing("new"); setNotice(""); }}><PlusIcon aria-hidden className="size-4" />Add voucher</Button>;
+  const add = <Button variant="ghost" className="h-11" onClick={() => { setEditing("new"); setNotice(""); }}><PlusIcon aria-hidden className="size-4" />Add voucher</Button>;
   return (
-    <div className="grid gap-4" data-testid="vouchers-page">
+    <div className="grid gap-6" data-testid="vouchers-page">
       {/* First: finding one a guest asks about is the everyday job here. */}
       <InlineErrorBoundary message="What was sold didn't load. Check the connection, or ask the owner whether your access includes amounts.">
         <Suspense fallback={<Spinner label="Loading what was sold" />}><SoldList /></Suspense>
@@ -60,28 +60,28 @@ export function AdminVouchersView() {
       {packages.status === "success" ? <PackagesCard list={packages.data} /> : packages.status === "pending" ? <Spinner label="Loading packages" />
         : <p role="alert" className="text-sm text-destructive">Packages didn&apos;t load. Check the connection and try again.</p>}
       {selling === "everyone" ? null : (
-        <p data-testid="vouchers-selling" className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm">
+        <p data-testid="vouchers-selling" className="border-l-2 border-border bg-muted/40 px-3 py-2 text-sm">
           {selling === "off" ? "Selling is off: Checkout shows no gift vouchers yet." : "Only managers and the owner can sell gift vouchers now."}{" "}
           {canTurnOn ? <>Change it in <Link href={adminSettingsTabPath("checkoutRules")} className="font-medium underline underline-offset-2">Checkout rules</Link>.</>
             : <>The owner changes this in <Link href={adminSettingsTabPath("checkoutRules")} className="font-medium underline underline-offset-2">Checkout rules</Link>.</>}
         </p>
       )}
-      <Card role="region" aria-labelledby="vouchers-title" className="gap-0 p-0">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+      <section aria-labelledby="vouchers-title" className="grid gap-0 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center gap-3 pb-3">
           <div className="min-w-0 flex-1 basis-60">
             <h2 id="vouchers-title" className="font-semibold">Gift vouchers</h2>
             <p className="text-sm text-muted-foreground">Checkout offers these amounts. A sold voucher keeps its own amount and last day.</p>
           </div>
-          <Button variant="outline" className="h-11" onClick={() => setFinding(true)}><Search aria-hidden className="size-4" />Find a voucher</Button>
+          <Button variant="ghost" className="h-11" onClick={() => setFinding(true)}><Search aria-hidden className="size-4" />Find a voucher</Button>
           {products.length ? add : null}
         </div>
-        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-b border-border px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
+        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-y border-border py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
         {products.length ? (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border border-t border-border max-sm:-mx-4 max-sm:px-4">
             {products.map((product) => (
               <li key={product.templateId}>
                 <button type="button" onClick={() => { setEditing(product); setNotice(""); }} aria-label={`Change ${product.name}`}
-                  className="flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                  className="flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                   <span className="min-w-0 flex-1 basis-48">
                     <span className="block font-medium [overflow-wrap:anywhere]">{product.name}</span>
                     <span className="block text-sm text-muted-foreground">Valid for {product.days} {product.days === 1 ? "day" : "days"}</span>
@@ -93,12 +93,13 @@ export function AdminVouchersView() {
             ))}
           </ul>
         ) : (
-          <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
+          <div className="grid justify-items-center gap-3 py-8 text-center">
             <p className="max-w-md text-sm text-muted-foreground">No vouchers yet. Add the amounts you sell most. Checkout can also sell any whole amount from {LIMITS}.</p>
             {add}
           </div>
         )}
-      </Card>
+      </section>
+      <StillOwed />
       <ExpiredUnused keepsPackages={packages.status === "success" ? packages.data.keepsExpiredValue : null} />
       {editing ? <ProductDialog product={editing === "new" ? null : editing} defaultDays={defaultDays} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); }} /> : null}
       {finding ? <Suspense fallback={null}><VoucherLookup branchId={branchId} onClose={() => setFinding(false)} /></Suspense> : null}
@@ -113,7 +114,7 @@ function ExpiredUnused({ keepsPackages }: { keepsPackages: boolean | null }) {
   const { thisMonth, lastMonth } = read.data;
   const month = ({ paid, count, more }: typeof thisMonth) => `${more ? "At least " : ""}${formatMoney(paid)} · ${count} ${count === 1 ? "voucher" : "vouchers"}`;
   return (
-    <Card role="region" aria-labelledby="expired-title" className="gap-2 p-4" data-testid="vouchers-expired">
+    <section aria-labelledby="expired-title" className="grid gap-2 border-t border-border pt-4" data-testid="vouchers-expired">
       <h2 id="expired-title" className="flex items-center gap-1.5 font-semibold">Expired, unused
         <InfoTip label="About expired vouchers">Money guests paid for vouchers and didn&apos;t use by the last day, in the month of that day. It stays counted when a voucher is brought back. No VAT is recorded for it. Goodwill isn&apos;t counted.</InfoTip>
       </h2>
@@ -125,7 +126,7 @@ function ExpiredUnused({ keepsPackages }: { keepsPackages: boolean | null }) {
       {keepsPackages === null ? null : <p className="text-sm text-muted-foreground" data-testid="packages-expired">{keepsPackages
         ? "Packages aren't counted here. Unused sessions keep their money after the last day: open the guest's page to refund or extend them."
         : "Packages aren't counted here. Under the rules you sell with now, unused sessions end with the package and can't be refunded."}</p>}
-    </Card>
+    </section>
   );
 }
 
@@ -179,7 +180,7 @@ function ProductDialog({ product, defaultDays, onClose, onSaved }: { product: Pr
             <Label htmlFor={`${id}-days`}>Days valid</Label>
             <div className="flex flex-wrap items-center gap-2">
               <Input id={`${id}-days`} className="h-11 max-w-28 tabular-nums" autoComplete="off" inputMode="numeric" disabled={saving} value={days} onChange={(event) => setDays(event.target.value.replace(/\D/g, ""))} aria-invalid={wrongDays || undefined} aria-describedby={`${id}-days-rule`} />
-              {DAYS.map((option) => <Button key={option} type="button" variant={days === String(option) ? "secondary" : "outline"} className="h-11 min-w-14 tabular-nums" aria-pressed={days === String(option)} disabled={saving} onClick={() => setDays(String(option))}>{option}</Button>)}
+              {DAYS.map((option) => <Button key={option} type="button" variant={days === String(option) ? "secondary" : "ghost"} className="h-11 min-w-14 tabular-nums" aria-pressed={days === String(option)} disabled={saving} onClick={() => setDays(String(option))}>{option}</Button>)}
             </div>
             <p id={`${id}-days-rule`} className={wrongDays ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>Counted from the day it&apos;s sold. The last day counts until 23:59.</p>
           </div>
@@ -193,7 +194,7 @@ function ProductDialog({ product, defaultDays, onClose, onSaved }: { product: Pr
           ? <Suspense fallback={<Spinner label="Loading history" />}><History target={{ targetType: "voucherTemplate", targetId: product.templateId }} audience="staff" /></Suspense>
           : <Button type="button" variant="ghost" className="h-11 justify-self-start" onClick={() => setHistory(true)}>Show history</Button> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={onClose}>Cancel</Button>
           <Button type="submit" form={`${id}-form`} className="h-11" disabled={saving || !ready}>{saving ? <Spinner label="Saving" className="text-current" /> : null}Save</Button>
         </DialogFooter>
       </DialogContent>

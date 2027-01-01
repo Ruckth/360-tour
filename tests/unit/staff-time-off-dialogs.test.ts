@@ -12,6 +12,7 @@ const mutations = vi.hoisted(() => ({
   addTimeOff: vi.fn(),
   updateTimeOff: vi.fn(),
   removeTimeOff: vi.fn(),
+  undoTogether: vi.fn(),
 }));
 const pages = vi.hoisted(() => ({ read: vi.fn(), loadMore: vi.fn() }));
 vi.mock("convex/react", () => ({
@@ -79,7 +80,7 @@ describe("editing time off", () => {
     let finish!: () => void;
     mutations.updateTimeOff.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
     const onClose = vi.fn();
-    await render(createElement(TimeOffDialog, { timeOff: leave, onClose }));
+    await render(createElement(TimeOffDialog, { timeOff: leave, onClose, onRemoved: () => {} }));
     await click(button("Save"));
     expect(button("Cancel")?.disabled).toBe(true);
     expect(button("Save")?.disabled).toBe(true);
@@ -92,7 +93,7 @@ describe("editing time off", () => {
   it("saves an ordinary edit on Save, without a second confirmation", async () => {
     mutations.updateTimeOff.mockResolvedValue(null);
     const onClose = vi.fn();
-    await render(createElement(TimeOffDialog, { timeOff: leave, staffName: "Nok", onClose }));
+    await render(createElement(TimeOffDialog, { timeOff: leave, staffName: "Nok", onClose, onRemoved: () => {} }));
 
     await click(button("Sick"));
     await click(button("Save"));
@@ -113,7 +114,7 @@ describe("editing time off", () => {
       .mockRejectedValueOnce(new Error("This time off changed since you opened it. Review the latest details and try again."))
       .mockResolvedValueOnce(null);
     const onClose = vi.fn();
-    await render(createElement(TimeOffDialog, { timeOff: leave, onClose }));
+    await render(createElement(TimeOffDialog, { timeOff: leave, onClose, onRemoved: () => {} }));
 
     await click(button("Sick"));
     await click(button("Save"));
@@ -133,7 +134,7 @@ describe("editing time off", () => {
   it("moves time off into the past, but still refuses an end before the start", async () => {
     mutations.updateTimeOff.mockResolvedValue(null);
     const onClose = vi.fn();
-    await render(createElement(TimeOffDialog, { timeOff: leave, onClose }));
+    await render(createElement(TimeOffDialog, { timeOff: leave, onClose, onRemoved: () => {} }));
 
     // To before From: caught here with the reason, nothing sent.
     await pickDate("to-edit-to", "2026-10-25");
@@ -153,22 +154,17 @@ describe("editing time off", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("still asks before removing, and removes nothing when cancelled", async () => {
+  it("removes at once and hands the removed entry back for its Undo (142)", async () => {
     mutations.removeTimeOff.mockResolvedValue(null);
-    const onClose = vi.fn();
-    await render(createElement(TimeOffDialog, { timeOff: leave, onClose }));
+    const onClose = vi.fn(), onRemoved = vi.fn();
+    await render(createElement(TimeOffDialog, { timeOff: leave, onClose, onRemoved }));
 
     await click(button("Remove"));
-    expect(alertDialog()?.textContent).toContain('Remove "Leave" time off?');
-    await click(button("Cancel", alertDialog()!));
     await flush();
-    expect(mutations.removeTimeOff).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-
-    await click(button("Remove"));
-    await click(button("Remove", alertDialog()!));
-    await flush();
-    expect(mutations.removeTimeOff).toHaveBeenCalledWith({ timeOffId: leave._id });
+    expect(alertDialog()).toBeNull();
+    expect(mutations.removeTimeOff).toHaveBeenCalledWith({ key: expect.any(String), timeOffId: leave._id, expected: { start: leave.start, end: leave.end, label: leave.label } });
+    // Undo asks for this very removal, so the server can refuse it when somebody was booked in since.
+    expect(onRemoved).toHaveBeenCalledWith(leave, mutations.removeTimeOff.mock.calls[0][0].key);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
@@ -195,6 +191,19 @@ describe("browsing time off", () => {
     expect(button("Load more time off")).toBeUndefined();
     await click(document.querySelector('[aria-label="Edit Leave"]'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit time off");
+  });
+
+  it("takes a removal back by its own save, not by adding the days again", async () => {
+    pages.read.mockReturnValue({ results: [leave], status: "Exhausted", loadMore: pages.loadMore });
+    mutations.removeTimeOff.mockResolvedValue(null);
+    mutations.undoTogether.mockResolvedValue([]);
+    await render(createElement(TimeOffList, { staff }));
+    await click(document.querySelector('[aria-label="Remove Leave"]'));
+    await flush();
+    await click(button("Undo"));
+    await flush();
+    expect(mutations.undoTogether).toHaveBeenCalledWith({ key: mutations.removeTimeOff.mock.lastCall![0].key });
+    expect(mutations.addTimeOff).not.toHaveBeenCalled();
   });
 });
 

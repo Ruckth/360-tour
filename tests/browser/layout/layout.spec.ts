@@ -657,7 +657,7 @@ layoutCase("account-settings", (_vp, open) => test("account settings: a 254-char
 
 layoutCase("settings-team", (_vp, open) => test("settings team: the owner's subtitles", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roles.html?layout&view=settings&tab=team&path=/admin/settings");
-  const subtitles = page.locator("p").filter({ hasText: "Managed by the deployment admin" });
+  const subtitles = page.locator("p").filter({ hasText: "Managed outside this screen" });
   await expect(subtitles).toHaveCount(2);
   await run.check("team", { allow: [tabStrip("Settings sections")] });
   // F-26: the subtitle's words wrap whole; only the email in front of them may break where it must.
@@ -893,11 +893,13 @@ layoutCase("property-editor", (_vp, open) => test("property editor: a long villa
   run.expectExact("details", "title-and-badge-visible", "villa header", title.cut <= 1 && title.badge, title);
 
   await page.goto(`${editor}&tab=tourScenes`);
+  // A room is one row until it is opened.
+  await page.getByRole("main").locator("button[aria-expanded]").filter({ hasText: /^1\. / }).click();
   const room = page.getByRole("main").locator("li").filter({ has: page.locator("form") }).first();
   await expect(room).toBeVisible();
   await run.check("360 rooms");
-  // F-09: the room's form keeps 14rem (or its whole row) beside the panorama, never a sliver.
-  const form = await room.locator(":scope > div > form").evaluate(widthInRow, "li > div");
+  // F-09: the opened room's form keeps 14rem (or its whole row), never a sliver.
+  const form = await room.locator("form").first().evaluate(widthInRow, "div");
   run.expectExact("360 rooms", "form-min-width", "360 room › form", form.width >= Math.min(224, form.row) - 1, form);
   // F-09: Move earlier, Move later and Delete wrap together: one line.
   const icons = await room.getByRole("button", { name: /^(Move .+ (earlier|later) in the tour|Delete .+)$/ }).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));

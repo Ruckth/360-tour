@@ -7,6 +7,8 @@ import { errorText } from "@/shared/format/errors";
 
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
 export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown>;
+  /** How long it works, when that is longer than a message usually shows: the toast stays that long. */
+  lasts?: number;
   /** A second, quieter one after it. */
   also?: Pick<ToastAction, "label" | "run"> };
 
@@ -56,7 +58,7 @@ export function useToast(ms = 8000) {
       setError("");
       setBusy(false);
       setCurrent({ id, message, action, ...(tone ? { tone } : {}) });
-      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), ms);
+      if (!tone) timer.current = setTimeout(() => setCurrent((now) => (now?.id === id ? null : now)), action?.lasts ?? ms);
     };
     reveal();
   }, [ms]);
@@ -164,5 +166,19 @@ export function Toast({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The same message and its action, in the page's own flow: for a sheet or a dialog, where the card at the
+ * bottom would cover its buttons or stand behind it.
+ */
+export function ToastLine({ current, busy, error, run }: Pick<ReturnType<typeof useToast>, "current" | "busy" | "error" | "run">) {
+  if (!current) return null;
+  return (
+    <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
+      <span className={cn("min-w-0 wrap-anywhere", error && "text-destructive")}>{error || current.message}</span>
+      {current.action && !error ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void run()}>{current.action.label}</Button> : null}
+    </p>
   );
 }

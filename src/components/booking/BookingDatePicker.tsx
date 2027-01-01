@@ -8,7 +8,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { defaultLocale, isLocale } from "@/i18n/routing";
-import { dateToIso, isoToDate, nightsBetweenIso } from '@/lib/booking/dates';
+import { dateToIso, isoToDate, isStayDayClosedByRules, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { formatPickerDate, getCalendarFormatters } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
@@ -126,10 +126,7 @@ export function BookingRangePicker({
 
   function isPickerDateDisabled(date: Date) {
     if (isDateDisabled(date)) return true;
-    const iso = dateToIso(date);
-    // A departure may be beyond the last allowed arrival date.
-    if (activeField === "checkOut" && checkIn && iso > checkIn) return nightsBetweenIso(checkIn, iso) < minNights;
-    return Boolean(maxCheckIn && iso > maxCheckIn);
+    return isStayDayClosedByRules(dateToIso(date), { choosing: activeField, checkIn, minNights, maxCheckIn });
   }
 
   function selectDate(date: Date) {

@@ -78,22 +78,22 @@ export function IcalSourcesPanel({ propertyId }: { propertyId: Id<'properties'> 
   const makeToken = async () => token ?? await rotateToken({ propertyId });
 
   return <div className="grid gap-4 text-sm">
-    {sources.length ? <ul className="grid gap-3">
+    {sources.length ? <ul className="grid divide-y divide-border border-y border-border">
       {sources.map(source => <SourceRow key={source._id} source={source} readAt={source.linkKey ? readAt(source.linkKey) : undefined} makeLink={async () => linkFor(await makeToken(), source.linkKey!)}
         link={token && source.linkKey ? linkFor(token, source.linkKey) : ''} onConnectAgain={() => { setAdded(''); setAdding(source.platform as Site); }} />)}
     </ul> : null}
     {added ? <p role="status" className="font-medium">{added}</p> : null}
     {adding ? <AddSite key={adding} propertyId={propertyId} first={adding} sources={sources} used={used} token={token} makeToken={makeToken}
       onClose={text => { setAdding(null); setAdded(text); }} />
-      : <Button type="button" variant={sources.length ? 'outline' : 'default'} className="justify-self-start" onClick={() => { setAdded(''); setAdding(SITES.find(site => !sources.some(source => source.platform === site)) ?? SITES[0]); }}>Add a site</Button>}
-    {token ? <div className="grid gap-2">
-      {firstRead ? <Disclosure label="Old link, still in use" className="rounded-md border border-border px-3" contentClassName="grid gap-2 pb-3">
+      : <Button type="button" variant={sources.length ? 'ghost' : 'default'} className="min-h-11 justify-self-start sm:min-h-9" onClick={() => { setAdded(''); setAdding(SITES.find(site => !sources.some(source => source.platform === site)) ?? SITES[0]); }}>Add a site</Button>}
+    {token ? <div className="grid divide-y divide-border border-t border-border">
+      {firstRead ? <Disclosure label="Old link, still in use" contentClassName="grid gap-2 pb-3">
         <p>Last read {staffDateTime(firstRead)}. It tells sites about our own stays only, not what other sites sold. Give each site its own link instead.</p>
         <CopyLink label="Copy old link" link={linkFor(token, '')} />
       </Disclosure> : null}
-      <Disclosure label="Change all links" className="rounded-md border border-border px-3" contentClassName="grid gap-2 pb-3">
+      <Disclosure label="Change all links" contentClassName="grid gap-2 pb-3">
         <p>Only if a link got into the wrong hands. Every site stops hearing from us until you paste its new link there.</p>
-        <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={async () => {
+        <Button type="button" variant="ghost" size="sm" className="min-h-11 justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9" disabled={busy} onClick={async () => {
           if (await confirm({ title: 'Change all our links?', description: 'Until you paste the new ones, other sites can sell nights that are taken here.', confirmLabel: 'Change links', destructive: true })) await run(() => rotateToken({ propertyId }));
         }}>Change all links</Button>
         {error ? <p role="alert" className="text-destructive">{error}</p> : null}
@@ -108,7 +108,7 @@ function CopyLink({ label, link, makeLink }: { label: string; link: string; make
   const [error, setError] = useState('');
   return <div className="grid gap-2">
     <div className="flex flex-wrap items-center gap-x-3">
-      <Button type="button" variant="outline" size="sm" onClick={async () => {
+      <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4 sm:min-h-9" onClick={async () => {
         setError('');
         let text = link;
         try { if (!text && makeLink) text = await makeLink(); } catch (err) { setError(errorText(err, 'Could not make the link.')); return; }
@@ -155,7 +155,7 @@ function AddSite({ propertyId, first, sources, used, token, makeToken, onClose }
     });
   }
 
-  return <form className="grid gap-4 rounded-lg border border-border p-3" onSubmit={add}>
+  return <form className="grid gap-4 border-t border-border pt-4" onSubmit={add}>
     <div className="grid gap-2"><Label htmlFor={`${id}-site`}>Site</Label><SiteSelect id={`${id}-site`} value={site} onChange={setSite} /></div>
     <div className="grid gap-2">
       <p className="font-semibold">1. Paste our link on {name}</p>
@@ -169,7 +169,7 @@ function AddSite({ propertyId, first, sources, used, token, makeToken, onClose }
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     <div className="flex gap-2">
       <Button type="submit" disabled={busy || !icalUrl.trim()}>{busy ? <Spinner className="text-current" /> : null}Connect</Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => onClose('')}>Cancel</Button>
+      <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={() => onClose('')}>Cancel</Button>
     </div>
   </form>;
 }
@@ -202,8 +202,8 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
     return <li className="grid gap-2 rounded-lg border border-amber-500/40 bg-amber-50/70 p-3 dark:bg-amber-400/5">
       <p><strong>{name}</strong> is removed. {nightsText(nights)} {nights === 1 ? 'is' : 'are'} still closed, in case guests booked there.</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={onConnectAgain}>Connect again</Button>
-        {mayBook ? <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+        <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={onConnectAgain}>Connect again</Button>
+        {mayBook ? <Button size="sm" variant="ghost" className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9" disabled={busy} onClick={async () => {
           if (await confirm({ title: `Open ${nightsText(nights)}?`, description: `Check on ${name} first that nobody booked them.`, confirmLabel: 'Open the nights', destructive: true })) await run(() => openRemoved({ sourceId: source._id }));
         }}>Open the nights</Button> : null}
       </div>
@@ -212,7 +212,7 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
   }
 
   if (editing) {
-    return <li><form className="grid gap-2 rounded-lg border border-border p-3" onSubmit={event => {
+    return <li><form className="grid gap-2 py-3" onSubmit={event => {
       event.preventDefault();
       setMessage('');
       void run(async () => {
@@ -228,12 +228,12 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={busy}>{busy ? <Spinner className="text-current" /> : null}Save</Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => { setEditing(false); setSite(source.platform as Site); setIcalUrl(source.icalUrl); }}>Cancel</Button>
+        <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" onClick={() => { setEditing(false); setSite(source.platform as Site); setIcalUrl(source.icalUrl); }}>Cancel</Button>
       </div>
     </form></li>;
   }
 
-  return <li className="grid gap-3 rounded-lg border border-border p-3">
+  return <li className="grid gap-3 py-3">
     <div className="grid gap-1">
       <span className="flex flex-wrap items-center gap-2">
         <strong className="text-base">{name}</strong>
@@ -248,10 +248,10 @@ function SourceRow({ source, readAt, link, makeLink, onConnectAgain }: { source:
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     </div>
     {source.linkKey ? <CopyLink label={`Copy our link for ${name}`} link={link} makeLink={makeLink} /> : null}
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => { setMessage(''); void run(read); }}>{busy ? <Spinner className="text-current" /> : null}Read now</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setMessage(''); setEditing(true); }}>Change</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={async () => {
+    <div className="flex flex-wrap gap-1">
+      <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={() => { setMessage(''); void run(read); }}>{busy ? <Spinner className="text-current" /> : null}Read now</Button>
+      <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={() => { setMessage(''); setEditing(true); }}>Change</Button>
+      <Button size="sm" variant="ghost" className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9" disabled={busy} onClick={async () => {
         if (await confirm({ title: `Remove ${name}?`, description: 'We stop reading its calendar. Nights already closed stay closed until you open them.', confirmLabel: 'Remove', destructive: true })) await run(() => removeSource({ sourceId: source._id }));
       }}>Remove</Button>
     </div>

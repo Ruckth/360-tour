@@ -86,11 +86,11 @@ export function AppOrder({ plan, allowed, ready, onChange, label }: {
 
   return (
     <>
-      <ol ref={list} aria-label={label} className="grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-md border border-border">
+      <ol ref={list} aria-label={label} className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border border-y border-border">
         {plan.order.map((app, index) => {
           const off = !ready[app] ? notReady(app) : !allowed[app] ? "Turned off under General rules" : "";
           return (
-            <li key={app} data-app={app} className={`grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border p-2 last:border-b-0 ${dragged === app ? "bg-muted" : ""}`}>
+            <li key={app} data-app={app} className={`grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 py-2 ${dragged === app ? "bg-muted" : ""}`}>
               <span
                 aria-hidden
                 data-testid={`drag-${app}`}

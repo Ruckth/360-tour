@@ -205,6 +205,11 @@ const SPEND: ReportData["spend"] = [
   { id: "sp-spa" as Id<"marketingSpend">, campaignId: cid("c-spa"), amount: 120000, from: "2026-11-01", to: FIXTURE_TO, note: "Posters" },
 ];
 
+/** The same money under a method each, in turn, so the bars add up to the figures above them. */
+const tendersOf = (events: ReportData["events"]): NonNullable<ReportData["tenderByDay"]> => events.map(({ kind, day, amount }, index) => ({
+  day, method: ["card", "cash", "transfer", "stripe", "promptpay"][index % 5]!, moneyIn: kind === "payment" ? amount : 0, moneyOut: kind === "refund" ? amount : 0,
+}));
+
 export function dashboardReport(options: { basis?: ReportBasis; spend?: boolean; truncated?: boolean; nonThb?: number; health?: Partial<ReportData["health"]> } = {}): ReportData {
   const basis = options.basis ?? "cohort";
   const sales = makeSales();
@@ -224,6 +229,7 @@ export function dashboardReport(options: { basis?: ReportBasis; spend?: boolean;
     coupons: COUPONS,
     properties: PROPERTIES,
     spend: options.spend === false ? [] : SPEND,
+    ...(basis === "cash" ? { tenderByDay: tendersOf(cashEvents(sales)) } : {}),
     excluded: { nonThb: options.nonThb ?? 0 },
     truncated: options.truncated ?? false,
     health: { ready: true, checkedAt: FIXTURE_AS_OF - 6 * 3_600_000, updating: 0, late: [], fixes: [], ...options.health },
@@ -249,6 +255,7 @@ export function untrackedReport(options: { basis?: ReportBasis } = {}): ReportDa
     ...report,
     sales,
     events: report.events.filter((event) => ids.has(event.saleId)),
+    ...(options.basis === "cash" ? { tenderByDay: tendersOf(report.events.filter((event) => ids.has(event.saleId))) } : {}),
     sessions: report.sessions.filter((row) => !row.linkId),
     campaigns: [],
     links: [],

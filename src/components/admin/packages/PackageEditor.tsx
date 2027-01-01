@@ -7,7 +7,7 @@ import { Trash2 } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { InfoTip, escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
+import { escapeClosesInfoTipFirst } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,7 +16,9 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { lengthsOf, needsWorth, offSaleInput, packageInput, partDrafts, type PackageRow, type PartDraft, type Services } from "./package-form";
+import { lengthsOf, needsWorth, offSaleInput, packageInput, partDrafts, type PackageRow, type PartDraft, type Services, valuedParts } from "./package-form";
+import { PackageSplitBar } from "./PackageSplitBar";
+import type { SplitRule } from "./package-split";
 
 const History = lazy(() => import("@/components/checkout/EditHistory").then((module) => ({ default: module.HistoryList })));
 
@@ -26,7 +28,7 @@ const digits = (text: string) => text.replace(/\D/g, "");
 const newKey = (parts: readonly PartDraft[]) => `new-${parts.length}-${Date.now()}`;
 
 /** Makes a package or changes one. A change is a new version for later sales; what was sold keeps its own terms. */
-export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSaved }: { item: PackageRow | null; defaultDays: number; passOnAllowed: boolean; onClose: () => void; onSaved: (message: string) => void }) {
+export function PackageEditor({ item, defaultDays, passOnAllowed, splitRule, onClose, onSaved }: { item: PackageRow | null; defaultDays: number; passOnAllowed: boolean; splitRule: SplitRule; onClose: () => void; onSaved: (message: string) => void }) {
   const id = useId();
   const save = useMutation(api.commerce.packages.savePackage);
   const services = useQuery(api.commerce.packages.packageServices, {});
@@ -35,7 +37,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
   const [days, setDays] = useState(String(item?.days ?? defaultDays));
   const [allowTransfer, setAllowTransfer] = useState(item?.allowTransfer ?? true);
   const [onSale, setOnSale] = useState(item?.onSale ?? true);
-  const [saved] = useState<PartDraft[]>(() => item ? partDrafts(item.parts) : [{ key: "first", ...NEW_SESSIONS }]);
+  const [saved] = useState<PartDraft[]>(() => item ? partDrafts(item) : [{ key: "first", ...NEW_SESSIONS }]);
   const [parts, setParts] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -63,6 +65,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
     }
   }
 
+  const valued = services && valuedParts(parts, services);
   const change = (key: string, part: PartDraft) => setParts((all) => all.map((row) => (row.key === key ? part : row)));
   const add = (part: PartDraft) => setParts((all) => [...all, part]);
   return (
@@ -85,9 +88,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
             </div>
           </div>
           <fieldset className="grid gap-3" disabled={saving}>
-            <legend className="mb-2 flex items-center gap-1.5 text-sm font-medium">What&apos;s inside
-              <InfoTip label="About the price split">The price is shared over the parts by what each costs alone, after a gift voucher takes its full value (Checkout rules can change this). Refunds pay each part&apos;s share.</InfoTip>
-            </legend>
+            <legend className="mb-1 text-sm font-medium">What&apos;s inside</legend>
             {services === undefined ? <Spinner label="Loading services" /> : parts.map((part, index) => (
               <PartCard key={part.key} title={part.kind === "session" ? "Sessions" : part.kind === "product" ? "Product" : "Gift voucher"} number={index + 1} onRemove={parts.length > 1 ? () => setParts((all) => all.filter((row) => row.key !== part.key)) : undefined}>
                 {part.kind === "session" ? <SessionPart part={part} services={services} onChange={(next) => change(part.key, next)} />
@@ -96,17 +97,18 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
                 {part.kind !== "voucher" && (needsWorth(part, services) || part.worth) ? <Worth part={part} onChange={(worth) => change(part.key, { ...part, worth })} /> : null}
               </PartCard>
             ))}
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), ...NEW_SESSIONS })}>Add sessions</Button>
-              <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "product", units: "1", label: "", product: null, ranged: false, gone: false, worth: "" })}>Add product</Button>
-              {parts.some((part) => part.kind === "voucher") ? null : <Button type="button" variant="outline" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "voucher", amount: "" })}>Add gift voucher</Button>}
+            <div className="flex flex-wrap gap-1 border-t border-border pt-2">
+              <Button type="button" variant="ghost" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), ...NEW_SESSIONS })}>Add sessions</Button>
+              <Button type="button" variant="ghost" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "product", units: "1", label: "", product: null, ranged: false, gone: false, worth: "", alone: null })}>Add product</Button>
+              {parts.some((part) => part.kind === "voucher") ? null : <Button type="button" variant="ghost" className="h-11" disabled={full} onClick={() => add({ key: newKey(parts), kind: "voucher", amount: "" })}>Add gift voucher</Button>}
             </div>
+            {valued ? <PackageSplitBar title="How the price is shared" price={parseMoneyInput(price) || 0} contents={valued} rule={splitRule} /> : null}
           </fieldset>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-days`}>Days valid</Label>
             <div className="flex flex-wrap items-center gap-2">
               <Input id={`${id}-days`} className="h-11 max-w-28 tabular-nums" autoComplete="off" inputMode="numeric" disabled={saving} value={days} onChange={(event) => setDays(digits(event.target.value))} aria-invalid={wrongDays || undefined} aria-describedby={`${id}-days-rule`} />
-              {DAYS.map((option) => <Button key={option} type="button" variant={days === String(option) ? "secondary" : "outline"} className="h-11 min-w-14 tabular-nums" aria-pressed={days === String(option)} disabled={saving} onClick={() => setDays(String(option))}>{option}</Button>)}
+              {DAYS.map((option) => <Button key={option} type="button" variant={days === String(option) ? "secondary" : "ghost"} className="h-11 min-w-14 tabular-nums" aria-pressed={days === String(option)} disabled={saving} onClick={() => setDays(String(option))}>{option}</Button>)}
             </div>
             <p id={`${id}-days-rule`} className={wrongDays ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>Counted from the day it&apos;s sold. The last day counts until 23:59.</p>
           </div>
@@ -129,7 +131,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
           ? <Suspense fallback={<Spinner label="Loading history" />}><History target={{ targetType: "package", targetId: item.packageId }} audience="staff" /></Suspense>
           : <Button type="button" variant="ghost" className="h-11 justify-self-start" onClick={() => setHistory(true)}>Show history</Button> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={() => void close()}>Cancel</Button>
+          <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={() => void close()}>Cancel</Button>
           <Button type="submit" form={`${id}-form`} className="h-11" disabled={saving || !input}>{saving ? <Spinner label="Saving" className="text-current" /> : null}Save</Button>
         </DialogFooter>
       </DialogContent>
@@ -139,7 +141,7 @@ export function PackageEditor({ item, defaultDays, passOnAllowed, onClose, onSav
 
 function PartCard({ title, number, onRemove, children }: { title: string; number: number; onRemove?: () => void; children: ReactNode }) {
   return (
-    <div role="group" aria-label={`Part ${number}: ${title}`} className="grid gap-3 rounded-xl border border-border p-4">
+    <div role="group" aria-label={`Part ${number}: ${title}`} className="grid gap-3 border-t border-border pt-3">
       <div className="flex min-h-11 items-center justify-between gap-2">
         <p className="font-medium">{title}</p>
         {onRemove ? <Button type="button" size="icon" variant="ghost" className="size-11" aria-label={`Remove part ${number}: ${title}`} onClick={onRemove}><Trash2 aria-hidden className="size-4" /></Button> : null}
@@ -197,7 +199,7 @@ function SessionPart({ part, services, onChange }: { part: Extract<PartDraft, { 
         <p id={`${id}-services`} className="text-sm font-medium">For these services</p>
         {services.length > SEARCH_FROM ? <Input aria-label="Find a service" className="h-11" autoComplete="off" placeholder="Find a service" value={search} onChange={(event) => setSearch(event.target.value)} /> : null}
         {shown.length || gone.length ? (
-          <ul className="grid max-h-64 overflow-y-auto rounded-lg border border-border px-3">
+          <ul className="grid max-h-64 divide-y divide-border overflow-y-auto border-y border-border">
             {gone.map((service) => (
               <li key={service.serviceId}>
                 <label className="flex min-h-11 items-center gap-3 py-1 text-sm">
@@ -223,7 +225,7 @@ function SessionPart({ part, services, onChange }: { part: Extract<PartDraft, { 
           <div className="flex flex-wrap gap-2">
             {lengths.map((minutes) => {
               const on = part.durationMins.includes(minutes);
-              return <Button key={minutes} type="button" variant={on ? "default" : "outline"} className="h-11 tabular-nums" aria-pressed={on} onClick={() => onChange({ ...part, durationMins: on ? part.durationMins.filter((other) => other !== minutes) : [...part.durationMins, minutes] })}>{minutes} min{offeredLengths.includes(minutes) ? "" : " · no longer offered"}</Button>;
+              return <Button key={minutes} type="button" variant={on ? "secondary" : "ghost"} className="h-11 tabular-nums" aria-pressed={on} onClick={() => onChange({ ...part, durationMins: on ? part.durationMins.filter((other) => other !== minutes) : [...part.durationMins, minutes] })}>{minutes} min{offeredLengths.includes(minutes) ? "" : " · no longer offered"}</Button>;
             })}
           </div>
           {part.durationMins.length ? null : <p className="text-xs text-muted-foreground">Choose at least one length to save.</p>}
@@ -239,8 +241,8 @@ function ProductPart({ part, onChange }: { part: Extract<PartDraft, { kind: "pro
   const [picking, setPicking] = useState(!part.product);
   const term = useDeferredValue(search.trim());
   const found = useQuery(api.commerce.packages.packageProducts, picking ? { search: term } : "skip");
-  function pick(label: string, product: NonNullable<typeof part.product>, ranged: boolean) {
-    onChange({ ...part, label, product, ranged, gone: false, worth: "" });
+  function pick(label: string, product: NonNullable<typeof part.product>, ranged: boolean, alone: number | null) {
+    onChange({ ...part, label, product, ranged, gone: false, worth: "", alone });
     setPicking(false);
   }
   const option = (key: string, label: string, detail: string, onClick: () => void) => (
@@ -264,10 +266,10 @@ function ProductPart({ part, onChange }: { part: Extract<PartDraft, { kind: "pro
           {found === undefined ? <Spinner label="Loading products" /> : found.length ? (
             <ul className="grid max-h-64 overflow-y-auto" aria-label="Products">
               {found.flatMap((product) => [
-                ...(product.variants.length > 1 ? [option(product.productId, `${product.name} · guest chooses`, `${product.variants.length} options`, () => pick(product.name, { productId: product.productId }, product.variants.some((variant) => variant.price === null)))] : []),
+                ...(product.variants.length > 1 ? [option(product.productId, `${product.name} · guest chooses`, `${product.variants.length} options`, () => pick(product.name, { productId: product.productId }, product.variants.some((variant) => variant.price === null), product.variants[0].price))] : []),
                 ...product.variants.map((variant) => {
                   const label = product.name === variant.label ? product.name : `${product.name} · ${variant.label}`;
-                  return option(variant.variantId, label, variant.price === null ? "Price range" : formatMoney(variant.price), () => pick(label, { variantId: variant.variantId }, variant.price === null));
+                  return option(variant.variantId, label, variant.price === null ? "Price range" : formatMoney(variant.price), () => pick(label, { variantId: variant.variantId }, variant.price === null, variant.price));
                 }),
               ])}
             </ul>

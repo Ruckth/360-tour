@@ -314,8 +314,8 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
           </SheetDescription>
           {savedLink && savedLink.status !== "archived" && savedLink.status !== "draft" ? (
             <div role="group" aria-label="Published link" className="mt-2 flex flex-wrap gap-2">
-              <CopyButton text={shortUrl(origin, savedLink.shortUrlPath).full} label="Copy published link" showLabel variant="outline" className="min-h-11" />
-              <Button type="button" variant="outline" className="min-h-11" onClick={(event) => openQr(event, savedLink)}>
+              <CopyButton text={shortUrl(origin, savedLink.shortUrlPath).full} label="Copy published link" showLabel variant="ghost" className="min-h-11" />
+              <Button type="button" variant="ghost" className="min-h-11" onClick={(event) => openQr(event, savedLink)}>
                 <QrCode aria-hidden className="size-4" /> QR card
               </Button>
             </div>
@@ -382,7 +382,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
           role="alert"
           title={`${issues.length === 1 ? "1 live link suggests" : `${issues.length} live links suggest`} an offer guests can’t use`}
           action={
-            <Button type="button" size="sm" variant="outline" onClick={() => setOfferIssuesOnly(true)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOfferIssuesOnly(true)}>
               Show {issues.length === 1 ? "it" : `the ${issues.length} links`}
             </Button>
           }
@@ -426,7 +426,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
         </div>
       </div>
 
-      <section id="marketing-links-list" aria-label="Links" aria-busy={loading} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <section id="marketing-links-list" aria-label="Links" aria-busy={loading} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none">
         <NoticeBar notice={notice} onClose={clear} />
         {loading ? (
           <LinksSkeleton />
@@ -434,7 +434,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
           <EmptyState
             action={
               filtered ? (
-                <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
+                <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
                   Clear filters
                 </Button>
               ) : null
@@ -529,12 +529,12 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
             </div>
 
             <PartialResults results={results} className="flex border-b border-border px-4 py-2 lg:hidden" />
-            <ul className="divide-y divide-border md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-4 lg:hidden">
+            <ul className="divide-y divide-border md:grid md:grid-cols-2 md:gap-x-6 md:divide-y-0 md:px-4 lg:hidden">
               {shown.map((link) => {
                 const url = shortUrl(origin, link.shortUrlPath);
                 const detailsId = `link-card-${link._id}`;
                 return (
-                  <li key={link._id} className="grid min-w-0 grid-cols-1 content-start gap-3 p-4 md:rounded-lg md:border md:border-border md:bg-background/60">
+                  <li key={link._id} className="grid min-w-0 grid-cols-1 content-start gap-3 p-4 max-md:px-4 md:border-b md:border-border md:px-0">
                     {/* With very large text the name takes a line of its own instead of one letter at a time. */}
                     <div className="flex flex-wrap items-start gap-3">
                       <SlugChip path={link.shortUrlPath} large />
@@ -550,7 +550,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                     </div>
                     {expanded.has(link._id) ? linkDetails(link, detailsId) : null}
                     {offerIssue(link) ? <OfferGone coupon={couponOf(link)!} today={today} /> : null}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                       <span>
                         <span className="font-semibold tabular-nums text-foreground">{link.opens.toLocaleString("en-US")}</span>{" "}
                         <span className="text-muted-foreground">opens</span>
@@ -560,19 +560,19 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
                         <ResultsCell results={results} kind="link" id={link._id} name={link.shortUrlPath} today={today} />
                       </span>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-1">
                       {link.status === "draft" ? (
                         <PublishFirst link={link} onPublish={publishFirst} button className="flex-1" />
                       ) : (
-                        <CopyButton text={url.full} label={`Copy ${url.display}`} showLabel variant="outline" className="flex-1" />
+                        <CopyButton text={url.full} label={`Copy ${url.display}`} showLabel variant="ghost" className="flex-1 hover:bg-muted" />
                       )}
                       {link.status !== "archived" ? (
-                        <Button type="button" variant="outline" className="flex-1" onClick={(event) => openQr(event, link)}>
+                        <Button type="button" variant="ghost" className="flex-1 hover:bg-muted" onClick={(event) => openQr(event, link)}>
                           <QrCode aria-hidden className="size-4" />
                           QR card
                         </Button>
                       ) : null}
-                      <RowMenu label={`More actions for ${link.shortUrlPath}`} actions={rowActions(link)} className="border border-border" />
+                      <RowMenu label={`More actions for ${link.shortUrlPath}`} actions={rowActions(link)} className="hover:bg-muted" />
                     </div>
                   </li>
                 );
@@ -649,7 +649,7 @@ function PublishFirst({ link, onPublish, button = false, className }: { link: Li
   if (!onPublish) return <span className={cn("whitespace-nowrap text-xs text-muted-foreground", button && "inline-flex min-h-11 items-center justify-center rounded-lg border border-dashed border-border text-sm", className)}>Publish first</span>;
   if (button) {
     return (
-      <Button type="button" variant="outline" className={className} onClick={() => onPublish(link)}>
+      <Button type="button" variant="ghost" className={cn("hover:bg-muted", className)} onClick={() => onPublish(link)}>
         <Send aria-hidden className="size-4" />
         Publish<span className="sr-only"> {link.shortUrlPath}</span> first
       </Button>

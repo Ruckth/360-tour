@@ -141,7 +141,7 @@ it('shows someone with a customer list of their own their pay, without a custome
   });
   const therapist = s.t.withIdentity(identity);
   expect(await therapist.query(api.services.pay.me.available, {})).toBe(true);
-  const shown = [await therapist.query(api.services.pay.me.summary, {}), await therapist.query(api.services.pay.me.lines, { saleType: 'service' })];
+  const shown = [await therapist.query(api.services.pay.me.summary, {}), await therapist.query(api.services.pay.me.lines, { month: '2026-12', saleType: 'service' })];
   expect(shown[1]).toMatchObject({ lines: [{ label: 'Massage' }] });
   expect(JSON.stringify(shown)).not.toMatch(/Zelda|Quibble|0899999999|zelda@/);
 }, SLOW);

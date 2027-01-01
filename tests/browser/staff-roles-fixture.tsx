@@ -1,6 +1,7 @@
 import { percentToBasisPoints } from "convex/shared/money";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { GOOGLE_REVIEW_DEFAULTS } from "convex/shared/googleReviews";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { DEFAULT_CASHIER_RULES, type CashierRules } from "convex/shared/staffTypes";
 import { ConvexError } from "convex/values";
@@ -294,12 +295,14 @@ registerFixtureFunctions({
     })),
     "settings/cashierRules:getCashierRules": () => team.rules,
     "settings/settings:get": () => ({ ...mergeSiteSettings(null), revision: 0 }),
+    "settings/googleReviews:get": () => ({ ...GOOGLE_REVIEW_DEFAULTS, revision: 0 }),
     "settings/settings:setupChecklist": () => incompleteSetup ? {
       profileSaved: true, villaReady: true, aiProblem: "ANTHROPIC_API_KEY is missing", email: false, stripe: false,
       messagingImageSecret: false, icalSynced: false,
       channelsReplied: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelsAi: { line: false, facebook: false, instagram: false, whatsapp: false },
       channelConfig: {},
+      spaReady: true, therapistReady: false, productsReady: false, bankAccount: false, paymentMethods: [], notUsed: [], switchedOn: {},
     } : undefined,
     "settings/settings:channelHealth": () => ({
       channels: (["line", "whatsapp", "facebook", "instagram"] as const).map((channel, index) => ({ channel, lastEventAt: params.get("channelHealth") === "states" && index === 3 ? null : now - (index + 1) * 3_600_000, lastRepliedAt: now - (index + 1) * 3_500_000, failed24h: params.get("channelHealth") === "states" && index === 2 ? 1 : 0, failed7d: index === 1 ? 2 : params.get("channelHealth") === "states" && index === 2 ? 1 : 0, failedCapped: false, latestError: null })),

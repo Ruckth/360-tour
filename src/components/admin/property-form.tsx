@@ -26,11 +26,11 @@ export const PROPERTY_STATUS: Record<PropertyStatus, StatusMeta> = {
 /** The one admin panel: square card, header row with the section title and actions, padded body. */
 export function Section({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border border-border bg-card">
-      <header className="border-b border-border px-4 py-3 sm:px-5">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 border-t border-border pt-5 first:border-t-0 first:pt-1">
+      <header className="min-w-0">
         <PaneHeader title={title} description={description} actions={actions} />
       </header>
-      <div className="p-4 sm:p-5">{children}</div>
+      <div className="min-w-0">{children}</div>
     </section>
   );
 }

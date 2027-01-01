@@ -69,7 +69,7 @@
       "off": "Off",
       "managers": "Managers only",
       "everyone": "Everyone",
-      "offHelp": "Nobody can sell these yet. What was already sold keeps working.",
+      "offHelp": "Off: nobody can sell these yet. What was already sold keeps working.",
       "managersHelp": "Owners and managers can sell these, for a rehearsal at the desk.",
       "everyoneHelp": "Everyone at checkout can sell these.",
       "notOnSale": "Not on sale yet"
@@ -697,7 +697,6 @@
       "checkoutRules": "Checkout rules",
       "saleSwitches": "What checkout can sell",
       "rulesDisclaimer": "Defaults follow common Thai practice. Check them with your own advisers; you are responsible for the rules you set.",
-      "rulesApplyToNewSales": "Changes apply to sales made after you save. What was already sold keeps its terms.",
       "pinnedToFrequent": "Pinned to Frequent · {count} of {max}",
       "variantCount": "{count, plural, one {# variant} other {# variants}}",
       "archive": "Archive",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Owner only",
-      "intro": "Rules that depend on law, tax or accounting, for packages, vouchers and refunds.",
       "managerNote": "Only the owner changes checkout rules and what checkout can sell. Managers can retire a till.",
       "rulesTitle": "Rules for packages, vouchers and refunds",
       "rulesOwnerOnly": "Only the owner can change these rules.",
@@ -875,14 +873,16 @@
         "adviser": "Adviser's advice",
         "correction": "Correction"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Why",
+      "whyAbout": "Why: {name}"
     },
     "terms": {
       "expiry": {
         "label": "Package expiry",
         "keep": "Keep unused paid value",
         "forfeit": "Forfeit unused sessions",
-        "hint": "What happens to sessions left when a package runs out of time. Kept, the package shows “Expired · ฿3,240 unused” and a manager can extend it or refund that amount. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
+        "hint": "Kept, unused sessions stay on the package for extending or refunding. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
         "affects": "guests whose packages expire"
       },
       "fullRefund": {
@@ -921,7 +921,7 @@
         "label": "Package price split",
         "face": "Voucher at face value",
         "normal": "By normal price",
-        "hint": "How a package's price is shared between its voucher value, sessions and products, for VAT and refunds. Face value fits TFRS for NPAEs. By normal price fits full TFRS: Gold Wellness's voucher share would be ฿442.88.",
+        "hint": "Used for VAT and refunds. Face value fits TFRS for NPAEs; By normal price fits full TFRS.",
         "affects": "your accounts and refund amounts"
       },
       "vat": {
@@ -1930,7 +1930,8 @@
           "label": "Valuation sections",
           "value": "Value",
           "margins": "Margins",
-          "losses": "Losses"
+          "losses": "Losses",
+          "used": "Used in treatments"
         },
         "title": "Valuation",
         "loading": "Loading stock valuation",
@@ -2221,6 +2222,17 @@
           "correction": "Correction",
           "opening_stock": "Opening stock"
         }
+      },
+      "used": {
+        "about": "About stock used in treatments",
+        "intro": "What the items treatments used up cost, by the company's method. A corrected visit gives its items back.",
+        "loading": "Loading stock used in treatments",
+        "notStarted": "What treatments use appears once valuation has started.",
+        "total": "Used in {date}",
+        "items": "Value by item",
+        "noCost": "Not in the total, because no cost is recorded: {items}.",
+        "empty": "No stock was used in treatments in {date}.",
+        "more": "{count, plural, one {# more item is} other {# more items are}} in the total."
       },
       "compare": {
         "tab": "All branches",
@@ -2776,7 +2788,7 @@
       "page": {
         "ownersOnlyTitle": "Ask AI is for owners",
         "ownersOnlyBody": "Ask an owner to run these jobs.",
-        "subtitle": "Every change shows a card first, and you can undo it.",
+        "subtitle": "Nothing runs until you confirm a card, and you can undo it.",
         "ownerOnly": "Owner only",
         "tasks": "Tasks",
         "panes": "Ask AI sections",
@@ -2790,7 +2802,7 @@
         "fromMenu": "From the Tasks menu (no AI)",
         "empty": {
           "title": "What do you need done?",
-          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "body": "For rare jobs that have no screen.",
           "cta": "Open Tasks"
         },
         "dismiss": "Dismiss"
@@ -3394,7 +3406,7 @@
         "typing": "Ask AI is replying…",
         "empty": {
           "title": "What do you need done?",
-          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+          "body": "Ask in your own words, or pick a job from Tasks."
         },
         "starters": {
           "howTo": "How do I count stock?",

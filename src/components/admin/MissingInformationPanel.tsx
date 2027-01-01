@@ -7,7 +7,6 @@ import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/button";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -265,7 +264,8 @@ export function MissingInformationPanel({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
+              className="min-h-11 underline underline-offset-4"
               onClick={() => setStatus("all")}
             >
               Show handled reports
@@ -284,7 +284,8 @@ export function MissingInformationPanel({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="min-h-11 underline underline-offset-4"
             onClick={() => setStatus("new")}
           >
             Show new reports
@@ -308,8 +309,7 @@ export function MissingInformationPanel({
 
 
   return (
-    // The tab panel supplies the border; round it too so there is only one surface.
-    <Card className="overflow-hidden border-0 shadow-none">
+    <div className="overflow-hidden">
       <div className="flex items-center gap-2 px-4 pt-2">
         <SearchBox
           value={searchInput}
@@ -352,7 +352,8 @@ export function MissingInformationPanel({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="min-h-11"
             disabled={pendingAction !== ""}
             onClick={leftover.rerun}
           >
@@ -371,7 +372,8 @@ export function MissingInformationPanel({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="min-h-11"
             disabled={pendingAction.startsWith("ignore:")}
             onClick={() =>
               void ignore(selectedNew.map((group) => group.normalizedQuestion))
@@ -384,7 +386,8 @@ export function MissingInformationPanel({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="min-h-11"
             disabled={pendingAction.startsWith("reopen:")}
             onClick={() =>
               void reopen(
@@ -559,7 +562,8 @@ export function MissingInformationPanel({
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          className="min-h-11"
                           disabled={pendingAction === `reopen:${key}`}
                           onClick={() => void reopen([key])}
                         >
@@ -609,7 +613,7 @@ export function MissingInformationPanel({
         properties={properties}
         onClose={() => setFactTarget(null)}
       />
-    </Card>
+    </div>
   );
 }
 

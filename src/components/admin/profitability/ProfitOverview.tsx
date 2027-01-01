@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import Link from '@/platform/link';
-import { Row } from '@/components/ui/layout/row';
 import { SelectField } from '@/components/ui/select-field';
 import { costTotal, metricNames, type ProfitFilters, type ProfitMetric } from 'convex/shared/profitability';
 import { formatMoney, formatNumber } from '@/shared/format';
-import { box, money, type Report, type Href } from './report-model';
+import { ProfitWaterfall, ServiceBarKey, ServiceProfitBarList } from './ProfitVisuals';
+import { money, type Report, type Href } from './report-model';
 
 export function Overview({
   report,
@@ -59,124 +59,83 @@ export function Overview({
           ? formatMoney(s.spend) + ' spend ÷ ' + s.newCount + (s.newCount === 1 ? ' new customer' : ' new customers')
           : 'No identified new customers in this period')),
   };
-  // The row fills the card, so the month buttons light with its link. The arrow shares the name's
-  // line, so the figure keeps the full width (a seven-figure amount fits a phone's half-width card).
-  const metricCard = (metric: ProfitMetric) => (
-    <div className={box + ' grid min-w-0 overflow-hidden'}>
-      <Row
-        variant="card"
+
+  // Calm unboxed metric line item with click-through to the transaction ledger.
+  const metricItem = (metric: ProfitMetric) => (
+    <div className="grid min-w-0 content-start gap-1 py-2">
+      <Link
         href={href(true, { metric, additional: null })}
-        title={
-          <span className="flex items-start justify-between gap-3">
-            {metricNames[metric]}
-            <ArrowUpRight aria-hidden="true" size={16} className="shrink-0 text-muted-foreground" />
-          </span>
-        }
-        subtitle={
-          <>
-            <span
-              className={
-                'mt-2 block break-words font-semibold tracking-tight tabular-nums text-foreground ' +
-                (s[metric] === null ? 'text-lg' : 'text-xl sm:text-2xl')
-              }
-            >
-              {money(s[metric])}
-            </span>
-            <span className="mt-2 block leading-relaxed">
-              {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b>Partial · </b>}
-              {note[metric]}
-            </span>
-          </>
-        }
-        controls={
-          metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 ? (
-            <ul aria-label="Unconfirmed monthly accounts" className="text-xs">
-              {report.missingMonths.map((month) => (
-                <li key={month}>
-                  {openMonth ? (
-                    <button
-                      type="button"
-                      className="min-h-11 text-primary underline"
-                      onClick={() => openMonth(month)}
-                      aria-label={'Review monthly accounts for ' + month}
-                    >
-                      {month}
-                    </button>
-                  ) : (
-                    <span>{month}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : null
-        }
-      />
+        className="group grid min-w-0 gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="font-medium">{metricNames[metric]}</span>
+          <ArrowUpRight aria-hidden="true" size={14} className="shrink-0 opacity-70 transition group-hover:opacity-100" />
+        </span>
+        <span
+          className={
+            'break-words font-semibold tracking-tight tabular-nums text-foreground ' +
+            (s[metric] === null ? 'text-lg text-muted-foreground' : 'text-xl sm:text-2xl')
+          }
+        >
+          {money(s[metric])}
+        </span>
+        <span className="text-xs leading-relaxed text-muted-foreground">
+          {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b className="text-foreground">Partial · </b>}
+          {note[metric]}
+        </span>
+      </Link>
+      {metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 ? (
+        <ul aria-label="Unconfirmed monthly accounts" className="text-xs">
+          {report.missingMonths.map((month) => (
+            <li key={month}>
+              {openMonth ? (
+                <button
+                  type="button"
+                  className="min-h-9 text-primary underline pointer-coarse:min-h-11"
+                  onClick={() => openMonth(month)}
+                  aria-label={'Review monthly accounts for ' + month}
+                >
+                  {month}
+                </button>
+              ) : (
+                <span>{month}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
+
   return (
     <>
-      <section aria-label="Gross margin" className={box + ' grid gap-2 p-3 sm:p-4'}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h3 className="text-sm font-medium">Gross margin</h3>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-3">
-          <div>
-            <p className="text-2xl font-semibold tabular-nums">{grossMargin ?? '—'}</p>
-            <p className="text-xs text-muted-foreground">{s.missingCount > 0 ? 'Costed records only' : 'After service costs'}</p>
-          </div>
+      <section aria-label="Gross margin" className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-x-6 gap-y-3 lg:grid-cols-5">
+        <div className="col-span-full grid content-start gap-1 py-2 lg:col-span-1 lg:border-e lg:border-border lg:pe-5">
+          <h3 className="text-xs font-medium text-muted-foreground">Gross margin</h3>
+          <p className="text-2xl font-semibold tabular-nums text-foreground">{grossMargin ?? '—'}</p>
+          <p className="text-xs text-muted-foreground">{s.missingCount > 0 ? 'Costed records only' : 'After service costs'}</p>
           <Link
             href={href(true, { metric: 'gross', additional: null })}
-            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline underline-offset-2"
+            className="mt-0.5 inline-flex w-fit items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 pointer-coarse:min-h-11"
           >
             Gross profit transactions
-            <ArrowUpRight aria-hidden="true" size={16} className="shrink-0" />
+            <ArrowUpRight aria-hidden="true" size={14} className="shrink-0" />
           </Link>
         </div>
-      </section>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {metricCard('revenue')}
-        <div className={box + ' grid content-start gap-2 p-4'}>
-          <h3 className="text-sm font-medium">Service COGS</h3>
+        {metricItem('revenue')}
+        <div className="grid min-w-0 content-start gap-1 py-2">
+          <h3 className="text-xs font-medium text-muted-foreground">Service COGS</h3>
           <strong
             className={
               'break-words font-semibold tracking-tight tabular-nums ' +
-              (s.gross === null ? 'text-lg' : 'text-xl sm:text-2xl')
+              (s.gross === null ? 'text-lg text-muted-foreground' : 'text-xl sm:text-2xl text-foreground')
             }
           >
             {money(s.gross === null ? null : costTotal(s.costs))}
           </strong>
-          {s.count > 0 && s.gross !== null ? (
-            <dl className="text-xs" aria-label="Service COGS breakdown">
-              {(['staff', 'materials', 'tools'] as const).map((part) => (
-                <div key={part} className="flex flex-wrap items-baseline justify-between gap-x-2">
-                  <dt className="capitalize">{part}</dt>
-                  <dd>
-                    <Link
-                      href={href(true, {
-                        metric: 'gross',
-                        category: part[0].toUpperCase() + part.slice(1),
-                        additional: null,
-                      })}
-                      aria-label={formatMoney(s.costs[part]) + ' · review ' + part + ' costs'}
-                      className="inline-flex min-h-6 items-center font-medium tabular-nums underline pointer-coarse:min-h-11 decoration-muted-foreground/60 underline-offset-2"
-                    >
-                      {formatMoney(s.costs[part])}
-                    </Link>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <span className="text-xs text-muted-foreground">Staff, materials and tools</span>
-          )}
-          {s.missingCount > 0 && s.gross !== null && (
-            <span className="text-xs font-medium">
-              Partial total · {formatMoney(s.coveredRevenue)} covered revenue
-            </span>
-          )}
-          {s.missingCount > 0 && (
+          {s.missingCount > 0 ? (
             <Link
-              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
+              className="inline-flex w-fit items-center text-xs font-medium text-primary underline pointer-coarse:min-h-11"
               href={href(true, {
                 metric: 'gross',
                 category: 'Awaiting cost',
@@ -185,23 +144,29 @@ export function Overview({
             >
               Review {s.missingCount} {s.missingCount === 1 ? 'record' : 'records'} missing costs
             </Link>
+          ) : (
+            <span className="text-xs text-muted-foreground">Staff, materials and tools</span>
           )}
         </div>
-        {metricCard('gross')}
-        {metricCard('net')}
-      </div>
-      <section className={box + ' overflow-hidden'}>
-        <header className="border-b border-border p-4 sm:p-5">
-          <h3 className="text-base font-semibold">Revenue and costs by service</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {s.count} financial {s.count === 1 ? 'row' : 'rows'} · {s.customerCount} identified{' '}
-            {s.customerCount === 1 ? 'customer' : 'customers'}
-            {s.missingCount > 0 && ' · Cost totals include only records with complete costs'}
-          </p>
+        {metricItem('gross')}
+        {metricItem('net')}
+      </section>
+
+      <ProfitWaterfall report={report} narrowed={narrowed} href={href} />
+
+      <section className="grid min-w-0 gap-2 border-t border-border pt-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold">Revenue and costs by service</h3>
+            <p className="text-xs text-muted-foreground">
+              {s.count} financial {s.count === 1 ? 'row' : 'rows'} · {s.customerCount} identified{' '}
+              {s.customerCount === 1 ? 'customer' : 'customers'}
+            </p>
+          </div>
           {breakdown.length > 0 && (
-            <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               Sort services by
-              <SelectField className="w-auto" value={sort} onValueChange={setSort}
+              <SelectField className="w-auto text-foreground" value={sort} onValueChange={setSort}
                 options={[
                   { value: "revenue", label: "Revenue" },
                   { value: "gross", label: "Gross profit" },
@@ -212,126 +177,21 @@ export function Overview({
           )}
         </header>
         {!breakdown.length ? (
-          <p className="p-5 text-sm">No delivered services, fees or refunds match these filters.</p>
+          <p className="py-4 text-sm text-muted-foreground">No delivered services, fees or refunds match these filters.</p>
         ) : (
-          <table className="w-full text-left text-sm max-md:block">
-            <caption className="sr-only">Service revenue and cost comparison</caption>
-            <thead className="bg-muted/40 text-xs max-md:sr-only">
-              <tr>
-                {['Service', 'Revenue', 'Known COGS', 'Gross profit', 'Missing costs'].map((column) => (
-                  <th key={column} scope="col" className={'px-4 py-3' + (column === 'Service' ? '' : ' text-right')}>
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border max-md:block">
-              {breakdown.map((row) => {
-                const group: ProfitFilters = {
-                  join: 'and',
-                  rules: [{ field: 'service', operator: 'is', value: row.id }],
-                };
-                const url = (metric: ProfitMetric, category?: string) =>
-                  href(true, {
-                    metric,
-                    additional: JSON.stringify(group),
-                    category: category ?? null,
-                  });
-                return (
-                  <tr key={row.id} className="max-md:grid max-md:grid-cols-2 max-md:p-4">
-                    <th scope="row" className="break-words font-semibold max-md:col-span-2 md:px-4 md:py-3">
-                      {row.name}
-                    </th>
-                    <td className="py-2 md:px-4 md:text-right">
-                      <span className="block text-xs text-muted-foreground md:hidden">Revenue</span>
-                      <Link className="inline-flex items-center pointer-coarse:min-h-11 underline tabular-nums" href={url('revenue')}>
-                        {formatMoney(row.revenue)}
-                      </Link>
-                    </td>
-                    <td className="py-2 tabular-nums md:px-4 md:text-right">
-                      <span className="block text-xs text-muted-foreground md:hidden">Known COGS</span>
-                      {row.gross === null ? money(null) : (
-                        <details>
-                          <summary className="cursor-pointer pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center md:justify-end">
-                            {formatMoney(costTotal(row.costs))}{row.missingCount > 0 && ' · Partial'}
-                          </summary>
-                          <ul className="mt-1 space-y-1 text-xs">
-                            {(['staff', 'materials', 'tools'] as const).map((part) => (
-                              <li key={part}>
-                                <Link className="inline-flex items-center pointer-coarse:min-h-11 capitalize underline" href={url('gross', part[0].toUpperCase() + part.slice(1))}>
-                                  {part} {formatMoney(row.costs[part])}
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      )}
-                    </td>
-                    <td className="py-2 md:px-4 md:text-right">
-                      <span className="block text-xs text-muted-foreground md:hidden">Gross profit</span>
-                      <Link className="inline-flex items-center pointer-coarse:min-h-11 underline tabular-nums" href={url('gross')}>
-                        {money(row.gross)}
-                      </Link>
-                    </td>
-                    <td className="py-2 tabular-nums md:px-4 md:text-right">
-                      <span className="block text-xs text-muted-foreground md:hidden">Missing costs</span>
-                      {row.missingCount ? (
-                        <Link
-                          className="inline-flex items-center pointer-coarse:min-h-11 text-primary underline pointer-coarse:min-w-11"
-                          href={url('gross', 'Awaiting cost')}
-                          aria-label={row.missingCount + ' · review missing costs for ' + row.name}
-                        >
-                          {row.missingCount}
-                        </Link>
-                      ) : (
-                        '0'
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <>
+            <ServiceBarKey missing={breakdown.some((row) => row.missingCount > 0)} />
+            <ServiceProfitBarList rows={breakdown} href={href} />
+          </>
         )}
       </section>
-      {!narrowed && report.expenses.length > 0 && (
-        <section className={box + ' p-4 sm:p-5'}>
-          <h3 className="text-base font-semibold">From gross to net profit</h3>
-          <dl className="mt-2 divide-y divide-border text-sm">
-            <div className="flex justify-between gap-3 py-2">
-              <dt>Gross profit</dt>
-              <dd className="font-semibold tabular-nums">{money(s.gross)}</dd>
-            </div>
-            {report.expenses.map((e) => (
-              <div className="flex justify-between gap-3 py-2" key={e.kind}>
-                <dt>{e.kind}</dt>
-                <dd>
-                  <Link
-                    className="inline-flex items-center pointer-coarse:min-h-11 tabular-nums underline-offset-4 hover:underline"
-                    href={href(true, {
-                      metric: 'net',
-                      category: e.kind,
-                      additional: null,
-                    })}
-                  >
-                    {formatMoney(e.amount)} <span aria-hidden="true">↗</span>
-                  </Link>
-                </dd>
-              </div>
-            ))}
-            <div className="flex justify-between gap-3 pt-3 font-semibold">
-              <dt>Net profit</dt>
-              <dd className="tabular-nums">{money(s.net)}</dd>
-            </div>
-          </dl>
-        </section>
-      )}
-      <section aria-label="Customer metrics" className="grid grid-cols-2 gap-2">
-        {metricCard('ltv')}
-        {metricCard('cac')}
+
+      <section aria-label="Customer metrics" className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-x-6 gap-y-2 border-t border-border pt-4">
+        {metricItem('ltv')}
+        {metricItem('cac')}
         {s.anonymous > 0 && (
           <Link
-            className="col-span-2 inline-flex min-h-11 w-fit items-center text-sm text-primary underline"
+            className="col-span-full inline-flex min-h-11 w-fit items-center text-sm text-primary underline"
             href={href(true, {
               metric: 'revenue',
               category: null,

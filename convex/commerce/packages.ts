@@ -34,9 +34,13 @@ export const packages = staffQuery({
     selling: v.object({ sessionPackages: saleSwitch, mixedPackages: saleSwitch }), canTurnOn: v.boolean(), defaultDays: v.number(), passOnAllowed: v.boolean(),
     /** Whether packages sold now keep the money of sessions left at the end (Checkout rules). */
     keepsExpiredValue: v.boolean(),
+    /** How a package's price is shared over its parts now (Checkout rules). */
+    packageSplit: v.union(v.literal('voucher_face_value'), v.literal('relative_standalone')),
     packages: v.array(v.object({
       packageId: v.id('packages'), name: v.string(), price: v.number(), days: v.number(), allowTransfer: v.boolean(), onSale: v.boolean(), revision: v.number(),
       switch: v.union(v.literal('sessionPackages'), v.literal('mixedPackages')), parts: v.array(packagePart),
+      /** What one product of each part costs alone now, to show how the price is shared; null for the other parts and for a price range. */
+      alone: v.array(v.union(v.null(), v.number())),
     })),
   }),
   handler: async ctx => {
@@ -44,17 +48,22 @@ export const packages = staffQuery({
       readCommerceSettings(ctx), ctx.db.query('packages').withIndex('by_status_and_sort').take(PACKAGE_SALE.products),
     ]);
     const read = packageReader(ctx);
+    const alone = async (part: Contents[number]) => {
+      const row = part.kind === 'product' ? await read.variant(part.variantId) : part.kind === 'chooseProduct' ? (await read.variants(part.productId))[0] : null;
+      return row && !row.rangedPrice ? row.price : null;
+    };
     const list = (await Promise.all(rows.map(async row => {
       const version = row.currentVersionId ? await ctx.db.get(row.currentVersionId) : null;
       return version ? {
         packageId: row._id, name: version.name, price: version.price, days: version.validityDays, allowTransfer: version.allowTransfer,
-        onSale: row.status === 'active', revision: row.revision, switch: packageSwitch(version.contents), parts: await read.parts(version.contents),
+        onSale: row.status === 'active', revision: row.revision, switch: packageSwitch(version.contents), parts: await read.parts(version.contents), alone: await Promise.all(version.contents.map(alone)),
       } : null;
     }))).filter(row => row !== null);
     const { sessionPackages, mixedPackages } = settings.saleSwitches;
     return {
       selling: { sessionPackages, mixedPackages }, canTurnOn: ctx.staff.capabilities.settings, defaultDays: settings.packageValidityDays,
       passOnAllowed: settings.allowSessionTransfer, keepsExpiredValue: settings.preserveExpiredPackageValue,
+      packageSplit: settings.packageSplit === 'normalPrice' ? 'relative_standalone' as const : 'voucher_face_value' as const,
       packages: list.sort((a, b) => Number(b.onSale) - Number(a.onSale) || a.price - b.price),
     };
   },

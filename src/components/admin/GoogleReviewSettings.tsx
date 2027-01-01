@@ -135,7 +135,7 @@ export function GoogleReviewSettingsCard({ readOnly = false }: { readOnly?: bool
           <Alert variant="destructive">
             <AlertDescription className="grid gap-2">
               <span>These settings changed while you were editing. Load the latest values, then make your change again.</span>
-              <Button type="button" variant="outline" size="sm" className="w-fit" onClick={reload}>Load latest</Button>
+              <Button type="button" variant="ghost" size="sm" className="w-fit min-h-11 underline underline-offset-4" onClick={reload}>Load latest</Button>
             </AlertDescription>
           </Alert>
         ) : message ? (
@@ -151,9 +151,11 @@ export function GoogleReviewSettingsCard({ readOnly = false }: { readOnly?: bool
           </div>
         )}
       </form>
-      <HistoryDisclosure>
-        <RecordHistoryPanel entityType="googleReviews" entityId="default" title="Google review settings history" />
-      </HistoryDisclosure>
+      <div className="mt-5">
+        <HistoryDisclosure>
+          <RecordHistoryPanel entityType="googleReviews" entityId="default" title="Google review settings history" />
+        </HistoryDisclosure>
+      </div>
     </Section>
   );
 }

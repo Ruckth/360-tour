@@ -51,10 +51,10 @@ function OneText({ group, phone, onPhone }: { group: TextGroup; phone: string; o
         tabs={group.texts.map((item) => ({ value: item.language, label: MESSAGE_LANGUAGE_NAMES[item.language] }))} />
       <div {...tabPanelProps(tabs, language)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 text-sm">
         {why ? <p className="text-destructive">{why} The next app is used instead.</p> : null}
-        <div lang={language} data-testid="whatsapp-text" className="grid max-w-xl gap-2 rounded-lg border border-border bg-muted/40 p-4 [overflow-wrap:anywhere]">
+        <div lang={language} data-testid="whatsapp-text" className="grid max-w-xl gap-2 rounded-2xl rounded-tl-sm bg-muted/40 p-4 [overflow-wrap:anywhere]">
           <p className="whitespace-pre-line">{text.body}</p>
           <p className="text-[13px] text-muted-foreground">{text.footer}</p>
-          {text.button ? <p className="justify-self-start rounded-md border border-border bg-card px-3 py-1.5 font-medium">{text.button}</p> : null}
+          {text.button ? <p className="border-t border-border/70 pt-2 text-center font-medium">{text.button}</p> : null}
         </div>
         {text.state === "approved" ? <TestToPhone key={text.name + language} text={text} phone={phone} onPhone={onPhone} /> : null}
       </div>
@@ -89,7 +89,7 @@ function TestToPhone({ text, phone, onPhone }: { text: WhatsappText; phone: stri
         {/* Inside the page's settings form: Enter sends the test, it does not save the settings. */}
         <Input id={id} type="tel" autoComplete="off" placeholder="+66 81 000 0000" value={phone} className="min-h-11 w-full sm:w-60" aria-invalid={state.failed && !to ? true : undefined}
           onChange={(event) => onPhone(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void test(); } }} />
-        <Button type="button" variant="outline" className="min-h-11" aria-disabled={state.busy} onClick={() => void test()}>
+        <Button type="button" variant="ghost" className="min-h-11" aria-disabled={state.busy} onClick={() => void test()}>
           {state.busy ? <Spinner label="Sending" /> : null}Send test
         </Button>
       </div>

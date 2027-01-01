@@ -80,6 +80,7 @@ export function OpenBooking({ appointment, cancelling = false, waits, mates, ser
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const correct = useMutation(api.services.commands.correctAppointmentStatus.correctAppointmentStatus);
   const setAsked = useMutation(api.services.commands.setAskedFor.setAskedFor), nameOf = (id: Id<"staff">) => staffById.get(id)?.name ?? "a former staff member";
+  const takeBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [tray, setTray] = useState<"more" | "cancel" | null>(cancelling && canCancel(appointment) ? "cancel" : null);
   const [dialog, setDialog] = useState<{ kind: "addons" | "money" | "return" } | { kind: "cancel"; reason: string; tell: boolean } | null>(null);
 
@@ -97,9 +98,12 @@ export function OpenBooking({ appointment, cancelling = false, waits, mates, ser
     setBusy(true);
     setError("");
     try {
-      await updateStatus({ appointmentId, status: to, expectedRevision: revision });
+      const result = await updateStatus({ appointmentId, status: to, expectedRevision: revision });
       // Taken back only while nothing else changed on it. A clock that is a little fast is no reason to refuse.
-      onSaid(`${name} ${DONE[to]}`, () => correct({ appointmentId, status: before, reason: "Undo", expectedRevision: revision + 1, effectiveAt: Date.now() - 10_000 }));
+      // Arrived, in service and no-show are taken back in full, or not offered. A finished visit is corrected.
+      onSaid(`${name} ${DONE[to]}`, to === "completed"
+        ? () => correct({ appointmentId, status: before, reason: "Undo", expectedRevision: revision + 1, effectiveAt: Date.now() - 10_000 })
+        : result?.undo ? () => takeBack({ appointmentId, expectedRevision: revision + 1 }) : undefined);
     } catch (failure) {
       setError(errorText(failure, "Couldn’t save this. Try again."));
     } finally {

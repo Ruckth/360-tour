@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useCatchFocus } from "@/components/ui/hold-button";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
@@ -34,26 +33,26 @@ export function PackagesCard({ list }: { list: PackageList }) {
   return (
     <>
       {selling.length ? (
-        <p data-testid="packages-selling" className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm">
+        <p data-testid="packages-selling" className="border-l-2 border-border bg-muted/40 px-3 py-2 text-sm">
           {selling.join(" ")}{" "}
           {list.canTurnOn ? "Change it in " : "The owner changes this in "}<Link href={adminSettingsTabPath("checkoutRules")} className="font-medium underline underline-offset-2">Checkout rules</Link>.
         </p>
       ) : null}
-      <Card role="region" aria-labelledby="packages-title" className="gap-0 p-0" data-testid="packages-card">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+      <section aria-labelledby="packages-title" className="grid gap-0 border-t border-border pt-4" data-testid="packages-card">
+        <div className="flex flex-wrap items-center gap-3 pb-3">
           <div className="min-w-0 flex-1 basis-60">
             <h2 id="packages-title" className="font-semibold">Packages</h2>
             <p className="text-sm text-muted-foreground">Sessions, products and a gift voucher for one price. A sold package keeps the terms it was sold with.</p>
           </div>
           {list.packages.length ? add : null}
         </div>
-        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-b border-border px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
+        {notice ? <p ref={saved} tabIndex={-1} role="status" className="border-y border-border py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">{notice}</p> : null}
         {list.packages.length ? (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border border-t border-border max-sm:-mx-4 max-sm:px-4">
             {list.packages.map((item) => (
               <li key={item.packageId}>
                 <button type="button" onClick={() => { setEditing(item); setNotice(""); }} aria-label={`Change ${item.name}`}
-                  className="flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                  className="flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                   <span className="min-w-0 flex-1 basis-48">
                     <span className="block font-medium [overflow-wrap:anywhere]">{item.name}</span>
                     <span className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{contentsText(item.parts)}</span>
@@ -66,13 +65,13 @@ export function PackagesCard({ list }: { list: PackageList }) {
             ))}
           </ul>
         ) : (
-          <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
+          <div className="grid justify-items-center gap-3 py-8 text-center">
             <p className="max-w-md text-sm text-muted-foreground">No packages yet. Make one from services you already offer, such as five massages for one price.</p>
             {add}
           </div>
         )}
-      </Card>
-      {editing ? <PackageEditor item={editing === "new" ? null : editing} defaultDays={list.defaultDays} passOnAllowed={list.passOnAllowed} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); }} /> : null}
+      </section>
+      {editing ? <PackageEditor item={editing === "new" ? null : editing} defaultDays={list.defaultDays} passOnAllowed={list.passOnAllowed} splitRule={list.packageSplit} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); }} /> : null}
     </>
   );
 }

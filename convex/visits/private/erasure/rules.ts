@@ -152,6 +152,7 @@ export const ERASURE_RULES = {
   staffAssistantWords: { text: ['text'] },
   staffTaskChanges: { text: ['input.args', 'input.undo.reason', 'input.undo.targets[].before', 'card.typedValue', 'card.rows[].value.text', 'card.rows[].before.text', 'refusal', 'cancelReason', 'outcome.reason', 'result.rows[].value.text', 'result.rows[].before.text', 'progress.rows[].value.text', 'progress.rows[].before.text', 'undo.reason', 'undo.targets[].before'] },
   staffDays: { text: ['note', 'breaks[].label'] },
+  cashCounts: { text: ['note'] },
   staffTimeOff: { text: ['label'] },
   businessFacts: { text: ['title', 'body', 'searchText'] },
   commerceAdjustments: { parents: [['targetId', 'sessionGrants'], ['targetId', 'vouchers'], ['targetId', 'orders']], spent: ['fingerprint'], text: ['before', 'after', 'reasonText'], erase: ['consent.evidence'], agreed: { by: 'consent.customerId', text: 'consent.evidence' } },
@@ -238,12 +239,12 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    by: ['createdBy', 'cancelledBy', 'statusStep.actor', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest], text: ['statusStep.bill.rows[].priceOverride.note'],
     erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'stayStatusTransition.prior.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
     ...byCustomer, contacts: [guest],
-    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone', 'siteStay.link', 'siteStay.uid'],
+    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'stayStatusTransition.prior.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone', 'siteStay.link', 'siteStay.uid'],
     // An agent is somebody else, unless it is the guest's own name.
     text: ['agentName'],
     handled: invites,

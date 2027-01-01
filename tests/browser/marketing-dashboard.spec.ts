@@ -105,6 +105,29 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+for (const width of [390, 820, 1440]) for (const theme of ["light", "dark"] as const) {
+  test(`how it was paid and what was given away: whole amounts, and a tap names who and which bill, at ${width}px (${theme})`, async ({ page }) => {
+    await open(page, width, "given-away", theme);
+    await expect(page.getByTestId("money-by-method")).toContainText(/Cash|Card|Transfer/);
+    const given = page.getByTestId("given-away");
+    // Closed it is one line, two on a phone, and says what stands nowhere else.
+    expect((await given.boundingBox())!.height).toBeLessThan(width === 390 ? 80 : 50);
+    await expect(given.getByRole("button")).toHaveCount(0);
+    await given.getByText("staff discounts ฿3,125, custom prices ฿800, goodwill 1 session + ฿1,200").click();
+    await expect(given).toContainText(/Coupons.*฿5,400.*Staff discounts.*฿3,125.*Refunds.*฿12,070/s);
+    await expect(given).toContainText("Villa prices agreed for 2 stays: ฿105,000, list price ฿124,000");
+    await expect(given.getByRole("link")).toHaveCount(0);
+    await given.getByRole("button", { name: /Staff discounts/ }).click();
+    const rows = given.getByRole("list", { name: "Staff discounts" });
+    await expect(rows.getByRole("link", { name: "Order #121" })).toHaveAttribute("href", "#order-o2");
+    await expect(rows).toContainText(/Mint.*฿2,500.*Beam.*฿625/s);
+    expect(await given.locator("li, p, span").evaluateAll((all) => all.filter((one) => one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent))).toEqual([]);
+    await expectNoSideScroll(page, width);
+    await expectAccessible(page, `given away ${width} ${theme}`);
+    if (EVIDENCE) for (const part of ["money-by-method", "given-away"]) await page.getByTestId(part).screenshot({ path: `${EVIDENCE}/${part}-${width}-${theme}.png`, animations: "disabled" });
+  });
+}
+
 test("a below-fold tab list does not scroll the dashboard away from its toolbar", async ({ page }) => {
   await open(page, 1440, "normal", "light");
   await page.getByRole("tablist", { name: "Breakdown by" }).waitFor();
@@ -118,18 +141,19 @@ test("a below-fold tab list does not scroll the dashboard away from its toolbar"
 
 test("metric explanations and the Finance view", async ({ page }) => {
   await open(page, 1440, "normal", "light");
-  const definitions = page.getByRole("button", { name: "Metric definitions" });
-  await definitions.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Metric definitions" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(definitions).toBeFocused();
+  // Metric definitions sheet is deleted (335); explanations live on each figure and the tracking bar.
+  await expect(page.getByRole("button", { name: "Metric definitions" })).toHaveCount(0);
   await page.getByRole("button", { name: "About tracked net", exact: true }).click();
   await expect(page.getByRole("tooltip")).toContainText("not profit");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "About return on ad spend" }).click();
   await expect(page.getByRole("tooltip")).toContainText("spend");
   await page.keyboard.press("Escape");
+  // Pressing a tracking bar segment shows what it counts.
+  const trackedBar = page.getByRole("list", { name: "Net collected by tracking" }).getByRole("button", { name: /^Tracked links/ });
+  await trackedBar.click();
+  await expect(trackedBar).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("status").filter({ hasText: "campaign link or a QR code scanned at checkout" })).toBeVisible();
   await page.getByRole("radio", { name: "Finance" }).click();
   await expect(page.getByRole("heading", { name: "Money in and out" })).toBeVisible();
   expect(JSON.parse((await page.locator("body").getAttribute("data-requests")) ?? "[]").at(-1).basis).toBe("cash");
@@ -187,7 +211,8 @@ test("the range is remembered on this device, Last week included, and attributio
   await expect(page.getByRole("radio", { name: "First touch" })).toHaveCount(0);
   await page.getByRole("button", { name: /^Attribution/ }).click();
   await page.getByRole("radio", { name: "First touch" }).click();
-  await expect(page.getByText("Credit: first link the guest opened.")).toBeVisible();
+  // The money moved to the first of the two links.
+  await expect(page.locator('[data-slot="attribution-timeline"]')).toContainText(/credited to \/\S+, the first link opened/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Attribution · First touch" })).toBeVisible();
 
@@ -233,7 +258,7 @@ for (const width of [390, 1180]) {
       await page.keyboard.press("Escape");
       expect(before).toBeLessThan(BEFORE_PHONE_CONTROLS_BEFORE_FIGURES);
       await expect(page.getByRole("button", { name: "Export CSV" })).toBeHidden();
-      await expect(page.getByRole("button", { name: "Metric definitions" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Metric definitions" })).toHaveCount(0);
       await page.getByRole("button", { name: "More dashboard actions" }).click();
       await expect(page.getByRole("menuitem")).toHaveText(["Refresh", "Export CSV"]);
       await page.getByRole("menuitem", { name: "Refresh" }).click();

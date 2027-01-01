@@ -344,6 +344,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "services/cover:needsCover") return { rows: [], more: false };
   if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
   if (name === "marketing/report:dayMoney") return null;
+  // Nothing left of the month before.
+  if (name === "marketing/monthEnd:left") return [];
   if (name === "pos/customerValue:notBackCounts") return { 3: { count: 0, more: false }, 6: { count: 0, more: false }, 12: { count: 0, more: false } };
   if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;

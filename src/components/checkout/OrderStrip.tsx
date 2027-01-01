@@ -3,7 +3,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
-import { adminTillOnly } from "@/components/admin/admin-access";
+import { adminTillOnly, worksAtResort } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
 import { waitingWords } from "./waiting-words";
@@ -38,6 +38,7 @@ import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
 import { opensInPlace } from "@/platform/href";
+import { useRouter } from "@/platform/navigation";
 import { orderPath } from "./checkout-source";
 
 const NotKeptBills = lazy(() => import("./NotKeptBills"));
@@ -104,6 +105,8 @@ export function OrderStrip({
   const cashier = access.role === "cashier";
   // A cashier with only the till: their account sits at the end of this bar.
   const tillOnly = adminTillOnly(access);
+  const router = useRouter();
+  const dayCount = { label: "End-of-day count", hidden: !worksAtResort(access), onSelect: () => router.push("/admin/cash-count") };
   const [panel, setPanel] = useState<Panel>(null);
   const [ordersFilter, setOrdersFilter] = useState<OrderFilter>("unpaid");
   const filterKey = ordersFilterScope ? `checkout:orders-filter:${ordersFilterScope}` : null;
@@ -300,14 +303,20 @@ export function OrderStrip({
               { label: "Add booking", disabled: order?.state === "discarded" || payerLoading, onSelect: () => changePanel("booking") },
               { label: "New order", hidden: !order && !canStartNew, onSelect: () => onOrderChange(null) },
               { label: "Customer display", hidden: !customerDisplay, onSelect: () => changePanel("display") },
+              dayCount,
             ]}
           />
-        ) : order || canStartNew ? (
-          <Button variant="outline" onClick={() => onOrderChange(null)} aria-label="New order">
-            <Plus aria-hidden className="size-4" />
-            <span>New order</span>
-          </Button>
-        ) : null}
+        ) : (
+          <>
+            {order || canStartNew ? (
+              <Button variant="outline" onClick={() => onOrderChange(null)} aria-label="New order">
+                <Plus aria-hidden className="size-4" />
+                <span>New order</span>
+              </Button>
+            ) : null}
+            <MoreMenu label={MORE_LABEL} items={[dayCount]} />
+          </>
+        )}
         {/* Marked, so the admin frame's own copy (for pages without this bar) stays hidden. */}
         {tillOnly ? <span data-till-account="" className="contents"><CashierAccountMenu /></span> : null}
       </div>
@@ -542,7 +551,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-400/40 dark:bg-amber-400/10">
           {lookup.bookingsIncomplete
             ? "This contact has a long booking history, so the search is incomplete. Search the stay by its reference, or open checkout from its booking."
-            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask an admin to finish the appointment lookup migration."}
+            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask the person who looks after your website."}
         </p>
       ) : null}
       {(rows === undefined || (rows.length === 0 && lookup === undefined)) && (orderId || searching) ? (
