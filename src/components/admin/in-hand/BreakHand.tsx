@@ -2,17 +2,17 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { TIMES, type Wanted } from "@/lib/admin/in-hand/places";
 import { formatDate } from "@/shared/format/dates";
-import { errorText } from "@/shared/format/errors";
 import { Choice, Lines } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { PlaceLine, WhenTray } from "./Places";
 import type { HandSceneStore } from "./scene";
 import { usePlaces, type HandSchedule } from "./use-places";
+import { usePress } from "./use-press";
 
 type StaffId = Id<"staff">;
 const LENGTHS = [15, 30, 45, 60, 90];
@@ -31,30 +31,23 @@ export function BreakHand({ from, store, date, onDate, schedule, staff, onClose,
   /** `batchId`: what Undo takes back; none when it was there already. */
   onSaved: (saved: { batchId: Id<"rosterBatches"> | null; start: number; message: string }) => void;
 }) {
-  const [minutes, setMinutes] = useState(30), [wish, setWish] = useState<StaffId>(), [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const [minutes, setMinutes] = useState(30), [wish, setWish] = useState<StaffId>(), { saving, error, setError, press } = usePress();
   const nameOf = useCallback((id: string) => staff.find((person) => person._id === id)?.name ?? "Somebody", [staff]);
   const places = usePlaces({
     people: [{ breakMin: minutes }], turnarounds: [0], wishes: [wish], massage: "breaks", titles: useMemo(() => [{ title: "Break", what: `${minutes} min` }], [minutes]),
     stretches: true, first: from ? { ...from, keep: from.staffId ? "therapist" : "time" } : null,
-    date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), []),
+    date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), [setError]),
   });
   const { place, plan, problem, today, nextDay, time, setTime, goTo, setChosen } = places;
 
   useUnsavedGuard(saving, { search: false });
-  const add = useMutation(api.services.roster.addBreak), busy = useRef(false);
+  const add = useMutation(api.services.roster.addBreak);
   async function submit() {
-    if (!place || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
+    if (!place) return;
+    await press("Couldn’t add the break. Try again.", async () => {
       const { batchId } = await add({ staffId: place.staffIds[0], start: place.start, minutes }), day = resortTodayIso(place.start);
       onSaved({ batchId, start: place.start, message: `${nameOf(place.staffIds[0])} has a break${day === today ? "" : ` on ${formatDate(day, { style: "short", weekday: true })}`}, ${resortTime24(place.start)} to ${resortTime24(place.start + minutes * 60_000)}` });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(false);
-      setError(errorText(failure, "Couldn’t add the break. Try again."));
-    }
+    });
   }
 
   const main: Main = saving ? { label: "Saving…", run: () => {}, off: true }

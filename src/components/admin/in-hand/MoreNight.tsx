@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { addDays } from "convex/shared/dates";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -13,8 +13,8 @@ import { firstName } from "@/lib/admin/in-hand/calendar";
 import { changeArgs, changedPrice } from "@/lib/admin/in-hand/stay-change";
 import { datesWords, dayWords, MOST_NIGHTS, planVillas, priceWords, stayAt, stayPrice, type HandVilla, type Standing, type StayPlace } from "@/lib/admin/in-hand/villas";
 import { formatMoney } from "@/shared/format";
-import { errorText } from "@/shared/format/errors";
 import { useStayNews } from "./Tell";
+import { usePress } from "./use-press";
 
 export type NightAdded = { id: Id<"bookings">; key: string; day: string; message: string; undo: boolean };
 const LINE = "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent";
@@ -44,24 +44,17 @@ export function MoreNight({ booking, villas, standing, today, onHold, onSaved }:
   const here = quote.status === "ready" ? quote.quote : null, price = detail && changedPrice(detail, { nights, here, keep: agreed !== null, from: villa?.name ?? "" });
   const news = useStayNews(detail, to, today), more = detail && here && price ? price.total - detail.total : null;
 
-  const save = useMutation(api.bookings.commands.editBooking.editBooking), keyOf = useOperationKey(), busy = useRef(false);
-  const [saving, setSaving] = useState(false), [error, setError] = useState(""), [asking, setAsking] = useState(false);
+  const save = useMutation(api.bookings.commands.editBooking.editBooking), keyOf = useOperationKey(), { saving, error, press } = usePress();
+  const [asking, setAsking] = useState(false);
   async function add() {
-    if (!detail || !price || more === null || busy.current) return;
+    if (!detail || !price || more === null) return;
     const args = changeArgs(detail, { villaId: propertyId, from: checkIn, to }, { ...price.args, notifyGuest: news.tell });
-    // One key for one night, also when it is sent again after a lost answer.
-    const key = keyOf(args);
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
+    await press("Couldn’t add the night. Try again.", async () => {
+      // One key for one night, also when it is sent again after a lost answer.
+      const key = keyOf(args);
       const done = await save({ ...args, undoKey: key });
       onSaved({ id: detail._id, key, day: checkOut, message: `${name} stays until ${dayWords(to)}, ${formatMoney(more, price.currency)} more.${news.said}`, undo: done?.undo === true });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(false);
-      setError(errorText(failure, "Couldn’t add the night. Try again."));
-    }
+    });
   }
 
   // Not for a villa nobody can book now; its stay is changed in its details.

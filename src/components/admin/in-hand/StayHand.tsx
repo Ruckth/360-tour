@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import type { NewBookingPrefill } from "@/components/admin/NewBookingDialog";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -10,10 +10,10 @@ import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import { asNew } from "@/lib/admin/in-hand/hold";
 import { forStayForm, guestsOf, newStay, stayArgs, typedStay, type HandStay, type StayExtra, type StaySnapshot } from "@/lib/admin/in-hand/stay";
 import { datesWords, type HandVilla, type Standing, type StayPlace } from "@/lib/admin/in-hand/villas";
-import { errorText } from "@/shared/format/errors";
 import { useNobodyYet } from "./GuestTray";
 import type { StaySceneStore, StayStart } from "./stay-scene";
 import { StayBar } from "./StayBar";
+import { usePress } from "./use-press";
 import { useStays } from "./use-stays";
 
 /** Said on the calendar once it is saved, with what Undo gives back. */
@@ -43,14 +43,14 @@ export function StayHand({ start, store, given: { villas, shown, standing }, hol
   const [chosen, setStay] = useState<HandStay>(() => start.back?.stay ?? newStay(start.stay));
   // A name nobody has yet needs no second question. The list stays open, so somebody can still be found.
   const nobody = useNobodyYet(chosen.guest ? "" : chosen.search, resortTodayIso()), stay = useMemo(() => nobody ? { ...chosen, guest: asNew(chosen.search.trim()) } : chosen, [chosen, nobody]);
-  const [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const { saving, error, setError, press } = usePress();
   // Extras go on a bill, as in Checkout.
   const extras = useQuery(api.bookings.stayAddOns.listStayAddOns, checkout ? {} : "skip")?.items ?? NO_EXTRAS;
   const name = guestName(stay.guest).trim(), first = start.back?.at ?? start.at;
   const stays = useStays({
     villas, nights: stay.nights, guests: guestsOf(stay), wish: stay.villaId, arrival: stay.arrival, title: firstName(name),
     first: first ? { ...first, keep: first.villaId ? "villa" : "days" } : null,
-    shown, onDay, standing, store, saving, onChoose: useCallback(() => setError(""), []),
+    shown, onDay, standing, store, saving, onChoose: useCallback(() => setError(""), [setError]),
   });
   const { place, waiting, setChosen, nameOf } = stays;
 
@@ -61,7 +61,7 @@ export function StayHand({ start, store, given: { villas, shown, standing }, hol
     if ("villaId" in next) setChosen((before) => before && { from: before.from, villaId: next.villaId ?? before.villaId, keep: next.villaId ? "villa" : "days" });
     if ("arrival" in next) setChosen((before) => next.arrival ? { from: next.arrival, villaId: before?.villaId, keep: "days" } : before);
     setError("");
-  }, [setChosen]);
+  }, [setChosen, setError]);
 
   const typed = stay !== start.back?.stay && typedStay(stay);
   useUnsavedGuard(typed || saving, { search: false });
@@ -69,22 +69,15 @@ export function StayHand({ start, store, given: { villas, shown, standing }, hol
   const save = useMutation(api.bookings.commands.createBooking.createBooking);
   // One key for this bar, also when it is sent again after a lost answer: its own stay may stand there by then, and the
   // place has moved on. The server knows the key, so it is never booked twice.
-  const [key] = useState(() => crypto.randomUUID()), busy = useRef(false);
+  const [key] = useState(() => crypto.randomUUID());
   async function submit() {
     const villa = villas.find((one) => one._id === place?.villaId);
-    if (!place || !villa || waiting || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
+    if (!place || !villa || waiting) return;
+    await press("Couldn’t save the booking. Try again.", async () => {
       const id = await save({ ...stayArgs(stay, place, villa, extras), idempotencyKey: key, undo: true });
       const where = `${nameOf(place.villaId)}, ${datesWords(place)}`;
       onSaved({ key, id, from: place.from, message: stay.held ? `${where} is held for ${name}${holdMinutes ? ` until ${resortTime24(Date.now() + holdMinutes * 60_000)}` : ""}` : `${name} is booked in ${where}`, back: { stay: { ...stay, search: "" }, at: { from: place.from, villaId: place.villaId } } });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(false);
-      setError(errorText(failure, "Couldn’t save the booking. Try again."));
-    }
+    });
   }
 
   const left = (): StaySnapshot | null => typedStay(stay) ? { stay, at: stays.chosen && { from: stays.chosen.from, villaId: stays.chosen.villaId } } : null;

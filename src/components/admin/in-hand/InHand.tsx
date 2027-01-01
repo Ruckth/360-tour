@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { resortTime24, resortTodayIso } from "convex/shared/time";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -10,12 +10,12 @@ import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import { and, bookArgs, forCustomer, forForm, fromChat, newBooking, notKept, placesAsk, waitArgs, waitsFor, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type HeldForm, type Intake } from "@/lib/admin/in-hand/hold";
 import type { Wanted } from "@/lib/admin/in-hand/places";
 import { formatDate } from "@/shared/format/dates";
-import { errorText } from "@/shared/format/errors";
 import { HandBar } from "./HandBar";
 import { firstMassage } from "./first";
 import { rememberMassage } from "./last-massage";
 import type { HandSceneStore, HandStart } from "./scene";
 import { usePlaces, type HandSchedule } from "./use-places";
+import { usePress } from "./use-press";
 import { useSame } from "./use-still";
 
 type StaffId = Id<"staff">;
@@ -57,7 +57,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
 
   const [given] = useState(() => start.booking ?? askedBooking(start, services) ?? (start.customer && forCustomer(start.customer, services, firstMassage(services).service)));
   const [booking, setBooking] = useState<HandBooking>(() => start.back?.booking ?? given ?? firstBooking(services, start.wanted?.staffId));
-  const [saving, setSaving] = useState<"book" | "wait" | null>(null), [error, setError] = useState("");
+  const { saving, error, setError, press } = usePress(), [listing, setListing] = useState(false);
 
   const massages = [...new Set(booking.people.map((person) => person.serviceId))].sort().join();
   const asked = useQueries(useMemo(() => Object.fromEntries(massages.split(",").map((serviceId) => [serviceId, { query: api.services.intake.bookingFields, args: { serviceId } }])), [massages])) as Record<string, Intake | Error | null | undefined>;
@@ -68,7 +68,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   const titles = booking.people.map((person, i) => ({ what: names[i] ?? "", title: person.name.trim() || (i && named ? `${named} +${i}` : named) }));
   const places = usePlaces({
     people: placesAsk(booking, serviceById), turnarounds: booking.people.map((person) => serviceById.get(person.serviceId)?.bufferMin ?? 0), wishes: booking.people.map((person) => person.staffId),
-    massage: new Set(names).size === 1 ? names[0] : undefined, titles: useSame(titles), date, onDate, schedule, store, saving: saving !== null, nameOf, onChoose: useCallback(() => setError(""), []), firstTime: start.back?.time ?? start.time,
+    massage: new Set(names).size === 1 ? names[0] : undefined, titles: useSame(titles), date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), [setError]), firstTime: start.back?.time ?? start.time,
     first: start.back ? start.back.wanted && { ...start.back.wanted, keep: "time" } : start.wanted ? { ...start.wanted, keep: start.wanted.staffId ? "therapist" : "time" } : null,
   });
   const { now, today, day, place, waiting, setChosen, wanted, room, makes } = places;
@@ -77,7 +77,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
     setBooking(next);
     setChosen((before) => before && { ...before, keep: "time" });
     setError("");
-  }, [setChosen]);
+  }, [setChosen, setError]);
   const changePerson = useCallback((id: number, next: Partial<HandMassage>) => {
     change((before) => withPerson(before, id, next));
     // A wish for a therapist moves a chosen time to them; without a chosen time the first place is theirs anyway.
@@ -86,56 +86,43 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
 
   // Typed or chosen by hand: leaving the page would lose it.
   const typed = booking !== given && (booking.guest !== null || booking.search.trim() !== "" || booking.notes.trim() !== "" || booking.people.some((person) => person.name.trim() !== ""));
-  useUnsavedGuard(typed || saving !== null, { search: false });
+  useUnsavedGuard(typed || saving, { search: false });
 
   const save = useMutation(api.services.commands.bookTogether.bookTogether);
   // One key for this bar, also when it is sent again after a lost answer: the booking may stand by then, and the place has
   // moved on to the next free one. The server knows the key, so nobody is booked twice.
-  const [key] = useState(() => crypto.randomUUID()), busy = useRef(false);
+  const [key] = useState(() => crypto.randomUUID());
   async function submit() {
-    if (!place || waiting || busy.current) return;
+    if (!place || waiting) return;
     const args = { ...bookArgs(booking, place, serviceById, addOnById, intakes), ...(makes && room ? { makeRoom: { appointmentId: room.appointmentId, expectedRevision: room.revision, staffId: room.to } } : {}) };
-    busy.current = true;
-    setSaving("book");
-    setError("");
-    try {
+    await press("Couldn’t save the booking. Try again.", async () => {
+      setListing(false);
       const saved = await save({ key, ...args });
       for (const person of booking.people) rememberMassage(person.serviceId, person.durationMin);
       const who = booking.people.length > 1 ? `${guest || "Walk-in"} and ${booking.people.length - 1} more are booked` : !guest || booking.guest?.kind === "walkin" ? "Walk-in is booked" : `${guest} is booked`;
       const day = resortTodayIso(place.start), when = day === today ? resortTime24(place.start) : `${formatDate(day, { style: "short", weekday: true })}, ${resortTime24(place.start)}`;
       const rules = [...new Set(saved.flatMap(({ rule }) => rule ? [RULE_TEXT[rule]] : []))], message = `${who}, ${when} with ${and(place.staffIds.map(nameOf))}${makes && room ? `. ${firstName(room.guestName) || "The other guest"} is with ${nameOf(room.to)} now` : ""}`;
       onSaved({ key, start: saved[0].start, appointmentId: saved[0].appointmentId, message: rules.length ? `${message}. ${rules.join(" ")}` : message, stays: rules.length > 0, back: { booking, date: day, wanted: { start: place.start, staffId: place.staffIds[0] } } });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(null);
-      setError(errorText(failure, "Couldn’t save the booking. Try again."));
-    }
+    });
   }
 
   const snapshot = () => ({ booking, date: day, wanted: wanted && { start: wanted.start, staffId: wanted.staffId }, time: places.time });
   const keepOnList = useMutation(api.services.waiting.keepOnList), keyOf = useOperationKey();
   async function wait() {
-    if (busy.current) return;
-    const args = waitArgs(booking, day, places.time), key = keyOf(args);
-    busy.current = true;
-    setSaving("wait");
-    setError("");
-    try {
+    await press("Couldn’t put them on the waiting list. Try again.", async () => {
+      setListing(true);
+      const args = waitArgs(booking, day, places.time), key = keyOf(args);
       await keepOnList({ key, ...args });
       const lost = notKept(booking);
       onWaits({ key, message: `${guest} is on the waiting list: ${waitsFor(day, places.time)}.${lost ? ` ${lost}` : ""}`, stays: lost !== "", back: snapshot() });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(null);
-      setError(errorText(failure, "Couldn’t put them on the waiting list. Try again."));
-    }
+    });
   }
 
   const left = () => typed ? snapshot() : null;
   return (
     <HandBar
       booking={booking} services={services} serviceById={serviceById} addOns={addOns} addOnById={addOnById} intakes={intakes} staff={staff} places={places}
-      error={error} saving={saving !== null} savingText={saving === "wait" ? "No connection. They are on the waiting list as soon as you are back online." : undefined} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back && !given} mayChangeBeds={mayChangeBeds}
+      error={error} saving={saving} savingText={listing ? "No connection. They are on the waiting list as soon as you are back online." : undefined} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back && !given} mayChangeBeds={mayChangeBeds}
       nameOf={nameOf}
       onBooking={change} onPerson={changePerson} onEverybody={(next) => change((before) => ({ ...before, people: before.people.map(next) }))}
       onForm={() => onForm(forForm(booking, intakes))}
