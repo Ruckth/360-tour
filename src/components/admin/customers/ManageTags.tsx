@@ -26,7 +26,7 @@ import { useCustomerLens } from "./use-customer-lens";
 type Tag = FunctionReturnType<typeof api.pos.customerTags.listTags>[number];
 type Editing = { kind: "edit" | "merge"; tag: Tag } | null;
 
-const CARD = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
+const CARD = "grid content-start gap-3 max-sm:border-t max-sm:border-border max-sm:pt-4 sm:rounded-xl sm:border sm:border-border sm:bg-card sm:p-6";
 
 /**
  * Manage tags (/admin/customers/tags): the shared list with how many customers carry each tag, new
@@ -124,7 +124,7 @@ function TagLists({ toast }: { toast: ReturnType<typeof useToast> }) {
               <li key={tag._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                 <TagChip name={tag.name} color={tag.color} archived />
                 <span className="text-sm text-muted-foreground tabular-nums">{pluralize(tag.customers ?? 0, "customer")}</span>
-                <Button variant="outline" size="sm" className="ml-auto" disabled={pending} onClick={() => void run(() => restoreTag({ tagId: tag._id }), `Restored tag ${tag.name}.`)}>Restore<span className="sr-only"> {tag.name}</span></Button>
+                <Button variant="ghost" size="sm" className="ml-auto" disabled={pending} onClick={() => void run(() => restoreTag({ tagId: tag._id }), `Restored tag ${tag.name}.`)}>Restore<span className="sr-only"> {tag.name}</span></Button>
               </li>
             ))}
           </ul>

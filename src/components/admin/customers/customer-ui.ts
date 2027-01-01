@@ -48,6 +48,9 @@ export const parseQuickView = (value: unknown): string | undefined => typeof val
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
 export const TOUCH = "pointer-coarse:min-h-11";
 
+/** One choice of a few (a radio or checkbox and its words): a flat row, 44 px high, whose mark and weight say what is chosen. */
+export const CHOICE = "-mx-2 flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted has-[:checked]:font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring";
+
 export function contactLabel(contact: MaskedContact) {
   switch (contact.kind) {
     case "phone": return `Phone ending ${contact.last4}`;

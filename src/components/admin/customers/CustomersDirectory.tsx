@@ -341,10 +341,10 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
         </Button> : null}
       </div>
       {/* The working views in plain sight (the filter dialog keeps sort and the To chase reason too). */}
-      {views.length > 1 ? <nav aria-label="Customer views" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      {views.length > 1 ? <nav aria-label="Customer views" className="-mx-3 flex gap-1 overflow-x-auto px-0.5 py-0.5">
         {views.map((item) => (
           <Link key={item.value} href={item.href} aria-current={item.value === currentView ? "page" : undefined}
-            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-border bg-card px-3 text-sm whitespace-nowrap hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground pointer-coarse:min-h-11">
+            className="inline-flex min-h-9 shrink-0 items-center rounded-full px-3 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-muted aria-[current=page]:ring-1 aria-[current=page]:ring-foreground/60 aria-[current=page]:font-semibold aria-[current=page]:text-foreground pointer-coarse:min-h-11">
             {item.label}
           </Link>
         ))}
@@ -369,13 +369,13 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
           <ChaseQueue key={chase} filter={chase} />
         </InlineErrorBoundary>
       ) : review ? (
-        <section aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
+        <section aria-label="Stays that need review" className="overflow-hidden max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent rounded-xl border border-border bg-card">
           <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={() => { clearReviewPage(); retry(); }} />}>
             <LinkReview />
           </InlineErrorBoundary>
         </section>
       ) : (
-        <section ref={listSection} onKeyDown={walkRows} tabIndex={-1} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
+        <section ref={listSection} onKeyDown={walkRows} tabIndex={-1} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 max-sm:bg-transparent rounded-xl border border-border bg-card">
           {selectable && picking ? (
             <div className="flex items-center gap-2 border-b border-border px-2 lg:hidden">
               <p className="min-w-0 flex-1 pl-2 text-sm text-muted-foreground">Tick customers to tag.</p>
@@ -411,11 +411,11 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
               onCursors={(next) => setPaging({ key, cursors: next })}
               empty={
                 filters ? (
-                  <EmptyState action={<Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
+                  <EmptyState action={<Button variant="ghost" onClick={() => setFilters({})}>Clear filters</Button>}>
                     {search.length >= 2 ? `No ${archived ? "archived " : ""}customers match “${search}” and these filters.` : "No customers match these filters."}
                   </EmptyState>
                 ) : view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
-                  <EmptyState action={<Button variant="outline" onClick={clearSearch}>Clear search</Button>}>
+                  <EmptyState action={<Button variant="ghost" onClick={clearSearch}>Clear search</Button>}>
                     {`No ${archived ? "archived " : ""}customers match “${search}”.`}
                     {looksLikePhone(search) ? " Try the full phone number, or its last 4 to 6 digits." : ""}
                   </EmptyState>
@@ -437,7 +437,7 @@ function Directory({ archived, review = false, chase, view, months, sort, filter
           <TagPicker canCreate={manageTags} onPick={(tag) => tagSelected(tag)} label="Add tag" disabled={tagging || ticked.length > BULK_TAG} className="min-h-11 border-solid text-sm text-foreground" />
           {stuck ? <div role="alert" className="order-last flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <p className="min-w-0 [overflow-wrap:anywhere] text-destructive">{stuck.message}</p>
-            {others ? <Button variant="outline" className="h-11" disabled={tagging} onClick={() => void tagSelected(stuck.tag, stuck.without).catch((error: unknown) => toast.fail(errorText(error, "Couldn’t tag them. Try again.")))}>Tag the other {others}</Button> : null}
+            {others ? <Button variant="ghost" className="h-11" disabled={tagging} onClick={() => void tagSelected(stuck.tag, stuck.without).catch((error: unknown) => toast.fail(errorText(error, "Couldn’t tag them. Try again.")))}>Tag the other {others}</Button> : null}
           </div> : null}
         </BulkActionBar>
       ) : null}
@@ -546,10 +546,10 @@ function CustomerTable({ source, stale, filters, paused, restore, fallback, toda
       {!first || hasNext ? (
         <nav aria-label="Customer pages" className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-3">
           <span className="mr-auto text-xs text-muted-foreground">{loading ? "Loading…" : `Page ${cursors.length}`}</span>
-          <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}>
+          <Button variant="ghost" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}>
             <ChevronLeft aria-hidden className="size-4" /> Previous
           </Button>
-          <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>
+          <Button variant="ghost" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>
             Next <ChevronRight aria-hidden className="size-4" />
           </Button>
         </nav>

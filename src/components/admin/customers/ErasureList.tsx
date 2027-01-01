@@ -79,7 +79,7 @@ export function ErasureList({ customerId, after = false, locked = false }: {
         </section>
       ))}
       {status === "CanLoadMore" || status === "LoadingMore"
-        ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(50)}>{status === "LoadingMore" ? "Loading…" : "Show more"}</Button>
+        ? <Button type="button" variant="ghost" className="-ml-4 min-h-11 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(50)}>{status === "LoadingMore" ? "Loading…" : "Show more"}</Button>
         : null}
     </div>
   );

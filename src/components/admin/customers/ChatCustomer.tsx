@@ -64,7 +64,7 @@ function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversatio
         </div>
       ) : <p className="text-muted-foreground">Not linked to a customer.</p>}
       {choosing ? <CustomerSearch disabled={pending} onPick={(customerId) => void run(() => link({ conversationId, customerId, expected: data.link }))} onCancel={() => setChoosing(false)} />
-        : <Button variant="outline" className="justify-self-start" onClick={() => setChoosing(true)}>{customer ? "Change customer" : "Link to customer"}</Button>}
+        : <Button variant="ghost" className="-ml-4 justify-self-start" onClick={() => setChoosing(true)}>{customer ? "Change customer" : "Link to customer"}</Button>}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
@@ -82,10 +82,10 @@ function CustomerSearch({ disabled, onPick, onCancel }: { disabled: boolean; onP
       {search.length < 2 ? <p className="text-xs text-muted-foreground">Type at least 2 characters.</p>
         : results === undefined ? <p className="text-xs text-muted-foreground">Searching…</p>
         : results.page.length === 0 ? <p className="text-xs text-muted-foreground">No customers match.</p> : (
-          <ul className="grid gap-1">
+          <ul className="grid divide-y divide-border">
             {results.page.filter((row) => !row.mergedInto).map((row) => (
               <li key={row._id}>
-                <Button variant="outline" className="h-auto min-h-11 w-full justify-between whitespace-normal text-left" disabled={disabled} onClick={() => onPick(row._id)}>
+                <Button variant="ghost" className="h-auto min-h-11 w-full justify-between whitespace-normal text-left" disabled={disabled} onClick={() => onPick(row._id)}>
                   <span className="font-medium">{row.name}</span><span className="text-xs text-muted-foreground">{contactLabel(row.contact)}</span>
                 </Button>
               </li>

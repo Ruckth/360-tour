@@ -43,7 +43,7 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
     <section id={inDialog ? undefined : "packages"} aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">{visitPage ? "Balances" : "Packages, vouchers & credit"}</h3>
-        {canAdjust ? <Button ref={adjustButton} variant="outline" className={TOUCH} onClick={onAdjust ?? (() => setAdjusting(true))}>Adjust credit</Button> : null}
+        {canAdjust ? <Button ref={adjustButton} variant="ghost" className={cn(TOUCH, "-mr-4")} onClick={onAdjust ?? (() => setAdjusting(true))}>Adjust credit</Button> : null}
       </div>
       {balances === undefined ? <SkeletonRows label="Loading packages and vouchers" rows={2} />
         : balances.items.length === 0 ? <EmptyState compact>No packages, vouchers or credit on this profile.</EmptyState>
@@ -81,7 +81,7 @@ function LedgerRow({ item, creditUsable }: { item: LedgerItem; creditUsable: boo
         <span className={cn("tabular-nums", usable && "font-medium")}>{text.left}</span>
         <span className="text-xs">{text.ends} · {text.used}{item.branch ? ` · ${item.branch}` : ""}</span>
         {item.from ? <span><Badge variant="muted">From merged profile {item.from}</Badge></span> : null}
-        {target ? <Button type="button" variant="outline" className={cn(TOUCH, "mt-1 justify-self-start")} aria-label={`Edit · History: ${item.label}`} onClick={() => setOpen(true)}><History aria-hidden className="size-4" />Edit · History</Button> : null}
+        {target ? <Button type="button" variant="ghost" className={cn(TOUCH, "-ml-4 mt-1 justify-self-start")} aria-label={`Edit · History: ${item.label}`} onClick={() => setOpen(true)}><History aria-hidden className="size-4" />Edit · History</Button> : null}
         {open && target ? <Suspense fallback={null}><EditHistory target={target} title={item.label} onClose={() => setOpen(false)} /></Suspense> : null}
       </div>
     </li>

@@ -34,7 +34,7 @@ export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPen
   return <>
     <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate. Issued receipts keep their original details.</DialogDescription></DialogHeader>
     {profile === undefined ? <Spinner label="Loading customer" /> : profile === null ? <p role="alert">Customer not found.</p> : <Profile key={customerId} profile={profile} onBack={onBack} onOpen={onOpen} onOpenOrder={onOpenOrder} onPending={onPending} />}
-    {!profile ? <Button variant="outline" onClick={onBack}>Back to customers</Button> : null}
+    {!profile ? <Button variant="ghost" className="-ml-4 justify-self-start" onClick={onBack}>Back to customers</Button> : null}
   </>;
 }
 
@@ -62,7 +62,7 @@ export function MergeProgress({ profile, pending, onResume }: { profile: Custome
       <p className="font-medium text-destructive">{mergeStoppedMessage(profile.mergeProgress.stopped)}</p>
     ) : null}
     <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : profile.mergeProgress.stopped ? "Merge stopped" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
-    {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
+    {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="secondary" className="justify-self-start" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
   </div>;
 }
 
@@ -76,7 +76,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
   const fullProfile = canOpenCustomers(useStaffAccess());
   const fullLink = (href: AppHref) => <ButtonLink href={href} variant="link" className="h-auto min-h-11 justify-self-start p-0">Open full profile</ButtonLink>;
   return <div className="grid gap-4" aria-busy={pending}>
-    <Button variant="outline" className="justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
+    <Button variant="ghost" className="-ml-4 justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
     {notice ? <p role="status" className="text-sm">{notice}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     <MergeProgress profile={profile} pending={pending} onResume={() => void write(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
@@ -87,9 +87,9 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
         {profile.notes ? <p className="mt-2 whitespace-pre-wrap">{profile.notes}</p> : null}
         {profile.archivedAt ? <p className="mt-2 text-muted-foreground">Archived · hidden from active customer search</p> : null}
       </div>
-      {!profile.mergedInto ? <div className="flex flex-wrap gap-2">
-        {masked ? null : <Button variant="outline" disabled={pending} onClick={() => setMode("edit")}>Edit profile</Button>}
-        <Button variant="outline" disabled={pending} onClick={() => void write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: !profile.archivedAt }), profile.archivedAt ? "Customer restored." : "Customer archived.")}>{profile.archivedAt ? "Restore customer" : "Archive customer"}</Button>
+      {!profile.mergedInto ? <div className="-ml-4 flex flex-wrap gap-1">
+        {masked ? null : <Button variant="ghost" disabled={pending} onClick={() => setMode("edit")}>Edit profile</Button>}
+        <Button variant="ghost" disabled={pending} onClick={() => void write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: !profile.archivedAt }), profile.archivedAt ? "Customer restored." : "Customer archived.")}>{profile.archivedAt ? "Restore customer" : "Archive customer"}</Button>
         <Button variant="ghost" disabled={pending} onClick={() => setMode("merge")}>Merge into another profile…</Button>
       </div> : null}
       <PageLink target={{ customerId: profile._id }} off={fullProfile ? fullLink(customerPath(profile._id)) : null}>{fullLink}</PageLink>
@@ -118,7 +118,7 @@ export function EditCustomer({ profile, pending, onSave, onCancel, focus }: { pr
     <div className="grid gap-2"><Label htmlFor="customer-edit-notes">Notes (optional)</Label><Textarea id="customer-edit-notes" maxLength={1000} value={form.notes} onChange={e => set("notes", e.target.value)} disabled={pending} autoFocus={focus === "notes"} /></div>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     <div className={onCancel ? "flex justify-end gap-2" : "grid"}>
-      {onCancel ? <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button> : null}
+      {onCancel ? <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button> : null}
       <Button type="submit" disabled={pending || !form.name.trim()}>{pending ? "Saving…" : "Save customer"}</Button>
     </div>
   </form>;
@@ -126,7 +126,7 @@ export function EditCustomer({ profile, pending, onSave, onCancel, focus }: { pr
 
 function More({ page, label }: { page: CustomerPage<unknown>; label: string }) {
   if (page.status !== "CanLoadMore" && page.status !== "LoadingMore") return null;
-  return <Button variant="outline" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>{page.status === "LoadingMore" ? "Loading…" : label}</Button>;
+  return <Button variant="ghost" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>{page.status === "LoadingMore" ? "Loading…" : label}</Button>;
 }
 
 const ORDER_STATE = { unpaid: "Unpaid", paid: "Paid", void: "Void", discarded: "Discarded" } as const;

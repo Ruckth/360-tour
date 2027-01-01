@@ -123,8 +123,8 @@ export function CustomerTransactions({ customerId, money, className, id }: {
       {pageNumber > 1 || page?.next ? (
         <nav aria-label="Transactions pages" className="flex flex-wrap items-center gap-2">
           {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}
-          <Button variant="outline" disabled={pageNumber === 1} onClick={() => go(cursors.slice(0, -1))}>Newer</Button>
-          <Button variant="outline" disabled={!page?.next} onClick={() => page?.next && go([...cursors, page.next])}>Older</Button>
+          <Button variant="ghost" disabled={pageNumber === 1} onClick={() => go(cursors.slice(0, -1))}>Newer</Button>
+          <Button variant="ghost" disabled={!page?.next} onClick={() => page?.next && go([...cursors, page.next])}>Older</Button>
         </nav>
       ) : null}
     </section>
