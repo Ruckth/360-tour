@@ -13,7 +13,7 @@ import { appointmentTermsLock } from '../../shared/serviceRange';
 import { resortMidnight } from '../../shared/time';
 import { comesAt } from '../../shared/timeWish';
 import { appointmentsAround } from './beds';
-import { askedForTheirs, freedBy, othersWhoDo, paysNow } from './cover';
+import { askedForTheirs, beingPaid, freedBy, othersWhoDo, paysNow } from './cover';
 import { placeDays, type PlaceAsk, type PlaceDay, type PlacePerson } from './places';
 import { activeStaff } from './rosterCells';
 import { findServiceOption } from './serviceCatalog';
@@ -42,14 +42,16 @@ export type Room = { start: number; staffIds: StaffId[]; appointmentId: Id<'appo
 export async function roomFor(ctx: QueryCtx, ask: PlaceAsk, wish: Wish, { near, anyTime }: { near?: number; anyTime: boolean }, now: number): Promise<Room | null> {
 	const [from, to] = localDayRange(wish.date), moving = new Set(ask.moving.map(row => row._id)), usable = new Set(ask.staff.map(one => one._id));
 	const service = readOnce((id: Id<'services'>) => ctx.db.get(id));
-	const others: { row: Doc<'appointments'>; can: StaffId[] }[] = [];
+	const all: { row: Doc<'appointments'>; can: StaffId[] }[] = [];
 	for (const row of await appointmentsAround(ctx, from, to)) {
-		// Who has come, asked for their therapist or is paying online now stays.
+		// Who has come, asked for their therapist or is paying now stays.
 		if (row.start < from || row.start <= now || (row.status !== 'booked' && row.status !== 'arrived') || moving.has(row._id) || !usable.has(row.staffId) || askedForTheirs(row) || paysNow(row, now)) continue;
 		const can = othersWhoDo(await service(row.serviceId), row.staffId);
-		if (can.length) others.push({ row, can });
+		if (can.length) all.push({ row, can });
 	}
-	if (!others.length || others.length > MOST) return null;
+	if (all.length > MOST) return null;
+	const others = (await Promise.all(all.map(async one => await beingPaid(ctx, one.row, now) ? [] : [one]))).flat();
+	if (!others.length) return null;
 	const wanted = new Set([...usable, ...others.flatMap(({ can }) => can)]), staff = (await activeStaff(ctx)).filter(one => wanted.has(one._id));
 	const occupyMs = Math.max(...ask.people.map(person => person.occupyMs), ...others.map(({ row }) => row.blockedUntil - row.start));
 	const day = async (away: readonly Doc<'appointments'>[], everybody = false) => (await readDays(ctx, staff, [[from, to]], { occupyMs, moving: away, around: ask.choosing.shortestMs, everybody }))[0];

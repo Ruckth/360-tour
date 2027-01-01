@@ -820,9 +820,9 @@ describe('correcting the amount of a confirmed transfer', () => {
     expect((await w.get(bookingId)).amountPaid).toBe(before.amountPaid);
   });
 
-  it('is for staff who may confirm a transfer, on their own branch', async () => {
+  it('is for who approves refunds and may confirm a transfer, on their own branch', async () => {
     const { w, checkId } = await confirmed(2_000_000);
-    const signIn = async (email: string, role: 'cashier', branchId: Id<'branches'>) => {
+    const signIn = async (email: string, role: 'cashier' | 'manager', branchId: Id<'branches'>) => {
       await w.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email, role, branchIds: [branchId] });
       const person = w.t.withIdentity({ emailVerified: true, email, tokenIdentifier: email });
       await person.mutation(api.auth.staffAccess.claimInvite, {});
@@ -830,8 +830,9 @@ describe('correcting the amount of a confirmed transfer', () => {
     };
     const otherBranch = await w.t.run(ctx => seedTestBranch(ctx, 'other'));
     await expect(correct(w, checkId, 200_000, {}, w.t as never)).rejects.toThrow();
-    await expect(correct(w, checkId, 200_000, {}, await signIn('away@example.com', 'cashier', otherBranch))).rejects.toThrow('not found');
-    await expect(correct(w, checkId, 200_000, {}, await signIn('cashier@example.com', 'cashier', w.branchId))).resolves.toEqual({ replayed: false });
+    await expect(correct(w, checkId, 200_000, {}, await signIn('away@example.com', 'manager', otherBranch))).rejects.toThrow('not found');
+    await expect(correct(w, checkId, 200_000, {}, await signIn('cashier@example.com', 'cashier', w.branchId))).rejects.toThrow('Only someone who approves refunds');
+    await expect(correct(w, checkId, 200_000, {}, await signIn('manager@example.com', 'manager', w.branchId))).resolves.toEqual({ replayed: false });
   });
 });
 

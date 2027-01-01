@@ -7,7 +7,7 @@ import { seenOnArg } from '../shared/customerToday';
 import { refuse } from '../shared/refuse';
 import { DAY_MS, resortMidnight } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
-import { askedForTheirs, needingCover, paysNow, planCover } from './private/cover';
+import { askedForTheirs, needingCover, planCover } from './private/cover';
 
 /** A month of somebody's leave, in one list. */
 const PLAN_DAYS = 31;
@@ -28,7 +28,7 @@ export const needsCover = adminQuery({
 /**
  * The same bookings between these days, with who can take each over: `gives` is what one press saves (giveToOthers),
  * `could` who else is free at that time. `asked`: the guest asked for the therapist they have, so somebody asks them
- * first; their phone is for whoever may see it. `paying`: online, now.
+ * first; their phone is for whoever may see it. `paying`: online or at the till, now.
  */
 export const coverPlan = adminQuery({
 	args: { from: v.string(), to: v.string(), staffIds: v.optional(v.array(v.id('staff'))), ...seenOnArg },
@@ -46,7 +46,7 @@ export const coverPlan = adminQuery({
 			rows: await Promise.all(rows.filter(({ visit }) => plan.has(visit._id)).map(async ({ visit, until }) => ({
 				appointmentId: visit._id, revision: appointmentRevision(visit), staffId: visit.staffId, start: visit.start, until,
 				guestName: visit.guestName, service: visit.serviceNameSnapshot, minutes: (visit.end - visit.start) / 60_000,
-				togetherId: visit.togetherId, ...plan.get(visit._id)!, asked: askedForTheirs(visit), paying: paysNow(visit, now),
+				togetherId: visit.togetherId, ...plan.get(visit._id)!, asked: askedForTheirs(visit),
 				phone: await reach.guestContact(visit) ? visit.guestPhone : undefined,
 			}))),
 		};

@@ -359,7 +359,7 @@ function UnmatchedMoney() {
   );
 }
 
-/** A wrong amount was typed on "Money found": everyone who may confirm may put it right, with a reason. */
+/** A wrong amount was typed on "Money found": who approves refunds puts it right, with a reason. */
 function CorrectForm({ row, posted, onDone }: { row: Row; posted: number; onDone: (said: string) => void }) {
   const correct = useMutation(api.bookings.transferChecks.correctAmount);
   const [amount, setAmount] = useState("");
@@ -416,7 +416,7 @@ function paidWords(row: Row) {
 }
 
 function RecentRow({ row, canRecord, report }: { row: Row; canRecord: boolean; report: (text: string) => void }) {
-  const [open, setOpen] = useState<"more" | "correct" | null>(null);
+  const [open, setOpen] = useState<"more" | "correct" | null>(null), approve = useStaffAccess().capabilities.approve;
   const toggle = (panel: "more" | "correct") => setOpen(open === panel ? null : panel);
   return (
     <li className="space-y-3 py-4">
@@ -430,7 +430,8 @@ function RecentRow({ row, canRecord, report }: { row: Row; canRecord: boolean; r
           {canRecord && <Button size="sm" variant="ghost" aria-expanded={open === "more"} onClick={() => toggle("more")}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
         </div>
       </div>
-      {open === "correct" && row.postedMinor !== null && <CorrectForm row={row} posted={row.postedMinor} onDone={said => { setOpen(null); report(said); }} />}
+      {open === "correct" && !approve && <p role="status" className="text-sm">Ask a manager to correct it. {row.credit ? `The bank reference is ${row.credit.reference}.` : null}</p>}
+      {open === "correct" && approve && row.postedMinor !== null && <CorrectForm row={row} posted={row.postedMinor} onDone={said => { setOpen(null); report(said); }} />}
       {open === "more" && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(null)} />}
     </li>
   );

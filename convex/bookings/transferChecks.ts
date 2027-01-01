@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import { internalMutation, publicMutation, publicQuery, staffMutation, staffQuery, type QueryCtx } from '../auth/model';
+import { internalMutation, publicMutation, publicQuery, requireApproval, staffMutation, staffQuery, type QueryCtx } from '../auth/model';
 import { assertDeskStayReleased } from '../pos/model';
 import { readGuestPayments } from '../settings/model';
 import { bookingRevision } from '../shared/bookingMoney';
@@ -300,11 +300,17 @@ export const waiting = staffQuery({
   },
 });
 
-/** A wrong amount was typed for a stay's confirmed transfer: the payment is replaced by the right one, once (private/transferCheck). */
+/**
+ * A wrong amount was typed for a stay's confirmed transfer: the payment is replaced by the right one, once
+ * (private/transferCheck). Only by who may approve, as any other change to a payment that is recorded (amendPayment).
+ */
 export const correctAmount = staffMutation({
   capability: 'checkout',
   args: { checkId: v.id('guestTransferChecks'), expectedBookingRevision: v.number(), amountMinor: v.number(), reason: v.string() },
-  handler: async (ctx, args) => await correctStayTransferCheck(ctx, ctx.staff, args),
+  handler: async (ctx, args) => {
+    requireApproval(ctx.staff, 'Only someone who approves refunds can correct a confirmed transfer. Ask a manager.');
+    return await correctStayTransferCheck(ctx, ctx.staff, args);
+  },
 });
 
 /** "Not found": staff could not find the money, or end an unsent check. Closes once; repeats do nothing. */

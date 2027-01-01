@@ -15,7 +15,7 @@ import { loadAppointment, serviceChange } from './administration';
 import { assertAppointmentStatusPayment, assertFresh, cancelAppointmentRecord, recordAppointmentChange } from './appointmentChanges';
 import { checkMove, createDeskAppointment, NOTHING_MOVED, recordMove, type CheckedMove, type DeskAppointmentCaller, type DeskAppointmentInput } from './appointmentCommands';
 import { APPOINTMENT_LOOKBACK, assertBedsFree, bedsFor, bedsMissing, blocksStaffTime, boundedIntegrityRows, mostBedsUsed } from './beds';
-import { askedForTheirs, paysNow } from './cover';
+import { askedForTheirs, beingPaid } from './cover';
 import { teamFor } from './places';
 import { overlappingTimeOff, SLOT_CONFLICT, staffBusyRanges } from './serviceSlots';
 import { undoTimeOff } from './timeOffSaves';
@@ -184,14 +184,14 @@ const meet = (a: CheckedMove, b: CheckedMove) => a.staff._id === b.staff._id && 
 
 /**
  * One other booking goes to another therapist at its own time, for people who start at `start` with one of `team`: never
- * one whose guest asked for the therapist they have, who is paying online now, or whose time has come. `moving`: who changes place in the same save.
+ * one whose guest asked for the therapist they have, who is paying now, or whose time has come. `moving`: who changes place in the same save.
  */
 async function roomMove(ctx: MutationCtx, room: RoomMove, start: number, team: readonly Id<'staff'>[], moving: readonly Id<'appointments'>[]): Promise<CheckedMove> {
 	const [appointment] = await loadPeople(ctx, [room]), now = Date.now();
 	if (moving.includes(appointment._id)) refuse('refused', 'Choose each booking once');
 	if ((appointment.status !== 'booked' && appointment.status !== 'arrived') || appointment.start <= now) refuse('refused', ROOM_GONE);
 	if (askedForTheirs(appointment)) refuse('refused', `${appointment.guestName.trim() || 'This guest'} asked for their therapist, so that booking stays. Choose another time.`);
-	if (paysNow(appointment, now)) refuse('refused', ROOM_GONE);
+	if (await beingPaid(ctx, appointment, now)) refuse('refused', ROOM_GONE);
 	if (room.staffId === appointment.staffId || !team.includes(appointment.staffId) || appointment.blockedUntil <= start) refuse('refused', ROOM_GONE);
 	return await checkMove(ctx, appointment, { start: appointment.start, staffId: room.staffId, moving: [...moving, appointment._id] });
 }
@@ -251,7 +251,7 @@ const termsOf = ({ end, blockedUntil, price, serviceDurationMin, serviceNameSnap
 
 /**
  * Gives bookings whose therapist is away to others, each at its own time. Refused as one when somebody took one of these
- * places meanwhile, when one needs nobody any more, or when its guest asked for the therapist they have.
+ * places meanwhile, when one needs nobody any more or is being paid now, or when its guest asked for the therapist they have.
  */
 export async function givePeople(ctx: MutationCtx, people: readonly PersonMove[], actor: string) {
 	if (!people.length || people.length > MAX_GIVEN) refuse('refused', `Give away 1 to ${MAX_GIVEN} bookings at a time`);
@@ -262,6 +262,7 @@ export async function givePeople(ctx: MutationCtx, people: readonly PersonMove[]
 		for await (const off of overlappingTimeOff(ctx, staffId, start, blockedUntil)) away.push(off);
 		if (people[i].staffId === staffId || !needsCover(appointment, away, Date.now())) refuse('refused', `${who} doesn’t need somebody else any more. Look at the list again.`);
 		if (askedForTheirs(appointment)) refuse('refused', `${who} asked for their therapist. Ask them first, then move that booking by itself.`);
+		if (await beingPaid(ctx, appointment, Date.now())) refuse('refused', `${who} is being paid now. Try again once that is done.`);
 		moves.push(await checkMove(ctx, appointment, { start, staffId: people[i].staffId, moving }));
 	}
 	// Each was checked as if the others were gone, so here nobody gets two of them at once.
