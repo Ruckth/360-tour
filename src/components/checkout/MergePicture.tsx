@@ -48,7 +48,7 @@ export function MergePicture({ archived, kept, onSwap, disabled }: { archived: C
         </div>
         <Person person={kept} kept />
       </div>
-      <p>Each keeps its own contact details, notes and history. Both identities remain; issued receipts stay unchanged.</p>
+      <p>Points and tier go over too. Each keeps its own contact details, notes and history. Both identities remain; issued receipts stay unchanged. The guest may have to sign in again.</p>
       {onSwap ? <Button type="button" variant="ghost" className="-ml-4 h-auto min-h-11 justify-self-start whitespace-normal text-left" disabled={disabled} onClick={onSwap}><ArrowLeftRight aria-hidden className="size-4" /> Keep the other profile instead</Button> : null}
     </div>
   );
