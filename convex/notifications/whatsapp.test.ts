@@ -133,6 +133,15 @@ describe('staff take a yes away', () => {
 		};
 	}
 
+	it('a manager with Bookings switched off reads it in a massage, not on a stay', async () => {
+		const { t, appointmentId, bookingId } = await onStay(), { whatsappSaid } = api.notifications.booking;
+		const identity = { email: 'spa@example.com', tokenIdentifier: 'issuer|spa', emailVerified: true };
+		await t.run(async (ctx) => ctx.db.insert('staffGrants', { email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'manager', branchIds: [(await ctx.db.query('branches').first())!._id], displayName: null, customerAccess: ['today', 'noBookings'], createdAt: 1, updatedAt: 1, updatedByEmail: 'desk@example.com' }));
+		const spaManager = t.withIdentity(identity);
+		expect(await spaManager.query(whatsappSaid, { record: { appointmentId } })).toMatchObject({ is: 'yes', ofStay: true });
+		expect(await spaManager.query(whatsappSaid, { record: { bookingId } })).toBeNull();
+	});
+
 	it('from an appointment whose stay has one: nothing about it goes on WhatsApp, and everybody can see why', async () => {
 		const { onVisit, visit, stay, row, gathered, texts, sentMail, cancel, appointmentId } = await onStay();
 		expect(await visit()).toEqual({ is: 'yes', at: yes.at, byGuest: true, ofStay: true });

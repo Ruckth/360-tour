@@ -259,7 +259,7 @@ const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((i
 /** One message as it would read, in one language, with an invented guest: no guest's data. */
 /** Before staff save a change to a stay: who would hear of it (private/forChange). */
 export const beforeStayChange = adminQuery({
-	right: 'bookings',
+	right: ['operations', 'bookings'],
 	args: { bookingId: v.id('bookings'), message: v.union(v.literal('confirmed'), v.literal('changed'), v.literal('cancelled')), email: v.optional(v.string()), phone: v.optional(v.string()) },
 	returns: heardValidator,
 	handler: async (ctx, { bookingId, message, ...contact }) => {
