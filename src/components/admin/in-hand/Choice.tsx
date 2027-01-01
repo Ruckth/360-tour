@@ -142,3 +142,18 @@ export function Lines({ label, lines, value, onChoose, searchable = false, searc
     </div>
   );
 }
+
+/** What the bar can do in place of what is in the hand, at the end of an open choice. */
+export function Instead({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return <button type="button" onClick={onClick} className="min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{children}</button>;
+}
+
+export type Swatch = { swatch: string; words: string };
+/** What the colours on the calendar mean. */
+export function Swatches({ rows, className }: { rows: readonly Swatch[]; className: string }) {
+  return (
+    <ul className={cn("grid gap-2", className)}>
+      {rows.map(({ swatch, words }) => <li key={words} className="flex items-start gap-2.5"><span aria-hidden className={cn("mt-0.5 h-4 w-6 shrink-0 rounded-sm", swatch)} />{words}</li>)}
+    </ul>
+  );
+}

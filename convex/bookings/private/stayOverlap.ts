@@ -151,11 +151,22 @@ export function itselfElsewhere(booking: Pick<Doc<'bookings'>, 'status' | 'check
 }
 
 /**
- * First availability row in [checkIn, checkOut) that blocks the stay. Reads every row of the
- * range (a night can have several: one per OTA feed, a host block, a booking), refusing ranges
- * with more rows than `MAX_ROWS_PER_NIGHT` per night. `ignoreBookingId` skips the booking's own hold,
- * and its nights coming back from other sites.
+ * The rows that close a night of [from, to), in date order. Reads every row of the range (a night can have several: one
+ * per OTA feed, a host block, a booking), refusing ranges with more rows than `MAX_ROWS_PER_NIGHT` per night. `stay` keeps
+ * its own nights, also where another site closed them because of it.
  */
+async function* closingRows(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, from: string, to: string, stayId: Id<'bookings'> | undefined, stay: Doc<'bookings'> | null) {
+	const budget = readBudget(ctx), itself = itselfElsewhere(stay), maxRows = Math.max(1, nightsBetween(from, to)) * MAX_ROWS_PER_NIGHT;
+	if (!budget.range()) throw new ReadBudgetExceeded();
+	let read = 0;
+	for await (const row of ctx.db.query('availability').withIndex('by_property_date', (q) => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
+		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
+		if (!budget.document(row)) throw new ReadBudgetExceeded();
+		if (row.status !== 'available' && !(stayId && row.bookingId === stayId) && !itself(row)) yield row;
+	}
+}
+
+/** First availability row in [checkIn, checkOut) that blocks the stay. `ignoreBookingId` skips the booking's own nights. */
 export async function findBlockingNight(
 	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
@@ -163,22 +174,7 @@ export async function findBlockingNight(
 	checkOut: string,
 	ignoreBookingId?: Id<'bookings'>
 ): Promise<Doc<'availability'> | null> {
-	const budget = readBudget(ctx);
-	const maxRows = Math.max(1, nightsBetween(checkIn, checkOut)) * MAX_ROWS_PER_NIGHT;
-	if (!budget.range()) throw new ReadBudgetExceeded();
-	const itself = itselfElsewhere(ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null);
-	let read = 0;
-	for await (const row of ctx.db
-		.query('availability')
-		.withIndex('by_property_date', (q) =>
-			q.eq('propertyId', propertyId).gte('date', checkIn).lt('date', checkOut)
-		)) {
-		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
-		if (!budget.document(row)) throw new ReadBudgetExceeded();
-		if (row.status === 'available') continue;
-		if (ignoreBookingId && (row.bookingId === ignoreBookingId || itself(row))) continue;
-		return row;
-	}
+	for await (const row of closingRows(ctx, propertyId, checkIn, checkOut, ignoreBookingId, ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null)) return row;
 	return null;
 }
 
@@ -190,15 +186,8 @@ export async function findBlockingNight(
 export async function takenDates(
 	ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, from: string, to: string, stay: Doc<'bookings'> | null = null
 ): Promise<{ taken: string[]; bookings: Doc<'bookings'>[] }> {
-	const budget = readBudget(ctx), dates = new Set<string>(), itself = itselfElsewhere(stay), maxRows = Math.max(1, nightsBetween(from, to)) * MAX_ROWS_PER_NIGHT;
-	if (!budget.range()) throw new ReadBudgetExceeded();
-	let read = 0;
-	for await (const row of ctx.db.query('availability').withIndex('by_property_date', (q) => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
-		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
-		if (!budget.document(row)) throw new ReadBudgetExceeded();
-		// The stay keeps its own nights, also where another site closed them because of it.
-		if (row.status !== 'available' && !(stay && row.bookingId === stay._id) && !itself(row)) dates.add(row.date);
-	}
+	const dates = new Set<string>();
+	for await (const row of closingRows(ctx, propertyId, from, to, stay?._id, stay)) dates.add(row.date);
 	const bookings = await findOverlappingBookings(ctx, propertyId, from, to);
 	for (const booking of bookings) {
 		if (booking._id === stay?._id || !blocksNewBookings(booking)) continue;

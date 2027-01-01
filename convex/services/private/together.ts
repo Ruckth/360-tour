@@ -43,13 +43,15 @@ const KEY_USED = 'This was saved already with other details. Look at the calenda
 type SaveRow = Doc<'appointmentSaves'>['rows'][number];
 type Save = { key: string; actor: string; fingerprint: string };
 
-/** The first answer to this save, when it is asked again because the answer was lost. */
-export async function savedBefore(ctx: MutationCtx, key: string, actor: string, args: object): Promise<{ save: Save; before: Doc<'appointmentSaves'> | null }> {
-	const save = { key: attemptKey(key), actor, fingerprint: await sha256(JSON.stringify(args)) };
-	const before = await ctx.db.query('appointmentSaves').withIndex('by_key', q => q.eq('key', save.key)).unique();
+/** One press, and what it saved before when it is asked again because the answer was lost. Its key is refused with other details. */
+export async function pressBefore<Saved extends Save>(key: string, actor: string, args: object, find: (key: string) => Promise<Saved | null>): Promise<{ save: Save; before: Saved | null }> {
+	const save = { key: attemptKey(key), actor, fingerprint: await sha256(JSON.stringify(args)) }, before = await find(save.key);
 	if (before && (before.actor !== actor || before.fingerprint !== save.fingerprint)) refuse('refused', KEY_USED);
 	return { save, before };
 }
+
+export const savedBefore = (ctx: MutationCtx, key: string, actor: string, args: object) =>
+	pressBefore(key, actor, args, key => ctx.db.query('appointmentSaves').withIndex('by_key', q => q.eq('key', key)).unique());
 
 /** Keeps the save for a retry and for Undo, with each booking's revision as it is now: call it last. */
 export async function keepSave(ctx: MutationCtx, save: Save, rows: readonly Omit<SaveRow, 'revision'>[], more: Pick<Doc<'appointmentSaves'>, 'told' | 'bedsBefore' | 'marked' | 'timeOff' | 'waiting'> = {}): Promise<Doc<'appointmentSaves'>> {

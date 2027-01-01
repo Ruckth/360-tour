@@ -38,10 +38,11 @@ export type StayScene = {
 export type StaySceneStore = SceneStore<StayScene>;
 export const createStayScene = createScene<StayScene>;
 
-const spoken = (iso: string) => formatResort(resortMidnight(iso), "d MMMM");
+/** "3 January", as a screen reader says it. */
+export const spokenDay = (iso: string) => formatResort(resortMidnight(iso), "d MMMM");
 /** "Ocean Suite, 12 November to 15 November, 3 nights, free, ฿36,000", as a screen reader says it. */
 export const spokenPlace = (villa: Pick<VillaLook, "name" | "total">, { from, to, asks }: Pick<StayPlace, "from" | "to" | "asks">, free = true) =>
-  [villa.name, `${spoken(from)} to ${spoken(to)}`, nightsText(nightsBetween(from, to)), ...(free ? [asks ? `free, but ask ${asks} first` : "free"] : []), villa.total].join(", ");
+  [villa.name, `${spokenDay(from)} to ${spokenDay(to)}`, nightsText(nightsBetween(from, to)), ...(free ? [asks ? `free, but ask ${asks} first` : "free"] : []), villa.total].join(", ");
 
 /** The night under a press, also through a stay that lies over it. `villaId` is null in the month. */
 export function nightUnder({ clientX, clientY }: { clientX: number; clientY: number }): { villaId: string | null; day: string } | null {

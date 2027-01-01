@@ -8,6 +8,7 @@ import { recordStayStatusChange, undoStayStatus as takeBackStayStatus } from '..
 import { refuse } from '../../shared/refuse';
 import { writeBooking } from '../private/money';
 import { didNotArrive } from '../../shared/stayCancel';
+import { holdsMoney } from '../../shared/stayHold';
 import { lateArrivalDay, resortTodayIso } from '../../shared/time';
 
 export const updateBooking = adminMutation({
@@ -25,7 +26,7 @@ export const updateBooking = adminMutation({
 		assertBookingRevision(booking, args.expectedRevision, false);
 
 		if (args.action === 'cancel') {
-			if (booking.rangeOffer && booking.amountPaid > booking.amountRefunded) refuse('refused', 'Review the saved cancellation policy and payment in the cancellation dialog.');
+			if (booking.rangeOffer && holdsMoney(booking)) refuse('refused', 'Review the saved cancellation policy and payment in the cancellation dialog.');
 			await cancelStayRecord(ctx, booking, {
 				actor: admin.email, reason: args.reason, notifyGuest: args.notifyGuest
 			});

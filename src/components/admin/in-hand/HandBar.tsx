@@ -3,7 +3,7 @@ import { PAY_PLAN_TITLE, PAY_PLANS, type PayPlan } from "convex/shared/payPlan";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { resortTime24 } from "convex/shared/time";
 import { Heart, MoreHorizontal, Plus, RotateCcw } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { contactLabel } from "@/components/admin/customers/customer-ui";
@@ -21,13 +21,13 @@ import { formatOptionPrice, hasDurations, priceFrom, serviceOptions } from "@/li
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
-import { cn } from "@/lib/utils";
-import { Choice, focusMain, Lines } from "./Choice";
+import { Choice, focusMain, Instead, Lines, Swatches, type Swatch } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { GuestTray } from "./GuestTray";
 import { readLastLengths } from "./last-massage";
 import { PlaceLine, therapistLines, WhenTray } from "./Places";
 import type { Places } from "./use-places";
+import { useTray } from "./use-tray";
 
 type StaffId = Id<"staff">;
 type Service = Doc<"services">;
@@ -76,18 +76,8 @@ export type HandBarProps = {
 export function HandBar(props: HandBarProps) {
   const { booking, services, serviceById, addOns, addOnById, intakes, staff, places, error, saving, walkIn, asksGuest, mayChangeBeds, nameOf, onBooking, onPerson, onEverybody, onForm, onBreak, onSave, onClose } = props;
   const { place, plan, day, today, time, problem, nextDay, goTo, setTime, setChosen, room, makes, waiting } = places;
-  const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null);
   const [first] = booking.people, several = booking.people.length > 1, service = serviceById.get(first.serviceId);
-  // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
-  const [chose, setChose] = useState(false);
-  const done = () => {
-    setChose(true);
-    setTray(null);
-  };
-  const opens = (name: Tray) => ({
-    open: tray === name, disabled: saving, chose,
-    onOpenChange: (open: boolean) => { setChose(false); setTray(open ? name : null); },
-  });
+  const { setTray, opens, done } = useTray<Tray>(saving, asksGuest ? "guest" : null);
   const offered = service ? addOnsForService([...addOns], service) : [], names = place?.staffIds.map(nameOf) ?? [];
   const price = handPrice(booking, serviceById, addOnById), payPlan = planFor(booking, day);
   const again = asLastTime(booking, serviceById, addOns, (id) => staff.some((person) => person._id === id && person.status === "active"));
@@ -286,15 +276,13 @@ function PeopleTray({ booking, services, serviceById, addOns, intakes, staff, on
   );
 }
 
-const COLOURS: { swatch: string; words: string }[] = [
+const COLOURS: Swatch[] = [
   { swatch: "bg-primary dark:bg-[#f1ede4]", words: "What you are booking now" },
   { swatch: "border-[1.5px] border-dashed border-emerald-700 bg-card dark:border-emerald-500", words: "Free, as long as this massage. Tap one to choose it" },
   { swatch: "border-[1.5px] border-dashed border-amber-700 bg-card dark:border-amber-400", words: "Free, but more beds are needed than you have" },
   { swatch: "bg-muted", words: "Taken, or too short for this massage" },
 ];
 
-/** What the bar can do in place of this booking. */
-const INSTEAD = "min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring";
 
 function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBreak, onWait }: { booking: HandBooking; day: string; pressures: string[]; onBooking: (next: HandBooking) => void; onPerson: HandBarProps["onPerson"]; onForm?: () => void; onBreak: () => void; onWait?: () => void }) {
   const [first] = booking.people, left = sessionsLeft(booking.guest, first);
@@ -323,15 +311,13 @@ function MoreTray({ booking, day, pressures, onBooking, onPerson, onForm, onBrea
         <Textarea id="hand-note" rows={2} maxLength={2000} value={booking.notes} onChange={(event) => onBooking({ ...booking, notes: event.target.value })} className="max-md:text-base" />
       </div>
       <div className="grid">
-        {onForm ? <button type="button" onClick={onForm} className={INSTEAD}>Another start time, or work already done…</button> : null}
-        {onWait ? <button type="button" onClick={onWait} className={INSTEAD}>Keep on the waiting list instead</button> : null}
-        <button type="button" onClick={onBreak} className={INSTEAD}>Add a break instead</button>
+        {onForm ? <Instead onClick={onForm}>Another start time, or work already done…</Instead> : null}
+        {onWait ? <Instead onClick={onWait}>Keep on the waiting list instead</Instead> : null}
+        <Instead onClick={onBreak}>Add a break instead</Instead>
       </div>
       <details className="px-2.5 text-sm">
         <summary className="min-h-9 cursor-pointer content-center text-muted-foreground pointer-coarse:min-h-11">What the colours mean</summary>
-        <ul className="grid gap-2 pb-2">
-          {COLOURS.map(({ swatch, words }) => <li key={words} className="flex items-start gap-2.5"><span aria-hidden className={cn("mt-0.5 h-4 w-6 shrink-0 rounded-sm", swatch)} />{words}</li>)}
-        </ul>
+        <Swatches rows={COLOURS} className="pb-2" />
       </details>
     </div>
   );

@@ -5,6 +5,7 @@ import { resortTime24, resortTodayIso } from "convex/shared/time";
 import type { FunctionReturnType } from "convex/server";
 import { ArrowRight, Heart } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { TONES } from "@/components/admin/status-tones";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -23,7 +24,7 @@ type Given = { key: string; count: number };
 export function useCover(scope: CoverScope, onGiven: (given: Given) => void) {
   const plan = useQuery(api.services.cover.coverPlan, useForReach(scope)), give = useMutation(api.services.commands.giveToOthers.giveToOthers);
   const { rows } = stillOpen(plan?.rows ?? [], useNow()), easy = rows.filter((row) => row.gives);
-  const [saving, setSaving] = useState(false), [error, setError] = useState(""), busy = useRef(false), attempt = useRef<{ what: string; key: string } | null>(null);
+  const [saving, setSaving] = useState(false), [error, setError] = useState(""), busy = useRef(false), keyOf = useOperationKey();
   useUnsavedGuard(saving, { search: false });
   return {
     loading: plan === undefined, more: plan?.more ?? false, rows, easy: easy.length, saving, error,
@@ -31,8 +32,7 @@ export function useCover(scope: CoverScope, onGiven: (given: Given) => void) {
       if (busy.current || !easy.length) return;
       const people = easy.map((row) => ({ appointmentId: row.appointmentId, expectedRevision: row.revision, staffId: row.gives! }));
       // One key for one press, also when it is sent again after a lost answer.
-      const what = JSON.stringify(people), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-      attempt.current = { what, key };
+      const key = keyOf(people);
       busy.current = true;
       setSaving(true);
       setError("");
@@ -51,7 +51,6 @@ export function useCover(scope: CoverScope, onGiven: (given: Given) => void) {
 export type Cover = ReturnType<typeof useCover>;
 
 export const coverMain = ({ easy }: Pick<Cover, "easy">) => `Give ${easy} to others`;
-export const givenWords = (count: number) => `${count} ${count === 1 ? "booking is" : "bookings are"} with somebody else now, same time`;
 
 /** Who takes it over, or why nobody does in the one press. */
 function Goes({ row, rows, nameOf }: { row: CoverRow; rows: readonly CoverRow[]; nameOf: (id: string) => string }) {

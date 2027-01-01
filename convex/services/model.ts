@@ -26,8 +26,8 @@ export { monthToClose, myPayOn, paidByTick, unpaidPeople } from './private/pay/t
 export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
 export { activeServiceStaff } from './private/serviceSlots';
 export { bedsFor } from './private/beds';
-/** For Undo of what was saved together with a stay. */
-export { cancelPeople, keepSave, loadSave, undoSave } from './private/together';
+/** For a stay saved in one press, and Undo of what was saved together with it. */
+export { cancelPeople, keepSave, loadSave, pressBefore, undoSave } from './private/together';
 export { createDeskAppointment, linkAppointmentCustomer, moveAppointment, type DeskAppointmentInput, type DeskAppointmentCaller } from './private/appointmentCommands';
 export { saveBeforeServiceAnswersRecord } from './private/intake';
 /** For the visit page's forms, which show what booking already asked. */

@@ -8,6 +8,8 @@ import { useResortBusinessDate } from "@/shared/format/dates";
 
 /** "2 need cover". */
 export const coverWords = (count: number, more = false) => `${count}${more ? "+" : ""} ${count === 1 ? "needs" : "need"} cover`;
+/** Said once the one press gave them away. */
+export const givenWords = (count: number) => `${count} ${count === 1 ? "booking is" : "bookings are"} with somebody else now, same time`;
 /** Whether somebody may see the bookings it is about. */
 const useSeesCover = () => useStaffAccess().capabilities.services;
 

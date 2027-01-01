@@ -2,9 +2,10 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { balanceText, paidForPreview } from "@/components/admin/admin-bookings-shared";
 import { couponNote } from "@/components/admin/booking-edit-price";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useBookingEditQuote } from "@/components/admin/useBookingEditQuote";
@@ -14,7 +15,6 @@ import { firstName } from "@/lib/admin/in-hand/calendar";
 import { changeArgs, changedPrice, keptPrice, nightsOf } from "@/lib/admin/in-hand/stay-change";
 import { datesWords, dayWords, nightsText, priceWords, stayPrice, type HandVilla, type StayPlace } from "@/lib/admin/in-hand/villas";
 import { formatMoney } from "@/shared/format";
-import { errorText } from "@/shared/format/errors";
 import { Choice, Lines } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { SayLine } from "./Places";
@@ -22,8 +22,10 @@ import type { StaySceneStore, StayStart } from "./stay-scene";
 import { DaysTray, StayColours, villaLines } from "./StayChoices";
 import type { StayGiven } from "./StayHand";
 import { Tick, useStayNews } from "./Tell";
+import { usePress } from "./use-press";
 import { useStays } from "./use-stays";
 import { useSame } from "./use-still";
+import { useTray } from "./use-tray";
 
 export type StayMoved = { id: Id<"bookings">; key: string; from: string; villaId: Id<"properties">; message: string; /** The server can take it back. */ undo: boolean };
 
@@ -46,7 +48,7 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
   const own = useSame({ villaId: stay.propertyId, from: stay.checkIn, to: stay.checkOut });
   const [nights, setNights] = useState(() => start.to ? nightsOf(start.to) : stay.nights), [arrival, setArrival] = useState(() => start.to && nightsOf(start.to) !== stay.nights ? start.to.from : undefined);
   const [picked, setWish] = useState<Id<"properties">>(), wish = ranged ? own.villaId : picked;
-  const [keep, setKeep] = useState<boolean | null>(null), keeps = keep ?? agreed !== null, [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const [keep, setKeep] = useState<boolean | null>(null), keeps = keep ?? agreed !== null, { saving, error, setError, press } = usePress();
   // A stay with a fixed price can't go to a villa whose last price is set later.
   const there = useSame(villas.filter((villa) => ranged || !villa.rangedPrice || villa._id === own.villaId)), others = useSame(standing.filter((one) => one.villaId !== own.villaId || one.from !== own.from || one.to !== own.to));
   // Its own villa charges the nights it has as they were booked.
@@ -56,7 +58,7 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
   const stays = useStays({
     villas: there, nights, guests: stay.guests, wish, arrival, title: name, cost, held: charged?.words,
     moving: { bookingId: stay._id, at: own, stays: Boolean(stay.stayStatus) }, first,
-    shown, onDay, standing: others, store, saving, onChoose: useCallback(() => setError(""), []),
+    shown, onDay, standing: others, store, saving, onChoose: useCallback(() => setError(""), [setError]),
   });
   const { place, plan, words, nameOf, problem, fixed, today, note, waiting, setChosen, setNote } = stays;
   const moved = place !== null && !(place.villaId === own.villaId && place.from === own.from && place.to === own.to), to = moved && !waiting ? place : null;
@@ -81,24 +83,16 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
   useEffect(() => { if (gone && !saving) onGone(`${name}’s stay was just changed by somebody else. Open it again.`); }, [gone, saving, name, onGone]);
 
   useUnsavedGuard(saving, { search: false });
-  const save = useMutation(api.bookings.commands.editBooking.editBooking), attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  const save = useMutation(api.bookings.commands.editBooking.editBooking), keyOf = useOperationKey();
   async function submit() {
-    if (!detail || !to || !price || !here || guests.blocked || busy.current) return;
+    if (!detail || !to || !price || !here || guests.blocked) return;
     const args = changeArgs(detail, to, { ...price.args, ...guests.args, notifyGuest: news.tell });
-    // One key for one move, also when it is sent again after a lost answer.
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
+    await press("Couldn’t move the stay. Try again.", async () => {
+      // One key for one move, also when it is sent again after a lost answer.
+      const key = keyOf(args);
       const done = await save({ ...args, undoKey: key });
       onSaved({ id: detail._id, key, from: to.from, villaId: to.villaId, message: `${name} moved to ${words(to)}`, undo: done?.undo === true });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(false);
-      setError(errorText(failure, "Couldn’t move the stay. Try again."));
-    }
+    });
   }
 
   const off = { run: () => {}, off: true }, locked = agreed !== null && !approve;
@@ -116,9 +110,7 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
     : !here ? { label: "Checking the price…", ...off }
     : { label: label!, detail: about!, ...(guests.blocked ? off : { run: () => void submit() }) };
 
-  const [tray, setTray] = useState<"villa" | "days" | "colours" | null>(null), [chose, setChose] = useState(false);
-  const opens = (which: "villa" | "days" | "colours") => ({ open: tray === which, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? which : null); } });
-  const done = () => { setChose(true); setTray(null); };
+  const { opens, done } = useTray<"villa" | "days" | "colours">(saving);
   const paid = paidForPreview(stay), balance = price && here && paid !== undefined && price.currency === currency ? balanceText(price.total, stay, currency) : null;
   const kept = keptPrice(stay, nights), coupon = here && couponNote(here, stay.promotion?.code);
   return (

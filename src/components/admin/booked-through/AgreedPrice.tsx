@@ -1,6 +1,7 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { nightsText } from "@/lib/admin/in-hand/nights";
 import { formatMoney } from "@/shared/format";
 import { parseAmount } from "../admin-bookings-shared";
 
@@ -34,7 +35,7 @@ export function AgreedPrice({ id, value, onChange, reason, nights, currency, vil
       <p id={`${id}-note`} className="font-sans text-xs tabular-nums text-muted-foreground">
         {!typed ? `Empty: the villa’s own price${villaRate ? `, ${villaRate}` : ""}.`
           : total === null ? null
-            : [value.per === "night" ? `${nights} ${nights === 1 ? "night" : "nights"} = ${formatMoney(total, currency)}` : null, `Reason: ${reason}`].filter(Boolean).join(" · ")}
+            : [value.per === "night" ? `${nightsText(nights)} = ${formatMoney(total, currency)}` : null, `Reason: ${reason}`].filter(Boolean).join(" · ")}
       </p>
     </div>
   );

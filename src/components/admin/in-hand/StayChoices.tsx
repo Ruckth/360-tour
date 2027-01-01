@@ -5,9 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { MOST_NIGHTS, nightsText, priceWords, stayPrice, type HandVilla, type StayPlace } from "@/lib/admin/in-hand/villas";
 import { dateToIso, formatDate, isoToDate } from "@/shared/format/dates";
-import { cn } from "@/lib/utils";
 import { VillaNightsKey } from "../villa-nights/VillaNightsKey";
-import { Lines, type Line } from "./Choice";
+import { Lines, Swatches, type Line, type Swatch } from "./Choice";
 import type { Stays } from "./use-stays";
 
 /* What a new stay and one that moves both choose from. */
@@ -48,7 +47,7 @@ export function DaysTray({ arrival, place, nights, today, onDays, onDone }: { ar
   );
 }
 
-const COLOURS: { swatch: string; words: string }[] = [
+const COLOURS: Swatch[] = [
   { swatch: "border-[1.5px] border-dashed border-emerald-700 bg-card dark:border-emerald-500", words: "Free, as long as this stay. Tap one to choose it" },
   { swatch: "border-[1.5px] border-dashed border-amber-700 bg-card dark:border-amber-400", words: "Free, but somebody’s stay there isn’t confirmed. Ask first" },
   { swatch: "bg-muted", words: "Taken, or too few nights or beds" },
@@ -58,7 +57,7 @@ export function StayColours({ held, moves = false }: { held: string; moves?: boo
   const rows = [{ swatch: "bg-primary dark:bg-[#f1ede4]", words: held }, ...(moves ? [{ swatch: "border border-foreground", words: "Where it is until you save" }] : []), ...COLOURS];
   return (
     <div className="grid gap-3 pb-2">
-      <ul className="grid gap-2 text-sm">{rows.map(({ swatch, words }) => <li key={words} className="flex items-start gap-2.5"><span aria-hidden className={cn("mt-0.5 h-4 w-6 shrink-0 rounded-sm", swatch)} />{words}</li>)}</ul>
+      <Swatches rows={rows} className="text-sm" />
       <VillaNightsKey cancelled={false} />
     </div>
   );

@@ -5,7 +5,8 @@ import { appointmentRevision, serviceMinutes, turnaroundMinutes } from "convex/s
 import { appointmentAddOnsMinutes } from "convex/shared/serviceAddOns";
 import { appointmentTermsLock } from "convex/shared/serviceRange";
 import { DAY_MS, resortMidnight, resortTime24, resortTodayIso } from "convex/shared/time";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useOperationKey } from "@/components/admin/customer-visit/use-operation-key";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import type { Freed } from "@/components/admin/waiting/freed";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
@@ -19,7 +20,6 @@ import { canCancel, holdsMoney } from "@/lib/admin/in-hand/opened";
 import { appointmentServiceLabel, hasDurations, serviceOptions } from "@/lib/service-options";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
-import { errorText } from "@/shared/format/errors";
 import { Choice, Lines } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { PlaceLine, therapistLines, WhenTray } from "./Places";
@@ -27,7 +27,9 @@ import type { HandSceneStore } from "./scene";
 import { newsLine, TellTick, useHeard } from "./Tell";
 import { TrayLine } from "./TrayLine";
 import { usePlaces, type HandSchedule } from "./use-places";
+import { usePress } from "./use-press";
 import { useSame } from "./use-still";
+import { useTray } from "./use-tray";
 
 type StaffId = Id<"staff">;
 type Appointment = Doc<"appointments">;
@@ -76,13 +78,13 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
   const lengths = mayShorten ? serviceOptions(service).filter((option) => option.durationMin < serviceMinutes(alone) && !option.rangedPrice) : [], [minutes, setMinutes] = useState<number>();
   const less = lengths.find((option) => option.durationMin === minutes), lessEnd = less && alone.start + (less.durationMin + appointmentAddOnsMinutes(alone)) * 60_000;
   const own = useSame({ start: people[0].start, staffIds: people.map((one) => one.staffId), pieces: people.map((one, person) => ({ person, staffId: one.staffId, start: one.start, end: lessEnd ?? one.end, until: lessEnd ? lessEnd + service!.bufferMin * 60_000 : one.blockedUntil })) });
-  const [wish, setWish] = useState<StaffId>(), [tell, setTell] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const [wish, setWish] = useState<StaffId>(), [tell, setTell] = useState(true), { saving, error, setError, press } = usePress();
   const places = usePlaces({
     people: people.map((one) => ({ appointmentId: one._id, ...(less ? { durationMin: less.durationMin } : {}) })), turnarounds: people.map((one) => less ? service!.bufferMin : turnaroundMinutes(one)), wishes: people.map((_, i) => i || people.length > 1 ? undefined : wish),
     massage: new Set(people.map((one) => one.serviceId)).size === 1 ? service?.name : undefined,
     titles: useSame(people.map((one, i) => ({ title: names[i], what: serviceById.get(one.serviceId)?.name ?? "" }))),
     own, away, first: away ? { start: own.start, keep: "time" } : { start: own.start, staffId: own.staffIds[0], keep: "therapist" },
-    date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), []),
+    date, onDate, schedule, store, saving, nameOf, onChoose: useCallback(() => setError(""), [setError]),
   });
   const { place, plan, day, words, problem, nextDay, time, setTime, setNote, goTo, room, makes, waiting } = places;
   const moved = place !== null && !(place.start === own.start && place.staffIds.join() === own.staffIds.join() && !less);
@@ -99,29 +101,21 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
 
   const heard = useHeard(moved ? { appointmentId: people[0]._id, start: place.start, staffId: place.staffIds[0] } : "skip");
   useUnsavedGuard(saving, { search: false });
-  const move = useMutation(api.services.commands.moveTogether.moveTogether), attempt = useRef<{ what: string; key: string } | null>(null), busy = useRef(false);
+  const move = useMutation(api.services.commands.moveTogether.moveTogether), keyOf = useOperationKey();
   const when = place && (resortTodayIso(place.start) === resortTodayIso(own.start) ? resortTime24(place.start) : `${formatDate(resortTodayIso(place.start), { style: "short", weekday: true })}, ${resortTime24(place.start)}`);
   async function submit() {
-    if (!place || !moved || busy.current) return;
+    if (!place || !moved) return;
     const args = {
       start: place.start, tellGuest: tell, people: people.map((one, i) => ({ appointmentId: one._id, expectedRevision: appointmentRevision(one), staffId: place.staffIds[i], ...(less ? { shorter: { durationMin: less.durationMin, price: less.price } } : {}) })),
       ...(makes && room ? { makeRoom: { appointmentId: room.appointmentId, expectedRevision: room.revision, staffId: room.to } } : {}),
     };
     const freed = people.map((one) => ({ staffId: one.staffId, from: one.start, to: one.blockedUntil }));
-    // One key for one move, also when it is sent again after a lost answer.
-    const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
-    attempt.current = { what, key };
-    busy.current = true;
-    setSaving(true);
-    setError("");
-    try {
+    await press("Couldn’t move the booking. Try again.", async () => {
+      // One key for one move, also when it is sent again after a lost answer.
+      const key = keyOf(args);
       const [saved] = await move({ key, ...args });
       onSaved({ key, start: saved?.start ?? place.start, from: own.start, freed, message: `${and(names)} moved to ${when} with ${and(place.staffIds.map(nameOf))}${less ? `, ${less.durationMin} min` : ""}${makes && room ? `. ${firstName(room.guestName) || "The other guest"} is with ${nameOf(room.to)} now` : ""}` });
-    } catch (failure) {
-      busy.current = false;
-      setSaving(false);
-      setError(errorText(failure, "Couldn’t move the booking. Try again."));
-    }
+    });
   }
 
   // The list takes what is still offered, and nobody whose money is here waits for it there.
@@ -135,9 +129,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
     : !moved ? { label: "Tap an empty place", run: () => {}, off: true }
     : { label: `Move to ${when} with ${and(place.staffIds.map(nameOf))}`, detail: makes && room ? `${firstName(room.guestName) || "The other guest"} goes to ${nameOf(room.to)}` : less ? `${less.durationMin} min, ${formatMoney(less.price, service!.currency)}` : undefined, run: () => void submit() };
 
-  const [tray, setTray] = useState<"therapist" | "when" | "length" | "more" | null>(null), [chose, setChose] = useState(false);
-  const opens = (which: "therapist" | "when" | "length" | "more") => ({ open: tray === which, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? which : null); } });
-  const done = () => { setChose(true); setTray(null); };
+  const { setTray, opens, done } = useTray<"therapist" | "when" | "length" | "more">(saving);
   const stay = only && others.length ? ` ${and(others.map((one) => firstName(one.guestName) || "The other guest"))} ${others.length > 1 ? "stay" : "stays"} at ${resortTime24(own.start)}.` : "";
   return (
     <Frame

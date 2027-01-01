@@ -29,7 +29,7 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
 import { BulkTimeOffDialog } from "@/components/admin/AdminStaffTimeOff";
-import { coverWords, useNeedsCover } from "@/components/admin/cover/use-needs-cover";
+import { coverWords, givenWords, useNeedsCover } from "@/components/admin/cover/use-needs-cover";
 import { TherapistMenu } from "@/components/admin/cover/TherapistMenu";
 import type { CoverScope } from "@/components/admin/cover/CoverList";
 import type { OffSaved } from "@/components/admin/in-hand/TherapistLines";
@@ -52,6 +52,7 @@ import { useShownDate } from "./use-shown-date";
 import { keep, readKept } from "@/lib/react/kept-for-tab";
 import { firstQuestion } from "./in-hand/first";
 import { wantHand, WhenHeld, WithHand } from "./in-hand/load";
+import { useCardAboveBar, useJustSaved, useLanding } from "./in-hand/around-bar";
 import { createHandScene, intoSight, placeUnder, type HandStart } from "./in-hand/scene";
 import { canMove, firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import type { HandSnapshot } from "@/lib/admin/in-hand/hold";
@@ -181,8 +182,6 @@ type CoverBar = { kind: "cover"; scope: CoverScope; off?: { key: string; message
 type WaitingBar = { kind: "waiting"; fits?: readonly Fit[]; next?: Id<"spaWaiting"> };
 /** One list goes a month ahead. */
 const coverFrom = (day: string): CoverScope => ({ from: day, to: addDaysIso(day, 30) });
-/** A second tap right after saving would land on whatever is under the button. */
-const AFTER_SAVE_MS = 320;
 
 // Add-ons is its own chunk: the other Staff tabs never load its editor.
 const AdminServiceAddOnsView = lazy(() =>
@@ -280,7 +279,7 @@ function StaffCalendar() {
   const [addingOff, setAddingOff] = useState<Id<"staff">[] | null>(null);
   const [scene] = useState(createHandScene), mayBook = useMayBook(), convex = useConvex();
   const [editsFirst, setEditsFirst] = useState(false);
-  const [justSaved, setJustSaved] = useState(false), toast = useToast();
+  const [justSaved, setJustSaved] = useJustSaved(), toast = useToast();
   // The list is asked for once the menu is opened, not with the calendar.
   const [asksWaiting, setAsksWaiting] = useState(false), waiting = useWaitingList(asksWaiting);
   const undoSave = useMutation(api.services.commands.undoTogether.undoTogether);
@@ -895,44 +894,22 @@ function StaffCalendar() {
     else if (!holding && saved.data) take({ ...newStart(), customer: saved.data });
     else startNew();
   });
-  // Saved: a second tap in the same moment does nothing.
-  useEffect(() => {
-    if (!justSaved) return;
-    const timer = setTimeout(() => setJustSaved(false), AFTER_SAVE_MS);
-    return () => clearTimeout(timer);
-  }, [justSaved]);
-  // On a phone the bar covers part of the page, so the calendar takes the screen above it and goes back after.
   // The list is as long as the page and only gets room below it.
   const pageList = view === "agenda" && phone && !holding;
-  const card = useRef<HTMLDivElement>(null), fills = bar !== null && !pageList;
-  useEffect(() => {
-    if (!fills || !window.matchMedia("(width < 48rem)").matches) return;
-    const before = window.scrollY;
-    // At once: a page that still glides moves what the next tap is meant for.
-    card.current?.scrollIntoView({ block: "start", behavior: "instant" });
-    return () => window.scrollTo({ top: before, behavior: "instant" });
-  }, [fills]);
-
+  const fills = bar !== null && !pageList, card = useCardAboveBar(fills);
   // What was just saved, or the therapist whose day was opened from the week, is brought into sight once it is there.
-  const landing = useRef<string | null>(null);
-  useEffect(() => {
-    if (!landing.current || bar) return;
-    const there = document.querySelector<HTMLElement>(landing.current);
-    if (!there) return;
-    landing.current = null;
-    intoSight(chipOf(there) ?? there);
-  });
-  const lands = (appointmentId: string) => { landing.current = `[data-appointment="${appointmentId}"]`; };
+  const landsAt = useLanding(bar !== null, (there) => chipOf(there) ?? there);
+  const lands = (appointmentId: string) => landsAt(`[data-appointment="${appointmentId}"]`);
   const openDay = (day: string, staffId?: string) => {
     if (openedId && staffId) {
       show(null);
       return;
     }
     if (openedId) show(null);
-    if (staffId) landing.current = `[data-slot=event-calendar-day-column][data-ec-resource="${staffId}"]`;
+    if (staffId) landsAt(`[data-slot=event-calendar-day-column][data-ec-resource="${staffId}"]`);
     setView("resource");
     goToDay(day);
-    // That day is read at once, so `landing` doesn't come down on the calendar of the week just before it goes.
+    // That day is read at once, so it isn't brought into sight on the calendar of the week just before it goes.
     setRange({ from: resortMidnight(day), to: resortMidnight(day) + DAY_MS });
   };
   const dropOn = (id: string, day: string, staffId: string) => {
@@ -1267,7 +1244,7 @@ function StaffCalendar() {
                 onDone={() => show(null)}
                 onGiven={({ key, count }) => {
                   const { scope, off } = bar;
-                  said(`${count} ${count === 1 ? "booking is" : "bookings are"} with somebody else now, same time`, async () => {
+                  said(givenWords(count), async () => {
                     await undoSave({ key });
                     openCover({ scope, off });
                   });
