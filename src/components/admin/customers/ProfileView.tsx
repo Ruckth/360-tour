@@ -224,7 +224,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
           </DialogHeader>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
-          {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
+          {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.") && args.sourceId === profile._id) setJustMerged(true); }} /> : null}
           {dialog === "erase" && !pane ? erase : null}
           {dialog === "bills" ? (
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >
