@@ -29,6 +29,7 @@ import { TrayLine } from "./TrayLine";
 import { usePlaces, type HandSchedule } from "./use-places";
 import { usePress } from "./use-press";
 import { useSame } from "./use-still";
+import { useTray } from "./use-tray";
 
 type StaffId = Id<"staff">;
 type Appointment = Doc<"appointments">;
@@ -128,9 +129,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
     : !moved ? { label: "Tap an empty place", run: () => {}, off: true }
     : { label: `Move to ${when} with ${and(place.staffIds.map(nameOf))}`, detail: makes && room ? `${firstName(room.guestName) || "The other guest"} goes to ${nameOf(room.to)}` : less ? `${less.durationMin} min, ${formatMoney(less.price, service!.currency)}` : undefined, run: () => void submit() };
 
-  const [tray, setTray] = useState<"therapist" | "when" | "length" | "more" | null>(null), [chose, setChose] = useState(false);
-  const opens = (which: "therapist" | "when" | "length" | "more") => ({ open: tray === which, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? which : null); } });
-  const done = () => { setChose(true); setTray(null); };
+  const { setTray, opens, done } = useTray<"therapist" | "when" | "length" | "more">(saving);
   const stay = only && others.length ? ` ${and(others.map((one) => firstName(one.guestName) || "The other guest"))} ${others.length > 1 ? "stay" : "stays"} at ${resortTime24(own.start)}.` : "";
   return (
     <Frame

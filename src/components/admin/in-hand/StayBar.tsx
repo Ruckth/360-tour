@@ -1,6 +1,5 @@
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronLeft, ChevronRight, Minus, MoreHorizontal, Plus } from "lucide-react";
-import { useState } from "react";
 import { AgreedPrice } from "@/components/admin/booked-through/AgreedPrice";
 import { agreedWith } from "@/components/admin/booked-through/booked-through";
 import { BookedThroughField } from "@/components/admin/booked-through/BookedThroughField";
@@ -18,16 +17,15 @@ import { agreedMissing, agreedPrice, extraFor, extrasOf, guestsOf, guestsWords, 
 import { datesWords, dayWords, MOST_NIGHTS, nightsText, priceWords, stayPrice, type HandVilla, type StayPlace } from "@/lib/admin/in-hand/villas";
 import { formatMoney } from "@/shared/format";
 import { cn } from "@/lib/utils";
-import { Choice, Lines } from "./Choice";
+import { Choice, Instead, Lines } from "./Choice";
 import { Frame, type Main } from "./Frame";
 import { GuestTray } from "./GuestTray";
 import { SayLine } from "./Places";
 import { DaysTray, longDay, StayColours, villaLines } from "./StayChoices";
 import type { Stays } from "./use-stays";
+import { useTray } from "./use-tray";
 
 type Tray = "guest" | "nights" | "guests" | "villa" | "days" | "extras" | "price" | "more";
-/** What the bar can do in place of this stay. */
-const INSTEAD = "min-h-11 rounded-lg px-2.5 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * The bar of a new stay on the hotel calendar's bottom edge: who, how long, which villa, and one filled button that asks
@@ -54,10 +52,7 @@ export function StayBar({ stay, stays, villas, extras, mayPrice, holdMinutes, er
   onClose: () => void;
 }) {
   const { plan, place, chosen, problem, others, nameOf, today, waiting } = stays;
-  const [tray, setTray] = useState<Tray | null>(asksGuest ? "guest" : null), [chose, setChose] = useState(false);
-  // After a choice Enter means the main button; after Escape the focus goes back to where it was opened.
-  const done = () => { setChose(true); setTray(null); };
-  const opens = (name: Tray) => ({ open: tray === name, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? name : null); } });
+  const { setTray, opens, done } = useTray<Tray>(saving, asksGuest ? "guest" : null);
 
   const villa = place && villas.find((one) => one._id === place.villaId), listed = villa && stayPrice(villa, stay.nights), agreed = villa?.rangedPrice ? null : agreedPrice(stay), missing = villa?.rangedPrice ? null : agreedMissing(stay);
   const cost = listed && (agreed === null ? priceWords(listed) : formatMoney(agreed, listed.currency)), sold = extrasOf(stay, extras, place?.villaId);
@@ -223,8 +218,8 @@ function MoreTray({ stay, mayPrice, holdMinutes, onStay, onForm, onBlock }: { st
       )}
       {mayPrice ? null : <p className="text-xs text-muted-foreground">Another price than the villa’s own is set by a manager.</p>}
       <div className="grid">
-        <button type="button" onClick={onForm} className={INSTEAD}>All fields: paste a booking, coupon, past stay…</button>
-        <button type="button" onClick={onBlock} className={INSTEAD}>Block nights instead</button>
+        <Instead onClick={onForm}>All fields: paste a booking, coupon, past stay…</Instead>
+        <Instead onClick={onBlock}>Block nights instead</Instead>
       </div>
       {/* It opens at the end of the tray: what it says comes into sight. */}
       <details className="px-2.5 text-sm" onToggle={(event) => { if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" }); }}>

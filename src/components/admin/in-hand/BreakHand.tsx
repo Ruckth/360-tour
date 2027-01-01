@@ -13,6 +13,7 @@ import { PlaceLine, WhenTray } from "./Places";
 import type { HandSceneStore } from "./scene";
 import { usePlaces, type HandSchedule } from "./use-places";
 import { usePress } from "./use-press";
+import { useTray } from "./use-tray";
 
 type StaffId = Id<"staff">;
 const LENGTHS = [15, 30, 45, 60, 90];
@@ -56,9 +57,7 @@ export function BreakHand({ from, store, date, onDate, schedule, staff, onClose,
     : !place ? nextDay ? { label: `See ${formatDate(nextDay, { style: "short", weekday: true })}`, detail: "The next day with a place", run: () => goTo(nextDay) } : { label: "No place this day", run: () => {}, off: true }
     : { label: `Add break ${resortTime24(place.start)}`, detail: `${resortTodayIso(place.start) === today ? "" : `${formatDate(resortTodayIso(place.start), { style: "short", weekday: true })} · `}${nameOf(place.staffIds[0])}`, run: () => void submit() };
 
-  const [tray, setTray] = useState<"length" | "therapist" | "when" | null>(null), [chose, setChose] = useState(false);
-  const opens = (which: "length" | "therapist" | "when") => ({ open: tray === which, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? which : null); } });
-  const done = () => { setChose(true); setTray(null); };
+  const { opens, done } = useTray<"length" | "therapist" | "when">(saving);
   // With a therapist chosen, only their places are known here.
   const room = (id: StaffId) => Boolean(plan?.open.get(id)?.length);
   return (

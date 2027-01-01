@@ -25,6 +25,7 @@ import { Tick, useStayNews } from "./Tell";
 import { usePress } from "./use-press";
 import { useStays } from "./use-stays";
 import { useSame } from "./use-still";
+import { useTray } from "./use-tray";
 
 export type StayMoved = { id: Id<"bookings">; key: string; from: string; villaId: Id<"properties">; message: string; /** The server can take it back. */ undo: boolean };
 
@@ -109,9 +110,7 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
     : !here ? { label: "Checking the price…", ...off }
     : { label: label!, detail: about!, ...(guests.blocked ? off : { run: () => void submit() }) };
 
-  const [tray, setTray] = useState<"villa" | "days" | "colours" | null>(null), [chose, setChose] = useState(false);
-  const opens = (which: "villa" | "days" | "colours") => ({ open: tray === which, disabled: saving, chose, onOpenChange: (open: boolean) => { setChose(false); setTray(open ? which : null); } });
-  const done = () => { setChose(true); setTray(null); };
+  const { opens, done } = useTray<"villa" | "days" | "colours">(saving);
   const paid = paidForPreview(stay), balance = price && here && paid !== undefined && price.currency === currency ? balanceText(price.total, stay, currency) : null;
   const kept = keptPrice(stay, nights), coupon = here && couponNote(here, stay.promotion?.code);
   return (
