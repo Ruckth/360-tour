@@ -9,7 +9,7 @@ import { canOpenResortDesk, worksAtResort } from "./admin-access";
 import { todayBookingArgs } from "./calendar-days";
 import { SetupLink } from "./SetupChecklist";
 import { useStaffAccess } from "./staff-access";
-import { Counts } from "./today/Counts";
+import { DayBoard } from "./today/DayBoard";
 import { DayLists } from "./today/DayLists";
 import { MoneyToday } from "./today/MoneyToday";
 import { LAST_DAY, MonthEnd } from "./today/MonthEnd";
@@ -61,7 +61,7 @@ export function AdminTodayView() {
       {emptyDay && access.capabilities.manageTeam ? <SetupLink /> : null}
       {/* The whole company's month: the owner's, and only while last month still needs closing. */}
       {access.role === "owner" && Number(today.slice(8)) <= LAST_DAY ? <MonthEnd key={today.slice(0, 7)} today={today} ready={!waiting.pending && !stayRead.pending && !scheduleRead.pending} /> : null}
-      {canOpenHotel ? <Counts groups={groups} complete={stays?.complete !== false} failed={stayRead.failed} retry={stayRead.again} /> : null}
+      {canOpenHotel || canOpenSpa ? <DayBoard today={today} lateDay={lateDay} dayStart={start} now={now} groups={groups} hotel={canOpenHotel ? stayRead : null} spa={canOpenSpa ? scheduleRead : null} /> : null}
       {scheduleRead.failed ? (
         <p className="flex flex-wrap items-center gap-x-2 text-sm"><span role="status">Could not read the spa day.</span><Button variant="ghost" className="min-h-11" aria-label="Try again: Spa" onClick={scheduleRead.again}>Try again</Button></p>
       ) : null}

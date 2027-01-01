@@ -18,7 +18,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, properties: [], villas: [{ _id: "villa1", name: "Sea Fern Villa", status: "active" }], bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }, ...mocks.overnight] };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", staffId: "s1", staffNameSnapshot: "Ploy", start: start + 82_800_000, end: start + 86_400_000, blockedUntil: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { _id: "off", start: start + 7_200_000, end: start + 10_800_000, status: "cancelled" }, { _id: "before", start: start - 3_600_000, end: start, status: "booked" }, ...mocks.overnight] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "bookings/transferChecks:waiting") return mocks.transfers ?? { count: 0, more: false, rows: [] };
@@ -93,6 +93,8 @@ afterEach(async () => {
 });
 const linkCount = (href: string) => host.querySelector(`a[href="${href}"]`)?.textContent;
 const region = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
+/** The list's own row: the day board above has the same guests. */
+const row = (list: string, href: string) => region(list)?.querySelector(`a[href="${href}"]`)?.textContent;
 const lines = () => [...region("Waiting for you")?.querySelectorAll(":scope > div > ul > li > :first-child") ?? []].map((line) => line.textContent);
 const button = (text: string | RegExp, inside: Element = host) => [...inside.querySelectorAll("button")].find((one) => typeof text === "string" ? one.textContent === text : text.test(one.textContent ?? ""))!;
 const tap = (element: HTMLElement) => act(async () => element.click());
@@ -110,8 +112,8 @@ describe("Today home (D01)", () => {
     expect(linkCount(spaHref)).toBe("Spa · 1 open");
     expect(lines()).toContain("3 chats need you");
     expect(linkCount("/admin/chats")).toBe("3 chats need you");
-    expect(linkCount("/admin/hotel?booking=b")).toContain("due");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
+    expect(row("Arrivals", "/admin/hotel?booking=b")).toContain("due");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
   });
 
@@ -130,6 +132,47 @@ describe("Today home (D01)", () => {
     for (const name of ["Arrivals", "Leaving", "Owing"]) expect(region(name)!.querySelector("[data-slot=row-subtitle]")?.textContent, name).toContain("Sea Fern Villa");
     // Nothing was read for these rows beyond the stays already loaded.
     expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
+  });
+
+  it("draws the day above its lists: a bar opens what its row opens, says who, where, when and what is due, and asks nothing new", async () => {
+    await show();
+    const bar = (list: string, href: string) => host.querySelector(`ul[aria-label="${list}"] a[href="${href}"]`);
+    expect(bar("Villas today", "/admin/hotel?booking=b")?.getAttribute("aria-label")).toBe("b, arriving, Sea Fern Villa, ฿5 due");
+    expect(bar("Villas today", "/admin/hotel?booking=c")?.getAttribute("aria-label")).toBe("c, leaving, Sea Fern Villa");
+    expect(bar("Therapists today", `/admin/staff/calendar?date=${today}&appointment=spaA`)?.getAttribute("aria-label")).toBe("23:00 to 00:00: Spa guest, Massage, with Ploy, Booked");
+    // What the booking bar needs to know of each place.
+    expect(host.querySelector<HTMLElement>('ul[aria-label="Villas today"] [data-villa]')?.dataset).toMatchObject({ villa: "villa1", day: today });
+    expect(host.querySelector<HTMLElement>('[data-place][data-time="10:00"]')?.dataset).toMatchObject({ therapist: "s1", day: today });
+    const reads = () => new Set(mocks.calls.filter(([name, args]) => args !== "skip" && /listForAdmin|listSchedule/.test(name)).map(([name, args]) => `${name} ${JSON.stringify(args)}`));
+    expect(reads().size).toBe(2);
+  });
+
+  it("draws to each only what they may open", async () => {
+    await show(staffAccessFor("manager", undefined, [PHUKET]));
+    expect(host.querySelector('ul[aria-label="Villas today"]')).toBeNull();
+    expect(host.querySelector('ul[aria-label="Therapists today"]')).not.toBeNull();
+    await show({ ...staffAccessFor("manager"), capabilities: { ...staffAccessFor("manager").capabilities, services: false } });
+    expect(host.querySelector('ul[aria-label="Villas today"]')).not.toBeNull();
+    expect(host.querySelector('ul[aria-label="Therapists today"]')).toBeNull();
+  });
+
+  it("with more than eight villas keeps those with nobody today behind their number", async () => {
+    const villas = Array.from({ length: 13 }, (_, n) => ({ _id: `villa${n}`, name: `Villa ${n}`, status: "active" }));
+    const names = () => [...host.querySelectorAll('ul[aria-label="Villas today"] > li > :first-child')].map((one) => one.textContent);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], villas, bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toEqual(["Villa 1"]);
+    await tap(button("12 quiet"));
+    expect(names()).toHaveLength(13);
+    expect(button("12 quiet").getAttribute("aria-expanded")).toBe("true");
+    // Few villas: all have their line. Not all read: none is called quiet.
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], villas: villas.slice(0, 8), bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toHaveLength(8);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: false, properties: [], villas, bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toEqual(["Villa 1"]);
+    expect(button(/quiet/)).toBeUndefined();
   });
 
   it("links an empty day to the setup list, for who may do it, until it is done (171)", async () => {
@@ -168,7 +211,7 @@ describe("Today home (D01)", () => {
   it("labels an upcoming spa appointment with its service length and add-ons", async () => {
     mocks.spaAddOns = [{ addOnId: "addon1", name: "Hot stones", minutes: 15, price: 40000 }];
     await show();
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
   });
 
   it("settles subscription updates when staff access changes after mount", async () => {
@@ -395,7 +438,7 @@ describe("Today home (D01)", () => {
 
   it("keeps a massage still going after midnight among the open ones until it ends", async () => {
     const midnight = resortMidnight(today);
-    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
+    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, staffId: "s1", staffNameSnapshot: "Ploy", start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
     // Booked until 00:30, running over since 00:00, and one that was over before midnight.
     mocks.overnight = [massage("late", -30, 30, "booked"), massage("over", -60, 5, "in_service"), massage("done", -120, -60, "booked")];
     vi.useFakeTimers();
@@ -403,7 +446,8 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     const tile = () => linkCount(spaHref);
     expect(tile()).toBe("Spa · 3 open");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBe("23:30late");
     await act(async () => { vi.advanceTimersByTime(21 * 60_000); }); // 00:31, the screen left open
     expect(tile()).toBe("Spa · 2 open");
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBeUndefined();
