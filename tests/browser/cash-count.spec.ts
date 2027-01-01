@@ -93,7 +93,7 @@ test("says what to type, and asks before typed amounts are lost", async ({ page 
   await expect(drawer(page)).toHaveValue("12.345");
 });
 
-const LATE = "It is past midnight. This count is for Thu 31 Dec: leave out cash taken after midnight.";
+const LATE = "It is past midnight. This count is for Thu 31 Dec 2026: leave out cash taken after midnight.";
 for (const role of ["till", "manager"]) test(`${role}: saves the evening's count after midnight, and it stays on screen`, async ({ page }) => {
   await page.clock.install({ time: new Date("2026-12-31T23:59:30+07:00") });
   await page.goto(`/tests/browser/cash-count.html?path=/admin/cash-count&role=${role}`);
@@ -104,7 +104,7 @@ for (const role of ["till", "manager"]) test(`${role}: saves the evening's count
   await page.getByRole("button", { name: "Save the count" }).click();
   // 1,000 at the start + 11,750 in - 250 back.
   await expect(page.getByRole("heading", { name: "฿3,500 short" })).toBeFocused();
-  await expect(page.getByText("Thu 31 Dec", { exact: true })).toBeVisible();
+  await expect(page.getByText("Thu 31 Dec 2026", { exact: true })).toBeVisible();
   await page.getByLabel("Note").fill("Counted late");
   await page.getByRole("button", { name: "Save the note" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
