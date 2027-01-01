@@ -23,6 +23,21 @@ const drawer = async () => {
   return { ...s, counts, look: (who: typeof s.owner, on = today) => who.query(day, { day: on }) };
 };
 
+/** A manager and a cashier of another branch, somebody with bookings only, and nobody at all. */
+async function strangers(s: Awaited<ReturnType<typeof drawer>>) {
+  await s.t.run(async ctx => {
+    const more = { createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' };
+    await ctx.db.insert('staffGrants', { branchIds: [s.branches.town], role: 'manager', email: 'town@example.com', tokenIdentifier: 'town', ...more });
+    await ctx.db.insert('staffGrants', { branchIds: [s.branches.town], role: 'cashier', email: 'till@example.com', tokenIdentifier: 'till', ...more });
+    await ctx.db.insert('staffGrants', { branchIds: [s.branches.main], role: 'cashier', customerAccess: ['book'], email: 'desk@example.com', tokenIdentifier: 'desk', ...more });
+  });
+  return [...['town', 'till', 'desk'].map(who => s.t.withIdentity({ email: `${who}@example.com`, tokenIdentifier: who, emailVerified: true })), s.t];
+}
+const refused = async (who: Awaited<ReturnType<typeof strangers>>[number]) => {
+  await expect(who.query(day, { day: today })).rejects.toThrow();
+  await expect(who.mutation(count, { day: today, counted: 1, float: 0, clientKey: 'x' })).rejects.toThrow();
+};
+
 it('shows a cashier what was expected only after they counted, a manager at any time', async () => {
   const s = await drawer();
   const before = (await s.look(s.cashier))!;
@@ -91,20 +106,45 @@ it('starts the next day with what the last count left', async () => {
   expect((await s.look(s.cashier))!.start).toEqual({ amount: 1_000_00, day: yesterday });
 });
 
-it('ends a cashier’s day at midnight, and lets a manager count it afterwards', async () => {
+it('lets a cashier count and save the evening before until 06:00, then only a manager', async () => {
   const s = await drawer();
-  s.at(bangkok('2026-12-27T23:59:00'));
-  const countId = await s.counts(s.cashier, 1_700_00);
-  s.at(bangkok('2026-12-28T00:01:00'));
+  const at = (time: string) => { s.at(bangkok(time)); };
+  at('2026-12-27T23:59:00');
+  await s.counts(s.cashier, 1_700_00);
+  at('2026-12-28T00:30:00');
+  const half = await s.counts(s.cashier, 1_710_00);
+  await s.cashier.mutation(add, { countId: half, note: 'Late', left: 500_00 });
+  at('2026-12-28T05:59:59');
+  const last = await s.counts(s.cashier, 1_720_00);
+  const kept = (await s.look(s.cashier))!;
+  expect(kept.expected).not.toBeNull();
+  expect(kept.counts.map(row => [row.at, row.figures!.counted])).toEqual([
+    [bangkok('2026-12-28T05:59:59'), 1_720_00], [bangkok('2026-12-28T00:30:00'), 1_710_00], [bangkok('2026-12-27T23:59:00'), 1_700_00],
+  ]);
+
+  at('2026-12-28T06:00:00');
   await expect(s.look(s.cashier)).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
   await expect(s.counts(s.cashier, 1_750_00)).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
-  await expect(s.cashier.mutation(add, { countId, note: 'Late', left: null })).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
+  await expect(s.cashier.mutation(add, { countId: last, note: 'Later', left: null })).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
   await s.counts(s.manager, 1_750_00);
-  expect((await s.look(s.manager))!.counts.map(row => [row.at, row.figures!.counted])).toEqual([
-    [bangkok('2026-12-28T00:01:00'), 1_750_00], [bangkok('2026-12-27T23:59:00'), 1_700_00],
-  ]);
+  expect((await s.look(s.manager))!.counts.map(row => row.figures!.counted)).toEqual([1_750_00, 1_720_00, 1_710_00, 1_700_00]);
   // The new day is its own.
   expect((await s.look(s.cashier, '2026-12-28'))!).toMatchObject({ expected: null, counts: [], start: { amount: 1_750_00, day: today } });
+});
+
+it('gives the hours after midnight to the evening before only, and to nobody else', async () => {
+  const s = await drawer();
+  const others = await strangers(s);
+  s.at(bangkok('2026-12-28T00:30:00'));
+  // Two evenings back is a manager's, and the day that began is open too.
+  await expect(s.look(s.cashier, yesterday)).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
+  await expect(s.counts(s.cashier, 1, { day: yesterday })).rejects.toMatchObject(refusal('COUNT_DAY_OVER'));
+  await expect(s.counts(s.cashier, 1, { day: '2026-12-29' })).rejects.toMatchObject(refusal('COUNT_LATER'));
+  expect((await s.look(s.cashier, '2026-12-28'))!.counts).toEqual([]);
+  // What was expected that evening still shows only after this cashier counted it.
+  expect(await s.look(s.cashier)).toMatchObject({ otherDays: false, expected: null });
+  for (const who of others) await refused(who);
+  expect(await s.t.run(ctx => ctx.db.query('cashCounts').collect())).toEqual([]);
 });
 
 it('goes over the end of the year', async () => {
@@ -129,17 +169,7 @@ it('refuses other days to a cashier, days to come to everybody, and people witho
   await expect(s.counts(s.owner, -1)).rejects.toThrow('zero or more');
   await expect(s.counts(s.owner, 1.5)).rejects.toThrow('2 decimal places');
 
-  // A manager of another branch, somebody with bookings only, and nobody at all.
-  await s.t.run(async ctx => {
-    const more = { createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' };
-    await ctx.db.insert('staffGrants', { branchIds: [s.branches.town], role: 'manager', email: 'town@example.com', tokenIdentifier: 'town', ...more });
-    await ctx.db.insert('staffGrants', { branchIds: [s.branches.main], role: 'cashier', customerAccess: ['book'], email: 'desk@example.com', tokenIdentifier: 'desk', ...more });
-  });
-  const as = (who: string) => s.t.withIdentity({ email: `${who}@example.com`, tokenIdentifier: who, emailVerified: true });
-  for (const who of [as('town'), as('desk'), s.t]) {
-    await expect(who.query(day, { day: today })).rejects.toThrow();
-    await expect(who.mutation(count, { day: today, counted: 1, float: 0, clientKey: 'x' })).rejects.toThrow();
-  }
+  for (const who of await strangers(s)) await refused(who);
   expect(await s.t.run(ctx => ctx.db.query('cashCounts').collect())).toEqual([]);
 });
 

@@ -1,6 +1,7 @@
 import { api } from "convex/_generated/api";
-import { resortMidnight } from "convex/shared/time";
+import { COUNT_LATE_MS } from "convex/shared/cashCount";
 import { isIsoDate } from "convex/shared/dates";
+import { resortMidnight } from "convex/shared/time";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -21,6 +22,8 @@ import { CountResult, EarlierCounts, OtherWays } from "./CountResult";
 export function CashCountView() {
   const access = useStaffAccess();
   const today = useResortBusinessDate();
+  // A cashier who counts late counts the evening before, until 06:00.
+  const evening = useResortBusinessDate(-COUNT_LATE_MS);
   const [chosen, choose] = useViewInAddress("day", today, (value) => isIsoDate(value) && value <= today);
   // The day whose count is being typed stays on screen when midnight passes meanwhile.
   const [typing, setTyping] = useState<string | null>(null);
@@ -28,7 +31,7 @@ export function CashCountView() {
   // After saving, the result takes the focus the form had.
   const [saved, setSaved] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(typing !== null, { search: false });
-  const resort = worksAtResort(access), current = access.role === "cashier" ? today : chosen;
+  const resort = worksAtResort(access), cashier = access.role === "cashier", current = cashier ? evening : chosen;
   const day = typing ?? current;
   const read = useRead(api.pos.cashCounts.day, resort ? { day } : "skip");
   const data = read.data;
@@ -36,8 +39,13 @@ export function CashCountView() {
   const figures = latest?.figures;
   // A colleague's count stays closed to a cashier until they counted too.
   const counting = again || !figures;
+  const late = day < today && (day === evening || day !== current);
   const label = staffDate(resortMidnight(day), { weekday: true });
-  const onTyping = (typed: boolean) => setTyping(typed ? day : null);
+  const onTyping = (typed: boolean) => {
+    setTyping(typed ? day : null);
+    // What was typed before midnight and saved after it stays on screen.
+    if (!typed && !cashier && day !== chosen) choose(day);
+  };
   async function pick(next: string) {
     if (!next || !await confirmDiscard()) return;
     setTyping(null);
@@ -55,7 +63,7 @@ export function CashCountView() {
           <DatePicker aria-label={`Day: ${label}. Choose another day`} value={day} max={today} triggerLabel={label} variant="ghost" className="-ms-4 min-h-11 w-auto"
             onValueChange={(next) => void pick(next)} />
         ) : <p className="text-sm text-muted-foreground">{label}</p>}
-        {typing && typing !== current ? <p role="status" className="text-sm font-medium">It is past midnight. This count is for {label}.</p> : null}
+        {counting && late ? <p role="status" className="text-sm font-medium">It is past midnight. This count is for {label}: leave out cash taken after midnight.</p> : null}
       </header>
 
       {!resort ? <p className="text-sm">The drawer is counted by people who work at the resort.</p>
@@ -67,7 +75,7 @@ export function CashCountView() {
           <>
             {counting ? (
               <CountForm key={day} day={day} start={data?.start ?? null} sums={data?.expected ?? null} colleague={latest && !figures ? latest : null}
-                onTyping={onTyping} onSaved={() => { setTyping(null); setAgain(false); setSaved(true); }} onCancel={again ? () => { setTyping(null); setAgain(false); } : undefined} />
+                onTyping={onTyping} onSaved={() => { onTyping(false); setAgain(false); setSaved(true); }} onCancel={again ? () => { onTyping(false); setAgain(false); } : undefined} />
             ) : <CountResult key={latest._id} count={latest} figures={figures} focus={saved} onTyping={onTyping} onAgain={() => setAgain(true)} />}
             {data?.expected ? <OtherWays sums={data.expected} /> : null}
             {earlier.some((row) => row.figures) ? <EarlierCounts counts={earlier} /> : null}

@@ -3,7 +3,7 @@ import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { staffMutation, staffQuery, worksAtResort, type StaffActor } from '../auth/model';
 import { resortDay } from '../marketing/model';
-import { changedSince, COUNT_NOTE_MAX, COUNTS_A_DAY } from '../shared/cashCount';
+import { changedSince, COUNT_LATE_MS, COUNT_NOTE_MAX, COUNTS_A_DAY } from '../shared/cashCount';
 import { storedPaymentMethod } from '../shared/financeValidators';
 import { assertMoney } from '../shared/money';
 import { refuse } from '../shared/refuse';
@@ -11,19 +11,21 @@ import { resortTodayIso } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
 
 /**
- * The end-of-day count: one drawer, one resort day. Whoever may use Checkout at the resort counts today; other days are
- * for those who may see earlier days' amounts, as with receipts (checkoutAccess.canReadCheckoutOrder). A cashier sees what
- * was expected only after counting, so the count is what is in the drawer and not what should be. It posts nothing.
+ * The end-of-day count: one drawer, one resort day. Whoever may use Checkout at the resort counts today and, until 06:00,
+ * the evening before; other days are for those who may see earlier days' amounts, as with receipts
+ * (checkoutAccess.canReadCheckoutOrder). The page says which day it counts; the time only says whether that is still
+ * allowed. A cashier sees what was expected only after counting, so the count is what is in the drawer and not what should
+ * be. It posts nothing.
  */
 
 const methodSum = v.object({ method: storedPaymentMethod, in: v.number(), out: v.number() });
 type Actor = Pick<StaffActor, 'role' | 'companyScope' | 'branchIds'>;
 
-async function requireDrawer(ctx: QueryCtx, actor: Actor, day: string, today: string) {
+async function requireDrawer(ctx: QueryCtx, actor: Actor, day: string, now: number) {
   assertValidIsoDate(day, 'Day');
   if (!await worksAtResort(ctx, actor)) refuse('not_authorized', 'Not authorized');
-  if (day > today) refuse('COUNT_LATER', 'That day has not come yet.');
-  if (day < today && actor.role === 'cashier') refuse('COUNT_DAY_OVER', 'That day is over. A manager can still count it.');
+  if (day > resortTodayIso(now)) refuse('COUNT_LATER', 'That day has not come yet.');
+  if (actor.role === 'cashier' && day < resortTodayIso(now - COUNT_LATE_MS)) refuse('COUNT_DAY_OVER', 'That day is over. A manager can still count it.');
 }
 
 /** The day's counts, the newest first. */
@@ -56,8 +58,8 @@ export const day = staffQuery({
     })),
   })),
   handler: async (ctx, args) => {
-    // eslint-disable-next-line convex-queries/no-clock -- access: a cashier sees the resort's current day only, so the server's own time decides
-    await requireDrawer(ctx, ctx.staff, args.day, resortTodayIso());
+    // eslint-disable-next-line convex-queries/no-clock -- access: a cashier sees today and, until 06:00, the evening before, so the server's own time decides
+    await requireDrawer(ctx, ctx.staff, args.day, Date.now());
     const [now, counts] = await Promise.all([resortDay(ctx, args.day), countsOf(ctx, args.day)]);
     if (!now) return null;
     const mine = (row: Doc<'cashCounts'>) => row.countedBy === ctx.staff.tokenIdentifier;
@@ -81,7 +83,7 @@ export const count = staffMutation({
   args: { day: v.string(), counted: v.number(), float: v.number(), clientKey: v.string() },
   returns: v.id('cashCounts'),
   handler: async (ctx, args) => {
-    await requireDrawer(ctx, ctx.staff, args.day, resortTodayIso());
+    await requireDrawer(ctx, ctx.staff, args.day, Date.now());
     assertMoney(args.counted, 'Cash in the drawer', { allowZero: true });
     assertMoney(args.float, 'Cash at the start', { allowZero: true });
     const counts = await countsOf(ctx, args.day), again = counts.find(row => row.clientKey === args.clientKey);
@@ -104,7 +106,7 @@ export const describe = staffMutation({
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.countId);
     if (!row || row.countedBy !== ctx.staff.tokenIdentifier) refuse('COUNT_NOT_YOURS', 'Only the person who counted adds to it.');
-    await requireDrawer(ctx, ctx.staff, row.day, resortTodayIso());
+    await requireDrawer(ctx, ctx.staff, row.day, Date.now());
     if (args.left !== null) assertMoney(args.left, 'Left in the drawer', { allowZero: true });
     const note = args.note?.trim();
     if (note && note.length > COUNT_NOTE_MAX) refuse('COUNT_NOTE_LONG', `Keep the note under ${COUNT_NOTE_MAX} characters.`);

@@ -93,13 +93,34 @@ test("says what to type, and asks before typed amounts are lost", async ({ page 
   await expect(drawer(page)).toHaveValue("12.345");
 });
 
-test("keeps the day and the amounts when midnight passes while typing", async ({ page }) => {
+const LATE = "It is past midnight. This count is for Thu 31 Dec: leave out cash taken after midnight.";
+for (const role of ["till", "manager"]) test(`${role}: saves the evening's count after midnight, and it stays on screen`, async ({ page }) => {
   await page.clock.install({ time: new Date("2026-12-31T23:59:30+07:00") });
-  await page.goto("/tests/browser/cash-count.html?path=/admin/cash-count");
+  await page.goto(`/tests/browser/cash-count.html?path=/admin/cash-count&role=${role}`);
   await drawer(page).fill("9000");
+  await expect(page.getByText("It is past midnight")).toHaveCount(0);
   await page.clock.runFor(60_000);
-  await expect(page.getByText("It is past midnight. This count is for Thu 31 Dec")).toBeVisible();
+  await expect(page.getByText(LATE)).toBeVisible();
+  await page.getByRole("button", { name: "Save the count" }).click();
+  // 1,000 at the start + 11,750 in - 250 back.
+  await expect(page.getByRole("heading", { name: "฿3,500 short" })).toBeFocused();
+  await expect(page.getByText("Thu 31 Dec", { exact: true })).toBeVisible();
+  await page.getByLabel("Note").fill("Counted late");
+  await page.getByRole("button", { name: "Save the note" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Note")).toHaveValue("Counted late");
+});
+
+test("a cashier's page is the evening before until 06:00, then the new day; what was typed stays and is a manager's", async ({ page }) => {
+  await page.clock.install({ time: new Date("2027-01-01T05:58:30+07:00") });
+  await page.goto("/tests/browser/cash-count.html?path=/admin/cash-count");
+  await expect(page.getByText(LATE)).toBeVisible();
+  await drawer(page).fill("9000");
+  await page.clock.runFor(120_000);
   await page.getByRole("button", { name: "Save the count" }).click();
   await expect(count(page).getByRole("alert")).toHaveText("That day is over. A manager can still count it.");
   await expect(drawer(page)).toHaveValue("9000");
+  await drawer(page).fill("");
+  await expect(page.getByText("Fri 1 Jan", { exact: true })).toBeVisible();
+  await expect(page.getByText("It is past midnight")).toHaveCount(0);
 });

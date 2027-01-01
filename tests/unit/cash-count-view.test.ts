@@ -6,11 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { changedSince, expectedCash } from "convex/shared/cashCount";
 import { staffAccessFor } from "./admin-shell-convex";
 
-const state = vi.hoisted(() => ({ day: undefined as unknown, asked: [] as unknown[], count: vi.fn(), describe: vi.fn() }));
+const state = vi.hoisted(() => ({ day: undefined as unknown, asked: [] as unknown[], count: vi.fn(), describe: vi.fn(), choose: vi.fn() }));
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("@/shared/convex/kept-queries", () => ({ useKeptQueryStatus: (_: unknown, args: unknown) => { state.asked.push(args); return { data: args === "skip" ? undefined : state.day, status: "success" }; } }));
 vi.mock("convex/react", () => ({ useMutation: (ref: FunctionReference<"mutation">) => getFunctionName(ref) === "pos/cashCounts:count" ? state.count : state.describe }));
-vi.mock("@/platform/view-in-address", () => ({ useViewInAddress: (_: string, fallback: string) => [fallback, () => undefined] }));
+vi.mock("@/platform/view-in-address", () => ({ useViewInAddress: (_: string, fallback: string) => [fallback, state.choose] }));
 
 import { CashCountView } from "@/components/admin/cash-count/CashCountView";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
@@ -31,6 +31,7 @@ beforeEach(() => {
   state.day = { otherDays: false, start: { amount: 1_000_00, day: "2026-12-26" }, expected: null, counts: [] };
   state.asked = [];
   state.count.mockReset().mockResolvedValue("count1");
+  state.choose.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -66,6 +67,34 @@ it("does not save an empty drawer as nothing counted", async () => {
   await type("Change that was in it at the start of the day", "");
   await save();
   expect(state.count).toHaveBeenCalledWith(expect.objectContaining({ counted: 0, float: 0 }));
+});
+
+const past = "It is past midnight.";
+it.each([
+  ["2026-12-27T23:59:00+07:00", "2026-12-27", false],
+  ["2026-12-28T00:30:00+07:00", "2026-12-27", true],
+  ["2026-12-28T05:59:00+07:00", "2026-12-27", true],
+  ["2026-12-28T06:00:00+07:00", "2026-12-28", false],
+])("opens a cashier's page at %s on %s", async (now, day, late) => {
+  vi.setSystemTime(Date.parse(now));
+  await show();
+  expect(state.asked.at(-1)).toEqual({ day });
+  expect(host.textContent!.includes(past)).toBe(late);
+  await type("Cash in the drawer", "100");
+  await save();
+  expect(state.count).toHaveBeenCalledWith(expect.objectContaining({ day }));
+});
+
+it("keeps a manager on the evening they counted after midnight", async () => {
+  state.day = { ...state.day as object, otherDays: true };
+  await show(staffAccessFor("manager"));
+  await type("Cash in the drawer", "100");
+  vi.setSystemTime(Date.parse("2026-12-28T00:10:00+07:00"));
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(host.textContent).toContain(past);
+  await save();
+  expect(state.count).toHaveBeenCalledWith(expect.objectContaining({ day: "2026-12-27" }));
+  expect(state.choose).toHaveBeenLastCalledWith("2026-12-27");
 });
 
 it("asks nothing for somebody of another branch", async () => {
