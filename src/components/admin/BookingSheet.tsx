@@ -807,7 +807,7 @@ export function EditBookingDialog({
             />
           ) : null}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-            <div className="grid gap-2">
+            <div className="grid content-start gap-2">
               <Label htmlFor="eb-name">Guest name</Label>
               <Input id="eb-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required />
             </div>

@@ -39,8 +39,8 @@ export function villaLanes(groups: Groups, villas: readonly Villa[]): { lanes: V
 }
 
 /** `start` and `end` of the massage, `until` its room is ready again, `room` the next one on its line begins: minutes of the day. */
-export type Massage = { appointment: Appointment; who: string; start: number; end: number; until: number; room: number; row: number };
-export type TherapistLane = { id: string; name: string; massages: Massage[]; rows: number };
+type Massage = { appointment: Appointment; who: string; start: number; end: number; until: number; room: number; row: number };
+type TherapistLane = { id: string; name: string; massages: Massage[]; rows: number };
 export type SpaDay = {
   /** The hours drawn, in minutes of the day. */
   from: number;
