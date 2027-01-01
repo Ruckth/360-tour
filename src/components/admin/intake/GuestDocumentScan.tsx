@@ -412,7 +412,7 @@ function ScanSession({
               onReady={() => setPhase(old => old.step === "camera" && !old.ready ? { ...old, ready: true } : old)} />}
           </>
         )}
-        <div hidden={!busy && !result} className={cn(result && "rounded-lg border bg-muted/30")}>
+        <div hidden={!busy && !result} className={cn(result && "rounded-lg bg-muted/50")}>
           <div className={cn("relative flex items-center justify-center gap-3 overflow-hidden rounded-lg",
             result && !expandedPhoto && "justify-start px-3 py-2", result && expandedPhoto && "flex-col pb-1")}>
             <canvas id={hintId + "photo"} hidden={!busy && !result} ref={attachPreview} role="img" aria-label="Captured document for review"

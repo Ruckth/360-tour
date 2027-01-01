@@ -148,7 +148,7 @@ export function BookingCleanupDialog({ properties, onClose, onCloseAutoFocus }: 
                 className="h-9 w-28"
               />
             </div>
-            <Button type="submit" variant="outline" size="sm" className="h-9" disabled={busy || needsRefresh || draftDays === null || draftDays === olderThanDays}>
+            <Button type="submit" variant="ghost" size="sm" className="h-9" disabled={busy || needsRefresh || draftDays === null || draftDays === olderThanDays}>
               Apply
             </Button>
           </form>
@@ -170,7 +170,7 @@ export function BookingCleanupDialog({ properties, onClose, onCloseAutoFocus }: 
           {draftDays === null ? " Enter a whole number of days; the current filter stays until you do." : null}
         </p>
         {candidates === undefined ? (
-          <ul role="status" aria-label="Loading bookings" className="grid gap-1 rounded-lg border border-border p-1">
+          <ul role="status" aria-label="Loading bookings" className="grid gap-1">
             {Array.from({ length: 4 }, (_, i) => (
               <li key={i} className="grid gap-1.5 px-2 py-2">
                 <Skeleton className="h-4 w-1/3" />
@@ -179,11 +179,11 @@ export function BookingCleanupDialog({ properties, onClose, onCloseAutoFocus }: 
             ))}
           </ul>
         ) : rows.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border py-6 text-center text-sm text-muted-foreground">
+          <p className="py-4 text-sm text-muted-foreground">
             Nothing to clean up{olderThanDays > 0 ? `. Lower "Older than" to include newer bookings.` : "."}
           </p>
         ) : (
-          <ul className="grid max-h-[45dvh] gap-1 overflow-y-auto rounded-lg border border-border p-1">
+          <ul className="max-h-[45dvh] divide-y divide-border overflow-y-auto border-y border-border">
             {rows.map((b) => (
               <li key={b._id}>
                 <label className="flex items-start gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted">
@@ -228,11 +228,11 @@ export function BookingCleanupDialog({ properties, onClose, onCloseAutoFocus }: 
           </details>
         ) : null}
         <DialogFooter>
-          {needsRefresh ? <Button variant="outline" onClick={() => {
+          {needsRefresh ? <Button variant="ghost" onClick={() => {
             setRefreshToken(crypto.randomUUID());
             setNeedsRefresh(false);
           }}>Reload candidates</Button> : null}
-          <Button variant="outline" disabled={busy} onClick={() => { if (!active.current) onClose(); }}>
+          <Button variant="ghost" disabled={busy} onClick={() => { if (!active.current) onClose(); }}>
             Close
           </Button>
           <Button variant="destructive" onClick={remove} disabled={busy || needsRefresh || chosen.length === 0}>

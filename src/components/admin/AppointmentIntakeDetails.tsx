@@ -6,7 +6,6 @@ import { typedOver, type IntakeAnswers, type IntakeField } from "convex/shared/i
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { errorText, refusalData } from "@/shared/format/errors";
 
 /** `onDirtyChange` reports typed, unsaved answers, so the sheet asks before closing or leaving loses them. */
@@ -17,7 +16,7 @@ export function AppointmentIntakeDetails({
   if (!record) return null;
   const later = record.snapshot.fields.filter(field => field.stage === "beforeService" && field.audience.includes("desk"));
   return (
-    <Card className="grid gap-3 p-4 shadow-none">
+    <section className="grid gap-3 border-t border-border pt-4">
       <h3 className="font-semibold">Service details</h3>
       <dl className="grid gap-2">
         {record.snapshot.fields.flatMap(field => {
@@ -32,8 +31,8 @@ export function AppointmentIntakeDetails({
       </dl>
       {later.length ? <BeforeServiceAnswers key={appointmentId} appointmentId={appointmentId} fields={later}
         answers={record.beforeServiceAnswers ?? {}} revision={record.revision} appointmentRevision={record.appointmentRevision} editable={editable} onDirtyChange={onDirtyChange} /> : null}
-      {editable ? <ButtonLink href={`/service-fulfillment/${appointmentId}`} variant="outline">Assigned staff view</ButtonLink> : null}
-    </Card>
+      {editable ? <ButtonLink href={`/service-fulfillment/${appointmentId}`} variant="ghost" className="-ms-4 justify-self-start">Assigned staff view</ButtonLink> : null}
+    </section>
   );
 }
 
@@ -89,8 +88,8 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, appoin
         <AppointmentIntakeFields prefix="ap-later" stage="beforeService" fields={fields} answers={draft?.answers ?? answers}
           onChange={next => setDraft({ ...draft ?? now, answers: next })} />
       </fieldset>
-      {editable && !stale ? <Button type="submit" variant="outline" disabled={!dirty || saving}>Save service details</Button> : null}
-      {stale ? <Button type="button" variant="outline" onClick={() => { setDraft(undefined); setError(""); }}>Review current answers</Button> : null}
+      {editable && !stale ? <Button type="submit" variant="ghost" className="-ms-4 justify-self-start" disabled={!dirty || saving}>Save service details</Button> : null}
+      {stale ? <Button type="button" variant="ghost" className="-ms-4 justify-self-start" onClick={() => { setDraft(undefined); setError(""); }}>Review current answers</Button> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>
   );

@@ -553,14 +553,12 @@ export function NewBookingDialog({
           <AgreedPrice id="nb-agreed" value={agreed} onChange={setAgreed} reason={customReason} nights={nights} currency={property?.currency ?? "THB"} villaRate={villaRate} disabled={saving} />
         </Guess>
       ) : <Guess {...guess("total")}>
-        <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
-          <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
-          <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
-            <span className="grid min-w-0 gap-0.5 text-left font-normal">
-              {!custom && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{villaRate}</span> : null}
-            </span>
-            {approve ? <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" /> : null}
+        <Label htmlFor="nb-custom" className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+          <span className="grid min-w-0 gap-1">
+            <span id="nb-custom-label">{approve ? "Custom price" : "Villa price"}</span>
+            {!custom && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs font-normal tabular-nums text-muted-foreground">{villaRate}</span> : null}
           </span>
+          {approve ? <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" /> : null}
         </Label>
         {custom ? (
           <>
@@ -716,8 +714,8 @@ export function NewBookingDialog({
           </fieldset>
           {/* Separate from the scroller: the footer never covers a field. */}
           <DialogFooter className="-mx-5 shrink-0 flex-col gap-2 border-t border-border bg-card px-5 pt-3 shadow-[0_-8px_12px_-10px_rgb(0_0_0/0.15)] pb-[max(env(safe-area-inset-bottom),1rem)] sm:flex-col sm:items-stretch">
-            <div className="flex w-full items-center justify-between gap-3">
-              <p className="min-w-0 text-xs" aria-live="polite" data-sentence-budget="ignore">
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+              <p className="min-w-[min(6rem,100%)] flex-1 text-xs" aria-live="polite" data-sentence-budget="ignore">
                 <span className="block font-sans text-lg font-semibold tabular-nums">Total {total !== null ? formatMoney(total, property?.currency ?? "THB") : "—"}</span>{" "}
                 {nights > 0 ? <span className="text-muted-foreground">{nights} {nights === 1 ? "night" : "nights"}</span> : null}
               </p>
@@ -728,7 +726,7 @@ export function NewBookingDialog({
             </div>
             {blockingReason ? <p className={`text-pretty text-xs ${footerError ? "text-destructive" : "text-muted-foreground"}`} role={footerError ? "alert" : (availability.loading && !availability.canSubmit) || couponWaiting || returning.loading ? "status" : undefined} aria-live="polite">{blockingReason}</p> : null}
             {conflicts && property ? <HeldDates propertyId={property._id} checkIn={dates.checkIn} checkOut={dates.checkOut} /> : null}
-            {availability.failed ? <Button type="button" variant="outline" size="sm" className="self-start" disabled={saving} onClick={availability.retry}>Retry availability</Button> : null}
+            {availability.failed ? <Button type="button" variant="ghost" size="sm" className="-ms-3 self-start" disabled={saving} onClick={availability.retry}>Retry availability</Button> : null}
           </DialogFooter>
         </form>
       </DialogContent>

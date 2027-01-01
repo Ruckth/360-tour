@@ -20,6 +20,8 @@ import "@/app.css";
 const params = new URLSearchParams(location.search);
 const full = params.get("day") !== "empty", who = params.get("who") ?? "owner", fail = params.get("fail") === "1";
 const monthLeft = full && params.get("month") !== "done";
+/** `?villas=15`: a bigger resort, most of its guests in a villa of their own. */
+const villaCount = Number(params.get("villas") ?? 3);
 const none = { checkout: false, approve: false, operations: false, manageTeam: false, settings: false, bookings: false, services: false, customers: false, orders: false, chats: false, properties: false, roster: false, reports: false, marketing: false };
 const all = Object.fromEntries(Object.keys(none).map((key) => [key, true])) as typeof none;
 const access: StaffAccessView = {
@@ -32,10 +34,10 @@ const access: StaffAccessView = {
 const now = Date.now(), today = resortTodayIso(now), start = resortMidnight(today), HOUR = 3_600_000, DAY = 24 * HOUR;
 const NAMES = ["Ada Quist", "Bruno Vale", "Cleo Marsh", "Dario Fenn", "Elin Sorro", "Farid Holm", "Greta Lunde", "Hiro Tamsin", "Ines Calder", "Jonas Perrin", "Kaia Brook", "Lior Vance",
   "Mina Solberg", "Nils Arden", "Orla Bexley", "Pavel Dune", "Quinn Ashby", "Rhea Kestrel", "Soren Wick", "Tova Elm", "Uma Ferris", "Viggo Lake", "Wren Osei", "Xavi Moor"];
-const VILLAS = ["Sea Fern Villa", "Tideglass Pool Residence", "Moss Garden Suite"];
+const VILLAS = ["Sea Fern Villa", "Tideglass Pool Residence", "Moss Garden Suite", "Coral Steps", "Driftwood House", "Ember Cove Villa with Garden and Private Pool", "Fig Tree Villa", "Gull Rock", "Harbour Loft", "Ivy Court", "Juniper Terrace", "Kelp Point", "Lantern House", "Mangrove Villa", "Nutmeg Cottage"].slice(0, villaCount);
 const stay = (n: number, checkIn: string, checkOut: string, owed: number, extra: object = {}) => ({
   _id: `fxbkg${String(n).padStart(6, "0")}` as Id<"bookings">, guestName: NAMES[n], checkIn, checkOut, status: "confirmed", paymentStatus: owed ? "pending" : "paid",
-  owed, villaDue: owed, spaDue: 0, spaApart: 0, currency: "THB", propertyId: `villa${n % 3}`, revision: 1, ...extra,
+  owed, villaDue: owed, spaDue: 0, spaApart: 0, currency: "THB", propertyId: `villa${n % Math.min(villaCount, 12)}`, revision: 1, ...extra,
 });
 // 12 arrive (3 owe), 9 leave (3 owe), 2 more in house who owe.
 const stays = full ? [
@@ -45,7 +47,8 @@ const stays = full ? [
   stay(22, addDaysIso(today, -1), addDaysIso(today, 3), 150_000, { stayStatus: "checked_in" }),
 ] : [];
 const appointments = full ? [10, 11.5, 13, 14, 15.5, 17].map((hour, n) => ({
-  _id: `fxapt${n}`, start: start + hour * HOUR + 6 * HOUR, end: start + (hour + 1) * HOUR + 6 * HOUR, guestName: NAMES[n + 3], serviceNameSnapshot: n % 2 ? "Aromatherapy massage" : "Thai massage", status: "booked",
+  _id: `fxapt${n}`, start: start + (hour + 1) * HOUR, end: start + (hour + 2) * HOUR, guestName: NAMES[n + 3], serviceNameSnapshot: n % 2 ? "Aromatherapy massage" : "Thai massage", status: n ? "booked" : "arrived",
+  blockedUntil: start + (hour + 2.25) * HOUR, staffId: `fxstaff${n % 3}`, staffNameSnapshot: ["Nok", "Ploy", "Mali"][n % 3],
 })) : [];
 const visit = (id: string, days: number, status: string, paid: boolean, name: string) => ({ _id: id, start: start - days * DAY + 11 * HOUR, guestName: name, confirmationCode: id, service: "Thai massage", status, revision: 1, paid });
 let unclosed = full ? [visit("v1", 3, "booked", true, "Ada Quist"), visit("v2", 2, "booked", false, "Bruno Vale"), visit("v3", 1, "arrived", true, "Cleo Marsh"), visit("v4", 1, "booked", false, "Dario Fenn")] : [];
@@ -63,7 +66,7 @@ const empty = () => ({ page: [], isDone: true, continueCursor: "" });
 
 registerFixtureFunctions({
   queries: {
-    "bookings/admin:listForAdmin": () => ({ complete: true, properties: VILLAS.map((name, n) => ({ _id: `villa${n}`, name })), blocks: [], dateBlocks: [], bookings: stays }),
+    "bookings/admin:listForAdmin": () => ({ complete: true, properties: [], villas: VILLAS.map((name, n) => ({ _id: `villa${n}`, name, status: "active" })), blocks: [], dateBlocks: [], bookings: stays }),
     "services/admin:listSchedule": fail ? down : () => ({ appointments }),
     "messaging/adminChat:queueCounts": () => ({ waiting: full ? 2 : 0, inProgress: 0 }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: full ? 3 : 0, more: false }),

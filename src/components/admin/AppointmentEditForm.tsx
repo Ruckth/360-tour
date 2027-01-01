@@ -236,7 +236,7 @@ export function AppointmentEditForm({
         <GuestLanguageField id="ap-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="ghost" onClick={onCancel}>
             Discard changes
           </Button>
           <Button type="submit" disabled={saving}>

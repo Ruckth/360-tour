@@ -22,7 +22,6 @@ import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
-import { Card } from "@/components/ui/card";
 import { Button, ButtonLink } from "@/components/ui/button";
 import {
   Dialog,
@@ -105,9 +104,9 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-12 grid-cols-[96px_minmax(0,1fr)] items-start gap-3 py-3 text-sm">
-      <dt className="pt-px text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-foreground">{children}</dd>
+    <div className="flex min-h-12 flex-wrap items-start gap-x-3 py-3 text-sm">
+      <dt className="w-24 shrink-0 pt-px text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-[min(10rem,100%)] flex-1 wrap-anywhere text-foreground">{children}</dd>
     </div>
   );
 }
@@ -360,14 +359,14 @@ function BookingDetails({
 
   return (
     <div className="grid gap-5">
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-[min(6.5rem,100%)] flex-1">
           <p className="mb-1 text-xs text-muted-foreground">Villa stay</p>
           <SheetTitle className="text-balance font-serif text-2xl font-semibold">{booking.guestName}</SheetTitle>
           <TabTitle record={firstName(booking.guestName)} />
           <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} /></SheetDescription>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex flex-wrap items-center gap-0.5">
           {steps}
           {editable ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
@@ -393,7 +392,7 @@ function BookingDetails({
       </header>
       {party}
       {booking.status === "confirmed" && booking.confirmationDeliveries?.length ? (
-        <section className="grid gap-2 rounded-lg border p-3" aria-label="Confirmation emails">
+        <section className="grid gap-1" aria-label="Confirmation emails">
           <h3 className="text-sm font-medium">Confirmation emails</h3>
           {booking.confirmationDeliveries.map(delivery => {
             const { recipient, status, issue, generation, attempt } = delivery;
@@ -403,8 +402,8 @@ function BookingDetails({
               review: "Check provider history", unknown: "Previously queued · outcome unknown", unsent: "Not queued" }[status];
             const action = status === "accepted" ? "Send another copy" : status === "review" || status === "unknown" ? "Review and send" : status === "failed" ? "Retry" : "Send";
             return <div key={recipient} className="flex items-center justify-between gap-3">
-              <div className="min-w-0 text-sm"><p>{label} · {statusText}</p>{issue && <p className="text-xs text-muted-foreground">{issue}</p>}</div>
-              {!busy && <Button size="sm" variant="outline" disabled={pending !== null} aria-label={`${action} · ${label}`} onClick={() => void act("resend", async () => {
+              <div className="min-w-0 text-sm"><p className={status === "failed" ? "text-destructive" : undefined}>{label} · {statusText}</p>{issue && <p className="text-xs text-muted-foreground">{issue}</p>}</div>
+              {!busy && <Button size="sm" variant="ghost" className="-me-3" disabled={pending !== null} aria-label={`${action} · ${label}`} onClick={() => void act("resend", async () => {
                 if (status === "accepted" || status === "review" || status === "unknown") {
                   const ok = await confirm({ title: `Send another ${recipient} confirmation?`, description: "Check the email provider’s history first. This sends a new copy even if a previous email was accepted.", confirmLabel: "Send new copy", cancelLabel: "Keep existing" });
                   if (!ok) return;
@@ -419,10 +418,10 @@ function BookingDetails({
         <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
       </StayStatusPanel>
 
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+      <div className="-ms-4 flex flex-wrap items-center gap-2 empty:hidden">
         {editable && booking.status === "pending" ? (
           <Button
-            variant="outline"
+            variant="ghost"
             onClick={() => act("confirm", () => updateBooking({ bookingId: booking._id, action: "confirm", expectedRevision: booking.revision }), booking.notifyByDefault && booking.guestEmail ? "Confirmed. The guest is emailed." : "Confirmed.")}
             disabled={pending !== null}
           >
@@ -431,7 +430,7 @@ function BookingDetails({
           </Button>
         ) : null}
         {cancelled ? (
-          <Button variant="outline" onClick={() => setDialog("reopen")} disabled={pending !== null}>
+          <Button variant="ghost" onClick={() => setDialog("reopen")} disabled={pending !== null}>
             Reopen
           </Button>
         ) : null}
@@ -465,7 +464,7 @@ function BookingDetails({
       ) : null}
       {!editable ? <p className="text-xs text-muted-foreground">Reopen a cancelled booking to change it.</p> : null}
 
-      <Card className="p-4 shadow-none"><dl className="divide-y divide-border">
+      <dl className="divide-y divide-border border-t border-border">
         <Detail label="Villa">
           {booking.propertyName}
           {booking.propertyStatus !== "active" ? <span className="block text-muted-foreground">Villa is {booking.propertyStatus}</span> : null}
@@ -476,40 +475,43 @@ function BookingDetails({
             {booking.nights} {booking.nights === 1 ? "night" : "nights"} · {booking.guests}{" "}
             {booking.guests === 1 ? "guest" : "guests"}
           </span>
+          {/* One row of words to press, in line with the dates above them. */}
+          <span className="-ms-3 -mb-2 flex flex-wrap items-center empty:hidden">
           {stayToday(booking, today) ? (
             <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: booking._id, date: today }) }} off={null}>
-              {href => <ButtonLink href={href} variant="outline" size="sm" className="mt-2 mr-2">Open visit</ButtonLink>}
+              {href => <ButtonLink href={href} variant="ghost" size="sm">Open visit</ButtonLink>}
             </PageLink>
           ) : null}
           {onBookSpa ? (
-            <Button size="sm" variant="outline" className="mt-2" disabled={pending !== null} onClick={() => void onBookSpa()}>
+            <Button size="sm" variant="ghost" disabled={pending !== null} onClick={() => void onBookSpa()}>
               Book spa
             </Button>
           ) : null}
           {editable && booking.stayStatus !== "checked_out" ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
-              <Button size="sm" variant="outline" className={cn("mt-2", onBookSpa && "ml-2")} disabled={pending !== null || booking.checkoutLive} onClick={() => setDialog("extraNight")}>
+              <Button size="sm" variant="ghost" disabled={pending !== null || booking.checkoutLive} onClick={() => setDialog("extraNight")}>
                 +1 night
               </Button>
             </DisabledReason>
           ) : null}
           {onAnotherVilla && !booking.contactHidden && booking.status !== "cancelled" && booking.checkIn >= today ? (
-            <Button size="sm" variant="ghost" className="mt-2 flex h-11 max-w-full whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
+            <Button size="sm" variant="ghost" className="h-11 max-w-full shrink whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
               + Another villa, same dates
             </Button>
           ) : null}
+          </span>
         </Detail>
         {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>
-        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
+        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
         <Detail label="Email">
-          {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
+          {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
           {booking.guestEmail && booking.guestEmailsOff ? <span className="block text-muted-foreground">Entered without guest emails</span> : null}
         </Detail>
         </>}
         <Detail label="Source">
           {sourceLabel(booking.source)}
           <BookingMarketingSource attribution={booking.marketingAttribution} resultsLink={staffAccess.capabilities.marketing} />
-          {booking.source === "admin" ? <span className="mt-1.5 block"><span className="text-[13px] text-muted-foreground">Booked through</span> <span className="font-medium wrap-anywhere">{throughText(booking.bookedThrough, booking.agentName)}</span></span> : null}
+          {booking.source === "admin" ? <span className="mt-1.5 block"><span className="text-[0.8125rem] text-muted-foreground">Booked through</span> <span className="font-medium wrap-anywhere">{throughText(booking.bookedThrough, booking.agentName)}</span></span> : null}
           {hasTrackedLink(booking) ? null : <BookingHeardFrom bookingId={booking._id} heardFrom={booking.heardFrom} />}
         </Detail>
         <Detail label="Created">
@@ -532,7 +534,7 @@ function BookingDetails({
         ) : null}
         <Detail label="Booking terms"><BookingTermsAccepted booking={booking} /></Detail>
         <WhatsappYesRow record={{ bookingId: booking._id }} />
-      </dl></Card>
+      </dl>
 
       {staffAccess.capabilities.guestRegistration ? (
         <InlineErrorBoundary resetKey={booking._id} message="Couldn’t load staying guests.">
@@ -550,16 +552,16 @@ function BookingDetails({
       </InlineErrorBoundary>
 
       {showCustomer ? (
-        <Card className="grid gap-2 p-4 shadow-none">
-          <h3 className="text-[13px] text-muted-foreground">Customer (staying guest)</h3>
+        <section className="grid gap-2 border-t border-border pt-4">
+          <h3 className="text-[0.8125rem] text-muted-foreground">Customer (staying guest)</h3>
           <InlineErrorBoundary resetKey={booking._id} message="Couldn't load this stay's customer. Try again.">
             <BookingGuestCustomer bookingId={booking._id} guest={{ name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null }} />
           </InlineErrorBoundary>
-        </Card>
+        </section>
       ) : null}
 
-      {booking.contactHidden ? null : <Card className="grid gap-2 p-4 shadow-none">
-        <Label className="text-[13px] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
+      {booking.contactHidden ? null : <div className="grid gap-2 border-t border-border pt-4">
+        <Label className="text-[0.8125rem] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
         <Textarea
           id="booking-notes"
           value={notes}
@@ -579,28 +581,28 @@ function BookingDetails({
               void saveNotes();
             }
           }}
-          className="min-h-20 field-sizing-content border-0 bg-muted/40 shadow-none"
+          className="min-h-20 field-sizing-content"
         />
         {notesClash ? (
           <div role="alert" className="grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100">
             <p className="font-medium">Note changed just now</p>
             <p className="whitespace-pre-wrap wrap-anywhere">{savedNotes ? <>Saved: {savedNotes}</> : "The saved note is now empty."}</p>
             <p>Yours is still in the box, not saved.</p>
-            <div className="flex flex-wrap gap-2">
-              {savedNotes ? <Button size="sm" variant="outline" onClick={() => setDraft({ text: `${savedNotes}\n${draft.text}`, base: savedNotes })}>Keep both</Button> : null}
-              <Button size="sm" variant="outline" onClick={() => setDraft({ text: draft.text, base: savedNotes })}>Keep mine</Button>
-              <Button size="sm" variant="outline" onClick={() => { setDraft(null); setNotesError(""); }}>Use the saved note</Button>
+            <div className="-mx-3 flex flex-wrap">
+              {savedNotes ? <Button size="sm" variant="ghost" onClick={() => setDraft({ text: `${savedNotes}\n${draft.text}`, base: savedNotes })}>Keep both</Button> : null}
+              <Button size="sm" variant="ghost" onClick={() => setDraft({ text: draft.text, base: savedNotes })}>Keep mine</Button>
+              <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setNotesError(""); }}>Use the saved note</Button>
             </div>
           </div>
         ) : notesError ? <p role="alert" className="text-sm text-destructive">{notesError}</p> : null}
         {notesChanged && !notesClash ? (
-          <Button size="sm" variant="outline" className="justify-self-start text-[13px] pointer-coarse:text-sm" disabled={pending !== null} onClick={saveNotes}>
+          <Button size="sm" variant="ghost" className="-ms-3 justify-self-start" disabled={pending !== null} onClick={saveNotes}>
             {pending === "notes" ? <Spinner className="text-current" /> : null}
             Save notes
           </Button>
         ) : null}
         {notesNotice ? <p role="status" className="text-sm text-muted-foreground">{notesNotice}</p> : null}
-      </Card>}
+      </div>}
       </BookingFinancials>
 
       {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} checkOut={dialog === "extraNight" ? addDaysIso(booking.checkOut, 1) : undefined} onClose={() => setDialog(null)} /> : null}
@@ -805,7 +807,7 @@ export function EditBookingDialog({
             />
           ) : null}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-            <div className="grid gap-2">
+            <div className="grid content-start gap-2">
               <Label htmlFor="eb-name">Guest name</Label>
               <Input id="eb-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required />
             </div>
@@ -828,8 +830,8 @@ export function EditBookingDialog({
           <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
           {booking.source === "admin" ? <BookedThroughField id="eb-through" value={through} onChange={setThrough} disabled={saving} /> : null}
 
-          {!booking.rangeOffer && (approve || booking.priceOverride) && <div className="grid gap-3 rounded-lg border border-border p-3">
-            <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
+          {!booking.rangeOffer && (approve || booking.priceOverride) && <div className="grid gap-3">
+            <label htmlFor="eb-custom" className="flex min-h-11 items-center justify-between text-sm font-medium">
               Custom price
               <Switch id="eb-custom" checked={custom} disabled={saving || !approve} onCheckedChange={setCustom} />
             </label>
@@ -858,7 +860,7 @@ export function EditBookingDialog({
           </div>}
 
           {property ? <MovingGuests id="eb-move-guests" moving={moving} villa={property.name} disabled={saving} /> : null}
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <div className="border-t border-border pt-4 text-sm">
             {property && propertyId !== booking.propertyId ? <p className="mb-1 font-medium">{booking.propertyName} → {property.name}</p> : null}
             {quote.status === "ready" && (quote.quote.rangeOffer || (booking.rangeOffer && !booking.rangeFinal)) ? (
               <StayRangeSummary offer={quote.quote.rangeOffer ?? booking.rangeOffer!} />

@@ -182,6 +182,8 @@ export const listForAdmin = adminQuery({
 		const budget = readBudget(ctx);
 		budget.range();
 		const properties: ReturnType<typeof calendarProperty>[] = [];
+		// Today's lists and day board say the villas' names; they ask for nothing else of them.
+		const villas: Pick<ReturnType<typeof calendarProperty>, '_id' | 'name' | 'status'>[] | undefined = args.bookingsOnly && args.includeRecordedStays ? [] : undefined;
 		const bookings: Doc<'bookings'>[] = [];
 		const blocks: CalendarBlock[] = [];
 		const dateBlocks: Doc<'dateBlocks'>[] = [];
@@ -196,6 +198,7 @@ export const listForAdmin = adminQuery({
 				complete &&= villa?.complete ?? false;
 				if (!villa) continue;
 				if (!args.bookingsOnly) properties.push(calendarProperty(group[index]));
+				villas?.push({ _id: group[index]._id, name: group[index].name, status: group[index].status });
 				bookings.push(...villa.bookings);
 				blocks.push(...villa.blocks);
 				dateBlocks.push(...villa.dateBlocks);
@@ -253,6 +256,7 @@ export const listForAdmin = adminQuery({
 		const sold = before ? await inGroups(villaIds.map(propertyId => async () => ({ propertyId, nights: await nightsSoldIn(ctx, propertyId, before) })), atOnce) : [];
 		return {
 			properties,
+			...(villas ? { villas } : {}),
 			bookings: rows,
 			blocks,
 			...(before ? { before: sold.flatMap(({ propertyId, nights }) => nights ? [{ propertyId, ...nights }] : []) } : {}),

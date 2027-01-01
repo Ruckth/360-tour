@@ -192,15 +192,15 @@ function NotArrived({ booking, today, leaving, say }: { booking: AdminBooking; t
       setBusy(false);
     }
   }
-  const checkOutButton = <Button size="sm" variant="outline" className="min-h-11" disabled={asking === "checkOut"} onClick={() => setAsking("checkOut")}>Record check-out</Button>;
+  const checkOutButton = <Button size="sm" variant="ghost" className="min-h-11" disabled={asking === "checkOut"} onClick={() => setAsking("checkOut")}>Record check-out</Button>;
   return (
     <div className="grid gap-1">
-      <div className="flex flex-wrap gap-2">
+      <div className="-ms-3 flex flex-wrap">
         {leaving ? detail
           ? <Suspense fallback={checkOutButton}><StayStatusButtons stay={detail} only="checked_out" ask={asking === "checkOut"} className="min-h-11" onDone={(done, undo) => { setAsking(null); say(`${booking.guestName}: ${done}`, undo); }} /></Suspense>
           : checkOutButton
-          : booking.checkOut >= today ? <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
-        <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking === "noShow"} onClick={() => setAsking("noShow")}>Cancel as no-show</Button>
+          : booking.checkOut >= today ? <Button size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
+        <Button size="sm" variant="ghost" className="min-h-11" disabled={busy || asking === "noShow"} onClick={() => setAsking("noShow")}>Cancel as no-show</Button>
       </div>
       {detail?.checkoutLive ? <p className="text-xs">Guest checkout is in progress.</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
