@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FREE_TIMES_COPY } from "convex/services/private/freeTimesCopy";
 import { MESSAGE_LANGUAGES } from "convex/shared/guestProfileOptions";
 import { DESK_NOW, DESK_VIEWPORTS, Taps } from "./helpers/desk-taps";
 import { at, bar, main, open as openCalendar, saves, THAI } from "./helpers/in-hand";
@@ -51,6 +52,8 @@ for (const size of ["ipad", "phone"] as const) {
     await expect(box(page)).toHaveValue("Hello Marta!\n\nThai massage, 60 minutes, for one person: ฿1,200.\nFree right now:\n• Thu, Nov 12, 2026 · 11:00\n• Thu, Nov 12, 2026 · 14:00\n• Thu, Nov 12, 2026 · 18:00\nTell us what suits you.");
     expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     expect(await sent(page)).toEqual([]);
+    // The box stands at what was just added, not at the greeting above it.
+    await expect.poll(() => box(page).evaluate((one) => one.scrollHeight - one.clientHeight - one.scrollTop)).toBeLessThanOrEqual(2);
     await shot(page, `reply-${size}`);
   });
 }
@@ -153,13 +156,16 @@ test("a slow answer says what it is doing, and the window doesn’t jump", async
 
 test("the words fit the reply box of a phone in every language", async ({ page }) => {
   for (const locale of MESSAGE_LANGUAGES) {
-    // Each from a fresh browser: a chat with times sent opens with those.
-    await page.evaluate(() => { try { localStorage.clear(); } catch { /* the first page is empty */ } });
+    // Each from a fresh browser: a chat with times sent opens with those, and keeps what was typed.
+    await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* the first page is empty */ } });
     await openChat(page, DESK_VIEWPORTS.phone, `&locale=${locale}`);
     await tool(page).click();
     await massage(page, /^Thai massage/).click();
     await put(page).click();
-    await expect(box(page)).toHaveValue(/• .+ · 11:00\n/);
+    // This language alone, whole: what it is, "free right now", the three times and how to answer.
+    const [, free, , answer] = FREE_TIMES_COPY[locale].one.split("\n"), lines = (await box(page).inputValue()).split("\n");
+    expect([lines[1], ...lines.slice(5)], locale).toEqual([free, answer]);
+    expect(lines.slice(2, 5).map((one) => one.replace(/^• .+ · /, "")), locale).toEqual(["11:00", "14:00", "18:00"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), locale).toBe(0);
     await shot(page, `words-${locale}`);
   }

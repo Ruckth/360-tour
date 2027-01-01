@@ -186,8 +186,12 @@ export function ChatsView() {
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
   const pages = useAdminNav(), mayBook = useMayBook(), canBook = pages.some((page) => page.href === "/admin/hotel"), canSendTimes = mayBook && pages.some((page) => page.href === "/admin/staff/calendar");
   const [booking, setBooking] = useState<AdminSession | null>(null), [times, setTimes] = useState<Id<"conversations"> | null>(null);
-  /** Offered, never sent: it waits in the reply box for staff to read, below what they typed. */
-  const offerWords = (words: string) => reply.setDraft([reply.draft.trim(), words].filter(Boolean).join("\n\n"));
+  /** Offered, never sent: it waits in the reply box for staff to read, below what they typed, where the box then stands. */
+  const offerWords = (words: string) => {
+    const typed = reply.draft.trim();
+    reply.setDraft([typed, words].filter(Boolean).join("\n\n"));
+    if (typed) requestAnimationFrame(() => { for (const id of ["admin-reply-desktop", "admin-reply-mobile"]) { const box = document.getElementById(id); if (box) box.scrollTop = box.scrollHeight; } });
+  };
   const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());

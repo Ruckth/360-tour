@@ -126,7 +126,9 @@ export function BookingQuickActions({
       <PopoverAnchor asChild>
         <span aria-hidden className="pointer-events-none fixed" style={rect} />
       </PopoverAnchor>
-      <PopoverContent align="start" collisionPadding={8} className="grid w-80 gap-4 overflow-visible rounded-xl p-4 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
+      <PopoverContent align="start" collisionPadding={8} className="w-80 overflow-visible p-0 font-sans tabular-nums" aria-label={`Booking for ${booking.guestName}`}>
+        {/* What is taller than the screen scrolls in here, so the ⋯ menu, which opens from the window itself, isn't cut. */}
+        <div className="grid max-h-(--radix-popover-content-available-height) gap-4 overflow-y-auto rounded-xl p-4">
         <div>
           <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-foreground">
             {booking.guestName}
@@ -217,6 +219,7 @@ export function BookingQuickActions({
           </div>
         ) : null}
         {children}
+        </div>
       </PopoverContent>
     </Popover>
   );

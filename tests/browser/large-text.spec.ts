@@ -35,6 +35,23 @@ test("staff calendar: New appointment", async ({ page }) => {
   await acrossTheScreen(button(page, "New appointment"));
 });
 
+test("hotel calendar: a stay's small window scrolls, down to Details and its ⋯ menu", async ({ page }) => {
+  // Late in the month, so low on the page; Anna owes for her stay and a massage, so there is much to say.
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+07:00"));
+  await open(page, `booking-desk.html?${calendarView("hotel", "month")}`, (page) => onCalendar(page, "Anna Schmidt"));
+  await onCalendar(page, "Anna Schmidt").click();
+  const small = page.getByRole("dialog", { name: "Booking for Anna Schmidt" });
+  await expect(small.getByRole("button", { name: /^Take payment ฿/ })).toBeVisible();
+  await expect.poll(() => small.evaluate((one) => { const { top, bottom } = one.getBoundingClientRect(); return [Math.min(0, Math.round(top)), Math.max(0, Math.round(bottom - window.innerHeight))]; })).toEqual([0, 0]);
+  // The menu opens from the window, not inside what scrolls.
+  await small.getByRole("button", { name: "More stay actions" }).click({ timeout: 5_000 });
+  await expect(page.getByRole("menuitem", { name: /^Block nights/ })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  if (!await small.isVisible()) await onCalendar(page, "Anna Schmidt").click();
+  await small.getByRole("button", { name: "Details" }).click({ timeout: 5_000 });
+  await expect(page.getByRole("dialog", { name: "Anna Schmidt", exact: true })).toBeVisible();
+});
+
 test("hotel calendar: the ⋯ menu with the views, and New booking", async ({ page }) => {
   await open(page, "booking-desk.html", (page) => button(page, "More calendar tools"));
   await noSideways(page);
@@ -266,7 +283,8 @@ test("messages: what to do with the ones that wait, and the week of a stay", asy
   await button(page, /^Before arrival: /).click();
   await expect(page.getByRole("button", { name: /^Before arrival 3 days/ })).toBeFocused();
   await page.getByRole("tab", { name: "LINE" }).click();
-  await expect(page.getByTestId("message-preview")).toContainText("/trip/sample");
+  // LINE shows a card: its buttons stand in for the links.
+  await expect(page.getByTestId("message-preview")).toContainText("Open My trip");
   await noSideways(page);
 });
 

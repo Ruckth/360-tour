@@ -40,7 +40,7 @@ describe('the times', () => {
 		const answer = (await s.offer())!;
 		expect([when(answer.starts), answer.gone, answer.problem, answer.locale]).toEqual([['25 12:00', '25 15:15', '26 12:00'], [], null, null]);
 		expect(answer.days.map(day => day.date)).toEqual(['2026-09-25', '2026-09-26', '2026-09-27', '2026-09-28', '2026-09-29', '2026-09-30', '2026-10-01']);
-		expect([answer.days[0].starts.length, clock(answer.days[0].starts[0]), clock(answer.days[0].starts.at(-1)!)]).toEqual([11, '12:00', '16:45']);
+		expect([answer.days[0].starts.length, clock(answer.days[0].starts[0]), clock(answer.days[0].starts[10])]).toEqual([11, '12:00', '16:45']);
 		// In English as nothing says otherwise. Nobody of the spa, and no other guest, is in it.
 		expect(answer.text).toBe('Thai massage, 60 minutes, for one person: ฿1,500.\nFree right now:\n• Fri, Sep 25, 2026 · 12:00\n• Fri, Sep 25, 2026 · 15:15\n• Sat, Sep 26, 2026 · 12:00\nTell us what suits you.');
 	});
