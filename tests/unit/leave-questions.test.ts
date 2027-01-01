@@ -112,7 +112,7 @@ describe("typed work is asked about", () => {
 
   it("a new package", async () => {
     await asksOnlyForTyping(
-      () => show((close) => createElement(PackageEditor, { item: null, defaultDays: 180, passOnAllowed: true, onClose: close, onSaved: vi.fn() })),
+      () => show((close) => createElement(PackageEditor, { item: null, defaultDays: 180, passOnAllowed: true, splitRule: "voucher_face_value", onClose: close, onSaved: vi.fn() })),
       "Name", "Massage 5", input('[data-testid="package-editor"] input'));
   });
 

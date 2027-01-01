@@ -1,5 +1,4 @@
 import { History, Scale } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -53,7 +52,7 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
           <MembershipPlans onSaved={toast.show} />
           <LoyaltyProgram onSaved={toast.show} />
           <TermsForm terms={view.terms} revision={view.revision} readOnly={!view.canEdit} onSaved={toast.show} onDirtyChange={onDirtyChange} />
-          <Card role="region" aria-labelledby="rules-history-title" className="grid gap-3 p-5 lg:p-6" data-testid="rules-history">
+          <section aria-labelledby="rules-history-title" className="grid gap-3 border-t border-border pt-5" data-testid="rules-history">
             <div className="grid gap-1">
               <h3 id="rules-history-title" className="flex items-center gap-2 text-[15px] font-semibold">
                 <History aria-hidden className="size-4 text-muted-foreground" />{t("rules.historyTitle")}
@@ -61,7 +60,7 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
               <p className="text-[13px] leading-5 text-muted-foreground">{t("rules.historyHint")}</p>
             </div>
             <RulesHistory settingsId={view.settingsId} />
-          </Card>
+          </section>
         </>
       )}
       <Toast current={toast.current} busy={toast.busy} error={toast.error} run={toast.run} dismiss={toast.dismiss} />

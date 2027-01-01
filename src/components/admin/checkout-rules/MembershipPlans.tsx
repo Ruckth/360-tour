@@ -8,7 +8,6 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseMoneyInput } from "@/lib/money-input";
@@ -72,7 +71,7 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
   }
 
   return (
-    <Card role="region" aria-labelledby={`${id}-title`} className="grid gap-4 p-5 lg:p-6" data-testid="membership-plans">
+    <section aria-labelledby={`${id}-title`} className="grid gap-4 border-t border-border pt-5" data-testid="membership-plans">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id={`${id}-title`} className="text-[15px] font-semibold">Membership plans</h3>
@@ -80,10 +79,10 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
             A paid plan gives its member a percent off the chosen categories at Checkout until it ends. One per guest, no auto-renew. Sold at Checkout once Memberships is switched on.
           </p>
         </div>
-        {data?.canEdit && !draft ? <Button variant="outline" className="min-h-11" onClick={() => { setDraft(EMPTY); setError(""); }}>Add plan</Button> : null}
+        {data?.canEdit && !draft ? <Button variant="ghost" className="min-h-11" onClick={() => { setDraft(EMPTY); setError(""); }}>Add plan</Button> : null}
       </header>
       {draft ? (
-        <form onSubmit={submit} className="grid gap-3 rounded-lg border border-border p-4" aria-label="New plan">
+        <form onSubmit={submit} className="grid gap-3 border-y border-border py-4" aria-label="New plan">
           <div className="grid gap-3 md:grid-cols-2">
             <div className="grid gap-1"><Label htmlFor={`${id}-name`}>Name</Label><Input className="min-h-11 min-w-0" id={`${id}-name`} value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
             <div className="grid gap-1"><Label htmlFor={`${id}-price`}>Price (฿)</Label><Input className="min-h-11 min-w-0" id={`${id}-price`} inputMode="decimal" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></div>
@@ -117,9 +116,9 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
       {data === undefined ? <SkeletonRows label="Loading plans" rows={2} /> : data.plans.length === 0 ? (
         <p className="text-sm text-muted-foreground">No plans yet.</p>
       ) : (
-        <ul className="-mx-5 -mb-5 divide-y divide-border border-t border-border lg:-mx-6 lg:-mb-6">
+        <ul className="divide-y divide-border border-t border-border">
           {data.plans.map((plan) => (
-            <li key={plan._id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 lg:px-6" data-testid={`plan-${plan._id}`}>
+            <li key={plan._id} className="flex flex-wrap items-center justify-between gap-3 py-3.5" data-testid={`plan-${plan._id}`}>
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   {plan.name}
@@ -128,7 +127,7 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
                 <p className="text-xs text-muted-foreground">{formatMoney(plan.price)} · {plan.durationMonths} month{plan.durationMonths === 1 ? "" : "s"} · {plan.benefit}</p>
               </div>
               {data.canEdit ? (
-                <Button variant="outline" size="sm" className="min-h-11" onClick={() => void toggle(plan._id, plan.name, !plan.archived)}>
+                <Button variant="ghost" size="sm" className="min-h-11" onClick={() => void toggle(plan._id, plan.name, !plan.archived)}>
                   {plan.archived ? "Sell again" : "Stop selling"}
                 </Button>
               ) : null}
@@ -136,6 +135,6 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }

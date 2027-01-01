@@ -29,7 +29,7 @@ export function GuideTools({ guide, screen, setScreen, sharing, tries, setSharin
       {guide.screens.length > 1 && !compact ? (
         <ToggleGroup variant="segmented" sizing="fit" value={screen} onValueChange={setScreen} aria-label={t("screen")}><ToggleGroupItem value="phone">{t("phone")}</ToggleGroupItem><ToggleGroupItem value="computer">{t("computer")}</ToggleGroupItem></ToggleGroup>
       ) : null}
-      <Button size="sm" variant="outline" aria-label={t("share")} onPointerEnter={ShareSheet.warm} onFocus={ShareSheet.warm} onClick={() => setSharing(true)} className={compact ? "px-2.5" : undefined}><Share2 aria-hidden className="size-4" />{compact ? null : t("share")}</Button>
+      <Button size="sm" variant="ghost" aria-label={t("share")} onPointerEnter={ShareSheet.warm} onFocus={ShareSheet.warm} onClick={() => setSharing(true)} className={compact ? "px-2.5" : undefined}><Share2 aria-hidden className="size-4" />{compact ? null : t("share")}</Button>
       {sharing ? <ShareSheet key={tries} guide={guide} language={language} onFailed={failed} onClose={() => setSharing(false)} /> : null}
     </div>
   );

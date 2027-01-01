@@ -79,7 +79,9 @@ test.describe("desktop", () => {
     await expect(state(page)).toContainText("On. For guests who said yes to it and read English, German, French or Thai. For everyone else the next app is used.");
     await page.getByRole("button", { name: /^Before arrival / }).click();
     await expect(page.getByTestId("result-line")).toHaveText("WhatsApp (if the guest said yes) first. If it does not arrive in 30 minutes, Email. A guest who booked from WhatsApp gets it there first.");
-    await expect(page.getByText("This is the email. The WhatsApp text is further down, under WhatsApp.")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "WhatsApp" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("message-preview")).toContainText("Reply STOP to stop WhatsApp updates");
+    await expect(page.getByTestId("preview-when")).toHaveText("3 days before arrival, 09:00");
   });
 
   test("a refused and a changed text come first, with the reason in words and Meta's code", async ({ page }) => {

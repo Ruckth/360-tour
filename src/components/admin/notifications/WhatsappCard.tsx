@@ -32,7 +32,7 @@ export function WhatsappCard({ state }: { state: NotificationState }) {
   const owner = useStaffAccess().capabilities.manageTeam;
   const code = state.apps.find((app) => app.id === "whatsapp")?.code ?? null;
   return (
-    <div role="region" aria-label="WhatsApp" className="min-w-0 bg-card px-4 py-1 has-[[data-need]]:order-first sm:px-5">
+    <div role="region" aria-label="WhatsApp" className="min-w-0 py-1 has-[[data-need]]:order-first">
       {owner
         ? <InlineErrorBoundary resetKey={code ?? "ready"} message="Couldn't load how WhatsApp is set up."><Setup state={state} /></InlineErrorBoundary>
         : <SetupRow title="WhatsApp" state={standing(code, null, state).title.replace(/\.$/, "")}><p className="text-sm text-muted-foreground"><span className="sr-only">{standing(code, null, state).title} </span>Only the owner can set it up.</p></SetupRow>}
@@ -117,7 +117,7 @@ function TextsAtMeta({ setup, focusTitle }: { setup: WhatsappSetup; focusTitle: 
       {onTheWay ? <p role="status" className="flex items-center gap-2 text-sm"><Spinner label="Sending" />Sending the texts to Meta: {all - unsent} of {all} done.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         {setup.missing && againAt === null ? <Button type="button" className="min-h-11" aria-disabled={busy} onClick={() => void send()}>{busy ? <Spinner label="Sending" className="text-current" /> : null}Send texts to Meta</Button> : null}
-        {setup.checkedAt !== null && !onTheWay ? <Button type="button" variant="outline" className="min-h-11" aria-disabled={waits} onClick={() => void check()}>Check with Meta now</Button> : null}
+        {setup.checkedAt !== null && !onTheWay ? <Button type="button" variant="ghost" className="min-h-11" aria-disabled={waits} onClick={() => void check()}>Check with Meta now</Button> : null}
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           {waits ? <><Spinner label="Checking" />Checking…</> : checking?.over && checking.since === setup.checkedAt ? "Meta has not answered yet. This page changes by itself when it does."
             : setup.readAt !== null ? `Checked ${staffDateTime(setup.readAt)}` : null}

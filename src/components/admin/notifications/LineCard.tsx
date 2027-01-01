@@ -18,7 +18,7 @@ export function LineCard({ state }: { state: NotificationState }) {
   const owner = useStaffAccess().capabilities.manageTeam;
   const ready = state.apps.find((app) => app.id === "line")?.ready ?? false;
   return (
-    <div role="region" aria-label="LINE" className="min-w-0 bg-card px-4 py-1 has-[[data-need]]:order-first sm:px-5">
+    <div role="region" aria-label="LINE" className="min-w-0 py-1 has-[[data-need]]:order-first">
       {owner
         ? <InlineErrorBoundary resetKey={String(ready)} message="Couldn't load how LINE is set up."><Owner state={state} /></InlineErrorBoundary>
         : <SetupRow title="LINE" state={ready ? "Set up" : "Not set up yet"}><p className="text-sm text-muted-foreground"><span className="sr-only">{ready ? "Set up." : "Not set up yet."} </span>Only the owner can set it up.</p></SetupRow>}

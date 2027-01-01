@@ -198,3 +198,15 @@ test.describe("1440px fine pointer", () => {
     expect(Math.round(close.height)).toBeGreaterThanOrEqual(44);
   });
 });
+
+test("a package's life and the split of its price change with the rules, before anything is saved", async ({ page }) => {
+  await open(page);
+  const life = page.getByTestId("package-life").getByRole("listitem"), split = page.getByTestId("package-split").getByRole("img");
+  await expect(life).toHaveText([/Day 0 · Sold.*฿5,400 paid/, /To day 7 · Nothing used.*฿5,400 back/, /To day 180 · 2 used.*฿3,240 back/, /After day 180 · 3 left over.*฿3,240 kept/]);
+  await page.getByRole("radio", { name: "Forfeit unused sessions" }).click();
+  await page.getByRole("textbox", { name: "Validity · packages" }).fill("90");
+  await expect(life.last()).toHaveText(/After day 90 · 3 lost.*฿0 back/);
+  await expect(split).toHaveAccessibleName("Gift voucher ฿500, Sessions ฿5,267.49, Products ฿1,132.51");
+  await page.getByRole("radio", { name: "By normal price" }).click();
+  await expect(split).toHaveAccessibleName(/^Gift voucher ฿442.88, /);
+});

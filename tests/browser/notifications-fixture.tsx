@@ -1,5 +1,5 @@
-import { ALL_TEXTS, sampleValues, textName } from "convex/notifications/private/whatsapp/template";
-import { BUTTONS, FOOTER, TEXTS, type Text } from "convex/notifications/private/whatsapp/texts";
+import { ALL_TEXTS, isTextLanguage, readAs, textName } from "convex/notifications/private/whatsapp/template";
+import { TEXTS, type Text, type TextId } from "convex/notifications/private/whatsapp/texts";
 import { MESSAGE_LANGUAGE_NAMES } from "convex/shared/guestProfileOptions";
 import { APPOINTMENT_MESSAGES, APPS, configFrom, configProblem, type NotificationConfig } from "convex/shared/notifications/types";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
@@ -113,10 +113,9 @@ const overview = () => ({
   checkedAt: whatsapp.askedAt === null ? null : (whatsapp.readAt ?? whatsapp.askedAt) + whatsapp.checks,
   missing: whatsapp.states.filter(({ state, code }) => state === "not_sent" || code?.startsWith("meta_")).length,
   texts: ALL_TEXTS.map(({ id, language }, index) => {
-    const text: Text = TEXTS[id], { values } = sampleValues(id, language);
     return {
       id, language, name: textName(id), ...whatsapp.states[index],
-      body: text.body[language].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[language], button: text.button ? BUTTONS[text.button][language] : null,
+      ...readAs(id, language),
     };
   }),
 });
@@ -227,17 +226,25 @@ const notArrived = () => params.get("staff") !== "failed" ? [] : [
 ];
 
 const PREVIEW: Record<string, string> = { en: "See you soon", de: "Bis bald", th: "แล้วพบกัน", ja: "まもなくお会いします", "zh-CN": "期待与您相见" };
-const preview = ({ message, locale }: { message: string; locale: keyof typeof MESSAGE_LANGUAGE_NAMES }) => ({
-  subject: `${PREVIEW[locale] ?? PREVIEW.en} · Sample Villa`,
-  title: "Sample",
-  blocks: [
-    { type: "text", text: "Hi Sample Guest," },
-    { type: "text", text: (APPOINTMENT_MESSAGES as readonly string[]).includes(message) ? "Your massage is on Sat 9 Jan at 14:00." : `Your stay at Sample Villa starts on Fri 8 Jan. (${MESSAGE_LANGUAGE_NAMES[locale]})` },
-    { type: "rows", rows: [["Check-in", "from 14:00"], ["Address", "1 Sample Road"]] },
-    { type: "button", label: "My trip" },
-    { type: "text", text: "Questions? Reply to this email.", muted: true },
-  ],
-});
+const preview = ({ message, locale }: { message: string; locale: keyof typeof MESSAGE_LANGUAGE_NAMES }) => {
+  const isAppointment = (APPOINTMENT_MESSAGES as readonly string[]).includes(message);
+  const id = `${isAppointment ? "appointment" : "stay"}_${message}`;
+  const whatsapp = isTextLanguage(locale) && id in TEXTS ? readAs(id as TextId, locale, { name: "Sample Guest" }) : null;
+  const line = [`${PREVIEW[locale] ?? PREVIEW.en} · Sample Villa`, "Sample Villa · Fri 8 Jan – Wed 13 Jan", "Check-in: from 14:00", "https://resort.example/trip/sample?openExternalBrowser=1"].join("\n");
+  return {
+    subject: `${PREVIEW[locale] ?? PREVIEW.en} · Sample Villa`,
+    title: "Sample",
+    blocks: [
+      { type: "text", text: "Hi Sample Guest," },
+      { type: "text", text: isAppointment ? "Your massage is on Sat 9 Jan at 14:00." : `Your stay at Sample Villa starts on Fri 8 Jan. (${MESSAGE_LANGUAGE_NAMES[locale]})` },
+      { type: "rows", rows: [["Check-in", "from 14:00"], ["Address", "1 Sample Road"]] },
+      { type: "button", label: "My trip" },
+      { type: "text", text: "Questions? Reply to this email.", muted: true },
+    ],
+    whatsapp,
+    line,
+  };
+};
 
 registerFixtureFunctions({
   queries: {

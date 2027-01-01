@@ -96,9 +96,9 @@ export function StaffFailed() {
   return (
     <section aria-label="These staff messages didn't arrive" className="mt-4 grid min-w-0 gap-2 border-t border-border pt-4">
       <h4 className="text-[15px] font-semibold">These staff messages didn&apos;t arrive</h4>
-      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border">
         {rows.map((row) => (
-          <li key={row.id} className="min-w-0 rounded-md border border-border p-3 text-sm [overflow-wrap:anywhere]">
+          <li key={row.id} className="min-w-0 py-3 text-sm [overflow-wrap:anywhere]">
             <p className="font-medium">{row.name ?? "Someone who has left"}</p>
             <p className="text-muted-foreground">{MESSAGE_NAMES[row.message]} · {staffDateTime(row.at)}{row.state === "unsure" ? " · may have arrived" : ""}</p>
             {row.tries.map((item, index) => item.code ? <p key={index} className="text-muted-foreground">{APP_NAMES[item.app]}: {staffReasonWords(item.code)}</p> : null)}

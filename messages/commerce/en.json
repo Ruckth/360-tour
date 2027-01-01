@@ -882,7 +882,7 @@
         "label": "Package expiry",
         "keep": "Keep unused paid value",
         "forfeit": "Forfeit unused sessions",
-        "hint": "What happens to sessions left when a package runs out of time. Kept, the package shows “Expired · ฿3,240 unused” and a manager can extend it or refund that amount. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
+        "hint": "Kept, unused sessions stay on the package for extending or refunding. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
         "affects": "guests whose packages expire"
       },
       "fullRefund": {
@@ -921,7 +921,7 @@
         "label": "Package price split",
         "face": "Voucher at face value",
         "normal": "By normal price",
-        "hint": "How a package's price is shared between its voucher value, sessions and products, for VAT and refunds. Face value fits TFRS for NPAEs. By normal price fits full TFRS: Gold Wellness's voucher share would be ฿442.88.",
+        "hint": "Used for VAT and refunds. Face value fits TFRS for NPAEs; By normal price fits full TFRS.",
         "affects": "your accounts and refund amounts"
       },
       "vat": {

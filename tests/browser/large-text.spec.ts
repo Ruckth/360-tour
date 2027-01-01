@@ -116,3 +116,31 @@ test("marketing: a coupon's code stays whole beside its state", async ({ page })
   await noSideways(page);
   await inOnePiece(page.getByText("SONGKRAN-15", { exact: true }).locator("visible=true").first());
 });
+
+test("messages: what to do with the ones that wait, and the week of a stay", async ({ page }) => {
+  await open(page, "notifications.html?path=/admin/settings&tab=notifications&state=on&line=on", (page) => button(page, "Pause guest messages"));
+  await noSideways(page);
+  for (const name of ["Stop and go back to the old emails", /^Don't send: /, /^Arrival day: /]) await acrossTheScreen(button(page, name));
+  await button(page, /^Before arrival: /).click();
+  await expect(page.getByRole("button", { name: /^Before arrival 3 days/ })).toBeFocused();
+  await page.getByRole("tab", { name: "LINE" }).click();
+  await expect(page.getByTestId("message-preview")).toContainText("/trip/sample");
+  await noSideways(page);
+});
+
+test("checkout rules: a package's life and how its price is shared, each amount in one piece", async ({ page }) => {
+  await open(page, "checkout-rules.html?path=/admin/settings&tab=checkoutRules", (page) => page.getByTestId("package-life"));
+  await noSideways(page);
+  for (const amount of ["฿5,400 paid", "฿3,240 kept", "฿5,267.49"]) {
+    await inOnePiece(page.getByText(amount, { exact: true }));
+    await acrossTheScreen(page.getByText(amount, { exact: true }));
+  }
+});
+
+test("packages and vouchers: the search and the parts of a price", async ({ page }) => {
+  await open(page, "packages-vouchers.html?packages=some", (page) => button(page, "Change Gold Wellness"));
+  await noSideways(page);
+  await acrossTheScreen(page.getByRole("textbox", { name: /^Find a sold voucher/ }));
+  await button(page, "Change Gold Wellness").click();
+  await acrossTheScreen(page.getByTestId("package-split").getByText("฿1,132.51"));
+});

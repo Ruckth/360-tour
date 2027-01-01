@@ -1,7 +1,6 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { useState } from "react";
-import { Card } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
@@ -24,19 +23,19 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
   const anyOff = SALE_KINDS.some((kind) => (view.switches[kind] ?? "off") === "off");
 
   return (
-    <Card role="region" aria-labelledby="rules-sell-title" className="grid gap-4 p-5 lg:p-6" data-testid="sale-switches">
+    <section aria-labelledby="rules-sell-title" className="grid gap-4 border-t border-border pt-5" data-testid="sale-switches">
       <header>
         <h3 id="rules-sell-title" className="text-[15px] font-semibold">{t("admin.saleSwitches")}</h3>
         <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{t("sell.intro")}</p>
         {anyOff ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{t("switches.offHelp")}</p> : null}
       </header>
-      <ul className="-mx-5 -mb-5 divide-y divide-border border-t border-border lg:-mx-6 lg:-mb-6">
+      <ul className="divide-y divide-border border-t border-border">
         {SALE_KINDS.map((kind) => {
           // Prepaid credit and memberships are newer than the stored rules: absent reads as Off.
           const state = view.switches[kind] ?? "off";
           const label = t(`kinds.${kind}`);
           return (
-            <li key={kind} className="grid gap-2 px-5 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-6 lg:px-6" data-testid={`switch-${kind}`}>
+            <li key={kind} className="grid gap-2 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-6" data-testid={`switch-${kind}`}>
               <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
                 {label}
                 {view.canEdit ? null : <StatusBadge tone={TONE[state]} label={t(`switches.${state}`)} />}
@@ -46,7 +45,7 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
                   aria-label={label}
                   value={state}
                   onValueChange={(to) => setChange({ kind, to })}
-                  className="w-full"
+                  className="w-full flex-wrap"
                 >
                   {/* Sized to their labels, then sharing the spare width: "Managers only" stays on one line. */}
                   {SWITCH_STATES.map((option) => (
@@ -73,6 +72,6 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
           onClose={() => setChange(null)}
         />
       ) : null}
-    </Card>
+    </section>
   );
 }

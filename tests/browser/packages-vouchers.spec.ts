@@ -36,3 +36,18 @@ test("says so when nothing is owed, when there is more, and shows nothing to who
   await expect(page.getByText("Expired, unused")).toBeVisible();
   await expect(owed).toHaveCount(0);
 });
+
+test("the package being typed shows how the till will share its price", async ({ page }) => {
+  await page.goto("/tests/browser/packages-vouchers.html?packages=some");
+  await page.getByRole("button", { name: "Change Gold Wellness" }).click();
+  const split = page.getByTestId("package-split");
+  await expect(split.getByRole("img")).toHaveAccessibleName("Gift voucher ฿500, Sessions ฿5,267.49, Products ฿1,132.51");
+  await page.getByLabel("Price (฿)").fill("7900");
+  await expect(split).toContainText("How the price is shared: ฿7,900.");
+  await expect(split.getByRole("img")).toHaveAccessibleName("Gift voucher ฿500, Sessions ฿6,090.53, Products ฿1,309.47");
+  // Half a part, or a number no package can hold: nothing to show, and the form stays.
+  await page.getByLabel("How many").fill("99999999");
+  await expect(split).toHaveCount(0);
+  await page.getByLabel("How many").fill("1");
+  await expect(split).toBeVisible();
+});

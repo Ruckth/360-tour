@@ -27,7 +27,7 @@ export function HowToPage({ id }: { id: string }) {
   return (
     <div lang={language} className="mx-auto grid w-full max-w-3xl justify-items-start gap-4 px-4 py-8 sm:px-6">
       <p className="text-lg font-semibold">{TEXT[howTo ? "gone" : "off"][language]}</p>
-      {howTo ? <ButtonLink href="/admin/how-to" variant="outline">{GUIDE_TEXT.others[language]}</ButtonLink> : null}
+      {howTo ? <ButtonLink href="/admin/how-to" variant="ghost">{GUIDE_TEXT.others[language]}</ButtonLink> : null}
     </div>
   );
 }

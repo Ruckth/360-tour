@@ -43,10 +43,10 @@ export function HowToList() {
           <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={TEXT.search[language]} placeholder={TEXT.search[language]} className="h-11 pl-9" />
         </div>
       ) : <p className="text-sm text-muted-foreground">{TEXT.empty[language]}</p>}
-      <ul className="grid gap-2">
+      <ul className="divide-y divide-border border-y border-border max-sm:-mx-4 max-sm:px-4">
         {shown.map((guide) => (
           <li key={guide.id}>
-            <Link href={`/admin/how-to/${guide.id}`} onPointerEnter={({ pointerType }) => { if (pointerType === "mouse") warmFrame(guide.id); }} className="grid gap-1 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-foreground/30 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Link href={`/admin/how-to/${guide.id}`} onPointerEnter={({ pointerType }) => { if (pointerType === "mouse") warmFrame(guide.id); }} className="grid gap-1 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className="font-semibold">{guide.title[language]}</span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"><Crumbs href={guide.page.href} /><span>{guide.steps.length} {language === "th" ? "ขั้นตอน" : guide.steps.length === 1 ? "step" : "steps"}</span></span>
             </Link>
