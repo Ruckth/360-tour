@@ -150,6 +150,7 @@ export const ERASURE_RULES = {
   staffAssistantWords: { text: ['text'] },
   staffTaskChanges: { text: ['input.args', 'input.undo.reason', 'input.undo.targets[].before', 'card.typedValue', 'card.rows[].value.text', 'card.rows[].before.text', 'refusal', 'cancelReason', 'outcome.reason', 'result.rows[].value.text', 'result.rows[].before.text', 'progress.rows[].value.text', 'progress.rows[].before.text', 'undo.reason', 'undo.targets[].before'] },
   staffDays: { text: ['note', 'breaks[].label'] },
+  cashCounts: { text: ['note'] },
   staffTimeOff: { text: ['label'] },
   businessFacts: { text: ['title', 'body', 'searchText'] },
   commerceAdjustments: { parents: [['targetId', 'sessionGrants'], ['targetId', 'vouchers'], ['targetId', 'orders']], spent: ['fingerprint'], text: ['before', 'after', 'reasonText'], erase: ['consent.evidence'], agreed: { by: 'consent.customerId', text: 'consent.evidence' } },

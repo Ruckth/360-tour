@@ -4,21 +4,22 @@ import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { StockLossesView } from "@/components/stock/StockLossesView";
 import { StockMarginsView, type Period } from "@/components/stock/StockMarginsView";
+import { StockUsedView } from "@/components/stock/StockUsedView";
 import en from "../../messages/en.json";
 import commerce from "../../messages/commerce/en.json";
 import { registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
 /*
- * Stock › Valuation › Margins or Losses on fixture data with seven-figure amounts, beside a 16rem sidebar as in the
+ * Stock › Valuation › Margins, Losses or Used in treatments on fixture data with seven-figure amounts, beside a 16rem sidebar as in the
  * admin. Query parameters:
- *   view=margins|losses  which report
+ *   view=margins|losses|used  which report
  *   all                  all branches (Losses adds a Branch column)
  *   theme=dark           the dark theme
  */
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const view = params.get("view") === "losses" ? "losses" : "margins";
+const view = params.get("view") ?? "margins";
 const branchId = "fxbranch-samui" as Id<"branches">;
 const scope = { branchId, ...(params.has("all") ? { allBranches: true as const } : {}) };
 
@@ -46,6 +47,15 @@ registerFixtureFunctions({
       ],
       totals: { revenue: 10_123_456_788, cost: 10_234_567_890, margin: -111_111_102, marginBp: -110, estimated: 2, missing: 1, incomplete: true, incompleteItems: 2 },
     }),
+    "commerce/stockMargins:used": () => ({
+      started: true, valuing: false, partial: false, counted: [], hidden: 0, estimated: true, total: 10_138_271_899, noCost: ["Sea salt for foot baths, coarse, from the salt farm · 5 kg"],
+      rows: [
+        { variantId: "fxvariant-oil", itemLabel: "Warm coconut and lemongrass massage oil for sensitive skin · 5 litres", stockUnit: "ml", units: 1_250_500, value: 99_999_999_99, estimated: 0, missing: 0 },
+        { variantId: "fxvariant-clay", itemLabel: "White clay", stockUnit: "piece", units: 940, value: 98_271_900, estimated: 1, missing: 0 },
+        { variantId: "fxvariant-aloe", itemLabel: "Aloe gel", stockUnit: "piece", units: 120, value: 40_000_000, estimated: 0, missing: 0 },
+        { variantId: "fxvariant-salt", itemLabel: "Sea salt for foot baths, coarse, from the salt farm · 5 kg", stockUnit: "piece", units: 14, value: 0, estimated: 0, missing: 3 },
+      ],
+    }),
     "commerce/stockMargins:losses": () => ({
       started: true, method: "fifo", valuing: false, partial: false, counted: [],
       rows: [
@@ -63,7 +73,8 @@ function Report() {
   const [period, setPeriod] = useState<Period>("last12");
   return view === "margins"
     ? <StockMarginsView scope={scope} period={period} onPeriodChange={setPeriod} onShowNeedsCost={() => {}} isOwner notify={() => {}} />
-    : <StockLossesView scope={scope} month={null} onShowNeedsCost={() => {}} />;
+    : view === "used" ? <StockUsedView scope={scope} month={null} onShowNeedsCost={() => {}} />
+      : <StockLossesView scope={scope} month={null} onShowNeedsCost={() => {}} />;
 }
 
 createRoot(document.getElementById("root")!).render(

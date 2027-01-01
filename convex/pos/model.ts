@@ -39,3 +39,4 @@ export { readPreferences } from './private/guestPreferences';
 // The one write of a new profile and of a profile edit; callers check permission first.
 export { createCustomerRecord, updateCustomerRecord } from './private/customerWrites';
 export { cleanCustomer } from './private/customerInput';
+export { daysWithoutCount, papersMissing, unpaidBills } from './private/monthEnd';

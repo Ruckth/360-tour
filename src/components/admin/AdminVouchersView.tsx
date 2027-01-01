@@ -8,6 +8,7 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { adminSettingsTabPath } from "@/components/admin/admin-routes";
 import { PackagesCard } from "@/components/admin/packages/PackagesCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { StillOwed } from "@/components/admin/StillOwed";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { useCatchFocus } from "@/components/ui/hold-button";
@@ -34,8 +35,8 @@ const DAYS = [90, 180, 365] as const;
 const LIMITS = `${formatMoney(VOUCHER_SALE.min)} to ${formatMoney(VOUCHER_SALE.max)}`;
 
 /**
- * Staff bookings › Packages & vouchers: the packages and gift vouchers Checkout offers, a voucher looked up by its code, and what
- * guests paid for and never used. Making them works while selling is off.
+ * Staff bookings › Packages & vouchers: the packages and gift vouchers Checkout offers, a voucher looked up by its code, what
+ * guests paid for and can still use, and what they never used. Making them works while selling is off.
  */
 export function AdminVouchersView() {
   const branchId = useAdminBranch().current?.id;
@@ -99,6 +100,7 @@ export function AdminVouchersView() {
           </div>
         )}
       </Card>
+      <StillOwed />
       <ExpiredUnused keepsPackages={packages.status === "success" ? packages.data.keepsExpiredValue : null} />
       {editing ? <ProductDialog product={editing === "new" ? null : editing} defaultDays={defaultDays} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); }} /> : null}
       {finding ? <Suspense fallback={null}><VoucherLookup branchId={branchId} onClose={() => setFinding(false)} /></Suspense> : null}

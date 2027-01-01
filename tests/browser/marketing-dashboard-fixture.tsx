@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
 import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { dashboardReport, FIXTURE_AS_OF, FIXTURE_FROM, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
+import { GivenAwayView } from "@/components/admin/marketing/dashboard/GivenAway";
 import { BookedThroughNightsView } from "@/components/admin/marketing/dashboard/BookedThroughNights";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { HeardFrom } from "convex/shared/heardFrom";
 import "@/app.css";
+import { GIVEN_AWAY } from "./given-away-data";
 
 /*
  * Release 3b marketing dashboard on fixture data (marketing-dashboard-data.ts, from kit/data.md).
@@ -17,6 +19,7 @@ import "@/app.css";
  *     | compare-today (dates that run to today: the change compares both periods through yesterday)
  *     | notes (three notes folded into one line) | notes-open (the same, opened)
  *     | booked-through (nights and money by where each stay was booked) | booked-through-none | booked-through-many (too many stays for one table)
+ *     | given-away (Finance, with what was given away and by whom)
  *   scenario=…   the same as case=
  *   breakdown=campaign&campaign=c-fb-nov | breakdown=link&link=l-a1 | breakdown=source&source=facebook…
  *                the dashboard opened from another page's link: the breakdown already drilled, the
@@ -78,7 +81,7 @@ function record(key: string, value: unknown) {
 }
 
 function firstRequest(): ReportRequest {
-  const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance"].includes(scenario) ? "cash" as const : "cohort" as const };
+  const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance", "given-away"].includes(scenario) ? "cash" as const : "cohort" as const };
   if (fromAddress) return dashboardRequest(params, FIXTURE_TODAY, local);
   if (scenario === "compare-today") return { ...local, range: { preset: "custom", from: FIXTURE_FROM, to: FIXTURE_TODAY } };
   return notes ? { ...local, property: PROPERTIES[2].id } : local;
@@ -125,6 +128,7 @@ function Fixture() {
         onOpenStay={(id) => record("stays", id)}
         onSaveSpend={async (draft) => record("spend", draft)}
         now={FIXTURE_AS_OF}
+        givenAway={scenario.startsWith("given-away") ? () => <GivenAwayView given={GIVEN_AWAY} orderHref={(id) => `#order-${id}`} onOpenStay={(id) => record("stays", id)} /> : undefined}
         bookedThrough={scenario.startsWith("booked-through") ? () => <BookedThroughNightsView answer={BOOKED_THROUGH} /> : undefined}
       />
     </main>

@@ -4,7 +4,7 @@ import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { promotionInvite } from '../shared/inviteOffers';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, tenderMethod, tenderProvider } from '../shared/financeValidators';
+import { correctedTender, guestSaleSource, receiptCustomer, saleOrigin, storedPaymentMethod, tenderMethod, tenderProvider } from '../shared/financeValidators';
 import { vatProfile } from '../shared/commerce/validators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { posCouponProblemValidator } from '../shared/posCoupons';
@@ -123,6 +123,11 @@ export const posTables = {
 		 * spends credit; branch access checks use it as they use `stockBranchId`, which takes precedence.
 		 */
 		creditBranchId: v.optional(v.id('branches')),
+		/**
+		 * The branch whose drawer took the money of a bill that names none itself (only services on it): set at payment when
+		 * whoever took it doesn't work at the resort. For the end-of-day count alone; it decides no access and no stock.
+		 */
+		paidAtBranchId: v.optional(v.id('branches')),
 		/**
 		 * Gift vouchers whose code staff entered on this open bill (pos/vouchers enterCode), at most two.
 		 * Payment spends only these, and only while that code is still the voucher's own: a voucher id
@@ -1026,6 +1031,28 @@ export const posTables = {
 		.index('by_documentId', ['documentId']).index('by_snapshotId', ['snapshotId'])
 		/** The nightly purge (pos/receiptLinks.ts purgeExpired). */
 		.index('by_expiresAt', ['expiresAt']),
+
+	/**
+	 * End-of-day counts of the resort's one drawer (pos/cashCounts.ts), in satang. A count is never changed: another one
+	 * the same day corrects it, and both stay. Only its note and `left` may be filled in afterwards. It posts nothing.
+	 */
+	cashCounts: defineTable({
+		day: v.string(),
+		/** 1, 2, 3 on one day; the highest counts. */
+		sequence: v.number(),
+		/** The cash in the drawer, and the change that was already in it when the day began. */
+		counted: v.number(), float: v.number(),
+		/** What had come in and gone back by each way of paying at that moment. */
+		methods: v.array(v.object({ method: storedPaymentMethod, in: v.number(), out: v.number() })),
+		/** What stayed in the drawer for the next day, when some was taken out. */
+		left: v.optional(v.number()),
+		/** Counted while the day's reports still missed a sale that could not be added: what was expected may be too little. */
+		salesMissing: v.optional(v.literal(true)),
+		note: v.optional(v.string()),
+		countedBy: v.string(), countedByEmail: v.string(), at: v.number(),
+		clientKey: v.string()
+	})
+		.index('by_day_and_sequence', ['day', 'sequence']),
 	...guestAccountTables,
 	...onlinePaymentTables,
 	...paperTables,

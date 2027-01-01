@@ -11,7 +11,7 @@ type Report = Doc<'reportFixes'>['report'];
 export const filled = (state: Doc<'reportState'> | null, report: Report): state is Doc<'reportState'> & { filledAt: number } => state?.filledAt !== undefined && (report === 'profit' ? state.profitRules === PROFIT_RULES : state.rules === REPORT_RULES);
 
 /** What the desk calls it: the bill's number, the stay's code, the visit's service. No names. */
-async function titleOf(ctx: QueryCtx, sourceId: ReportSource): Promise<string> {
+export async function titleOf(ctx: QueryCtx, sourceId: ReportSource): Promise<string> {
   const orderId = ctx.db.normalizeId('orders', sourceId), bookingId = ctx.db.normalizeId('bookings', sourceId), visitId = ctx.db.normalizeId('appointments', sourceId);
   if (orderId) return orderTitle((await ctx.db.get(orderId))?.orderNumber);
   if (bookingId) { const code = (await ctx.db.get(bookingId))?.confirmationCode; return code ? `Stay ${code}` : 'Stay'; }

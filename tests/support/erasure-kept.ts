@@ -182,6 +182,7 @@ export const KEPT: Record<string, string> = {
   vouchers: 'source.contentKey',
   voucherCodes: 'code mask',
   voucherEntries: 'sourceKey guestFact guestFact.args.service actor reasonCode',
+  cashCounts: 'day countedBy countedByEmail clientKey',
   commerceAdjustments: 'reasonCode actor actorLabel requesterKey clientKey businessDate',
   commerceSettings: 'cutover.actor stockGoLive.by stockGoLive.key stockCosting.startedBy stockCosting.changes[].approvalRef stockCosting.changes[].by',
   businessFacts: 'source createdByAdminEmail updatedByAdminEmail',

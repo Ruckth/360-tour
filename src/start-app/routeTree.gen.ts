@@ -20,6 +20,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSplatRouteImport } from './routes/admin.$'
 import { Route as AdminAskAiRouteImport } from './routes/admin.ask-ai'
+import { Route as AdminCashCountRouteImport } from './routes/admin.cash-count'
 import { Route as AdminChatsRouteImport } from './routes/admin.chats'
 import { Route as AdminHotelRouteImport } from './routes/admin.hotel'
 import { Route as AdminLeadsRouteImport } from './routes/admin.leads'
@@ -164,6 +165,11 @@ const AdminSplatRoute = AdminSplatRouteImport.update({
 const AdminAskAiRoute = AdminAskAiRouteImport.update({
   id: '/ask-ai',
   path: '/ask-ai',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCashCountRoute = AdminCashCountRouteImport.update({
+  id: '/cash-count',
+  path: '/cash-count',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminChatsRoute = AdminChatsRouteImport.update({
@@ -662,6 +668,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/ask-ai': typeof AdminAskAiRoute
+  '/admin/cash-count': typeof AdminCashCountRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -763,6 +770,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/ask-ai': typeof AdminAskAiRoute
+  '/admin/cash-count': typeof AdminCashCountRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/leads': typeof AdminLeadsRoute
   '/admin/questions': typeof AdminQuestionsRoute
@@ -862,6 +870,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/admin/$': typeof AdminSplatRoute
   '/admin/ask-ai': typeof AdminAskAiRoute
+  '/admin/cash-count': typeof AdminCashCountRoute
   '/admin/chats': typeof AdminChatsRoute
   '/admin/hotel': typeof AdminHotelRouteWithChildren
   '/admin/leads': typeof AdminLeadsRoute
@@ -967,6 +976,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin/$'
     | '/admin/ask-ai'
+    | '/admin/cash-count'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -1068,6 +1078,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin/$'
     | '/admin/ask-ai'
+    | '/admin/cash-count'
     | '/admin/chats'
     | '/admin/leads'
     | '/admin/questions'
@@ -1166,6 +1177,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/admin/$'
     | '/admin/ask-ai'
+    | '/admin/cash-count'
     | '/admin/chats'
     | '/admin/hotel'
     | '/admin/leads'
@@ -1372,6 +1384,13 @@ declare module '@tanstack/react-router' {
       path: '/ask-ai'
       fullPath: '/admin/ask-ai'
       preLoaderRoute: typeof AdminAskAiRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/cash-count': {
+      id: '/admin/cash-count'
+      path: '/cash-count'
+      fullPath: '/admin/cash-count'
+      preLoaderRoute: typeof AdminCashCountRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/chats': {
@@ -2108,6 +2127,7 @@ const AdminStockRouteWithChildren = AdminStockRoute._addFileChildren(
 interface AdminRouteChildren {
   AdminSplatRoute: typeof AdminSplatRoute
   AdminAskAiRoute: typeof AdminAskAiRoute
+  AdminCashCountRoute: typeof AdminCashCountRoute
   AdminChatsRoute: typeof AdminChatsRoute
   AdminHotelRoute: typeof AdminHotelRouteWithChildren
   AdminLeadsRoute: typeof AdminLeadsRoute
@@ -2136,6 +2156,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminSplatRoute: AdminSplatRoute,
   AdminAskAiRoute: AdminAskAiRoute,
+  AdminCashCountRoute: AdminCashCountRoute,
   AdminChatsRoute: AdminChatsRoute,
   AdminHotelRoute: AdminHotelRouteWithChildren,
   AdminLeadsRoute: AdminLeadsRoute,

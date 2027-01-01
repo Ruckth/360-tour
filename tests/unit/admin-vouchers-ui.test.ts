@@ -128,3 +128,25 @@ it("finds a sold voucher by its code and shows what ended unused", async () => {
   expect((await desk.voucher(voucherId)).status).toBe("expired");
   expect(panel()).toContain("฿1,000 was unused when it expired");
 }, 30_000);
+
+it("says what is still owed, with goodwill and ended packages apart, and nothing to who can't see amounts", async () => {
+  await show();
+  const owed = () => document.querySelector('[data-testid="still-owed"]')?.textContent;
+  expect(owed()).toContain("Nothing now.");
+  const { voucherId } = await desk.sell();
+  await desk.change(voucherId, { kind: "addGoodwill", input: { amount: 50_00 } });
+  await act(() => client.refresh());
+  await settle();
+  expect(owed()).toContain("฿1,000");
+  expect(owed()).toContain("Gift vouchers฿1,000This month: sold ฿1,000 · used ฿0");
+  expect(owed()).toContain("Goodwill, not counted above: ฿50, given by the resort.");
+  // Nobody bought a package or credit: no empty rows for them.
+  expect(owed()).not.toMatch(/Package sessions|Credit|refunded|Ended/);
+  await desk.t.run(async (ctx) => {
+    const grant = (await ctx.db.query("staffGrants").withIndex("by_email", (q) => q.eq("email", "manager@example.com")).unique())!;
+    await ctx.db.patch(grant._id, { customerAccess: ["book"] });
+  });
+  await act(() => client.refresh());
+  await settle();
+  expect(owed()).toBeUndefined();
+}, 30_000);
