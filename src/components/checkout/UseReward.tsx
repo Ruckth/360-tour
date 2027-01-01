@@ -19,7 +19,7 @@ export default function UseReward({ view, reward, use, onUseChange, disabled }: 
 }) {
   if (reward.available <= 0 || view.totals.due <= 0 || !eligibleGoodwill(view.lines)) return null;
   return (
-    <label data-testid="use-reward" className={cn("mb-2 flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2 py-1.5 text-sm", disabled && "opacity-50")}>
+    <label data-testid="use-reward" className={cn("mb-2 flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/60", disabled && "opacity-50")}>
       <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
       <Gift aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 grow basis-36">Use invite credit · <span className="tabular-nums">{formatMoney(reward.available)}</span> available

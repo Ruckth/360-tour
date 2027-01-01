@@ -31,7 +31,7 @@ export default function RowSession({ session, disabled, run }: { session: RowSes
   useCatchFocus(place, changed && (using ? "used" : "options"));
   if (using) {
     return (
-      <div ref={place} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold/40 bg-gold/5 py-1 pl-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="session-used">
+      <div ref={place} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-gold pl-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="session-used">
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className="block font-medium">{t("packages.paysVisit", { name: using.packageName })}</span>
           {using.problem ? <span role="alert" className="block text-xs text-destructive">{refusalText(using.problem, copy)}</span>
@@ -44,9 +44,9 @@ export default function RowSession({ session, disabled, run }: { session: RowSes
   const apply = (grantId: Id<"sessionGrants">) => run(() => use({ lineId, grantId, ...(confirm ? { confirmGuest: true } : {}), ...(branchId ? { branchId } : {}) }), () => { setAsking(null); setChanged(true); });
   return (
     <div ref={place} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <ul className="grid gap-2" data-testid="session-options">
+      <ul className="grid divide-y divide-border" data-testid="session-options">
         {options.map(({ grantId, packageName, left, problem }) => (
-          <li key={grantId} className="grid gap-2 rounded-lg border border-border py-1 pl-3 text-sm">
+          <li key={grantId} className="grid gap-2 py-1.5 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex min-w-0 flex-1 basis-32 items-start gap-2 [overflow-wrap:anywhere]">
                 <Package aria-hidden className="mt-0.5 size-4 shrink-0 text-gold-text" />
@@ -56,15 +56,15 @@ export default function RowSession({ session, disabled, run }: { session: RowSes
                 </span>
               </span>
               {block || problem || asking === grantId ? null : (
-                <Button type="button" variant="outline" className="mr-1 h-11" disabled={disabled} aria-label={`${t("packages.useOneSession")}: ${packageName}`} onClick={() => { if (confirm) setAsking(grantId); else void apply(grantId); }}>{t("packages.useOneSession")}</Button>
+                <Button type="button" variant="ghost" className="h-11" disabled={disabled} aria-label={`${t("packages.useOneSession")}: ${packageName}`} onClick={() => { if (confirm) setAsking(grantId); else void apply(grantId); }}>{t("packages.useOneSession")}</Button>
               )}
             </div>
             {asking === grantId ? (
-              <div className="grid gap-2 pr-3 pb-2" role="group" aria-label={t("refusals.sessionConfirmGuest", { name: guest })}>
+              <div className="grid gap-2 pb-1" role="group" aria-label={t("refusals.sessionConfirmGuest", { name: guest })}>
                 <p>{t("refusals.sessionConfirmGuest", { name: guest })}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" className="h-auto min-h-11 whitespace-normal" disabled={disabled} onClick={() => void apply(grantId)}>{t("packages.thisIsCustomer", { name: guest })}</Button>
-                  <Button type="button" variant="outline" className="h-11" disabled={disabled} onClick={() => setAsking(null)}>{t("vouchers.cancel")}</Button>
+                  <Button type="button" variant="ghost" className="h-11" disabled={disabled} onClick={() => setAsking(null)}>{t("vouchers.cancel")}</Button>
                 </div>
               </div>
             ) : null}

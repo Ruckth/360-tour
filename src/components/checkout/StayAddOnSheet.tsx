@@ -283,7 +283,7 @@ export function StayAddOnSheet({
           ) : (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="justify-start gap-2"
               onClick={() => setPickingStay(true)}
@@ -362,7 +362,7 @@ export function StayAddOnSheet({
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" disabled={submitting} onClick={onClose}>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 whitespace-normal" disabled={submitting} onClick={onClose}>
               Cancel
             </Button>
             <Button

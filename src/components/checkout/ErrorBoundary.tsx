@@ -32,7 +32,7 @@ export class InlineErrorBoundary extends Component<Props, { failed: boolean; err
     return (
       <div role="alert" className="grid gap-3 text-sm">
         <p className="text-destructive">{this.props.message}</p>
-        <Button type="button" variant="outline" className="justify-self-start" onClick={() => this.setState({ failed: false })}>
+        <Button type="button" variant="ghost" className="justify-self-start" onClick={() => this.setState({ failed: false })}>
           {this.props.retryLabel ?? "Try again"}
         </Button>
       </div>

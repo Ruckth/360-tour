@@ -59,7 +59,7 @@ export function UseCredit({ view, credit, first, blocked, use, onUseChange, disa
   if (!applied) return <p className="mb-2 text-xs text-muted-foreground">Goodwill credit is available for other items on the bill.</p>;
   return (
     // The row wraps: with a large amount or enlarged text the applied amount takes its own line.
-    <label data-testid="use-credit" className={cn("mb-2 flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2 py-1.5 text-sm", disabled && "opacity-50")}>
+    <label data-testid="use-credit" className={cn("mb-2 flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/60", disabled && "opacity-50")}>
       <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
       <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 grow basis-36">Use credit · <span className="tabular-nums">{formatMoney(usable)}</span> available</span>

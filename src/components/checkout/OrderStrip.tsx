@@ -50,12 +50,12 @@ const CustomerQuickView = lazy(() => import("@/components/admin/customers/Custom
 
 /** "View / edit", so Checkout's bundle doesn't carry it. Fetched when the customer window opens, so a tap doesn't wait. */
 const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDetails", {
-  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
+  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="ghost" onClick={onBack}>Back to customers</Button></>,
   failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
 });
 /** Checks a phone with every country's rules, which weigh more than the rest of this strip. Fetched like the details. */
 const CustomerForm = lazyPart(() => import("./CustomerForm"), "CustomerForm", {
-  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="outline" onClick={onCancel}>Back</Button></>,
+  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="ghost" onClick={onCancel}>Back</Button></>,
   failed: ({ onCancel }, failure) => <><NewHeader /><LoadFailed {...failure} close={onCancel} /></>,
 });
 const NewHeader = () => <DialogHeader><DialogTitle>New customer</DialogTitle><DialogDescription>Saved as a reusable profile and linked to this order.</DialogDescription></DialogHeader>;
@@ -239,8 +239,8 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
-            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="ghost" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
+            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-2.5" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -253,7 +253,7 @@ export function OrderStrip({
       <Dialog open={panel === "booking"} onOpenChange={(open) => changePanel(open ? "booking" : null)}>
         {phone ? null : (
           <DialogTrigger asChild>
-            <Button variant="outline" disabled={order?.state === "discarded" || payerLoading}>
+            <Button variant="ghost" disabled={order?.state === "discarded" || payerLoading}>
               <Link2 aria-hidden className="size-4" /> Add booking
             </Button>
           </DialogTrigger>
@@ -273,11 +273,11 @@ export function OrderStrip({
         <Dialog open={panel === "orders"} onOpenChange={(open) => { if (ordersPending) return; changePanel(open ? "orders" : null); if (!open && lookingUp) onFindClosed?.(); }}>
           <DialogTrigger asChild>
             {phone ? (
-              <Button variant="outline" size="icon" className="size-11" aria-label="Orders">
+              <Button variant="ghost" size="icon" className="size-11" aria-label="Orders">
                 <ListOrdered aria-hidden className="size-5" />
               </Button>
             ) : (
-              <Button variant="outline">
+              <Button variant="ghost">
                 <ListOrdered aria-hidden className="size-4" />
                 <span>Orders</span>
               </Button>
@@ -309,7 +309,7 @@ export function OrderStrip({
         ) : (
           <>
             {order || canStartNew ? (
-              <Button variant="outline" onClick={() => onOrderChange(null)} aria-label="New order">
+              <Button variant="ghost" onClick={() => onOrderChange(null)} aria-label="New order">
                 <Plus aria-hidden className="size-4" />
                 <span>New order</span>
               </Button>
@@ -333,7 +333,7 @@ const MORE_LABEL = "More checkout actions";
 function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof OrderStrip>[0]["payer"]>; phone: boolean }) {
   const { preview } = payer;
   return (
-    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "order-last basis-full" : "max-w-[60vw]")}>
+    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 py-1 pr-1 pl-2 text-sm", phone ? "order-last basis-full border-t border-border/70 pt-2" : "max-w-[60vw]")}>
       <UserRound aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0" aria-live="polite">
         {preview === undefined ? <span className="block text-muted-foreground">Loading customer…</span>
@@ -405,12 +405,12 @@ function CustomerPicker({
         <DialogDescription>Who pays for this order, separate from the booking&apos;s guest.</DialogDescription>
       </DialogHeader>
       {current ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <CustomerLabel customer={current} />
-          <div className="flex flex-wrap items-center gap-2">
-            {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
-            {cashier ? null : <Button variant="outline" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
-            <Button variant="outline" size="sm" onClick={onUnlink}>
+          <div className="flex flex-wrap items-center gap-1">
+            {lens?.quickView ? <Button ref={quickButton} variant="ghost" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
+            {cashier ? null : <Button variant="ghost" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            <Button variant="ghost" size="sm" onClick={onUnlink}>
               <X aria-hidden className="size-3.5" /> Remove
             </Button>
           </div>
@@ -442,7 +442,7 @@ function CustomerPicker({
         <CustomerResults query={deferred} currentId={current?._id} disabled={linking} onPick={pick} onOpenArchived={cashier ? undefined : setProfileId} />
       </InlineErrorBoundary>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setForm(customerFromQuery(typed))}>
+        <Button variant="ghost" onClick={() => setForm(customerFromQuery(typed))}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
         {source?.guestName ? (
@@ -480,9 +480,9 @@ function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }:
       ))}
       {status === "Exhausted" && results.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">{typed.length >= 2 ? `No customer matches “${typed}”.` : "Type a name, phone or email."}</li> : null}
     </ul>
-    {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>Load more customers</Button> : null}
+    {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>Load more customers</Button> : null}
     {onOpenArchived && typed.length >= 2 ? <>
-      <Button variant="outline" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>Search archived</Button>
+      <Button variant="ghost" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>Search archived</Button>
       {showArchived ? <ArchivedMatches query={query} disabled={disabled} onOpen={onOpenArchived} /> : null}
     </> : null}</>
   );
@@ -508,7 +508,7 @@ function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Ru
       <InlineErrorBoundary resetKey={deferred.trim()} message="Couldn't load bookings. Check your connection and try again.">
         <AttachResults orderId={orderId} query={deferred} run={run} onDone={onDone} />
       </InlineErrorBoundary>
-      <Button variant="outline" onClick={onDone}>Done</Button>
+      <Button variant="ghost" onClick={onDone}>Done</Button>
     </>
   );
 }
@@ -557,12 +557,12 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
       {(rows === undefined || (rows.length === 0 && lookup === undefined)) && (orderId || searching) ? (
         <Spinner label="Loading bookings" />
       ) : rows?.length ? (
-        <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto">
+        <ul className="grid max-h-[50dvh] divide-y divide-border overflow-y-auto">
           {rows.map((row) => {
             const here = row.onOrder !== null && row.onOrder._id === orderId;
             const elsewhere = row.onOrder !== null && !here;
             return (
-              <li key={row.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
+              <li key={row.id} className="flex items-center justify-between gap-3 py-3">
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{row.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>
@@ -573,7 +573,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
                   </span>
                   {row.unavailableReason ? <span className="mt-1 block text-xs text-destructive">{row.unavailableReason}</span> : null}
                 </span>
-                <Button size="sm" variant={here || elsewhere ? "ghost" : "default"} disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
+                <Button size="sm" variant="ghost" disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
                   {here ? "On this order" : elsewhere ? `On ${row.onOrder?.title}` : "Add"}
                 </Button>
               </li>
@@ -684,7 +684,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? <Spinner label="Loading more orders" className="text-current" /> : null}
           Load more
         </Button>
@@ -870,7 +870,7 @@ function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: {
               <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
             </span>}
             trailing={row.state === "discarded" ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-11 max-w-28 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
+              <Button variant="ghost" size="sm" className="h-auto min-h-11 max-w-28 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
                 Restore…
               </Button>
             ) : null}
@@ -878,7 +878,7 @@ function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: {
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? <Spinner label="Loading more orders" className="text-current" /> : null}
           Load more
         </Button>

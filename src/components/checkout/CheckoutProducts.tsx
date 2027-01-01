@@ -95,7 +95,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
         <div className="grid gap-1.5"><Label htmlFor={`${branchLabel}-search`}>{t("retail.search")}</Label><Input id={`${branchLabel}-search`} type="search" className="min-h-11" placeholder={t("retail.searchPlaceholder")} value={search} maxLength={120} onChange={event => setSearch(event.target.value)} /></div>
       </div>
       {variants.status === "LoadingFirstPage" ? <p role="status" className="text-sm text-muted-foreground">{t("retail.loading")}</p> : null}
-      {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
+      {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="py-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
       <div aria-busy={waiting || typed !== query} className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy}
@@ -104,7 +104,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
             await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}
       </div>
-      {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={waiting || variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
+      {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="ghost" className="min-h-11 justify-self-start" disabled={waiting || variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
       {/* Outside the tiles' forms: a submit inside the sheet must never reach one of them. */}
       {recount ? (
         <InlineErrorBoundary key={recount.attempt} message={t("stock.recount.failed")}>

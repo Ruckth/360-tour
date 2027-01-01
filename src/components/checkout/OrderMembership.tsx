@@ -40,14 +40,14 @@ export function OrderMembershipPanel({ orderId, customerId, membership, run, dis
       {membership.stale && orderId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
           <span>The guest&apos;s membership changed. Update member prices before taking payment.</span>
-          <Button variant="outline" size="sm" className="min-h-11" disabled={refreshDisabled}
+          <Button variant="ghost" size="sm" className="min-h-11" disabled={refreshDisabled}
             onClick={() => void run(() => actions.refreshMemberPrices({ orderId }))}>Update member prices</Button>
         </div>
       ) : null}
       {membership.plans.length && customerId ? (choosing ? (
-        <div className="grid gap-1.5" role="group" aria-label="Choose a membership plan">
+        <div className="grid divide-y divide-border" role="group" aria-label="Choose a membership plan">
           {membership.plans.map((plan) => (
-            <Button key={plan._id} variant="outline" className="h-auto min-h-11 justify-between whitespace-normal py-2 text-left" disabled={disabled} onClick={() => sell(plan._id)}>
+            <Button key={plan._id} variant="ghost" className="h-auto min-h-11 justify-between rounded-none whitespace-normal py-2 text-left" disabled={disabled} onClick={() => sell(plan._id)}>
               <span className="min-w-0"><span className="font-medium">{plan.name}</span><span className="block text-xs text-muted-foreground">{plan.durationMonths} month{plan.durationMonths === 1 ? "" : "s"} · {plan.benefit}</span></span>
               <span className="shrink-0 font-sans tabular-nums">{formatMoney(plan.price)}</span>
             </Button>

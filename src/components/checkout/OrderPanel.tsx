@@ -258,9 +258,9 @@ export function OrderPanel({
     <ul className="grid gap-3">{lines.map(line => <li key={line._id}><p className="font-medium">{line.name} · {formatMoney(line.net)}</p><p className="text-xs text-muted-foreground">{line.detail} · Quantity {line.qty}</p></li>)}</ul>
     {access.capabilities.orders && onOpenOrder ? (reviewRestore
       ? <OrderLifecycle orderId={view.order._id} onPending={setRestorePending} onDone={() => setReviewRestore(false)} onOpen={(id) => { setReviewRestore(false); onOpenOrder(id); }} />
-      : <Button variant="outline" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
+      : <Button variant="ghost" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
     <OrderHistory orderId={view.order._id} /><Suspense fallback={null}><FinancialHistory orderId={view.order._id} view={view} /></Suspense>
-    {onClose ? <Button variant="outline" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
+    {onClose ? <Button variant="ghost" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
   </div>;
 
   // With enlarged text the header and footer can outgrow the screen. The rows keep a minimum
@@ -322,7 +322,7 @@ export function OrderPanel({
                   <DialogDescription>Removes every item. The order keeps its number, customer and booking; price changes stay in the audit log.</DialogDescription>
                 </DialogHeader>
                 <DialogFooter>
-                  <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+                  <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
                   <Button variant="destructive" onClick={clear}>Clear order</Button>
                 </DialogFooter>
               </CheckoutDialogContent>
@@ -351,7 +351,7 @@ export function OrderPanel({
       ) : null}
       {discountNotice}
       {view?.tripStay && !paying ? (
-        <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 bg-muted/30 px-4 py-2.5 sm:px-5">
+        <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 px-4 py-2.5 sm:px-5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">For stay</p>
@@ -502,11 +502,11 @@ export function OrderPanel({
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 @min-[22rem]:grid-cols-4">
+                  <div className="mt-2 grid grid-cols-2 gap-1 @min-[22rem]:grid-cols-4">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
-                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
+                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="ghost" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}
-                    <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
+                    <Button variant="ghost" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
                 </>
               )}

@@ -331,7 +331,7 @@ export function CatalogPane({
         <p role="status" className="sr-only">{searchStatus}</p>
         {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : singleMatch.stayAddOn ? "to choose quantity" : "to add this item"}.</p> : null}
         {(searching ? tiles.some((tile) => tile.kind === "room") : tab === "rooms") ? (
-          <p className="mb-4 rounded-xl border border-border/70 bg-card/50 p-3 text-sm text-muted-foreground">
+          <p className="mb-4 text-sm text-muted-foreground">
             Room items record charges only. To reserve dates, create a booking and add it to the order.
             {canBook ? <Link href="/admin/hotel" className="ml-2 font-medium text-foreground underline underline-offset-2">Open Bookings</Link> : null}
           </p>
@@ -501,10 +501,10 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
               <Button
                 key={option.durationMin}
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={Boolean(option.rangedPrice)}
                 ref={index === 0 ? firstOption : undefined}
-                className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
+                className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums hover:bg-muted"
                 onClick={() => {
                   if (option.rangedPrice) return;
                   if (tile.item.kind === "service") void onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
@@ -573,7 +573,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
             <Input id="custom-item-price" inputMode="decimal" value={price} onChange={(e) => setPrice(amountInput(e.target.value, MAX_PRICE / 100))} autoFocus={Boolean(initialName)} />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 whitespace-normal" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" className="h-auto min-h-10 whitespace-normal" disabled={!valid}>{needsManager ? "Ask manager" : "Add to order"}</Button>
           </DialogFooter>
         </form>
