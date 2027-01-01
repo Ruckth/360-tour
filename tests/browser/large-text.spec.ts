@@ -220,6 +220,7 @@ test("stock count review: the title in words, and Approve on the screen", async 
   await acrossTheScreen(button(page, "Approve and adjust stock"));
   expect((await page.getByRole("heading", { name: /^Review count/ }).boundingBox())!.width).toBeGreaterThan(200);
   await noSideways(page);
+});
 
 test("chats: the tabs side by side, the guest's name, and what the guest last wrote above the reply box", async ({ page }) => {
   await open(page, "chats.html?path=/admin/chats", (page) => page.getByText("Anna Müller").first());
