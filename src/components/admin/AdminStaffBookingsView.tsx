@@ -1419,8 +1419,8 @@ function StaffCalendar() {
         <TimeOffDialog
           key={editingTimeOff._id}
           timeOff={editingTimeOff}
-          onRemoved={(row, key) => toast.show(`Removed “${row.label}” time off.`, { label: "Undo", run: () => undoSave({ key }) })}
-          staffName={staffById.get(editingTimeOff.staffId)?.name}
+          team={team ?? []}
+          onDone={({ key, message, freed }) => saidFreed(message, () => undoSave({ key }), freed)}
           onClose={() => setEditingTimeOff(null)}
         />
       ) : null}

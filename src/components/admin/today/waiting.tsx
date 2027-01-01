@@ -83,8 +83,8 @@ export function useWaiting(today: string, now: number, groups: Groups, stays: Pi
   const lowRead = { failed: low.status === "error", pending: holdsStockRole && low.status === "pending", again: askLow };
   const share = useRead(api.marketing.touchpoints.todayLine, marketing ? { today } : "skip");
   const unclosed = useRead(api.services.admin.unclosedVisits, spa ? { today } : "skip");
-  // Asked after the spa's own line, so the page never waits for it.
-  const away = useRead(api.services.cover.needsCover, spa && unclosed.data ? { today } : "skip");
+  // Asked after the spa's own line, so the page never waits for it; also when that one can't be read.
+  const away = useRead(api.services.cover.needsCover, spa && (unclosed.data || unclosed.failed) ? { today } : "skip");
   const [chatsAsked, setChatsAsked] = useState(0);
   const queue = useSafeQueueCounts(chats, chatsAsked);
   const [notice, setNotice] = useState("");

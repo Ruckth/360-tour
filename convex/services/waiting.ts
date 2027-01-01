@@ -25,7 +25,7 @@ export const waitingList = adminQuery({
 		return await Promise.all(waiting.map(async row => {
 			const service = await ctx.db.get(row.serviceId), visit = asVisit(row);
 			const [contact, mayBook] = await Promise.all([reach.guestContact(visit), reach.visit(visit)]);
-			const profile = contact && !row.guestPhone && row.customerId ? await keptProfile(ctx, row.customerId) : null, stay = !row.guestPhone && !profile?.phone && desk && row.bookingId ? await ctx.db.get(row.bookingId) : null;
+			const profile = contact && !row.guestPhone && row.customerId && await reach.customer(row.customerId) ? await keptProfile(ctx, row.customerId) : null, stay = !row.guestPhone && !profile?.phone && desk && row.bookingId ? await ctx.db.get(row.bookingId) : null;
 			return {
 				_id: row._id, guestName: row.guestName, serviceId: row.serviceId, service: service?.name ?? 'Massage', offered: service?.status === 'active', minutes: row.durationMin, people: row.people,
 				date: row.date, time: row.time, staffId: row.staffId, createdBy: row.createdBy, createdAt: row.createdAt, mayBook,

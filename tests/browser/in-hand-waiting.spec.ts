@@ -282,6 +282,41 @@ test("a therapist chosen in the bar is the one they asked for; a place that was 
   await expect(said(page)).toHaveCount(0);
 });
 
+/** Mali is off from Thursday noon on, and Anna waits for Mali. */
+const maliOff = (page: Page) => page.evaluate(({ mali, serviceId }) => window.desk.spa((spa) => {
+  spa.off.push({ _id: "fxoffsample1" as never, _creationTime: Date.now(), staffId: mali as never, start: Date.parse("2026-11-12T12:00:00+07:00"), end: Date.parse("2026-11-14T00:00:00+07:00"), label: "Leave" });
+  spa.waiting.push({ _id: "fxwait1" as never, guestName: "Anna Sample", serviceId: serviceId as never, durationMin: 60, people: 1, date: "2026-11-12", staffId: mali as never, createdBy: "ploy@example.com", createdAt: Date.now() - 3_600_000 });
+}), { mali: MALI, serviceId: THAI });
+
+test("time off taken away in its own window names who waits for that time, beside Undo", async ({ page }) => {
+  await open(page, "ipad");
+  await maliOff(page);
+  await page.getByRole("button", { name: "Mali: break or time off" }).click();
+  await page.getByRole("button", { name: /^Change “Leave”/ }).click();
+  await page.getByRole("dialog", { name: /Edit time off/ }).getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Removed “Leave” time off.")).toBeVisible();
+  await expect(undo(page)).toBeVisible();
+  await expect(page.getByText(/Anna.*wanted this/)).toBeVisible();
+});
+
+test("time off changed over a booking says who needs somebody else, by name who takes over, and Undo brings the old days back", async ({ page }) => {
+  await open(page, "ipad");
+  await maliOff(page);
+  await visit(page, MALI, at(11), "Ruth Sample");
+  await page.getByRole("button", { name: "Mali: break or time off" }).click();
+  await page.getByRole("button", { name: /^Change “Leave”/ }).click();
+  const box = page.getByRole("dialog", { name: /Edit time off/ });
+  await box.getByRole("button", { name: "Clear Start time" }).click();
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box).toContainText("2 bookings need cover");
+  await expect(box.getByTestId("cover-list")).toContainText("Ruth Sample");
+  await expect(box.getByTestId("cover-list")).not.toContainText("Somebody");
+  await undo(page).click();
+  await expect(box).toBeHidden();
+  const off = await page.evaluate(() => { let rows: { start: number }[] = []; window.desk.spa((spa) => { rows = spa.off.filter((one) => one.label === "Leave"); }); return rows; });
+  expect(off.map((one) => one.start)).toEqual([Date.parse("2026-11-12T12:00:00+07:00")]);
+});
+
 test("without the right to book there is no list in the menu", async ({ page }) => {
   await open(page, "ipad", "&mayNotBook");
   await page.getByRole("button", { name: "More for the calendar" }).click();

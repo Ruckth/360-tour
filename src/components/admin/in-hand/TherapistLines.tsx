@@ -55,7 +55,7 @@ export function TherapistLines({ person, day, today, off, onBreak, onOther, onEd
       )}
       {off.map((one) => one.start >= start && one.end <= end ? (
         <TrayLine key={one._id} disabled={busy} onClick={() => void save(async (key) => {
-          await remove({ key, timeOffId: one._id });
+          await remove({ key, timeOffId: one._id, expected: { start: one.start, end: one.end, label: one.label } });
           return { message: `${person.name} is back ${when}`, needCover: 0, freed: [{ staffId: person._id, from: one.start, to: one.end }] };
         })}>Back at work{whole ? "" : `, no more “${one.label}”`}</TrayLine>
       ) : <TrayLine key={one._id} disabled={busy} onClick={() => onEdit(one)}>Change “{one.label}”, until {formatDate(one.end - 1, { style: "short", weekday: true })}</TrayLine>)}

@@ -84,7 +84,7 @@ test.describe("390 px phone: the week's own actions", () => {
     const more = page.getByRole("button", { name: "Week actions" });
     await more.click();
     const menu = page.getByRole("menu", { name: "Week actions" });
-    await expect(menu.getByRole("menuitem")).toHaveText(["Copy this week…", "Make this week the default"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy this week…", "Make this week the default", "Add time off…"]);
     await menu.getByRole("menuitem", { name: "Make this week the default" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Make this week the default?" });
     await expect(confirm).toBeVisible();

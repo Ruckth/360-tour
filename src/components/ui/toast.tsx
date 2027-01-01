@@ -148,9 +148,9 @@ export function Toast({
       {current ? (
         <div
           key={current.id}
-          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md items-center gap-2 has-[[data-also]]:flex-wrap rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
+          className="pointer-events-auto motion-safe:animate-[toast-in_200ms_cubic-bezier(0.23,1,0.32,1)] flex w-full max-w-md flex-wrap items-center gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-xl sm:w-auto"
         >
-          <p className={cn("min-w-0 flex-1 py-1 font-medium [[data-slot=toast]:has([data-also])_&]:basis-48 [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
+          <p className={cn("min-w-0 flex-1 basis-32 py-1 font-medium [[data-slot=toast]:has([data-also])_&]:basis-48 [overflow-wrap:anywhere]", failure && "text-destructive")}>{failure || current.message}</p>
           {action && (!error || action.retryOnError) ? (
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run?.()}>
               {busy ? <Spinner label={`${action.label}…`} className="text-current" /> : <ActionIcon aria-hidden className="size-4" />}

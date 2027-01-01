@@ -1,7 +1,7 @@
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { CircleCheck } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
@@ -134,16 +134,26 @@ const CoverAfterOff = lazy(() => import("@/components/admin/cover/CoverAfterOff"
 const LIST_DAYS = 30;
 
 export type SavedTimeOff = { key: string; people: TimeOffResults };
-type Person = Pick<Doc<"staff">, "_id" | "name" | "color" | "avatarUrl">;
+export type Person = Pick<Doc<"staff">, "_id" | "name" | "color" | "avatarUrl">;
 
-/** Saves time off once: the same time off goes out with the same key when it is sent again after a lost answer, and Undo takes it back by that key. */
-export function useSaveTimeOff() {
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff), attempt = useRef<{ what: string; key: string } | null>(null);
-  return async (args: { staffIds: Id<"staff">[]; start: number; end: number; label: string }): Promise<SavedTimeOff> => {
+/** Saves once: the same change goes out with the same key when it is sent again after a lost answer, and Undo takes it back by that key. */
+function useSaveOnce<Args extends object>(send: (key: string, args: Args) => Promise<TimeOffResults>) {
+  const attempt = useRef<{ what: string; key: string } | null>(null);
+  return async (args: Args): Promise<SavedTimeOff> => {
     const what = JSON.stringify(args), key = attempt.current?.what === what ? attempt.current.key : crypto.randomUUID();
     attempt.current = { what, key };
-    return { key, people: await addTimeOff({ key, ...args }) };
+    return { key, people: await send(key, args) };
   };
+}
+
+export function useSaveTimeOff() {
+  const add = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  return useSaveOnce((key, args: { staffIds: Id<"staff">[]; start: number; end: number; label: string }) => add({ key, ...args }));
+}
+
+export function useChangeTimeOff() {
+  const change = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
+  return useSaveOnce((key, args: Omit<FunctionArgs<typeof api.services.commands.updateTimeOff.updateTimeOff>, "key">) => change({ key, ...args } as FunctionArgs<typeof api.services.commands.updateTimeOff.updateTimeOff>));
 }
 
 /** What was saved, for the window it was saved in: who is off, and who needs somebody else then. */

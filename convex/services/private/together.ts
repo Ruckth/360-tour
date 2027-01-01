@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { guestKnows } from '../../notifications/model';
-import { billPlaces, putBackOnBill } from '../../pos/model';
+import { assertNotOnOpenOrder, billPlaces, putBackOnBill } from '../../pos/model';
 import { appointmentRevision, movedWindow, serviceMinutes } from '../../shared/appointmentWindow';
 import { usesBed } from '../../shared/beds';
 import { MAX_GIVEN, needsCover } from '../../shared/cover';
@@ -308,7 +308,10 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 	const back: (CheckedMove & { at: number })[] = [], rows = [...save.rows];
 	for (const [at, { before }] of save.rows.entries()) {
 		if (!before) continue;
-		const appointment = appointments[at], { start, terms } = before, window = terms ? { start, end: terms.end, blockedUntil: terms.blockedUntil } : movedWindow(appointment, start);
+		const appointment = appointments[at], { start, terms } = before;
+		// As for the shorter length itself: an open bill charges what the booking costs now.
+		if (terms) await assertNotOnOpenOrder(ctx, { appointmentId: appointment._id }, 'This appointment');
+		const window = terms ? { start, end: terms.end, blockedUntil: terms.blockedUntil } : movedWindow(appointment, start);
 		const [staff, service] = await Promise.all([ctx.db.get(before.staffId), ctx.db.get(appointment.serviceId)]);
 		if (!staff || !service || staff.status !== 'active' || newlyBusy(await staffBusyRanges(ctx, staff, window.start, window.blockedUntil, moving), before.busy)
 			// Time off that was there then must not hide a booking that came after it was taken away.

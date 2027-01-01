@@ -321,6 +321,15 @@ export function spaDeskBackend(desk: SpaDesk) {
         if (key) saves.set(key, { offAdded: added, result });
         return result;
       },
+      "services/commands/updateTimeOff:updateTimeOff": ({ key, timeOffId, start, end, label }: { key?: string; timeOffId: string; start: number; end: number; label: string }) => {
+        const before = key && saves.get(key);
+        if (before) return before.result;
+        const at = desk.off.findIndex((off) => off._id === timeOffId), was = desk.off[at], now = { ...was, start, end, label };
+        desk.off[at] = now;
+        const result = [{ staffId: now.staffId, name: desk.staff.find((one) => one._id === now.staffId)!.name, timeOffId: now._id, conflicts: coverRows(Math.max(start, resortMidnight(resortTodayIso(Date.now()))), end, [now.staffId]).map((one) => ({ appointmentId: one._id, start: one.start })) }];
+        if (key) saves.set(key, { offAdded: [now], offGone: [was], result });
+        return result;
+      },
       "services/commands/removeTimeOff:removeTimeOff": ({ key, timeOffId }: { key?: string; timeOffId: string }) => {
         if (key && saves.has(key)) return null;
         const gone = desk.off.splice(desk.off.findIndex((off) => off._id === timeOffId), 1);
