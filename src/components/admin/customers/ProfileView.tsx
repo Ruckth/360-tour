@@ -162,7 +162,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
     />
   </>;
   const mergedNotice = profile.mergedInto ? (
-    <section className="grid gap-3 rounded-xl border border-border p-4">
+    <section className="grid gap-3 border-y border-border py-4">
       <p className="text-sm">This profile was merged into another customer. Its details and history stay here.</p>
       <Link ref={keptLink} href={customerPath(profile.mergedInto)} className={cn(buttonVariants(), "justify-self-start")}>Open kept customer</Link>
     </section>
@@ -206,7 +206,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
 
       {!merged && !erased && !drawer && (archived ? canEdit : checkout || hasContact && lens?.contact) ? (
         <StickyActionBar className="flex-nowrap sm:hidden">
-          {hasContact && lens?.contact ? <Button variant="outline" size="icon" className="size-11 shrink-0" aria-label="Contact" onClick={contact}><Phone aria-hidden className="size-4" /></Button> : null}
+          {hasContact && lens?.contact ? <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Contact" onClick={contact}><Phone aria-hidden className="size-4" /></Button> : null}
           <span className="flex min-w-0 flex-1 [&>*]:min-h-11 [&>*]:flex-1">{archived ? restore : checkout}</span>
         </StickyActionBar>
       ) : null}
@@ -224,7 +224,7 @@ export function ProfileView({ profile, mode, tab, onTab, headingId, scrollTo, on
           </DialogHeader>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
-          {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
+          {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.") && args.sourceId === profile._id) setJustMerged(true); }} /> : null}
           {dialog === "erase" && !pane ? erase : null}
           {dialog === "bills" ? (
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >

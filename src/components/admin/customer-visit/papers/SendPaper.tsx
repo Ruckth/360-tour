@@ -90,10 +90,10 @@ export default function SendPaper({ paper, start, onBack }: { paper: Paper; star
       </div>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {ready ? (
-        <div role="status" className="grid gap-2 rounded-lg border border-border p-4 text-sm">
+        <div role="status" className="grid gap-2 text-sm">
           {ready.way === "copy" ? (
             <><p className="flex items-center gap-2 font-medium">{ready.copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}{ready.copied ? "Link copied." : "Copy this link:"}</p>{ready.copied ? null : <Input readOnly aria-label="Link to the paper" value={ready.href} onFocus={(event) => event.target.select()} />}</>
-          ) : <><p>The message is ready. If nothing opened, open it here.</p><Button asChild variant="outline" className="justify-self-start"><a href={ready.href} target={ready.way === "email" ? undefined : "_blank"} rel="noreferrer"><ExternalLink aria-hidden className="size-4" />Open {label}</a></Button></>}
+          ) : <><p>The message is ready. If nothing opened, open it here.</p><Button asChild variant="ghost" className="-ml-4 justify-self-start"><a href={ready.href} target={ready.way === "email" ? undefined : "_blank"} rel="noreferrer"><ExternalLink aria-hidden className="size-4" />Open {label}</a></Button></>}
         </div>
       ) : null}
       <FormButtons busy={busy} label={way === "copy" ? "Copy link" : ready ? `Send again by ${label}` : `Send by ${label}`} onCancel={onBack} />
@@ -104,7 +104,7 @@ export default function SendPaper({ paper, start, onBack }: { paper: Paper; star
 /** A code the customer scans from the screen. Each showing is its own link, made when asked for. */
 export function PaperCode({ secret, thai }: { secret: string; thai: boolean }) {
   return (
-    <div data-testid="paper-code" className="flex flex-wrap items-center gap-4 rounded-lg border border-border p-4">
+    <div data-testid="paper-code" className="flex flex-wrap items-center gap-4">
       <QrCode value={linkOf(secret, thai)} label="Code that opens this paper on a phone" className="size-40" />
       <p className="min-w-0 flex-1 basis-40 text-sm">The customer can scan this. It opens the paper on their phone, where they can save it.</p>
     </div>

@@ -54,12 +54,13 @@ export function CardHeader({ titleId, change, state, now, format }: {
     : badge.label === "expires"
       ? t("badges.expires", { minutes: minutesLeft(change, now) })
       : state === "output-available" && role ? t(role === "redo" ? "badges.redone" : "badges.undone") : t(`badges.${badge.label}`);
+  // With very large text the badge goes under the title, which would break letter by letter beside it.
   return (
-    <div className="flex items-start gap-2.5 border-b border-border px-3 py-2.5">
+    <div className="flex flex-wrap items-start gap-2.5 border-b border-border px-3 py-2.5">
       <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground", FINISHED.has(state) && "opacity-60", stands && "bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300")}>
         {stands ? (role === "undo" ? <Undo2 className="size-4" /> : role === "redo" ? <Redo2 className="size-4" /> : <CircleCheck className="size-4" />) : <TaskIcon kind={change.kind} className="size-4" />}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-24">
         <h3 id={titleId} className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h3>
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {taskText(format, change.kind, "domain")} · {t(`ops.${change.op}`)} · {change.mine ? t("card.runsAsYou") : t("card.runsAsOther", { name: askerName(format, change.requesterName) })}

@@ -9,7 +9,7 @@ import { birthdayLabel, CONSENT_OPTIONS, filterPills, TIER_OPTIONS, type UrlFilt
 
 type ListedTag = { _id: string; name: string; color: TagColor; customers?: number };
 
-const triggerClass = "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+const triggerClass = "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 const itemClass = "flex min-h-10 w-full cursor-default items-center gap-2 rounded-md px-2 text-left text-sm font-medium outline-none select-none data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:min-h-11";
 const popupClass = "max-h-(--available-height) w-[min(18rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none";
 const labelClass = "px-2 pt-2 pb-1 text-[0.7rem] font-semibold tracking-wide text-muted-foreground uppercase";
@@ -18,7 +18,7 @@ const labelClass = "px-2 pt-2 pb-1 text-[0.7rem] font-semibold tracking-wide tex
 function FilterMenu({ label, active, icon, children }: { label: string; active: boolean; icon?: ReactNode; children: ReactNode }) {
   return (
     <Menu.Root>
-      <Menu.Trigger className={cn(triggerClass, active ? "border-border bg-card text-foreground" : "border-dashed border-border text-muted-foreground")}>
+      <Menu.Trigger className={cn(triggerClass, active ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground")}>
         {icon}{label}<ChevronDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
       <Menu.Portal>
@@ -66,7 +66,7 @@ export function DirectoryFilterBar({ filters, onChange, today, tags, tagsView, m
   const more = (filters.unpaid ? 1 : 0) + (filters.birthday ? 1 : 0) + (filters.consent?.length ?? 0);
   return (
     <div className="grid gap-2">
-      <div role="group" aria-label="Filters" className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1">
+      <div role="group" aria-label="Filters" className="-mx-3 flex items-center gap-1 overflow-x-auto px-0.5 py-0.5">
         {tagsView ? (
           <FilterMenu label={chosenTags.length ? `Tags · ${chosenTags.length}` : "Tags"} active={chosenTags.length > 0} icon={<Tags aria-hidden className="size-3.5" />}>
             <Menu.RadioGroup value={filters.tagMode ?? "any"} onValueChange={(mode) => onChange({ ...filters, tagMode: mode === "all" ? "all" : undefined })} className="mx-1 mt-1 mb-1.5 grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5">
@@ -142,7 +142,7 @@ export function SortMenu({ value, options, onChange, disabled, note }: { value: 
   const current = options.find((option) => option.value === value)?.label ?? options[0]?.label;
   return (
     <Menu.Root>
-      <Menu.Trigger disabled={disabled} title={note} className={cn(triggerClass, "max-w-full shrink border-border bg-card text-start text-foreground disabled:opacity-50")}>
+      <Menu.Trigger disabled={disabled} title={note} className={cn(triggerClass, "-mr-3 max-w-full shrink text-start text-foreground disabled:opacity-50")}>
         <ArrowDownUp aria-hidden className="size-3.5" />Sort: {current}<ChevronDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
       <Menu.Portal>

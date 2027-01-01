@@ -163,13 +163,14 @@ function LinkItem({ link, onPick }: { link: ShareLink; onPick: (link: ShareLink)
  * links need Marketing access; the review link shows once it is saved in Settings › Website. Nothing
  * is sent until staff press Send.
  */
-export function ReplyInsertMenu({ sessionId, channel, disabled, finalFocus, onInsert }: {
+export function ReplyInsertMenu({ sessionId, channel, disabled, finalFocus, onInsert, className }: {
   sessionId: Id<"conversations">;
   channel: AdminSession["channel"];
   disabled?: boolean;
   /** Where focus goes when the menu closes: the reply box. */
   finalFocus: RefObject<HTMLTextAreaElement | null>;
   onInsert: (text: string, label: string) => void;
+  className?: string;
 }) {
   const [wanted, setWanted] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -191,10 +192,10 @@ export function ReplyInsertMenu({ sessionId, channel, disabled, finalFocus, onIn
         data-testid="reply-insert"
         aria-label="Insert an answer, coupon or link"
         disabled={disabled}
-        className={cn(buttonVariants({ variant: "outline" }), "min-h-11 shrink-0 gap-1.5 px-3 max-md:w-11 max-md:rounded-xl max-md:px-0")}
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-h-11 shrink-0", className)}
       >
         <Plus aria-hidden className="size-4" />
-        <span className="max-md:sr-only">Insert</span>
+        Insert
       </Menu.Trigger>
       <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" side="top" align="start" sideOffset={6} collisionPadding={8}>

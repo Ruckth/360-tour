@@ -148,7 +148,7 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="@container grid gap-4">
       <p aria-live="polite" aria-atomic="true" className="sr-only">{arrival.count ? <span key={arrival.count}>{arrival.text}</span> : null}</p>
       {thread === undefined ? (
         <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Spinner aria-hidden className="size-4" />{t("page.loading")}</p>
@@ -159,7 +159,7 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
           <p className="text-sm text-muted-foreground">{t("chat.empty.body")}</p>
           <div role="group" aria-label={t("chat.starters.label")} className="flex flex-wrap justify-center gap-2">
             {starterKeys(tasks, format.has, howTo).map((key) => (
-              <Button key={key} type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full rounded-full py-1.5 text-start whitespace-normal [overflow-wrap:anywhere] max-sm:min-h-10" disabled={busy} onClick={() => void send(t(key), false)}>
+              <Button key={key} type="button" variant="secondary" size="sm" className="h-auto min-h-8 max-w-full rounded-full py-1.5 text-start whitespace-normal [overflow-wrap:anywhere] max-sm:min-h-10" disabled={busy} onClick={() => void send(t(key), false)}>
                 {t(key)}
               </Button>
             ))}
@@ -184,23 +184,20 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
       {choices.length > 0 ? (
         <div role="group" aria-label={t("chat.choicesLabel")} className="flex flex-wrap gap-2">
           {choices.map((choice) => (
-            <Button key={choice} type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full rounded-full py-1.5 text-start whitespace-normal [overflow-wrap:anywhere] max-sm:min-h-10" onClick={() => void send(choice, false)}>
+            <Button key={choice} type="button" variant="secondary" size="sm" className="h-auto min-h-8 max-w-full rounded-full py-1.5 text-start whitespace-normal [overflow-wrap:anywhere] max-sm:min-h-10" onClick={() => void send(choice, false)}>
               {choice}
             </Button>
           ))}
         </div>
       ) : null}
 
+      {/* Pinned, except with very large text, where it would cover most of the chat: there it stands at the end. */}
       <form
         onSubmit={submit}
-        className="sticky bottom-[var(--admin-tab-bar,0px)] z-10 -mx-4 grid gap-1.5 border-t border-border bg-background/95 px-4 pt-3 pb-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:mx-0 sm:rounded-xl sm:border sm:px-3"
+        className="bottom-[var(--admin-tab-bar,0px)] z-10 -mx-4 grid gap-0.5 border-t border-border bg-background/95 px-4 pt-2 backdrop-blur @[14rem]:sticky supports-[backdrop-filter]:bg-background/80 sm:mx-0 sm:px-0"
       >
         {error ? <p id={errorId} role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
         <div className="flex items-end gap-2">
-          <Button type="button" variant="outline" className="h-12 shrink-0 rounded-2xl md:h-10 md:rounded-lg" onClick={onOpenTasks}>
-            <ListChecks aria-hidden className="size-4" />
-            <span className="max-sm:sr-only">{t("page.tasks")}</span>
-          </Button>
           <ChatInput
             ref={inputRef}
             value={text}
@@ -221,7 +218,13 @@ export function AskAiChat({ thread, tasks, renderCard, onSend, onOpenTasks, focu
             {sending ? <Spinner aria-hidden className="text-current" /> : <Send aria-hidden className="size-4" />}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">{t("chat.disclaimer")}</p>
+        <div className="flex flex-wrap items-center gap-x-2">
+          <Button type="button" variant="ghost" size="sm" className="-ml-3 max-sm:h-11" onClick={onOpenTasks}>
+            <ListChecks aria-hidden className="size-4" />
+            {t("page.tasks")}
+          </Button>
+          <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">{t("chat.disclaimer")}</p>
+        </div>
       </form>
       {/* Cancels its own grid gap; its scroll margin keeps the box above the phone tab bar. */}
       <div ref={endRef} aria-hidden className="-mt-4 scroll-mb-[var(--admin-tab-bar,0px)]" />

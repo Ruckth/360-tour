@@ -107,14 +107,14 @@ export default function WhileOpen({ customerId, visit, everyone, panels = true, 
     <div role="alert" className="mx-auto grid w-full max-w-6xl justify-items-start gap-3 px-4 py-6 text-sm sm:px-6">
       <p className="font-semibold">This customer isn&apos;t open to you any more.</p>
       <p className="text-muted-foreground">You can open customers who have a visit today. What you typed or photographed here and didn&apos;t save can&apos;t be saved now.</p>
-      <ButtonLink href="/admin/customers" variant="outline">Back to customers</ButtonLink>
+      <ButtonLink href="/admin/customers" variant="ghost">Back to customers</ButtonLink>
     </div>
   );
   return (
     <div ref={own} className="contents">
       {covered ? (
         <div role="status" className="fixed inset-x-0 top-1/3 z-10 grid justify-items-center gap-3 px-4 text-center text-sm text-muted-foreground">
-          {error ? <><p>Couldn&apos;t check if this is still open to you.</p><Button type="button" variant="outline" onClick={again}>Try again</Button></> : <p>One moment…</p>}
+          {error ? <><p>Couldn&apos;t check if this is still open to you.</p><Button type="button" variant="ghost" onClick={again}>Try again</Button></> : <p>One moment…</p>}
         </div>
       ) : null}
       <div inert={covered} data-covered={covered || undefined} className={covered ? "invisible contents [&_*]:invisible!" : "contents"}>{children}</div>

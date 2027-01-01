@@ -95,7 +95,7 @@ function ItemField({ branchId, value, onChange }: { branchId: BranchId; value: s
     return (
       <div className="grid min-w-0 gap-1.5">
         <p className="text-sm font-medium">{t("rows.stockItem")}</p>
-        <div className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-1">
+        <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-3 py-1">
           <p role="status" className={cn("min-w-0 flex-1 text-sm [overflow-wrap:anywhere]", gone && "text-destructive")}>
             {row ? `${row.productName} · ${row.label} · ${t("forms.stock.onHand", { count: row.onHand })}` : t(gone ? "reasons.ITEM_NOT_AVAILABLE" : "forms.marketing.loading")}
           </p>

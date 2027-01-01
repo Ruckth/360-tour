@@ -99,7 +99,7 @@ export default function ReturnApprovalItem({ request, onResult }: { request: Ret
   const quoteBox = "h-48 overflow-y-auto overscroll-contain rounded-lg p-3 text-sm";
   return (
     <li data-testid="approval-request" data-approval-selected="true" data-return-request={request._id}>
-      <div className="grid gap-2 rounded-xl border border-border bg-card p-4">
+      <div className="grid gap-2 py-4">
         <p className="text-xs text-muted-foreground">{t("returns.title")} · {title}</p>
         <p className="text-[15px] font-semibold text-balance [overflow-wrap:anywhere]">{cashier} {t("returns.approvalAsk", { count: request.summary.partCount, amount })}</p>
         {preview ? (
@@ -158,7 +158,7 @@ export default function ReturnApprovalItem({ request, onResult }: { request: Ret
         <p className="text-xs text-muted-foreground">{now >= request.expiresAt ? "Expiring now" : `Expires in ${minutesLeft(request.expiresAt, now)} min`}</p>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" className="h-11" disabled={busy !== null} onClick={() => void decide("decline")}>
+          <Button type="button" variant="secondary" className="h-11" disabled={busy !== null} onClick={() => void decide("decline")}>
             {busy === "decline" ? <Spinner label="Declining" className="text-current" /> : null}
             {t("returns.decline")}
           </Button>

@@ -71,7 +71,7 @@ export function PhotoCompare({ files, view, setView, initial = [], full = false,
   ));
 
   const word = group ? angleLabel(group.angle)!.toLowerCase() : "";
-  const take = onTake ? <Button type="button" variant="outline" className="justify-self-start" onClick={() => onTake(group?.angle, group?.area)}><Camera aria-hidden className="size-4" />{group ? `Take a ${word} photo` : "Take photos"}</Button> : null;
+  const take = onTake ? <Button type="button" variant="ghost" className="-ml-4 justify-self-start" onClick={() => onTake(group?.angle, group?.area)}><Camera aria-hidden className="size-4" />{group ? `Take a ${word} photo` : "Take photos"}</Button> : null;
 
   if (!group) {
     return (
@@ -102,11 +102,11 @@ export function PhotoCompare({ files, view, setView, initial = [], full = false,
         ) : null}
         {full && shown !== "all" && pair ? (
           <>
-            <Button type="button" variant="outline" size="sm" aria-pressed={grid} className="aria-pressed:bg-muted" onClick={() => setGrid(!grid)}>Grid</Button>
-            {measurable ? <Button type="button" variant="outline" size="sm" aria-pressed={measuring} className="aria-pressed:bg-muted" onClick={() => setMeasuring(!measuring)}>Measure</Button> : null}
+            <Button type="button" variant="ghost" size="sm" aria-pressed={grid} className="aria-pressed:bg-muted" onClick={() => setGrid(!grid)}>Grid</Button>
+            {measurable ? <Button type="button" variant="ghost" size="sm" aria-pressed={measuring} className="aria-pressed:bg-muted" onClick={() => setMeasuring(!measuring)}>Measure</Button> : null}
             <div role="group" aria-label="Zoom" className="flex items-center gap-1" onKeyDown={zooming.arrows}>
-              <Button type="button" variant="outline" size="icon" aria-label="Zoom out" disabled={zooming.zoom.scale <= 1} onClick={() => zooming.step(-0.5)}><ZoomOut aria-hidden className="size-4" /></Button>
-              <Button type="button" variant="outline" size="icon" aria-label="Zoom in" disabled={zooming.zoom.scale >= 4} onClick={() => zooming.step(0.5)}><ZoomIn aria-hidden className="size-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label="Zoom out" disabled={zooming.zoom.scale <= 1} onClick={() => zooming.step(-0.5)}><ZoomOut aria-hidden className="size-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label="Zoom in" disabled={zooming.zoom.scale >= 4} onClick={() => zooming.step(0.5)}><ZoomIn aria-hidden className="size-4" /></Button>
               <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">{zooming.zoom.scale > 1 ? `${zooming.zoom.scale.toFixed(1)}×` : ""}</span>
             </div>
           </>

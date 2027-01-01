@@ -91,10 +91,10 @@ export function LinkReview() {
       {shown === undefined ? <SkeletonRows label="Loading stays to review" rows={3} />
         : shown.page.length === 0 && first && !hasNext ? <EmptyState>No stays need review. A stay appears here when its guest&apos;s contact matches more than one customer or doesn&apos;t confirm a match.</EmptyState>
         : shown.page.length === 0 && !hasNext ? (
-          <EmptyState action={<Button variant="outline" onClick={() => go([null])}>Back to the first page</Button>}>No more stays to review on this page.</EmptyState>
+          <EmptyState action={<Button variant="ghost" onClick={() => go([null])}>Back to the first page</Button>}>No more stays to review on this page.</EmptyState>
         ) : (
           // While another page loads, the old rows stay visible but can't be used (as the directory).
-          <ul aria-labelledby={headingId} aria-busy={loading} inert={loading} className={cn("grid gap-3", loading && "opacity-60")}>
+          <ul aria-labelledby={headingId} aria-busy={loading} inert={loading} className={cn("grid divide-y divide-border", loading && "opacity-60")}>
             {shown.page.map((row) => (
               <ReviewRow key={row._id} row={row} write={write} resolve={resolve} rowRef={focus.rowRef(row._id)} />
             ))}
@@ -103,8 +103,8 @@ export function LinkReview() {
       {!first || hasNext ? (
         <nav aria-label="Review pages" className="flex flex-wrap items-center justify-end gap-2">
           <p role="status" className="mr-auto text-xs text-muted-foreground">{loading ? "Loading stays…" : `Page ${cursors.length}`}</p>
-          <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
-          <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown!.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
+          <Button variant="ghost" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
+          <Button variant="ghost" disabled={!hasNext || loading} onClick={() => go([...cursors, shown!.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
         </nav>
       ) : null}
       <Toast {...write.toast} />
@@ -123,19 +123,19 @@ function ReviewRow({ row, write, resolve, rowRef }: {
   const linkTo = (customerId: Id<"customers">, inline = true) => resolve(row, (onUndone) =>
     write.link(row._id, customerId, row.state, (customer) => `${guest} (${dates}) linked to ${customerLabel(customer)}.`, { inline, onUndone }));
   return (
-    <li ref={rowRef} tabIndex={-1} aria-label={label} className="grid gap-2 rounded-lg border border-border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <li ref={rowRef} tabIndex={-1} aria-label={label} className="grid gap-2 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="grid min-w-0 gap-0.5">
           <span className="font-semibold [overflow-wrap:anywhere]">{guest} · {dates}</span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{[row.guest.phone, row.guest.email].filter(Boolean).join(" · ")}</span>
           <span className="text-xs text-muted-foreground">{row.propertyName} · {stayStatusText(row)}</span>
         </div>
-        <ButtonLink href={bookingPath(row._id)} size="sm" variant="outline" aria-label={`Open booking: ${label}`}>Open booking</ButtonLink>
+        <ButtonLink href={bookingPath(row._id)} size="sm" variant="ghost" aria-label={`Open booking: ${label}`}>Open booking</ButtonLink>
       </div>
       <p className="text-xs font-medium">{reviewReason(row.candidates, row.guest.phoneHint)}</p>
       <CandidateList candidates={row.candidates} guestName={guest} disabled={write.busy} onLink={(candidate) => void linkTo(candidate._id)} />
-      <div className="flex flex-wrap gap-2">
-        <Button ref={opener} size="sm" variant="outline" disabled={write.busy} aria-label={`Other or new customer for ${label}`} onClick={() => setFinding(true)}>Other or new customer…</Button>
+      <div className="flex flex-wrap gap-1">
+        <Button ref={opener} size="sm" variant="ghost" disabled={write.busy} aria-label={`Other or new customer for ${label}`} onClick={() => setFinding(true)}>Other or new customer…</Button>
         <Button size="sm" variant="ghost" disabled={write.busy} aria-label={`Leave unlinked: ${label}`}
           onClick={() => void resolve(row, (onUndone) => write.unlink(row._id, row.state, `${guest} (${dates}) left unlinked.`, { onUndone }))}>Leave unlinked</Button>
       </div>

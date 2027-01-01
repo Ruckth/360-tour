@@ -31,6 +31,7 @@ import Companies from "./pieces/Companies";
 import ToPay from "./pieces/ToPay";
 import { MAX_PAGES, useFeed, usePapers } from "./pieces/use-pages";
 import { useTakePayment, type Target } from "./pieces/use-take-payment";
+import { PART } from "../look";
 
 /** The Money tab: what is to pay, every transaction with its papers, and what the customer has on account. */
 const MoneyTab: ComponentType<CustomerTabProps> = ({ customerId, permissions, openDoc }) =>
@@ -52,7 +53,7 @@ function Failed({ error, everyone, onRetry }: { error: unknown; everyone: boolea
   return (
     <div role="alert" className="mx-auto grid w-full max-w-6xl justify-items-start gap-3 px-4 pb-6 text-sm sm:px-6">
       <p className="text-destructive">{why}</p>
-      <Button type="button" variant="outline" className="min-h-11" onClick={onRetry}>Try again</Button>
+      <Button type="button" variant="ghost" className="min-h-11" onClick={onRetry}>Try again</Button>
     </div>
   );
 }
@@ -152,9 +153,9 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
             onTake={(target) => void take(target)} onOpen={open} onMade={(paper) => { toast.show(`${paper.documentNumber} is made.`); open({ ref: { documentId: paper.documentId } }); }} />
         </div>
         {/* Beside the list by the room the tab has; above it on a narrower one, so what they hold comes first. */}
-        <div className="grid min-w-0 content-start gap-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
+        <div className="grid min-w-0 content-start gap-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:[&>:first-child]:border-t-0 @3xl:[&>:first-child]:pt-0">
           <InlineErrorBoundary resetKey={customerId} message="Couldn't load packages and vouchers.">
-            <CustomerLedger customerId={customerId} visitPage canAdjust={unpaid?.adjustCredit === true} onSaved={toast.show} className="rounded-xl border border-border bg-card p-4" />
+            <CustomerLedger customerId={customerId} visitPage canAdjust={unpaid?.adjustCredit === true} onSaved={toast.show} className={PART} />
           </InlineErrorBoundary>
           {access.customerSwitches?.tax ? (
             <InlineErrorBoundary resetKey={customerId} message="Couldn't load the companies.">
@@ -178,7 +179,7 @@ function Money({ customerId, mayRefund, openDoc }: { customerId: Id<"customers">
             {feed.rows.some(otherCurrency) ? <p className="text-xs text-muted-foreground">Amounts in other currencies are shown in their own currency.</p> : null}
             {feed.partial ? <p className="text-xs text-muted-foreground">This history is too long to read in full, so some transactions or amounts may be missing.</p> : null}
             {wantsAll && feed.full && feed.hasMore ? <p className="text-xs text-muted-foreground">Looked through the latest {feed.rows.length}. Older ones aren&apos;t included.</p> : null}
-            {!wantsAll && feed.hasMore ? <Button variant="outline" className="min-h-11 justify-self-start" disabled={feed.loading} onClick={() => setShownPages(feed.pages.length + 1)}>Show older</Button> : null}
+            {!wantsAll && feed.hasMore ? <Button variant="ghost" className="min-h-11 -ml-4 justify-self-start" disabled={feed.loading} onClick={() => setShownPages(feed.pages.length + 1)}>Show older</Button> : null}
           </section>
         </div>
         {sheet && !shown ? <EntrySheet entry={sheet} about={feed.about} onClose={() => setSelected(null)} {...details} /> : null}

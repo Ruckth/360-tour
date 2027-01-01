@@ -16,7 +16,7 @@ export function ReceiptCheckOut({ bookingId }: { bookingId: Id<"bookings"> }) {
   if (notice) return toast.current ? <ToastLine {...toast} /> : <p role="status" className="text-sm font-medium">{notice}</p>;
   if (!stay || stay.status !== "confirmed" || stay.stayStatus === "checked_out" || (stay.stayStatus !== "checked_in" && stay.checkOut > today)) return null;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2">
+    <div className="flex flex-wrap items-center gap-3 border-y border-border py-2">
       <p className="min-w-0 flex-1 text-sm wrap-anywhere">{stay.guestName} · {stay.propertyName}</p>
       <StayStatusButtons stay={stay} only="checked_out" size="default" onDone={(done, undo) => {
         setNotice(`${stay.guestName}: ${done}`);

@@ -173,7 +173,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
         if (event.target.isConnected && !root.current?.contains(event.relatedTarget as Node | null)) focusInside.current = false;
       }}
       className={cn(
-        "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "max-w-xl scroll-mt-4 overflow-hidden rounded-xl border bg-card text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
         (state === "output-available" || state === "put-back") && "border-emerald-200 dark:border-emerald-400/30",
         state === "stale" && "border-amber-200 dark:border-amber-400/30",
         state === "output-error" && "border-red-200 dark:border-red-400/30",
@@ -232,7 +232,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
               <Button type="button" variant="ghost" size="sm" className="max-sm:h-10" onClick={() => { backToCancel.current = true; setCancelling(false); }} disabled={busy}>{t("card.actions.keepCard")}</Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm" className="max-sm:h-10"
                 disabled={busy}
                 onClick={() => {
@@ -248,7 +248,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
           {showUndo ? (
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm" className="max-sm:h-10"
               disabled={busy}
               onClick={() => {
@@ -266,7 +266,7 @@ export function ChangeCard({ change, now, onConfirm, onCancel, onUndo, onEdit, o
             </Button>
           ) : null}
           {(state === "stale" || state === "expired") && asker && onAskAgain ? (
-            <Button type="button" size="sm" className="max-sm:h-10" variant={state === "stale" ? "default" : "outline"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
+            <Button type="button" size="sm" className="max-sm:h-10" variant={state === "stale" ? "default" : "secondary"} disabled={busy} onClick={() => void run("again", onAskAgain)}>
               {activeLock === "again" ? <Spinner aria-hidden className="size-3.5 text-current" /> : null}
               {t("card.actions.askAgain")}
             </Button>

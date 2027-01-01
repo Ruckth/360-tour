@@ -9,7 +9,7 @@ const BookAgain: ComponentType<VisitPanelProps> = (props) => {
   if (!props.customerId || !props.visit.appointmentId || !props.permissions.includes("book")) return null;
   return (
     <>
-      <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => setOpen(true)}>Book again</Button>
+      <Button type="button" variant="ghost" className="min-h-11 -ml-4 justify-self-start" onClick={() => setOpen(true)}>Book again</Button>
       {open ? <BookNextPanel {...props} onClose={() => setOpen(false)} /> : null}
     </>
   );

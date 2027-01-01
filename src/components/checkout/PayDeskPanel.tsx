@@ -542,9 +542,9 @@ type InstructionProps = TenderEntry & {
 function NotTaken({ leg, busy, onRecord, onChangeOrder }: Pick<InstructionProps, "leg" | "busy" | "onRecord" | "onChangeOrder">) {
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="outline" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal bg-transparent" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
+      <Button variant="secondary" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal" disabled={busy} onClick={() => onRecord("notTaken")}>{leg.direction === "giveBack" ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
       {/* A card may have been charged, a transfer sent: there the button says what it records. */}
-      {onChangeOrder ? <Button variant="outline" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal bg-transparent" disabled={busy} onClick={onChangeOrder}>{t(leg.method === "cash" ? "pay.addOrChange" : "pay.notTakenChange")}</Button> : null}
+      {onChangeOrder ? <Button variant="secondary" className="h-auto min-h-12 flex-[1_1_8rem] whitespace-normal" disabled={busy} onClick={onChangeOrder}>{t(leg.method === "cash" ? "pay.addOrChange" : "pay.notTakenChange")}</Button> : null}
     </div>
   );
 }
@@ -578,7 +578,7 @@ function Instruction(props: InstructionProps) {
   if (cash) return <CashParts {...props} />;
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
-      <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
+      <p role="status" className="pt-1 text-lg leading-snug font-semibold tabular-nums">{instruction(leg.method, leg.amount, leg.direction)}</p>
       {leg.method === "promptpay" && leg.direction !== "giveBack" ? <Suspense fallback={null}><TillPromptPay amount={leg.amount} /></Suspense> : null}
       <div className={cn(CONFIRM_BAR, "grid gap-2 bg-card py-1")}>
         <ConfirmButton ref={confirm} busy={busy} onConfirm={() => onRecord("taken")}>
@@ -617,7 +617,7 @@ function CashParts(props: InstructionProps) {
   }
   return (
     <section data-testid="pay-instruction" className="grid gap-3">
-      <p role="status" className="rounded-xl bg-muted/50 p-4 text-[15px] font-medium tabular-nums">{instruction("cash", leg.amount, leg.direction)}</p>
+      <p role="status" className="pt-1 text-lg leading-snug font-semibold tabular-nums">{instruction("cash", leg.amount, leg.direction)}</p>
       {giveBack ? null : (
         <>
           <div className="grid gap-2">
@@ -632,9 +632,9 @@ function CashParts(props: InstructionProps) {
           {/* scroll-mb: a note reached by keyboard stops above the sticky Confirm. */}
           {notes.length ? (
             <div role="group" aria-label={t("pay.notesHandedOver")} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))] gap-2">
-              <Button variant="outline" aria-pressed={value === leg.amount} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(leg.amount)))}>{t("pay.exact")}</Button>
+              <Button variant="secondary" aria-pressed={value === leg.amount} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(leg.amount)))}>{t("pay.exact")}</Button>
               {notes.map((note) => (
-                <Button key={note} variant="outline" aria-pressed={value === note} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(note)))}>{formatMoney(note)}</Button>
+                <Button key={note} variant="secondary" aria-pressed={value === note} className="h-11 px-2 @min-[18rem]:scroll-mb-32 font-sans tabular-nums aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => enterCash(String(satangToBaht(note)))}>{formatMoney(note)}</Button>
               ))}
             </div>
           ) : null}
@@ -706,9 +706,9 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
 
   return (
     <>
-      <ul className="grid gap-2" aria-label={t("pay.splitPayment")}>
+      <ul className="divide-y divide-border" aria-label={t("pay.splitPayment")}>
         {held.map((leg, index) => (
-          <li key={leg.key} className="grid gap-2 rounded-xl bg-muted/40 p-3" data-testid="split-part" data-state={leg.state}>
+          <li key={leg.key} className="grid gap-2 py-3 first:pt-0" data-testid="split-part" data-state={leg.state}>
             <h3 className="flex items-center gap-1.5 text-sm font-medium tabular-nums">
               {leg.state === "taken" ? <Check aria-hidden className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" /> : null}
               {t("pay.part", { n: index + 1 })} · {leg.state === "taken" ? t("pay.partTaken", { method: methodName(leg.method), amount: money(leg.amount) }) : `${methodName(leg.method)} ${money(leg.amount)}`}
@@ -721,12 +721,12 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
           const isLast = index === open.length - 1;
           const amount = amounts[index];
           return (
-            <li key={index} data-testid="split-part" data-state="planned" className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-muted/40 p-3 @min-[18rem]:grid-cols-[minmax(0,1fr)_minmax(6rem,8rem)_auto]">
+            <li key={index} data-testid="split-part" data-state="planned" className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 first:pt-0 @min-[18rem]:grid-cols-[minmax(0,1fr)_minmax(6rem,8rem)_auto]">
               <h3 className="col-start-1 row-start-1 text-sm font-medium">{isLast ? t("pay.partRest", { n }) : t("pay.part", { n })}</h3>
               <div className="relative col-span-2 row-start-2 min-w-0 @min-[18rem]:col-span-1 @min-[18rem]:col-start-2 @min-[18rem]:row-start-1">
                 <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center font-sans text-muted-foreground">฿</span>
                 {isLast ? (
-                  <output id={`${id}-${index}`} aria-label={t("pay.partAmount", { n })} className="flex h-11 items-center justify-end rounded-lg border border-dashed border-input pr-3 pl-7 font-sans text-sm tabular-nums">{money(Math.max(0, rest)).replace(/^฿/, "")}</output>
+                  <output id={`${id}-${index}`} aria-label={t("pay.partAmount", { n })} className="flex h-11 items-center justify-end pr-3 pl-7 font-sans text-sm tabular-nums">{money(Math.max(0, rest)).replace(/^฿/, "")}</output>
                 ) : (
                   <Input id={`${id}-${index}`} inputMode="decimal" autoComplete="off" aria-label={t("pay.partAmount", { n })} aria-describedby={`${id}-validation`} disabled={!editable}
                     className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" value={part.amount} {...selectAll} onChange={(e) => { scan.clear(); update(index, { amount: amountInput(e.target.value) }); }} placeholder="0" />
@@ -739,7 +739,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
                 className="col-span-2 row-start-3 grid min-w-0 grid-cols-2 @min-[18rem]:col-span-3 @min-[18rem]:row-start-2 @min-[18rem]:grid-cols-[1fr_1.5fr_1fr_1.2fr]">
                 {TENDER_METHODS.map((method) => <ToggleGroupItem key={method} value={method} className="min-w-0 px-1 text-sm group-data-[variant=segmented]/toggle:h-11">{methodName(method)}</ToggleGroupItem>)}
               </ToggleGroup>
-              <Button className="col-span-2 row-start-4 h-auto min-h-11 whitespace-normal font-sans tabular-nums @min-[18rem]:col-span-3 @min-[18rem]:row-start-3" disabled={!ready || busy} onClick={() => chargePart(index)}>
+              <Button variant={index ? "secondary" : "default"} className="col-span-2 row-start-4 h-auto min-h-11 whitespace-normal font-sans tabular-nums @min-[18rem]:col-span-3 @min-[18rem]:row-start-3" disabled={!ready || busy} onClick={() => chargePart(index)}>
                 {t(part.method === "cash" ? "pay.collectPart" : "pay.chargePart", { amount: money(amount) })}
               </Button>
             </li>
@@ -748,7 +748,7 @@ function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey,
       </ul>
       {scan.note}
       {remaining > 0 && rest > 0 && ready ? (
-        <p data-testid="split-remaining" role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 font-sans text-sm font-medium tabular-nums text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300">
+        <p data-testid="split-remaining" role="status" className="flex items-center gap-2 font-sans text-sm font-medium tabular-nums text-emerald-800 dark:text-emerald-300">
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}
         </p>
       ) : rest < 0 ? <p role="status" className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("pay.over", { amount: money(-rest) })}</p> : null}
@@ -837,14 +837,14 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
         </Notice>
       ) : reason && !swap ? <Notice title={payRefusalText(reason)}><p>{t("pay.nothingTaken")}</p></Notice> : null}
       {!preview ? null : !keptTotal && (givenBack.length > 0 || preview.next !== "finish") ? (
-        <DeskButton variant="outline" busy={busy} onClick={() => void run(async () => { await actions.cancelAttempt(ref); onLeave(); })}>{t("pay.reviewOrder")}</DeskButton>
+        <DeskButton variant="secondary" busy={busy} onClick={() => void run(async () => { await actions.cancelAttempt(ref); onLeave(); })}>{t("pay.reviewOrder")}</DeskButton>
       ) : preview.next === "collect" ? (
         choosing ? (
           <div role="group" aria-label={t("pay.payRestBy")} className="grid gap-2">
             <p className="text-sm font-medium">{t("pay.payRestBy")}</p>
             <div className="grid grid-cols-2 gap-2">
               {methodsWithinRows(kept, preview.paidFundingRows, TENDER_METHODS).map((method) => (
-                <Button key={method} variant="outline" className="h-12 bg-transparent" disabled={busy}
+                <Button key={method} variant="secondary" className="h-12" disabled={busy}
                   onClick={() => void act({ action: "collectRest", legs: [{ key: nextKey(), method, amount: preview.balance }] })}>{methodName(method)}</Button>
               ))}
             </div>
@@ -857,7 +857,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
       ) : (
         <div className="grid gap-2">
           <DeskButton busy={busy} onClick={() => void act({ action: "swap" })}>{t(needsMemberReview ? "pay.reviewOrder" : "pay.swapItem")}</DeskButton>
-          <DeskButton variant="outline" busy={busy} onClick={() => { const step = giveBackLeg(keptTotal, true); if (step) void act(step); }}>{t("pay.giveAllBack")}</DeskButton>
+          <DeskButton variant="secondary" busy={busy} onClick={() => { const step = giveBackLeg(keptTotal, true); if (step) void act(step); }}>{t("pay.giveAllBack")}</DeskButton>
         </div>
       )}
     </section>
@@ -889,7 +889,7 @@ function ReceivedOn({ value, open, locked, onToggle, onChange }: { value: string
       </p>
       {locked && open ? <p className="text-center text-xs text-muted-foreground">{t("pay.dateLocked")}</p> : null}
       {open && !locked ? (
-        <div id={id} className="grid gap-2 rounded-xl border border-border/70 px-2 py-3">
+        <div id={id} className="grid gap-2">
           <Label htmlFor={`${id}-date`}>{t("pay.dateLabel")}</Label>
           <Input id={`${id}-date`} type="date" max={today} className="min-w-0 max-w-full" value={value} onChange={(e) => { if (e.target.value && e.target.value <= today) onChange(e.target.value); }} />
         </div>
@@ -903,9 +903,9 @@ function LinkedShop({ shopOrderId, onOpenOrder }: { shopOrderId: OrderId; onOpen
   const shop = useQuery(api.pos.orders.getOrder, useForReach({ orderId: shopOrderId }));
   if (!shop) return null;
   return (
-    <div data-testid="linked-shop" className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm">
+    <div data-testid="linked-shop" className="flex min-h-11 items-center justify-between gap-3 border-y border-border py-1 text-sm">
       <span className="font-medium tabular-nums">{t("pay.shopAndSpa", { amount: money(shop.totals.due) })}</span>
-      {onOpenOrder ? <Button variant="outline" className="h-11 bg-transparent" onClick={() => onOpenOrder(shopOrderId)}>{t("pay.open")}</Button> : null}
+      {onOpenOrder ? <Button variant="secondary" className="h-11" onClick={() => onOpenOrder(shopOrderId)}>{t("pay.open")}</Button> : null}
     </div>
   );
 }

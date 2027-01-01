@@ -42,7 +42,7 @@ export default function VisitPreview({ data, permissions }: Props) {
       </div>
       <Stepper steps={visit.steps} currentId={visit.currentStepId} shownId={shown?.id ?? null} onPick={setPicked} />
       {shown ? (
-        <p className="rounded-lg border border-border p-3 text-sm">
+        <p className="text-sm">
           {`${shown.label}: ${stateWord(shown, visit.currentStepId) || "To do"}. ${shown.mine ? "They can do it." : "Someone else does it."}`}
         </p>
       ) : null}

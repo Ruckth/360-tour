@@ -63,6 +63,52 @@ test("checkout: View order and Cash, side by side or one above the other", async
   for (const name of ["Orders", "More"]) await acrossTheScreen(button(page, new RegExp(`^${name}`)));
 });
 
+/** Its words are all there, not cut with an ellipsis. */
+const notCut = (target: Locator) => expect.poll(() => target.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `${target} is cut short` }).toBeLessThanOrEqual(0);
+
+test("checkout: the order's number and the amount to collect stay whole, with their buttons under them", async ({ page }) => {
+  await open(page, "checkout.html?scenario=coupon-entry", (page) => button(page, /^View order/));
+  await button(page, /^View order/).click();
+  const order = page.getByRole("dialog"), title = order.getByTestId("order-panel-title");
+  await order.getByText("Thai massage 60").first().click();
+  await notCut(title);
+  for (const name of ["Add coupon", "More order actions", "Close order"]) await acrossTheScreen(order.getByRole("button", { name }).first());
+  await order.getByRole("button", { name: /^Cash ฿/ }).click();
+  await expect(title).toHaveText("Balance due");
+  await notCut(title);
+  await acrossTheScreen(order.getByTestId("pay-header-due"));
+  await acrossTheScreen(order.getByRole("button", { name: "Order", exact: true }));
+  await noSideways(page);
+});
+
+test("return items: every way the money goes back, and the button that changes it", async ({ page }) => {
+  await open(page, "returns-desk.html?variant=split", (page) => button(page, "Return items · Gold Wellness"));
+  await button(page, "Return items · Gold Wellness").click();
+  const sheet = page.locator("[data-return-sheet]");
+  await sheet.getByRole("button", { name: "Sellable · back to stock" }).click();
+  await sheet.getByRole("button", { name: "Package cancelled" }).click();
+  await acrossTheScreen(sheet.getByTestId("paid-bar"));
+  await acrossTheScreen(sheet.getByRole("button", { name: "Change how it goes back" }));
+});
+
+test("a sold package: every dot, what it counts and the money that can go back", async ({ page }) => {
+  await open(page, "commerce-screens.html?commerce=live&receipt=1&package=mixed", (page) => button(page, /^Edit · History/));
+  await button(page, /^Edit · History/).click();
+  await button(page, "Pass sessions on").click();
+  const drawn = page.getByTestId("pass-on-drawn");
+  await noSideways(page);
+  for (const mark of [drawn.locator("[data-session-row] svg").last(), drawn.getByText("13 paid, not used"), drawn.getByText(/^฿21,240 can still go back/), page.getByTestId("money-back")]) await acrossTheScreen(mark);
+});
+
+test("guest transfers: the line to look for on the statement, and both answers", async ({ page }) => {
+  await open(page, "guest-transfers.html?view=transfers&path=/admin/transfers", (page) => button(page, "Money found"));
+  await noSideways(page);
+  const line = page.locator("[data-statement-line]").first();
+  for (const mark of await line.locator("mark").all()) await acrossTheScreen(mark);
+  await inOnePiece(line.getByText("฿12,000.00", { exact: true }));
+  for (const name of ["Money found", "Not found", "Money with no check"]) await acrossTheScreen(button(page, name));
+});
+
 test("stock balances: the expired lots in words, not letters", async ({ page }) => {
   await open(page, "stock.html?path=/admin/stock/balances&as=owner&scenario=day", (page) => page.getByTestId("expired-lots-card"));
   await noSideways(page);
@@ -143,4 +189,66 @@ test("packages and vouchers: the search and the parts of a price", async ({ page
   await acrossTheScreen(page.getByRole("textbox", { name: /^Find a sold voucher/ }));
   await button(page, "Change Gold Wellness").click();
   await acrossTheScreen(page.getByTestId("package-split").getByText("฿1,132.51"));
+});
+
+test("chats: the tabs side by side, the guest's name, and what the guest last wrote above the reply box", async ({ page }) => {
+  await open(page, "chats.html?path=/admin/chats", (page) => page.getByText("Anna Müller").first());
+  await noSideways(page);
+  const tabs = await page.getByRole("tablist", { name: "Chat queue" }).getByRole("tab").evaluateAll((all) => all.map((tab) => {
+    const words = document.createRange();
+    words.selectNodeContents(tab);
+    return { left: words.getBoundingClientRect().left, right: words.getBoundingClientRect().right };
+  }));
+  expect(tabs).toHaveLength(3);
+  for (const [index, tab] of tabs.slice(1).entries()) expect(tab.left).toBeGreaterThanOrEqual(tabs[index].right);
+  const name = page.getByText("Anna Müller").first();
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "the name is cut").toBe(true);
+  await name.click();
+  await expect(page.getByRole("button", { name: "Back to chats" })).toBeVisible();
+  await noSideways(page);
+  const last = page.getByText("Perfect, thank you! That's all I needed.").last();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  const reply = page.getByRole("textbox", { name: "Type an admin reply" });
+  await expect(reply).toBeInViewport({ ratio: 0.99 });
+  expect((await last.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
+  await page.getByRole("button", { name: "Take over from AI" }).scrollIntoViewIfNeeded();
+  await acrossTheScreen(page.getByRole("button", { name: "Take over from AI" }));
+});
+
+test("Ask AI: a card keeps its title in words and its amount whole", async ({ page }) => {
+  await open(page, "ask-ai.html?chat=1&scenario=conversation", (page) => page.getByRole("group", { name: "Resume waiting email", exact: true }));
+  await noSideways(page);
+  const card = page.getByRole("group", { name: "Resume waiting email", exact: true });
+  const title = (await card.getByRole("heading").boundingBox())!;
+  expect(title.width, "the title breaks letter by letter").toBeGreaterThan(150);
+  const edge = (await card.boundingBox())!, amount = (await card.getByText("฿1,234,567.89").boundingBox())!;
+  expect(amount.x + amount.width).toBeLessThanOrEqual(edge.x + edge.width);
+  // The message box does not cover the chat: it stands under it.
+  expect((await page.getByRole("textbox").last().boundingBox())!.y).toBeGreaterThan(edge.y + edge.height);
+});
+
+test("customers: what the list shows in words beside Sort, and the heading clear of the buttons", async ({ page }) => {
+  await open(page, "customer-visit.html?switches=off&as=owner&path=/admin/customers", (page) => button(page, /^Sort/));
+  await noSideways(page);
+  // Two lines at most, not one letter a line.
+  const caption = page.locator("p").filter({ hasText: /^All customers · / });
+  expect((await caption.boundingBox())!.height).toBeLessThan(100);
+  await open(page, `customer-visit.html?switches=off&as=owner&path=${encodeURIComponent("/admin/customers?view=chase")}`, (page) => page.getByRole("heading", { name: "To chase" }));
+  await noSideways(page);
+  const heading = await page.getByRole("heading", { name: "To chase" }).evaluate((element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    const { right, bottom } = words.getBoundingClientRect();
+    return { right, bottom };
+  });
+  for (const tool of await page.getByRole("heading", { name: "To chase" }).locator("xpath=..").getByRole("button").all()) {
+    const box = (await tool.boundingBox())!;
+    expect(box.x >= heading.right || box.y >= heading.bottom, "a button lies over the heading").toBe(true);
+  }
+});
+
+test("a customer's details: Merge into another profile", async ({ page }) => {
+  await open(page, "customer-profile.html?tab=details", (page) => button(page, "Merge into another profile"));
+  await noSideways(page);
+  await acrossTheScreen(button(page, "Merge into another profile"));
 });

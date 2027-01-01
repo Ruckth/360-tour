@@ -6,7 +6,7 @@ export function Failure({ message, retry, className }: { message: string; retry:
   return (
     <div role="alert" className={cn("grid justify-items-start gap-3 p-4 text-sm", className)}>
       <p className="text-destructive">{message}</p>
-      <Button variant="outline" onClick={retry}>Try again</Button>
+      <Button variant="ghost" className="-ml-4" onClick={retry}>Try again</Button>
     </div>
   );
 }

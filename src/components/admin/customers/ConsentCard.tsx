@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { errorText } from "@/shared/format/errors";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { TOUCH } from "./customer-ui";
+import { CHOICE, TOUCH } from "./customer-ui";
 
 type Consent = FunctionReturnType<typeof api.pos.customerConsent.customerConsent>;
 type ChannelState = Consent["channels"][number];
@@ -49,7 +49,7 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved,
     <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Marketing consent</h3>
-        {canEdit && canGrant ? <Button variant="outline" onClick={(event) => open({ kind: "record" }, event.currentTarget)}>Record consent</Button> : null}
+        {canEdit && canGrant ? <Button variant="ghost" className="-mr-4" onClick={(event) => open({ kind: "record" }, event.currentTarget)}>Record consent</Button> : null}
       </div>
       <p className="text-xs text-muted-foreground">Off until the guest agrees. Review requests, return offers and occasion messages need it; messages about a booking or bill they already have, and the one feedback email after a stay, don&apos;t.</p>
       {consent === undefined ? <SkeletonRows label="Loading consent" rows={3} /> : <>
@@ -80,9 +80,9 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved,
           <div className="grid gap-2">
             <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} aria-expanded={history} onClick={() => setHistory(!history)}>{history ? "Hide consent history" : "Show consent history"}</Button>
             {history ? (
-              <ol aria-label="Consent history" className="grid gap-1 text-xs">
+              <ol aria-label="Consent history" className="grid divide-y divide-border text-xs">
                 {consent.history.map((event) => (
-                  <li key={event.key} className="rounded-md border border-border p-2">
+                  <li key={event.key} className="py-2">
                     <span className="font-medium">{CHANNEL_LABELS[event.channel]} · {event.granted ? "Agreed" : "Withdrawn"}</span>
                     <span className="block text-muted-foreground">{staffDateTime(event.at)} · {SOURCE_LABELS[event.source]} · {event.by} · wording {event.wording}</span>
                     {event.wordingText ? (
@@ -129,9 +129,9 @@ function SourceField({ value, onChange, label }: { value: ConsentSource | null; 
   return (
     <fieldset aria-labelledby={legendId} className="grid gap-2">
       <legend id={legendId} className="text-sm font-medium">{label}</legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-4">
         {STAFF_CONSENT_SOURCES.map((source) => (
-          <label key={source} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+          <label key={source} className={CHOICE}>
             <input type="radio" name="source" value={source} checked={value === source} onChange={() => onChange(source)} className="size-4" />
             {SOURCE_LABELS[source]}
           </label>
@@ -169,17 +169,17 @@ export function RecordConsentForm({ customerId, consent, onCancel, onSaved }: {
         <DialogTitle>Record consent</DialogTitle>
         <DialogDescription>Show or read these words to the guest. Record only the channels they agree to.</DialogDescription>
       </DialogHeader>
-      <figure className="grid gap-1 rounded-md border border-border bg-muted/40 p-3">
+      <figure className="grid gap-1 border-l-2 border-foreground/60 pl-3">
         <blockquote id={wordingId} className="text-sm">{consent.wording.text}</blockquote>
         <figcaption className="text-xs text-muted-foreground">Wording {consent.wording.version}</figcaption>
       </figure>
       <fieldset aria-labelledby={legendId} aria-describedby={wordingId} className="grid gap-2">
         <legend id={legendId} className="text-sm font-medium">Channels the guest agreed to</legend>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-4">
           {CONSENT_CHANNELS.map((channel) => {
             const already = agreed.has(channel);
             return (
-              <label key={channel} className={cn("flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring", already ? "text-muted-foreground" : "cursor-pointer")}>
+              <label key={channel} className={cn(CHOICE, already && "cursor-default text-muted-foreground hover:bg-transparent")}>
                 <input type="checkbox" checked={already || channels.includes(channel)} disabled={already} onChange={(event) => toggle(channel, event.target.checked)} className="size-4" />
                 {CHANNEL_LABELS[channel]}{already ? " · already agreed" : ""}
               </label>
@@ -190,7 +190,7 @@ export function RecordConsentForm({ customerId, consent, onCancel, onSaved }: {
       <SourceField value={source} onChange={setSource} label="How did the guest tell you?" />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Record consent"}</Button>
       </div>
     </form>
@@ -221,14 +221,14 @@ export function WithdrawForm({ customerId, channel, wording, refusal = false, on
           ? "The guest said no to marketing on this channel. Confirm this with them; it is recorded and kept."
           : "Confirm this with the guest. The withdrawal is recorded and kept; with no channel left, their outreach leaves To chase."}</DialogDescription>
       </DialogHeader>
-      <figure className="grid gap-1 rounded-md border border-border bg-muted/40 p-3">
+      <figure className="grid gap-1 border-l-2 border-foreground/60 pl-3">
         <blockquote className="text-sm">{wording.text}</blockquote>
         <figcaption className="text-xs text-muted-foreground">Wording {wording.version}</figcaption>
       </figure>
       <SourceField value={source} onChange={setSource} label="How did the guest tell you?" />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Saving…" : refusal ? "Record refusal" : "Withdraw consent"}</Button>
       </div>
     </form>

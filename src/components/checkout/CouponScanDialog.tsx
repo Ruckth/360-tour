@@ -145,7 +145,7 @@ export default function CouponScanDialog({ words, onDecode, onClose, onRestoreFo
               {t("tryAgain")}
             </Button>
           ) : null}
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             {t("cancel")}
           </Button>
         </DialogFooter>

@@ -76,7 +76,7 @@ export default function NewCustomerForm({ name: given = "", everyone, madeRef, o
           {everyone ? (
             <>
               {same.map((customer) => (
-                <Button key={customer.id} type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onDone(customer.id, false)}>
+                <Button key={customer.id} type="button" variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onDone(customer.id, false)}>
                   Use {customer.name}, {contactText(customer.contact)}
                 </Button>
               ))}

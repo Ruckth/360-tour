@@ -129,7 +129,7 @@ export function UseVoucher({ view, vouchers, branchId, run, disabled, asked = 0 
           : !uses ? t("vouchers.notNeeded")
           : [left ? t("vouchers.staysOn", { amount: money(left) }) : t("vouchers.nothingLeft"), !left || voucher.expiresAt === null ? null : t("vouchers.validUntil", { date: date(lastUsableAt(voucher.expiresAt)) })].filter(Boolean).join(" · ");
         return (
-          <div key={voucher.voucherId} data-testid="order-voucher" className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg border px-3 py-1.5", voucher.problem ? "border-amber-300/80 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200" : "border-gold/40 bg-gold/5")}>
+          <div key={voucher.voucherId} data-testid="order-voucher" className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5", voucher.problem ? "rounded-lg border border-amber-300/80 bg-amber-50 px-3 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200" : "border-b border-border/70")}>
             <span className="min-w-0 flex-1 basis-40 text-sm font-medium [overflow-wrap:anywhere]">{t("vouchers.onOrder", { code: voucher.maskedCode })}</span>
             {uses ? <span className="font-sans text-sm font-medium tabular-nums">−{money(uses)}</span> : null}
             <Button type="button" size="sm" variant="ghost" className="-mr-2 h-9 px-2 text-xs" disabled={disabled} aria-label={`${t("vouchers.takeOff")}: ${t("vouchers.onOrder", { code: voucher.maskedCode })}`}
@@ -143,7 +143,7 @@ export function UseVoucher({ view, vouchers, branchId, run, disabled, asked = 0 
       ) : more || block ? (
         <>
           <button ref={opener} type="button" disabled={disabled || Boolean(block)} aria-describedby={block ? `${id}-why` : undefined} onClick={() => setOpen(true)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-border px-3 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:border-gold/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60">
+            className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60">
             <Ticket aria-hidden className="size-4 shrink-0 text-gold-text" />
             <span className="min-w-0 flex-1">{t("vouchers.use")}</span>
             {block ? null : <ChevronRight aria-hidden className="size-4 shrink-0" />}

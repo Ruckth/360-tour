@@ -3,6 +3,9 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { serviceMinutes } from '../../shared/appointmentWindow';
+import { isProtectedUnusedRefund } from '../../shared/commerce';
+import { refundableSessions, sessionsRefund } from '../../shared/commerce/returns';
+import { resortTodayIso } from '../../shared/time';
 import { grantUsable } from './benefitUse';
 import { customerIdSet } from './customerIds';
 import { readOrderProjection } from './orderLifecycle';
@@ -29,6 +32,17 @@ export const sessionsLeft = (grant: Pick<Grant, 'paidUnits' | 'goodwillUnits'>) 
 
 /** Past its last day. A pause stops the clock. */
 export const grantEnded = (grant: Grant, now: number) => !grant.pause && now >= grant.expiresAt;
+
+/** Whether the days a package nobody used is refunded in full, also past its last day, still run (Checkout rules). */
+export const unusedRefundRuns = (terms: Pick<Grant['terms'], 'unusedFullRefundDays'>, paidAt: number, now: number) =>
+  isProtectedUnusedRefund({ soldOn: resortTodayIso(paidAt), cancelOn: resortTodayIso(now), unused: true }, { unusedRefundDays: terms.unusedFullRefundDays });
+
+/** The paid sessions a return of the whole package gives money for now, and how much (returnPlan takes them by the same rule). */
+export function grantRefund(grant: Grant, paidAt: number, now: number) {
+  const sessions = refundableSessions({ paid: grant.paidUnits, ended: grantEnded(grant, now), keepsValue: grant.terms.preserveExpiredPackageValue,
+    protectedUnused: grant.used === 0 && unusedRefundRuns(grant.terms, paidAt, now) });
+  return { sessions, amount: sessionsRefund(grant, sessions) };
+}
 
 /** Whether the package's sessions are for this service at this length, by the terms it was sold with. */
 export function coversVisit(grant: Grant, visit: Pick<Visit, 'serviceId' | 'start' | 'end' | 'serviceDurationMin'>) {

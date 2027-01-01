@@ -99,7 +99,7 @@ function useBackTo(customerId: string) {
 
 function BackLink({ customerId }: { customerId: string }) {
   const back = useBackTo(customerId);
-  return <ButtonLink href={back.href} variant="outline">{back.label === "Customers" ? "Back to customers" : `Back to ${back.label}`}</ButtonLink>;
+  return <ButtonLink href={back.href} variant="ghost">{back.label === "Customers" ? "Back to customers" : `Back to ${back.label}`}</ButtonLink>;
 }
 
 const CRUMB = cn("inline-flex items-center gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", TOUCH);

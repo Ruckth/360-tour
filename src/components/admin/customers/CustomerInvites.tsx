@@ -68,7 +68,7 @@ export function CustomerInvites({ customerId, name }: { customerId: Id<"customer
             </p>
           ) : null}
           {friends.length ? (
-            <ul className="divide-y divide-border rounded-lg border border-border" aria-label={`Friends ${first} invited`}>
+            <ul className="divide-y divide-border border-y border-border" aria-label={`Friends ${first} invited`}>
               {friends.map((friend) => (
                 <Row
                   key={friend.id}
@@ -132,11 +132,11 @@ function InviterStatus({ inviter }: { inviter: NonNullable<Invites["inviter"]> }
     <div className="flex flex-wrap gap-2">
       {inviter.status === "active" ? (
         <>
-          <Button type="button" size="sm" variant="outline" onClick={() => setNext("paused")}>Pause code</Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => setNext("blocked")}>Block code</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setNext("paused")}>Pause code</Button>
+          <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setNext("blocked")}>Block code</Button>
         </>
       ) : (
-        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void save("active")}>Make active again</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void save("active")}>Make active again</Button>
       )}
       <Dialog open={next !== null} onOpenChange={(open) => { if (!open) setNext(null); }}>
         <DialogContent>

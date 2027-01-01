@@ -119,7 +119,7 @@ function Permissions() {
     await change(person, { access: null }, `${name} is back on today’s rules.`);
   }
 
-  if (loaded.status === "error") return <EmptyState action={<Button variant="outline" onClick={() => window.location.reload()}>Try again</Button>}>Couldn’t load who may do what.</EmptyState>;
+  if (loaded.status === "error") return <EmptyState action={<Button variant="ghost" onClick={() => window.location.reload()}>Try again</Button>}>Couldn’t load who may do what.</EmptyState>;
   const copyFrom = staff.filter((person) => person.access !== null && person.grantId !== open?.grantId);
   const others = owners.filter((person) => person.email !== me.email);
   return (
@@ -132,18 +132,18 @@ function Permissions() {
       <div ref={ref} className="min-w-0">
         {loaded.status === "pending" ? <SkeletonRows label="Loading people" rows={6} />
           : staff.length === 0 ? <EmptyState>Nobody else has access yet. Invite a doctor, nurse or therapist here, and people who take payments in Settings › Team.</EmptyState>
-          : found.length === 0 ? <EmptyState action={<Button variant="outline" onClick={() => setSearch("")}>Show everyone</Button>}>Nobody matches “{search.trim()}”.</EmptyState>
+          : found.length === 0 ? <EmptyState action={<Button variant="ghost" onClick={() => setSearch("")}>Show everyone</Button>}>Nobody matches “{search.trim()}”.</EmptyState>
           : across >= 3 ? <>
             <PermissionTable people={page} onOpen={(person) => setPanel({ kind: "person", id: person.grantId })} onSwitch={flip} />
             {found.length > perPage ? (
               <nav aria-label="People across" className="flex items-center justify-end gap-2 pt-3">
                 <span className="mr-auto text-xs text-muted-foreground" role="status">{`People ${start + 1}–${Math.min(start + perPage, found.length)} of ${found.length}`}</span>
-                <Button variant="outline" size="sm" disabled={start === 0} onClick={() => setFirst(Math.max(0, start - perPage))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
-                <Button variant="outline" size="sm" disabled={start + perPage >= found.length} onClick={() => setFirst(start + perPage)}>Next <ChevronRight aria-hidden className="size-4" /></Button>
+                <Button variant="ghost" size="sm" disabled={start === 0} onClick={() => setFirst(Math.max(0, start - perPage))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
+                <Button variant="ghost" size="sm" disabled={start + perPage >= found.length} onClick={() => setFirst(start + perPage)}>Next <ChevronRight aria-hidden className="size-4" /></Button>
               </nav>
             ) : null}
           </> : (
-            <ul aria-label="People" className="min-w-0 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+            <ul aria-label="People" className="min-w-0 divide-y divide-border overflow-hidden border-y border-border max-sm:-mx-4">
               <li className="flex min-h-14 items-center gap-3 px-4 py-2 text-sm"><span className="min-w-0 flex-1 font-semibold">You</span><span className="text-xs text-muted-foreground">Everything</span></li>
               {found.map((person) => (
                 <li key={person.grantId}>

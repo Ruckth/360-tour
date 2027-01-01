@@ -21,13 +21,13 @@ export function InviteShare({ code, firstName }: { code: string; firstName: stri
   const link = `${origin}${invitePath(code)}`;
   const shown = displayLink(link);
   return (
-    <div data-testid="invite-share" className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
+    <div data-testid="invite-share" className="flex min-w-0 flex-wrap items-center gap-2 border-y border-border/60 py-2">
       <span className="grid min-w-0 flex-1">
         <span className="text-xs text-muted-foreground">{firstName}’s invite link</span>
         <span className="truncate font-mono text-sm font-semibold">{shown}</span>
       </span>
-      <CopyButton text={link} label={`Copy ${firstName}’s invite link`} showLabel variant="outline" size="sm" />
-      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Show QR code for ${firstName}’s invite link`}>
+      <CopyButton text={link} label={`Copy ${firstName}’s invite link`} showLabel variant="ghost" size="sm" />
+      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)} aria-label={`Show QR code for ${firstName}’s invite link`}>
         <QrIcon aria-hidden className="size-4" /> QR
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -40,10 +40,10 @@ export function InviteShare({ code, firstName }: { code: string; firstName: stri
             <QrCode value={link} label={`QR code for ${shown}`} className="size-56 border border-border" />
             <span className="font-mono text-sm [overflow-wrap:anywhere]">{shown}</span>
             <div className="flex flex-wrap justify-center gap-2">
-              <CopyButton text={link} label={`Copy ${firstName}’s invite link`} showLabel variant="outline" />
+              <CopyButton text={link} label={`Copy ${firstName}’s invite link`} showLabel variant="ghost" />
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 onClick={async () => {
                   setError("");
                   try {

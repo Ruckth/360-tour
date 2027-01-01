@@ -54,7 +54,7 @@ export function CheckoutPhoto({ src, kind, className }: { src?: string; kind: Ph
       aria-hidden
       data-photo-fallback=""
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-muted to-card text-gold-text ring-1 ring-inset ring-border",
+        "flex shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-muted to-card text-gold-text",
         className,
       )}
     >

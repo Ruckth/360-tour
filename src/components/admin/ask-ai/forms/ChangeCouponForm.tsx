@@ -123,8 +123,8 @@ function CouponChoice({ coupon, group, checked, onPick }: { coupon: CouponRow; g
   return (
     <label
       className={cn(
-        "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-muted/40 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        checked && "border-primary bg-primary/5",
+        "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-muted/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+        checked && "bg-muted",
       )}
     >
       <input type="radio" name={group} value={coupon._id} checked={checked} onChange={onPick} className="size-4 shrink-0 accent-primary" />

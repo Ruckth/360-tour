@@ -19,7 +19,7 @@ export default function FinishVisit({ visit, permissions }: { visit: VisitData; 
   return createPortal(
     <>
       <p role="alert" className="min-w-0 text-sm text-destructive empty:hidden">{error}</p>
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void press()}>{`Finish ${visit.activityName.toLowerCase()}`}</Button>
+      <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void press()}>{`Finish ${visit.activityName.toLowerCase()}`}</Button>
     </>,
     bar,
   );

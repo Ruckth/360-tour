@@ -53,7 +53,7 @@ function CopyReviewLink({ name, onCopied }: { name: string; onCopied: (message: 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       aria-label={`Copy review link for ${name}`}
       data-testid="chase-copy-review"
       onClick={async () => onCopied(await copyText(link) ? "Review link copied. Paste it in your message." : "Couldn’t copy. Find the link in Settings › Website.")}
@@ -82,7 +82,7 @@ function CopyOfferLink({ name, onCopied, offer, onOffer }: { name: string; onCop
   const picker = (
     <Menu.Root onOpenChange={(open) => { if (open) setWanted(true); }}>
       <Menu.Trigger ref={ref} data-testid="chase-copy-offer" aria-label={last ? `Another offer for ${name}` : `Copy offer link for ${name}`}
-        className={cn(buttonVariants({ variant: last ? "ghost" : "outline", size: last ? "icon" : "default" }), last ? "size-11" : "min-h-11")}>
+        className={cn(buttonVariants({ variant: "ghost", size: last ? "icon" : "default" }), last ? "size-11" : "min-h-11")}>
         {last ? <ChevronDown aria-hidden className="size-4" /> : <><TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy offer link</>}
       </Menu.Trigger>
       <Menu.Portal container={container ?? undefined}>
@@ -113,7 +113,7 @@ function CopyOfferLink({ name, onCopied, offer, onOffer }: { name: string; onCop
   );
   return last ? (
     <span className="inline-flex items-center">
-      <Button type="button" variant="outline" className="min-h-11" data-testid="chase-copy-last" aria-label={`Copy ${last.code} link for ${name}`} onClick={() => void copy(last)}>
+      <Button type="button" variant="ghost" className="min-h-11" data-testid="chase-copy-last" aria-label={`Copy ${last.code} link for ${name}`} onClick={() => void copy(last)}>
         <TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy {last.code} link
       </Button>
       {picker}

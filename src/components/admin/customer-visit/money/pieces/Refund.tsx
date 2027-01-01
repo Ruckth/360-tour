@@ -37,9 +37,9 @@ export default function Refund({ customerId, source, onReceipt, onClose }: { cus
         {!targets ? <SkeletonRows label="Loading refund choices" rows={2} /> : (
           <div className="grid gap-2">
             {choices.map((one) => "bookingId" in one
-              ? <Button key={one.bookingId} variant="outline" className="min-h-11 justify-start" onClick={() => setPicked(one)}>The stay</Button>
-              : <Button key={one.appointment._id} variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => setPicked(one)}>{one.appointment.name} · {formatMoney(one.appointment.price, one.appointment.currency)}</Button>)}
-            {goods ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onReceipt(goods)}>Goods and add-ons: refund them on the receipt</Button> : null}
+              ? <Button key={one.bookingId} variant="ghost" className="min-h-11 justify-start" onClick={() => setPicked(one)}>The stay</Button>
+              : <Button key={one.appointment._id} variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => setPicked(one)}>{one.appointment.name} · {formatMoney(one.appointment.price, one.appointment.currency)}</Button>)}
+            {goods ? <Button variant="ghost" className="h-auto min-h-11 justify-start whitespace-normal text-left" onClick={() => onReceipt(goods)}>Goods and add-ons: refund them on the receipt</Button> : null}
           </div>
         )}
       </DialogContent>
@@ -51,7 +51,7 @@ function Nothing({ onClose, why = "Nothing is left to give back here.", bookingI
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent><DialogTitle>Refund</DialogTitle><DialogDescription>{why}</DialogDescription>
-        {bookingId ? <Button asChild variant="outline" className="min-h-11"><Link href={bookingPath(bookingId)}>Open booking</Link></Button> : null}
+        {bookingId ? <Button asChild variant="ghost" className="min-h-11"><Link href={bookingPath(bookingId)}>Open booking</Link></Button> : null}
       </DialogContent>
     </Dialog>
   );

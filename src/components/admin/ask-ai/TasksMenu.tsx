@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -103,7 +103,7 @@ function TasksMenuContent({ tasks, editing, onPrepare, onClose }: {
           ) : available.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("tasks.none")}</p>
           ) : (
-            <ul className="grid gap-2">
+            <ul className="-mx-3 divide-y divide-border">
               {available.map((task) => <li key={task.kind}><TaskChoice task={task} format={format} onPick={() => { setKind(task.kind); setArgs(null); }} /></li>)}
             </ul>
           )}
@@ -120,7 +120,7 @@ function TaskChoice({ task, format, onPick }: { task: AskAiTask; format: CardFor
     <button
       type="button"
       onClick={onPick}
-      className="flex w-full items-start gap-3 rounded-lg border border-border bg-background p-3 text-start transition hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-full items-start gap-3 rounded-lg p-3 text-start transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><TaskIcon kind={task.kind} className="size-4" /></span>
       <span className="grid min-w-0 flex-1 gap-1">
@@ -133,6 +133,7 @@ function TaskChoice({ task, format, onPick }: { task: AskAiTask; format: CardFor
           {task.ownerOnly ? <StatusBadge tone="neutral" label={t("tasks.tagOwner")} /> : null}
         </span>
       </span>
+      <ChevronRight aria-hidden className="mt-2 size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
     </button>
   );
 }

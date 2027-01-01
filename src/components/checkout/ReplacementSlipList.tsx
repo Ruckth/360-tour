@@ -15,7 +15,7 @@ export function ReplacementSlipList({ slips, view, codes, onReceipt = false }: {
   const masks = voucherMasks(view, codes);
   return (
     <section data-screen-only={onReceipt ? "" : undefined} data-replacement-vouchers="" aria-label={t("returns.replacementVouchers")}
-      className={cn("grid gap-1.5 rounded-lg border border-dashed border-border px-3 py-2 font-sans text-sm", onReceipt && "print:hidden")}>
+      className={cn("grid gap-1.5 rounded-lg bg-muted/60 px-3 py-2 font-sans text-sm", onReceipt && "print:hidden")}>
       <h3 className="font-semibold">{t("returns.replacementVouchers")}</h3>
       <ul className="grid gap-2">
         {slips.map((slip) => {

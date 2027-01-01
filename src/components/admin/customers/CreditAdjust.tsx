@@ -14,7 +14,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
-import { TOUCH } from "./customer-ui";
+import { CHOICE, TOUCH } from "./customer-ui";
 
 /** Why credit was adjusted: Checkout's edit reasons that fit credit, in plain words. */
 const CREDIT_REASONS = [
@@ -115,8 +115,8 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved, leaveRef, onSa
           <legend className="text-sm font-medium">Change</legend>
           <div className="grid grid-cols-2 gap-2">
             {(["add", "remove"] as const).map((change) => (
-              <label key={change} className={cn("flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-input px-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring", pending && "opacity-50")}>
-                <input type="radio" name={`${id}-change`} value={change} className="sr-only" checked={draft.change === change} disabled={pending} onChange={() => set({ change })} />
+              <label key={change} className={cn(CHOICE, "mx-0", pending && "opacity-50")}>
+                <input type="radio" name={`${id}-change`} value={change} className="size-4" checked={draft.change === change} disabled={pending} onChange={() => set({ change })} />
                 {change === "add" ? "Add credit" : "Remove credit"}
               </label>
             ))}
@@ -156,7 +156,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved, leaveRef, onSa
       </>}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" className={TOUCH} disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" className={TOUCH} disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" className={TOUCH} disabled={pending || options === undefined}>{pending ? "Saving…" : draft.change === "add" ? "Add credit" : "Remove credit"}</Button>
       </div>
     </form>

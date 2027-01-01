@@ -18,7 +18,7 @@ export default function VisitRow({ row, current, onOpen, link }: {
   return (
     <li className={cn("border-t border-border first:border-t-0", row.yours && "border-l-4 border-l-primary", current && "bg-muted ring-2 ring-inset ring-foreground/40")}>
       <RowLink row={row} onClick={onOpen} aria-current={current ? "page" : undefined}
-        className="grid min-h-16 grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-3 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+        className="grid min-h-16 grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-4 py-2 hover:bg-muted sm:px-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
         <span className="pt-0.5 text-sm font-medium tabular-nums">{row.start === null ? "Stay" : staffTime(row.start)}</span>
         <span className="grid min-w-0 gap-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -30,9 +30,9 @@ export default function VisitRow({ row, current, onOpen, link }: {
           </span>
           <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{[row.what, row.withName && `with ${row.withName}`, row.place].filter(Boolean).join(" · ")}</span>
           {row.stepsCount ? (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-border"><span className="block h-full bg-primary" style={{ width: `${done}%` }} /></span>
-              <span className={cn("min-w-0", row.myTurn && "font-semibold text-foreground")}>
+              <span className={cn("min-w-0 flex-1 basis-20", row.myTurn && "font-semibold text-foreground")}>
                 {row.step ? `${row.myTurn ? "Your turn: " : ""}${row.step.label}` : "All steps done"}
                 <span className="sr-only">, {row.stepsDone} of {row.stepsCount} steps done</span>
               </span>
@@ -40,7 +40,7 @@ export default function VisitRow({ row, current, onOpen, link }: {
           ) : null}
         </span>
       </RowLink>
-      {link ? <div className="px-3 pb-2 pl-[min(4.5rem,20vw)]">{link}</div> : null}
+      {link ? <div className="px-3 pb-2 pl-[min(4.75rem,20vw)] sm:pl-[min(4.5rem,20vw)]">{link}</div> : null}
     </li>
   );
 }

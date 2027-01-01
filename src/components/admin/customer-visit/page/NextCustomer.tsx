@@ -10,7 +10,7 @@ export default function NextCustomer({ visit }: { visit: VisitData }) {
   // The list's part answers this; while it can't, there is simply no button.
   const { data } = useNextVisit(visit.key);
   return (
-    <section aria-label="Done for you" className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4">
+    <section aria-label="Done for you" className="grid min-w-0 gap-3">
       <p className="text-sm font-medium">Nothing left for you on this visit.</p>
       {data ? (
         <Button asChild className="min-h-11 justify-self-start">

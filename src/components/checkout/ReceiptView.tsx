@@ -8,7 +8,6 @@ import { formatMoney } from "@/shared/format";
 import { canOpenCustomers, canOpenResortDesk, linkAllowed, type StaffAccessView } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -66,7 +65,7 @@ type Task = "correct" | "void";
 function CopyForManager() {
   const [said, setSaid] = useState("");
   return <>
-    <Button variant="outline" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setSaid("Copied. Send it to a manager."), () => setSaid("Couldn’t copy. Read the number to a manager."))}>Copy link for a manager</Button>
+    <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setSaid("Copied. Send it to a manager."), () => setSaid("Couldn’t copy. Read the number to a manager."))}>Copy link for a manager</Button>
     <p role="status" className="text-sm text-muted-foreground empty:hidden">{said}</p>
   </>;
 }
@@ -249,7 +248,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
     return <div className="grid justify-items-center gap-3 p-10 text-center">
       <p className="max-w-sm text-sm text-pretty text-muted-foreground">{cashier ? CASHIER_MISSING : "Receipt not found."}</p>
       {cashier ? <CopyForManager /> : null}
-      <Button variant="outline" onClick={onNewSale}>Back to checkout</Button>
+      <Button variant={cashier ? "ghost" : "secondary"} onClick={onNewSale}>Back to checkout</Button>
       {access.capabilities.checkout ? <p className="text-sm text-muted-foreground">In checkout, open Orders to search by order or receipt number.</p> : null}
     </div>;
   }
@@ -412,7 +411,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           {/* While Correct payment or Void… is open, the toolbar is only its Close. */}
           {shownTask ? null : (
             <>
-              <Button variant="outline" className="px-2 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span>Print<span className="max-sm:sr-only"> · {paper} mm</span></span></Button>
+              <Button variant="secondary" className="px-3 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span>Print<span className="max-sm:sr-only"> · {paper} mm</span></span></Button>
               <span id="receipt-print-help" className="sr-only">Prints {paper} mm wide, as long as the receipt.</span>
               {/* On a phone this is a bar of its own at the bottom, by the thumb. */}
               <div data-testid="receipt-new-sale" data-admin-bottom-bar="sm" className="contents max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[var(--admin-tab-bar,0px)] max-sm:z-20 max-sm:flex max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pt-3 max-sm:pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-var(--admin-tab-bar,0px)))]">
@@ -596,8 +595,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
         {returningSession ? <LazyReturnItemsSheet view={view} lineId={sessionRow} onClose={() => setReturningSession(false)} onCompleted={(message) => setCompletedReturn({ orderId: order._id, message })} /> : null}
         {shownTask === "correct" ? <CorrectPayment key={`${order._id}:correct`} view={view} onDone={closeTask} onBusyChange={setTaskBusy} onDraftChange={setTaskDirty} /> : null}
         {shownTask === "void" ? <VoidPanel key={`${order._id}:void`} view={view} waiting={waiting} onDone={closeTask} onBusyChange={setTaskBusy} onDraftChange={setTaskDirty} /> : null}
-        <Card role="region" aria-label="Items" data-testid="receipt-items" className={cn("overflow-hidden", shownTask && "hidden")}>
-          <h3 className="border-b border-border bg-card px-4 py-3 sm:px-5 sm:py-4 text-base font-semibold">Items</h3>
+        <section aria-label="Items" data-testid="receipt-items" className={cn("min-w-0", shownTask && "hidden")}>
+          <h3 className="border-b border-border pb-2 text-base font-semibold">Items</h3>
           <ul className="divide-y divide-border">
             {lines.map((line) => {
               const refundable = paid && !truncated && (line.remainingRefundableSatang ?? 0) > 0;
@@ -608,7 +607,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               const linkable = paid && Boolean(linkTarget(line)) && (canLink || view.links.some((l) => l.lineId === line._id && l.status === "active"));
               const note = lineNotes[line._id];
               const unscheduled = line.kind === "service" && !line.schedule?.date && !line.startAt && !view.links.some((l) => l.lineId === line._id && l.status === "active");
-              return <li key={line._id} className="scroll-mt-[calc(var(--admin-top,3.5rem)+0.5rem)] px-4 py-3 sm:px-5 sm:py-4">
+              return <li key={line._id} className="scroll-mt-[calc(var(--admin-top,3.5rem)+0.5rem)] py-3 sm:py-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-[15px] font-medium">{line.name}{line.qty > 1 ? ` ×${line.qty}` : ""}</p>
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
@@ -649,7 +648,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                         aria-label={`Refund ${line.name}`}
                         disabled={refundLocked}
                         onClick={() => { setNotice(""); setRefunding(line._id); }}
-                        className="h-11 px-3 font-sans text-sm text-foreground"
+                        className="h-11 px-3 font-sans text-sm text-foreground first:-ml-3"
                       >
                         Refund
                       </Button>
@@ -660,7 +659,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               </li>;
             })}
           </ul>
-        </Card>
+        </section>
         <LinkedRefunds view={view} />
         {/* Cashiers work the till: the paged ledgers are for managers and owners. */}
         {/* Out of sight while a task is open, but kept mounted: it reopens as it was, with the task's result. */}

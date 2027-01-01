@@ -6,6 +6,7 @@ import type { StaffActor } from '../../auth/model';
 import { transferHistorySourceKey, type AdjustmentChange, type AdjustmentWriter } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { endToday, PACKAGE_SALE, voucherEnd } from '../../shared/commerce';
+import { sessionsExtended } from '../../shared/commerce/returns';
 import { refuse } from '../../shared/refuse';
 import { coversBranch } from './creditSpend';
 import { assertCustomerCanLink } from './customerAccess';
@@ -106,10 +107,9 @@ export const grantWriter: AdjustmentWriter = {
           const change = { before: { expiresAt }, after: { expiresAt: end }, patch: { expiresAt: end, ...pausedFromNow } };
           if (kind === 'shorten') return { ...change, fact: { key: 'updated' }, consent: input.consent ?? '' };
           const fact = { key: 'extended' as const, args: { date: end } };
-          if (!ended || grant.terms.preserveExpiredPackageValue || !held.paid) return { ...change, fact };
-          // Sold under terms that end the money with the last day: the sessions come back as a gift, never to be refunded.
-          const balances = { paid: 0, goodwill: held.paid + held.goodwill };
-          return { before: { ...change.before, paidUnits: held.paid, goodwillUnits: held.goodwill }, after: { ...change.after, paidUnits: 0, goodwillUnits: balances.goodwill },
+          const balances = sessionsExtended({ ...held, ended, keepsValue: grant.terms.preserveExpiredPackageValue });
+          if (balances.paid === held.paid) return { ...change, fact };
+          return { before: { ...change.before, paidUnits: held.paid, goodwillUnits: held.goodwill }, after: { ...change.after, paidUnits: balances.paid, goodwillUnits: balances.goodwill },
             patch: change.patch, balances, sessions: held.paid, fact };
         }
         case 'pause': {

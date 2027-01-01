@@ -18,10 +18,12 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DISCARD_CHANGES, hasDirtyUnsavedGuard, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
+import { cn } from "@/lib/utils";
 import { useOperationKey } from "../use-operation-key";
 import { Field, LanguagePicker } from "./MakePaper";
 import PaperView from "./PaperView";
 import { lockedWhile } from "../locked";
+import { PART } from "../look";
 
 type Branch = FunctionReturnType<typeof api.pos.taxDocuments.settings>[number];
 
@@ -61,7 +63,7 @@ function Attention({ rows }: { rows: Missing[] }) {
           <ul className="mt-1 grid gap-2 text-sm">{rows.map((row, index) => (
             <li key={index} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">{missingWords(row)}</span>
-              {row.paper ? <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setShown(row.paper)}>Open</Button> : null}
+              {row.paper ? <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setShown(row.paper)}>Open</Button> : null}
             </li>
           ))}</ul>
         </Alert>
@@ -101,16 +103,16 @@ function BranchForm({ branch, say }: { branch: Branch; say: (message: string) =>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="grid min-w-0 gap-6">
         <Attention rows={branch.attention} />
-        <section aria-labelledby={`${ids}-company`} className="grid gap-2 rounded-xl border border-border bg-card p-4 text-sm sm:p-5">
+        <section aria-labelledby={`${ids}-company`} className="grid gap-2 text-sm">
           <h3 id={`${ids}-company`} className="text-base font-semibold">Company on the papers</h3>
           <p className="font-medium [overflow-wrap:anywhere]">{seller.legalName}</p>
           <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{seller.address}</p>
           <p className="text-muted-foreground">{taxIdLine(seller)}</p>
           {branch.taxOn && branch.problem ? <Alert variant="warning" role="status">Tax invoices can’t be made yet. {manageTeam ? "Add the real company name, address and 13-digit tax ID." : "Ask the owner to add the real company name, address and 13-digit tax ID."}</Alert> : null}
-          {manageTeam ? <Button type="button" variant="outline" className="mt-1 justify-self-start" onClick={() => setCompany(true)}>Edit company details</Button> : branch.taxOn && branch.problem ? null : <p className="text-muted-foreground">Only the owner can change these.</p>}
+          {manageTeam ? <Button type="button" variant="ghost" className="mt-1 -ml-4 justify-self-start" onClick={() => setCompany(true)}>Edit company details</Button> : branch.taxOn && branch.problem ? null : <p className="text-muted-foreground">Only the owner can change these.</p>}
           {company ? <CompanyDialog branch={branch} onClose={() => setCompany(false)} onSaved={say} /> : null}
         </section>
-        <form {...lockedWhile(busy)} className="grid gap-5 rounded-xl border border-border bg-card p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (!busy && dirty) void submit(); }}>
+        <form {...lockedWhile(busy)} className={cn(PART, "gap-5")} onSubmit={(event) => { event.preventDefault(); if (!busy && dirty) void submit(); }}>
           <div className="grid gap-2">
             <p id={`${ids}-size`} className="text-sm font-medium">{branch.taxOn ? "Paper for receipts and tax papers" : "Paper for receipts"}</p>
             <ToggleGroup variant="segmented" sizing="fit" value={draft.size} onValueChange={(size) => set({ size })} aria-labelledby={`${ids}-size`}><ToggleGroupItem value="a4">A4</ToggleGroupItem><ToggleGroupItem value="80">80 mm</ToggleGroupItem><ToggleGroupItem value="58">58 mm</ToggleGroupItem></ToggleGroup>
@@ -120,10 +122,10 @@ function BranchForm({ branch, say }: { branch: Branch; say: (message: string) =>
           {branch.taxOn ? <Field id={`${ids}-pay`} label="How to pay an invoice" hint="Printed on invoices. For example the bank, account name and account number."><Textarea id={`${ids}-pay`} rows={3} maxLength={PAPER_NOTE_MAX} value={draft.payNote} onChange={(event) => set({ payNote: event.target.value })} /></Field> : null}
           <Field id={`${ids}-footer`} label="Words at the bottom" hint="Printed on every new paper."><Textarea id={`${ids}-footer`} rows={2} maxLength={PAPER_NOTE_MAX} value={draft.footer} onChange={(event) => set({ footer: event.target.value })} /></Field>
           {error ? <Alert variant="destructive">{error}</Alert> : null}
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || !dirty}>{busy ? "Saving…" : "Save"}</Button>{dirty ? <Button type="button" variant="outline" disabled={busy} onClick={() => { setEdit(null); setError(""); }}>Undo changes</Button> : null}</div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || !dirty}>{busy ? "Saving…" : "Save"}</Button>{dirty ? <Button type="button" variant="ghost" disabled={busy} onClick={() => { setEdit(null); setError(""); }}>Undo changes</Button> : null}</div>
         </form>
         {branch.taxOn ? (
-          <section aria-labelledby={`${ids}-next`} className="grid gap-2 rounded-xl border border-border bg-card p-4 text-sm sm:p-5">
+          <section aria-labelledby={`${ids}-next`} className={cn(PART, "gap-2 text-sm")}>
             <h3 id={`${ids}-next`} className="text-base font-semibold">Next numbers</h3>
             <dl className="grid gap-1.5">{branch.next.map((row) => <div key={row.kind} className="flex flex-wrap justify-between gap-x-4"><dt>{PAPER_TITLES[row.kind][0]}</dt><dd className="tabular-nums text-muted-foreground">{row.number}</dd></div>)}</dl>
             <p className="text-xs text-muted-foreground">Numbers count up by themselves and start again each year. They can’t be changed.</p>
@@ -132,7 +134,7 @@ function BranchForm({ branch, say }: { branch: Branch; say: (message: string) =>
       </div>
       <section aria-labelledby={`${ids}-sample`} className="grid min-w-0 gap-2 lg:sticky lg:top-4">
         <h3 id={`${ids}-sample`} className="text-base font-semibold">Sample receipt</h3>
-        <div className="rounded-lg border border-border bg-muted p-2 sm:p-4"><PaperDocument paper={sample(branch, draft)} size={draft.size} mark={null} /></div>
+        <div className="rounded-lg bg-muted p-2 sm:p-4"><PaperDocument paper={sample(branch, draft)} size={draft.size} mark={null} /></div>
       </section>
     </div>
   );

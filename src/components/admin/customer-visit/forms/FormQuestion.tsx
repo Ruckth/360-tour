@@ -38,7 +38,7 @@ export default function FormQuestion({ question, state, problem, detailMissing, 
     return (
       <div data-question={question.key} data-problem={red || undefined} className={cn("grid gap-2", row && choices.length <= 2 && "grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 [&>*:nth-child(n+3)]:col-span-2", red && "rounded-lg ring-2 ring-destructive ring-offset-2 ring-offset-background")}>
         <p id={id} className={labelClass}>{label}</p>
-        <ToggleGroup aria-labelledby={id} sizing="fit" value={state.value} onValueChange={value => onChange({ value })}>
+        <ToggleGroup variant="segmented" aria-labelledby={id} sizing="fit" value={state.value} onValueChange={value => onChange({ value })}>
           {choices.map(([value, text]) => <ToggleGroupItem key={value} value={value} disabled={only !== undefined && value !== only} className="min-w-16 text-sm">{text}</ToggleGroupItem>)}
         </ToggleGroup>
         {warns(question) && state.value === "yes" && (

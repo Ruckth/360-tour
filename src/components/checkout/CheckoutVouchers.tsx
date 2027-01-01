@@ -55,7 +55,7 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
 
   const choice = (value: typeof chosen, title: string, detail: string) => (
     <button key={value} type="button" aria-pressed={chosen === value} disabled={busy} onClick={() => setChosen(chosen === value ? null : value)}
-      className={cn("grid min-h-[76px] content-center gap-0.5 rounded-xl border bg-card px-4 py-3 text-left transition hover:border-gold/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60", chosen === value ? "border-gold ring-1 ring-gold" : "border-border")}>
+      className={cn("grid min-h-[76px] content-center gap-0.5 rounded-xl border bg-muted/60 px-4 py-3 text-left transition hover:border-gold/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60", chosen === value ? "border-gold ring-1 ring-gold" : "border-transparent")}>
       <span className="text-[15px] font-medium [overflow-wrap:anywhere]">{title}</span>
       <span className="text-xs text-muted-foreground">{detail}</span>
     </button>
@@ -64,7 +64,7 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
     <section aria-label={t("kinds.vouchers")} className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase"><Ticket aria-hidden strokeWidth={1.5} className="size-5 text-gold-text" />{t("kinds.vouchers")}</h3>
-        <Button type="button" variant="outline" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
+        <Button type="button" variant="ghost" className="h-11" onClick={() => setChecking(true)}><Search aria-hidden className="size-4" />{t("vouchers.checkBalance")}</Button>
       </div>
       <form onSubmit={(event) => void submit(event)} className="grid gap-4">
         <div className="grid gap-2.5 @min-[34rem]:grid-cols-2 @min-[52rem]:grid-cols-3">
@@ -72,7 +72,7 @@ export default function CheckoutVouchers({ branchId, busy, run }: { branchId?: I
           {choice("custom", t("vouchers.customAmount"), [t("vouchers.customRange", limits), validity(defaultDays)].join(" · "))}
         </div>
         {chosen ? (
-          <div className="grid gap-3 rounded-xl border bg-card p-4">
+          <div className="grid gap-3">
             {chosen === "custom" ? (
               <div className="grid gap-1.5">
                 <Label htmlFor={`${id}-amount`}>{t("vouchers.amount")} (฿)</Label>

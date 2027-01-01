@@ -74,7 +74,7 @@ export function MeasureWords({ label, ratio, part, lines, onChange }: { label: s
         {lines[part] ? (
           <Button type="button" variant="ghost" size="sm" aria-label={`Remove the ${chosen.line}, ${label}`} onClick={() => onChange({ ...lines, [part]: undefined })}>Remove {chosen.line}</Button>
         ) : (
-          <Button type="button" variant="outline" size="sm" aria-label={`Add a ${chosen.line}, ${label}`} onClick={() => onChange({ ...lines, [part]: [{ x: 0.3, y: chosen.y }, { x: 0.7, y: chosen.y }] })}>Add {chosen.line}</Button>
+          <Button type="button" variant="ghost" size="sm" aria-label={`Add a ${chosen.line}, ${label}`} onClick={() => onChange({ ...lines, [part]: [{ x: 0.3, y: chosen.y }, { x: 0.7, y: chosen.y }] })}>Add {chosen.line}</Button>
         )}
       </div>
     </div>

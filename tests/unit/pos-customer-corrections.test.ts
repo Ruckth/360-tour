@@ -8,6 +8,8 @@ import type { CustomerId, OrderId } from '@/components/checkout/types';
 import { CheckoutView } from '@/components/checkout/CheckoutView';
 import { createFixtureBackend, type CheckoutFixture } from '../support/checkout-backend';
 import { api } from 'convex/_generated/api';
+import { MERGE_MOVES, type MergeMove } from 'convex/shared/customerMerge';
+import { CONTACT_NOT_SHOWN } from 'convex/shared/customerPermissions';
 
 // The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
 vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
@@ -154,6 +156,74 @@ it('uses both reviewed revisions and reuses the merge attempt key after a failed
   expect(merge).toHaveBeenCalledTimes(2);
   expect(merge.mock.calls[0][0]).toEqual(merge.mock.calls[1][0]);
   expect(merge.mock.calls[0][0]).toMatchObject({ sourceId: customerId, destinationId: 'fxcust000001', sourceRevision: 0, destinationRevision: 0, reason: 'Verified same person by phone' });
+});
+
+const KINDS: Record<MergeMove, string> = { orders: 'Orders', stays: 'Stays', followUps: 'Follow-ups', consent: 'Marketing consent', credit: 'Credit', memberships: 'Memberships', tags: 'Tags' };
+const side = (name: 'Kept' | 'Archived') => document.querySelector(`section[aria-label="${name}"]`)!;
+const keepAnna = () => act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());
+async function reviewAnna(backend: CheckoutFixture, orderId: OrderId) {
+  await show(backend, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', ''); await keepAnna();
+}
+
+it('the merge review draws both people, what the merge moves, and what stays (336)', async () => {
+  const { backend, orderId } = await setup();
+  await show(backend, orderId); await openDetails(); await click('Merge into another profile…');
+  expect(document.body.textContent).toContain('“Somchai Prasert” will be archived and its orders moved to the profile you choose.');
+  await type('[aria-label="Find customer to keep"]', ''); await keepAnna();
+  // The list makes room for the two profiles, and the keyboard is there.
+  expect(document.querySelector('[aria-label="Find customer to keep"]')).toBeNull();
+  expect(document.activeElement?.contains(side('Kept'))).toBe(true);
+  expect(side('Archived').textContent).toContain('Somchai Prasert');
+  expect(side('Kept').textContent).toContain('Anna Schmidt');
+  // What goes over is the merge's own list, in its order (convex/customers.mergeMoves.test.ts holds it against a real merge).
+  const list = [...document.querySelectorAll('ul')].find(ul => ul.textContent?.startsWith('Orders'))!;
+  expect([...list.querySelectorAll('li')].map(li => li.textContent)).toEqual(MERGE_MOVES.map(kind => KINDS[kind]));
+  for (const words of ['Each keeps its own contact details, notes and history.', 'Both identities remain; issued receipts stay unchanged.', 'This cannot be undone here.',
+    'Large histories move in resumable batches. The source is frozen immediately; progress is shown on its retained profile.', 'Names and contact matches do not prove these are the same person.']) expect(document.body.textContent).toContain(words);
+  await click('Choose another profile');
+  expect(document.activeElement).toBe(document.querySelector('[aria-label="Find customer to keep"]'));
+});
+
+it('keeping the other profile instead swaps the sides and what is merged, and keeps the typed reason (336)', async () => {
+  const { backend, actions, orderId } = await setup();
+  const merge = vi.spyOn(actions, 'mergeCustomers').mockRejectedValueOnce(new Error('Connection dropped'));
+  await reviewAnna(backend, orderId);
+  await type('#customer-merge-reason', 'Same passport');
+  await click('Keep the other profile instead');
+  expect(side('Kept').textContent).toContain('Somchai Prasert');
+  expect(side('Archived').textContent).toContain('Anna Schmidt');
+  // The first words named the open profile as the one to be archived: not any more.
+  expect(document.body.textContent).not.toContain('will be archived');
+  await submit(); await settle();
+  // Once sent, a retry is that same merge: no swapping under it.
+  expect(button('Keep the other profile instead').disabled).toBe(true);
+  await submit(); await settle();
+  expect(merge.mock.calls[1][0]).toEqual(merge.mock.calls[0][0]);
+  expect(merge.mock.calls[1][0]).toMatchObject({ sourceId: 'fxcust000001', destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same passport' });
+  expect(document.body.textContent).toContain('Merge started. Progress is shown on the archived profile.');
+  // The open profile is the kept one, so it stays as it is.
+  expect(button('Open kept customer')).toBeUndefined();
+  expect(button('Edit profile')).toBeTruthy();
+});
+
+it('an archived profile can’t become the one to keep', async () => {
+  const { backend, orderId } = await setup();
+  await show(backend, orderId); await openDetails(); await click('Archive customer'); await settle();
+  await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', ''); await keepAnna();
+  expect(side('Kept').textContent).toContain('Anna Schmidt');
+  expect(button('Keep the other profile instead')).toBeUndefined();
+});
+
+it('the merge review shows no contact the viewer can’t see, and doesn’t call it missing', async () => {
+  const { backend, orderId } = await setup();
+  // The server's masked card: no phone, email or notes, and the masked contact instead.
+  backend.override(api.pos.customers.getCustomer, (args, next) => {
+    const card = next(args);
+    return card && args.customerId === 'fxcust000001' ? { ...card, phone: undefined, email: undefined, notes: undefined, contact: { kind: 'phone', last4: '6789' } } as typeof card : card;
+  });
+  await reviewAnna(backend, orderId);
+  expect(side('Kept').textContent).toBe(`KeepAnna Schmidt${CONTACT_NOT_SHOWN}`);
+  expect(side('Kept').textContent).not.toMatch(/No phone|No email|No notes/);
 });
 
 it('keeps pagination accessible even when an archive-filtered search page is empty', async () => {

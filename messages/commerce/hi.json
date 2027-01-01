@@ -233,7 +233,17 @@
       "whoFor": "सेशन कौन इस्तेमाल करेगा?",
       "guestHint": "नाम, फ़ोन या ईमेल लिखें, फिर मेहमान चुनें।",
       "servicesKept": "जो सर्विस शामिल रहेंगी",
-      "paysVisit": "इस विज़िट का भुगतान {name} से"
+      "paysVisit": "इस विज़िट का भुगतान {name} से",
+      "drawnUsed": "{count} इस्तेमाल हुए",
+      "drawnPaid": "{count} पेड, बचे हुए",
+      "drawnGoodwill": "{count} कॉम्प्लिमेंटरी",
+      "drawnReturned": "{count} लौटाए गए",
+      "moneyNow": "{count, plural, one {# पेड सेशन} other {# पेड सेशन}} के लिए अभी {amount} वापस हो सकते हैं।",
+      "moneyStill": "{amount} अब भी वापस हो सकते हैं, जिस तरह भुगतान हुआ था।",
+      "moneyEnds": "अभी {amount} वापस हो सकते हैं। बढ़ाने के बाद नहीं।",
+      "afterThis": "बढ़ाने के बाद",
+      "stays": "यहीं रहेगा",
+      "moves": "ट्रांसफ़र होगा"
     },
     "pay": {
       "cash": "कैश",
