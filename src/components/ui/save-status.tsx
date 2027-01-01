@@ -56,6 +56,8 @@ export interface SaveStatusProps {
   errorMessage?: string;
   /** Short description of what can be undone; sets `aria-label` to `Undo ${undoWhat}`. */
   undoWhat?: string;
+  /** Words without a pill while there is nothing to do: idle and saving. Saved and failed keep their colour. */
+  plain?: boolean;
   /** Duration of the SVG countdown ring animation in milliseconds. Default: 5000. */
   undoWindowMs?: number;
   /** Monotonic identifier for the active save so rapid back-to-back saves restart the ring animation. */
@@ -383,6 +385,7 @@ export function SaveStatus({
   retryLabel = "Retry",
   errorMessage,
   undoWhat,
+  plain = false,
   undoWindowMs = DEFAULT_UNDO_WINDOW_MS,
   saveId = 0,
   onUndo,
@@ -485,7 +488,7 @@ export function SaveStatus({
       ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
       : state === "error"
         ? "bg-destructive/10 text-destructive"
-        : "bg-muted text-muted-foreground";
+        : plain ? "px-0 font-normal text-muted-foreground" : "bg-muted text-muted-foreground";
 
   const showErrorDetail = state === "error" && Boolean(errorMessage?.trim());
 

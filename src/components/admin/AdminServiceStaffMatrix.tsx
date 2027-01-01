@@ -122,7 +122,7 @@ export function ServiceStaffMatrix({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-border">
-              <th scope="col" className="admin-eyebrow sticky start-0 z-10 bg-card px-4 py-2 text-start">
+              <th scope="col" className="admin-eyebrow sticky start-0 z-10 bg-background px-4 py-2 text-start">
                 Service
               </th>
               {staff.map((person) => (
@@ -146,7 +146,7 @@ export function ServiceStaffMatrix({
               const isEmpty = row.size === 0;
               return (
                 <tr key={service._id} className={cn(isEmpty && "bg-destructive/5")}>
-                  <th scope="row" className="sticky start-0 z-10 bg-card px-4 py-1.5 text-start font-normal">
+                  <th scope="row" className="sticky start-0 z-10 bg-background px-4 py-1.5 text-start font-normal">
                     <button
                       type="button"
                       onClick={() => toggleRow(service)}
@@ -190,7 +190,7 @@ export function ServiceStaffMatrix({
             notice || "Click a name to toggle a whole row or column."
           )}
         </p>
-        <Button size="sm" variant="outline" disabled={!(dirty || clashed.length) || saving} onClick={() => { form.reset(); setError(""); }}>
+        <Button size="sm" variant="ghost" disabled={!(dirty || clashed.length) || saving} onClick={() => { form.reset(); setError(""); }}>
           Reset
         </Button>
         <Button size="sm" disabled={!dirty || clashed.length > 0 || empty.length > 0 || saving} onClick={submit}>

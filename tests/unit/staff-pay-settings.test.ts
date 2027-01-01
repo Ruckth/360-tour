@@ -815,3 +815,62 @@ describe("ProfilePayPlan", () => {
     expect(document.querySelector("#plan-salary-amount")).toBeNull();
   });
 });
+
+describe("what a group's rates earn", () => {
+  const treatment = () => document.querySelector('[data-slot="treatment-example"]');
+  const pack = () => document.querySelector('[data-slot="package-example"]');
+  const serveExamples = (units = 3) => {
+    backend.results.set("services/admin:listServices", [
+      { _id: "svc1", name: "Thai massage", category: "Massage", currency: "THB", status: "active", options: [{ durationMin: 60, price: 180_000 }] },
+    ]);
+    backend.results.set("commerce/packages:packages", { packages: [
+      { packageId: "pkg1", name: "Thai pack", price: 450_000, onSale: true, parts: [{ kind: "session", units, serviceIds: ["svc1"], durationMins: [60] }] },
+    ] });
+  };
+
+  it("asks for a treatment and a package only once a group is open, and draws nothing until they are here", async () => {
+    serveProgramme();
+    const services = vi.fn(), packages = vi.fn();
+    backend.results.set("services/admin:listServices", services);
+    backend.results.set("commerce/packages:packages", packages);
+    await render(createElement(PayGroupsTab));
+    expect(services).not.toHaveBeenCalled();
+    expect(packages).not.toHaveBeenCalled();
+    await click(byTextIncludes("Therapist"));
+    expect(services).toHaveBeenCalled();
+    expect(packages).toHaveBeenCalled();
+    expect(treatment()).toBeNull();
+    expect(pack()).toBeNull();
+    expect(document.body.textContent).not.toContain("preview");
+  });
+
+  it("moves both with the rates being edited and says they are not saved", async () => {
+    serveProgramme();
+    serveExamples();
+    await render(createElement(PayGroupsTab));
+    await click(byTextIncludes("Therapist"));
+    expect([...treatment()!.querySelectorAll("dl > div")].map((row) => row.textContent)).toEqual([
+      "Thai massage · 60 min฿1,800", "10% discount−฿180", "VAT inside−฿105.98", "10% of ฿1,514.02฿151.40",
+    ]);
+    const drawn = () => pack()!.querySelector('[role="img"]')!;
+    expect(drawn().getAttribute("aria-label")).toBe("Thai pack: ฿210.28 to the seller when it is sold, then ฿100 to the therapist at each of 3 visits.");
+    expect(drawn().textContent).toBe("Sold+฿210.28sellerVisit 1+฿100therapistVisit 2+฿100Visit 3+฿100");
+
+    await click(document.querySelector('button[aria-label="Raise Services"]'));
+    expect(treatment()!.textContent).toContain("A treatment · preview, not saved");
+    expect(treatment()!.textContent).toContain("11% of ฿1,514.02฿166.54");
+    await click(document.querySelector('button[aria-label="Raise Prepaid sessions used"]'));
+    expect(drawn().textContent).toContain("Visit 1+฿110");
+    await click(byText("Discard"));
+    expect(treatment()!.textContent).toContain("฿151.40");
+    expect(document.body.textContent).not.toContain("preview");
+  });
+
+  it("puts the visits left of a long package in one last stop, to the same sum", async () => {
+    serveProgramme();
+    serveExamples(10);
+    await render(createElement(PayGroupsTab));
+    await click(byTextIncludes("Therapist"));
+    expect(pack()!.querySelector('[role="img"]')!.textContent).toBe("Sold+฿210.28sellerVisit 1+฿100therapistVisit 2+฿100Visits 3–10+฿800");
+  });
+});

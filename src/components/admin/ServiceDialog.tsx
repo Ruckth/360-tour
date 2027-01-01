@@ -337,7 +337,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
               {conflict === "stale"
                 ? "Someone else changed this service."
                 : "Someone else changed this service, and the latest version hasn't loaded yet. Try again in a moment, or close without saving."}
-              <Button ref={reloadButton} type="button" size="sm" variant="outline" onClick={reload}>
+              <Button ref={reloadButton} type="button" size="sm" variant="ghost" onClick={reload}>
                 Reload &amp; keep my edits
               </Button>
             </div>
@@ -346,7 +346,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
           ) : null}
           {intakeDirty ? <p className="text-xs text-muted-foreground">Save or cancel guest details before saving the service.</p> : null}
           <DialogFooter className="shrink-0 flex-row justify-end border-t border-border pt-3">
-            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
+            <Button type="button" variant="ghost" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button ref={saveButton} type="submit" disabled={busy || needsStaff || intakeDirty}>

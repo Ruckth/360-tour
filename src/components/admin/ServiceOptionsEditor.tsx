@@ -261,8 +261,8 @@ export function ServiceOptionsEditor({
         Durations &amp; prices
         <span className="text-xs font-normal text-muted-foreground">Up to {MAX_OPTIONS}</span>
       </legend>
-      <div ref={list} className="grid gap-3">
-        <div aria-hidden className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem_2.25rem] gap-2 text-xs text-muted-foreground">
+      <div ref={list} className="grid divide-y divide-border">
+        <div aria-hidden className="grid pb-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem_2.25rem] gap-2 text-xs text-muted-foreground">
           <span>Duration</span>
           <span>Price</span>
           <span className="text-center">Default</span>
@@ -276,7 +276,7 @@ export function ServiceOptionsEditor({
           const label = row.duration.trim() ? `${row.duration} min` : `length ${index + 1}`;
           const parsedFixed = parseMoneyInput(row.price);
           return (
-            <div key={row.key} className="grid gap-2 rounded-lg border border-border/60 p-2.5">
+            <div key={row.key} className="grid gap-2 py-2.5">
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem_2.25rem] items-center gap-2">
                 <div className="relative">
                   <Input
@@ -297,7 +297,7 @@ export function ServiceOptionsEditor({
                   <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">min</span>
                 </div>
                 {row.rangedPrice ? (
-                  <p className="truncate rounded-md border border-border bg-muted/40 px-3 py-2 text-sm tabular-nums text-foreground">
+                  <p className="truncate py-2 text-sm tabular-nums text-foreground">
                     {row.rangedPrice.maximum > row.rangedPrice.minimum
                       ? `${format(row.rangedPrice.minimum)}–${format(row.rangedPrice.maximum)}`
                       : "Range"}
@@ -363,13 +363,13 @@ export function ServiceOptionsEditor({
       {defaultKey === null ? (
         <p role="alert" className="text-xs text-destructive">You removed the default length. Choose which remaining length guests get by default.</p>
       ) : null}
-      <div role="group" aria-label="Add a length" className="flex flex-wrap gap-1.5 pt-1">
+      <div role="group" aria-label="Add a length" className="-ms-3 flex flex-wrap gap-1.5 pt-1">
         {full ? (
-          <p className="text-xs text-muted-foreground">Maximum of {MAX_OPTIONS} lengths</p>
+          <p className="ps-3 text-xs text-muted-foreground">Maximum of {MAX_OPTIONS} lengths</p>
         ) : (
           <>
             {presets.map((minutes) => (
-              <Button key={minutes} type="button" size="sm" variant="outline" className="h-8 rounded-full px-3 tabular-nums" onClick={() => add(minutes)}>
+              <Button key={minutes} type="button" size="sm" variant="ghost" className="h-8 rounded-full px-3 tabular-nums" onClick={() => add(minutes)}>
                 <Plus aria-hidden className="size-3.5" />
                 {minutes} min
               </Button>

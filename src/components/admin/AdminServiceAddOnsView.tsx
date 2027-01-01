@@ -109,7 +109,7 @@ export function AdminServiceAddOnsView() {
 
   if (!addOns.length) {
     return (
-      <section className="grid justify-items-center gap-3 border border-border bg-card px-4 py-12 text-center">
+      <section className="grid justify-items-center gap-3 px-4 py-12 text-center">
         <h2 className="text-base font-semibold text-foreground">No add-ons yet</h2>
         <p className="max-w-md text-sm text-muted-foreground">
           Add things a guest can add to a service, like hot stones or an oil upgrade. Each has a price and any extra minutes.
@@ -121,8 +121,8 @@ export function AdminServiceAddOnsView() {
   }
 
   return (
-    <section className="border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+    <section className="max-sm:-mx-4">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-3">
         <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
           Things a guest can add to a service. Their minutes keep the therapist booked, before the turnaround.
         </p>
@@ -135,7 +135,7 @@ export function AdminServiceAddOnsView() {
           className="min-h-11 w-full min-w-0 sm:w-56 lg:min-h-9"
         />
         {archivedCount ? (
-          <Button size="sm" variant={showArchived ? "secondary" : "outline"} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
+          <Button size="sm" variant={showArchived ? "secondary" : "ghost"} className={cn(!showArchived && "max-sm:-ms-3")} aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
             Show archived ({archivedCount})
           </Button>
         ) : null}
@@ -169,7 +169,7 @@ export function AdminServiceAddOnsView() {
                   <span className="text-xs break-words text-muted-foreground">{goesWith(addOn, servicesById)}</span>
                 </button>
                 {archived ? (
-                  <Button size="sm" variant="outline" className="mt-1" onClick={() => void restore(addOn)}>
+                  <Button size="sm" variant="ghost" className="mt-1" onClick={() => void restore(addOn)}>
                     <ArchiveRestore aria-hidden className="size-4" />
                     Restore
                   </Button>
@@ -182,7 +182,7 @@ export function AdminServiceAddOnsView() {
               {needle ? (
                 <>
                   <span>No add-ons match “{search.trim()}”.</span>
-                  <Button size="sm" variant="outline" onClick={() => setSearch("")}>Clear search</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSearch("")}>Clear search</Button>
                 </>
               ) : "Every add-on is archived."}
             </li>

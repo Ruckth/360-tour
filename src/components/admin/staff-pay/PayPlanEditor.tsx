@@ -124,7 +124,7 @@ export function PayPlanEditor({
           >
             {saving ? "Saving…" : "Save"}
           </Button>
-          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
             Cancel
           </Button>
         </div>

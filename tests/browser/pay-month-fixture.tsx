@@ -3,6 +3,7 @@ import { dayPayAmount } from "convex/shared/staffPay/dayPay";
 import { resortDateTime } from "convex/shared/time";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import type { PendingPayRequestItem } from "@/components/admin/staff-pay/ApproveLevelSheet";
 import { PayScreen } from "@/components/admin/staff-pay/PayScreen";
 import type { MonthPerson, MonthReport } from "@/components/admin/staff-pay/month-view";
 import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
@@ -15,6 +16,7 @@ import "@/app.css";
  * What is pressed changes the sample's own data. Query parameters:
  *   month=2026-12          the month in the address, as the page keeps it
  *   last=open|closed|paid  where December stands (open: the page opens on it)
+ *   request=1              one level-up with a higher salary waits for the owner
  *   theme=dark             the dark theme
  */
 const params = new URLSearchParams(location.search);
@@ -80,6 +82,17 @@ type Args = { month: string; staffId: string; staffIds: string[]; amount: number
 const args = (given: unknown) => given as Args;
 const sellers = ["Lemongrass oil", "Signature warm sea salt ritual gift card", "Ten massage package"].map((name, index) => ({ orderId: id(`fx-order-${index}`), lineId: id(`fx-line-${index}`), name, amount: [45_000, 350_000, 1_250_000][index]!, receiptNumber: 1042 + index }));
 
+const RATES = { service: { kind: "percent", bps: 1_200 }, product: { kind: "none" }, package: { kind: "percent", bps: 800 }, session: { kind: "fixed", amount: 12_000 }, stayAddon: { kind: "none" } } as const;
+const levelUp: PendingPayRequestItem = {
+  request: { _id: id("fx-request"), _creationTime: 1, staffId: id("fx-bee"), kind: "level_up", ruleId: "therapist-senior", fromLevelId: "therapist", toLevelId: "senior", effectiveFrom: `${JAN}-01`,
+    months: [["2026-10", 6_420_000, 4_200], ["2026-11", 6_690_000, 4_500], [DEC, 6_130_000, 4_400]].map(([month, serviceSales, rebookRate]) => ({ month: String(month), values: { serviceSales: Number(serviceSales), rebookRate: Number(rebookRate) }, met: true })),
+    groupChange: "auto", applied: true, salary: { current: 1_500_000, suggested: 1_800_000 }, status: "pending", programmeVersion: 1, createdAt: 1 },
+  staff: { name: "Bee Sukjai", avatarUrl: null, color: "#0f766e" },
+  fromLevel: { id: "therapist", name: "Therapist", metal: "silver" }, toLevel: { id: "senior", name: "Senior", metal: "gold", salary: 1_800_000 },
+  group: { from: { id: "therapist", name: "Therapist", rates: RATES }, to: { id: "senior", name: "Senior", rates: RATES }, follows: true },
+  ruleMetrics: ["serviceSales", "rebookRate"], monthsText: "Oct, Nov and Dec", monthsShortText: "Oct, Nov, Dec", startDate: `${JAN}-01`, liveSalary: 1_500_000,
+};
+
 registerFixtureFunctions({
   queries: {
     "services/pay/months:report": (given) => report(args(given).month ?? (of(DEC).status.state === "open" ? DEC : JAN)),
@@ -89,7 +102,7 @@ registerFixtureFunctions({
       added: of(DEC).people.some((one) => one.lines.some((row) => row.origin === "roster")) },
     "services/pay/commission:alerts": () => ({ enabled: true, missingSeller: sellers, moreSellers: false, missingTherapist: [], moreTherapists: false, noCommission: [], rateNone: 0, partial: false, health: { ready: true, updating: 0, late: [], fixes: [] } }),
     "services/pay/levels:challenges": () => ({ enabled: true, challenges: [] }),
-    "services/pay/levels:pending": () => ({ enabled: true, requests: [] }),
+    "services/pay/levels:pending": () => ({ enabled: true, requests: params.get("request") === "1" ? [levelUp] : [] }),
     // Fah has no LINE or email; `?tell=off`: My pay is not open to staff.
     "notifications/staff:payTelling": () => params.get("tell") === "off" ? null : { unreached: of(DEC).people.filter((one) => one.name === "Fah" && !one.paid).map((one) => one.staffId) },
     "pos/catalog:stableCatalog": () => ({ staff: team().map((one) => ({ _id: one.staffId, name: one.name, color: one.color })), viewerStaffId: null }),

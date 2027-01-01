@@ -573,7 +573,7 @@ export function ChallengesSection({
               >
                 {removing ? "Removing…" : "Confirm removal"}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={removing} onClick={() => setRemoveConfirm(null)}>
+              <Button type="button" size="sm" variant="ghost" disabled={removing} onClick={() => setRemoveConfirm(null)}>
                 Cancel
               </Button>
             </div>
@@ -597,7 +597,7 @@ export function ChallengesSection({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               onClick={() => {
                 setDraft(null);
                 setOpenId(null);
@@ -648,7 +648,7 @@ export function ChallengesSection({
                 onClick={() => void openChallenge(challenge)}
                 title={challenge.title}
                 subtitle={challengeSummary(challenge, staffName)}
-                meta={<StatusBadge tone="info" label={monthYearLabel(challenge.month)} />}
+                meta={<StatusBadge plain tone="info" label={monthYearLabel(challenge.month)} />}
                 detail={isOpen && draft ? renderEditor(draft, challenge) : undefined}
               />
             );
@@ -663,7 +663,8 @@ export function ChallengesSection({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="-ms-3"
             disabled={programme.challenges.length >= 50 || dirty || saving}
             onClick={startAdding}
           >

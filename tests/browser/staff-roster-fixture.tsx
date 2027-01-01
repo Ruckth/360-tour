@@ -12,6 +12,7 @@ import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsVie
 import { AdminStaffTabs } from "@/components/admin/AdminStaffTabs";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
+import commerceEn from "../../messages/commerce/en.json";
 import en from "../../messages/en.json";
 import { registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
@@ -22,15 +23,20 @@ import "@/app.css";
  * Staff › Roster inside the real admin frame, on fixture data. Query parameters:
  *   date=YYYY-MM-DD   the week to open (the page's own ?date= deep link)
  *   lastBatch=1       a last change with Undo above the roster
- *   tab=services      the Services tab instead, with its List | Who does what switch
+ *   tab=services|staff|addons  that tab instead: Services with its List | Who does what switch, Therapists, or Add-ons
+ *   role=owner        signed in as the owner, who also manages sign-ins (a manager by default)
+ *   theme=dark        the dark theme
  */
 const params = new URLSearchParams(location.search);
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+const owner = params.get("role") === "owner";
+const tab = (["services", "staff", "addons"] as const).find((value) => value === params.get("tab")) ?? "roster";
 const branch = { id: "fx-samui" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" } as const;
 const EMAIL = "ploy@auraliscove.co";
 const access: StaffAccessView = {
-  email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: [branch], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
+  email: EMAIL, role: owner ? "owner" : "manager", pendingInvitation: null, companyScope: false, branches: [branch], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
-    checkout: true, approve: true, operations: true, manageTeam: false, settings: false,
+    checkout: true, approve: true, operations: true, manageTeam: owner, settings: owner,
     bookings: true, services: true, customers: true, orders: true, chats: true,
     properties: true, roster: true, reports: true, marketing: false,
   },
@@ -39,13 +45,20 @@ const access: StaffAccessView = {
 // ?layout (layout suite): a long Latin name and a long Thai name.
 const names = layoutMode ? [LONG.name, "Malee", LONG.thaiName] : ["Siriporn Chaiyaporn", "Malee", "Anan Wongsakul"];
 const staff = names.map((name, i) => ({
-  _id: `fxstaff${i}` as Id<"staff">, name, role: "Therapist", color: "teal", avatarUrl: null, status: "active" as const,
+  _id: `fxstaff${i}` as Id<"staff">, name, role: "Therapist", color: "teal", avatarUrl: null, status: "active" as const, updatedAt: 1,
+  workingHours: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "17:00" })),
+  breaks: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "12:00", end: "13:00", label: "Lunch" })),
 }));
+const archivedStaff = { ...staff[1]!, _id: "fxstaff9" as Id<"staff">, name: "Dao Kaewmanee", status: "archived" as const };
 
 // ?layout: a long service name too.
 const services = [layoutMode ? LONG.title : "Thai massage", "Aromatherapy"].map((name, i) => ({
   _id: `fxservice${i}` as Id<"services">, _creationTime: 0, name, category: "Spa", durationMin: 60, bufferMin: 0,
   price: 150000, currency: "THB", staffIds: [staff[i]!._id], status: "active" as const,
+}));
+const addOns = [["Hot stones", 50000, 15], ["Oil upgrade", 30000, 0], ["Foot scrub", 45000, 20]].map(([name, price, durationMin], i) => ({
+  _id: `fxaddon${i}`, _creationTime: 0, name, price, currency: "THB", durationMin, categories: i < 2 ? ["Spa"] : [], serviceIds: i < 2 ? [] : [services[0]!._id],
+  status: i === 2 && !params.has("allOffered") ? "archived" : "active", createdAt: 0, updatedAt: 0,
 }));
 
 registerFixtureFunctions({
@@ -80,8 +93,19 @@ registerFixtureFunctions({
           : null,
       };
     },
-    "services/admin:listStaff": () => staff,
+    "services/admin:listStaff": () => tab === "staff" ? [...staff, archivedStaff] : staff,
     "services/admin:listServices": () => services,
+    "services/admin:countUpcomingAppointments": () => 3,
+    "services/admin:upcomingOptionUsage": () => [{ durationMin: 60, count: 2 }],
+    "services/admin:serviceSupplies": () => ({ lines: [{ variantId: "fxoil", productName: "Lemongrass oil", label: "1 litre", sku: "OIL-1", unit: "ml", active: true, quantity: 30 }] }),
+    "services/admin:listTimeOffPage": (args) => (args as { range: string }).range === "upcoming" ? [
+      { _id: "fxoff1", staffId: staff[0]!._id, start: resortDateTime("2026-11-20", "00:00"), end: resortDateTime("2026-11-23", "00:00"), label: "Annual leave" },
+      { _id: "fxoff2", staffId: staff[0]!._id, start: resortDateTime("2026-12-02", "13:00"), end: resortDateTime("2026-12-02", "17:00"), label: "Training" },
+    ] : [],
+    "services/addOns:listAddOns": () => addOns,
+    "services/intake:linkedAccounts": () => [{ staffId: staff[0]!._id, email: "siriporn@example.com" }],
+    "auth/staffAccess:listPeople": () => [],
+    "notifications/lineLinks:status": () => ({ linkedAt: null, ready: true }),
   },
   mutations: {
     // The copy dialog's preview never answers, so the dialog opens and stays on "Checking…".
@@ -90,12 +114,12 @@ registerFixtureFunctions({
 });
 
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
       <div data-fixture-ready="" className="contents">
         <AdminFrame userEmail={EMAIL}>
           <AdminStaffTabs>
-            <AdminStaffBookingsView tab={params.get("tab") === "services" ? "services" : "roster"} />
+            <AdminStaffBookingsView tab={tab} />
           </AdminStaffTabs>
         </AdminFrame>
       </div>

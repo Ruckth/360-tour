@@ -207,7 +207,7 @@ export function PayRulesTab() {
                   title={title}
                   subtitle={ruleSummary(rule)}
                   meta={
-                    <StatusBadge
+                    <StatusBadge plain
                       tone={rule.groupChange === "auto" ? "success" : "info"}
                       label={rule.groupChange === "auto" ? "Commission automatic" : "Ask first"}
                     />
@@ -238,7 +238,7 @@ export function PayRulesTab() {
                   }}
                   title={title}
                   subtitle={ruleSummary(rule)}
-                  meta={<StatusBadge tone="muted" label="Step-down" />}
+                  meta={<StatusBadge plain tone="muted" label="Step-down" />}
                   detail={
                     <RuleEditor
                       rule={rule}
@@ -270,7 +270,7 @@ export function PayRulesTab() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         disabled={savingRule}
                         onClick={() => {
                           setNewRule(null);
@@ -288,12 +288,12 @@ export function PayRulesTab() {
         )}
 
         {!newRule ? (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={!canAddUpRule} onClick={startAddingUpRule}>
+          <div className="-ms-3 flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="ghost" disabled={!canAddUpRule} onClick={startAddingUpRule}>
               <Plus aria-hidden className="size-4" />
               Add a level-up rule
             </Button>
-            <Button type="button" size="sm" variant="outline" disabled={!canAddKeepRule} onClick={startAddingKeepRule}>
+            <Button type="button" size="sm" variant="ghost" disabled={!canAddKeepRule} onClick={startAddingKeepRule}>
               <Plus aria-hidden className="size-4" />
               Add a keep rule
             </Button>
@@ -309,7 +309,7 @@ export function PayRulesTab() {
             disabled
             title="Rebook window"
             subtitle={`Counts as a rebook if the same guest returns within ${plural(programme.metrics.rebookWindowDays, "day")}`}
-            trailing={
+            controls={
               <QuantityStepper
                 value={programme.metrics.rebookWindowDays}
                 min={14}
@@ -330,7 +330,7 @@ export function PayRulesTab() {
             disabled
             title="Late cancel cutoff"
             subtitle={`Cancelling less than ${plural(programme.metrics.lateCancelHours, "hour")} before the start counts as a late cancel`}
-            trailing={
+            controls={
               <QuantityStepper
                 value={programme.metrics.lateCancelHours}
                 min={1}

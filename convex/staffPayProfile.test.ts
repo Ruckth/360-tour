@@ -120,7 +120,7 @@ describe('staff profile (owner)', () => {
     expect(await s.owner.query(api.services.pay.profile.history, { staffId: s.kanya })).toEqual({ enabled: false });
   });
 
-  it('totals the ledger, prorates nothing for a full month, and draws 60 days', async () => {
+  it('totals the ledger, prorates nothing for a full month, and draws this month and last month by day', async () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
     const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
@@ -137,8 +137,8 @@ describe('staff profile (owner)', () => {
     });
     expect(view.month.challenge).toMatchObject([{ id: 'dec', mode: 'each', target: 5, amount: 100_000 }]);
     expect(view.lastMonth).toEqual({ month: '2026-11', total: 1_525_000, status: 'open' });
-    expect(view.daily).toHaveLength(60);
-    expect(view.daily[59]).toEqual({ date: '2026-12-16', parts: [27_000, 0, 0, 0, 0] });
+    expect(view.daily).toHaveLength(30 + 16);
+    expect(view.daily[45]).toEqual({ date: '2026-12-16', parts: [27_000, 0, 0, 0, 0] });
     expect(view.daily.reduce((sum, day) => sum + day.parts.reduce((a, b) => a + b, 0), 0)).toBe(33_900 + 25_000);
     expect(view.subtitles.service).toBe('1 treatment · ฿2,700 after discounts');
     expect(view.subtitles.package).toBe('None this month');
@@ -157,6 +157,22 @@ describe('staff profile (owner)', () => {
     expect(ying.enabled && ying.found && ying.header.loginEmail).toBeNull();
     const lines = await s.owner.query(api.services.pay.commission.personLines, { staffId: s.kanya, month: '2026-12', saleType: 'service' });
     expect(lines.enabled && lines.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(27_000);
+  });
+
+  it('draws days that add up to the month and to last month at the same day, whenever an entry was written', async () => {
+    const s = await setup();
+    // A seller put right today on a bill paid on 20 November counts in November; November's own refund, closed by then, in December.
+    await s.entry(s.kanya, 'product', 4_321, '2026-11-20', { eventAt: at('2026-12-16'), createdAt: at('2026-12-16'), reason: 'seller_change' });
+    await s.entry(s.kanya, 'product', -1_234, '2026-12-03', { eventAt: at('2026-11-12'), paidAt: at('2026-11-02'), reason: 'refund' });
+    const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
+    if (!view.enabled || !view.found) throw new Error('expected a profile');
+    const sum = (from: string, to: string) => view.daily.filter(day => day.date >= from && day.date <= to).flatMap(day => day.parts).reduce((a, b) => a + b, 0);
+    expect(sum('2026-12-01', '2026-12-16')).toBe(view.month.commissionTotal);
+    expect(view.month.commissionTotal).toBe(33_900 - 1_234);
+    expect(sum('2026-11-01', '2026-11-16')).toBe(view.month.lastMonthSamePoint);
+    expect(sum('2026-11-01', '2026-11-30')).toBe(25_000 + 4_321);
+    expect(view.daily.find(day => day.date === '2026-12-03')!.parts[1]).toBe(-1_234);
+    expect(view.daily.find(day => day.date === '2026-11-20')!.parts[1]).toBe(4_321);
   });
 
   it('shows the month salary and total Pay › Month shows, with bonuses and deductions, and a closed last month as stored', async () => {
