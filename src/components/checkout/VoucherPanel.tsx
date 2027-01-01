@@ -111,7 +111,7 @@ export default function VoucherPanel({ voucherId, showSlip = false, onSlipClosed
         <div className="flex flex-wrap gap-2">
           {voucher.slip ? <Button type="button" className="h-11" disabled={opening} onClick={() => void show()}>{opening ? <Spinner label={t("vouchers.loading")} className="text-current" /> : <Printer aria-hidden className="size-4" />}{t("buttons.giftSlip")}</Button> : null}
           {voucher.edits.map(({ kind }) => (
-            <Button key={kind} type="button" variant="outline" className="h-11" onClick={() => { setEditing(kind); setNotice(""); setError(""); }}>{t(EDITS[kind].label)}</Button>
+            <Button key={kind} type="button" variant="ghost" className="h-11" onClick={() => { setEditing(kind); setNotice(""); setError(""); }}>{t(EDITS[kind].label)}</Button>
           ))}
         </div>
       )}

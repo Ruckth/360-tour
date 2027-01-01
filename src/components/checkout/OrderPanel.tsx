@@ -270,9 +270,6 @@ export function OrderPanel({
     <div ref={panelRef} className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
       <div className="flex flex-wrap max-sm:flex-nowrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
         <div className="flex min-w-0 flex-1 sm:basis-40 items-center gap-3">
-          {paying ? null : <span aria-hidden className="hidden sm:grid size-10 shrink-0 place-items-center rounded-full border border-border bg-muted/60 text-gold-text">
-            <ReceiptText className="size-[18px]" strokeWidth={1.5} />
-          </span>}
           <div className="min-w-0 flex-1">
             <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
             {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
@@ -502,11 +499,12 @@ export function OrderPanel({
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
-                  <div className="mt-2 grid grid-cols-2 gap-1 @min-[22rem]:grid-cols-4">
+                  {/* The same bar as on the next step, where the chosen one is filled. */}
+                  <div className="mt-2 grid grid-cols-2 rounded-xl bg-muted p-0.5 @min-[22rem]:grid-cols-4 @min-[22rem]:rounded-full">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
-                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="ghost" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
+                      <Button key={method} className={cn(TENDER, "whitespace-normal text-balance")} variant="ghost" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}
-                    <Button variant="ghost" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
+                    <Button variant="ghost" aria-label="Split payment" className={TENDER} disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
                 </>
               )}
@@ -517,6 +515,8 @@ export function OrderPanel({
     </div>
   );
 }
+
+const TENDER = "h-auto min-h-11 min-w-0 rounded-full px-1 py-2 text-sm hover:bg-card lg:text-[13px]";
 
 /** A tapped item the server has not saved yet: its name at once, its price only once it is on the bill. */
 function AddingItem({ row }: { row: AddingRow }) {

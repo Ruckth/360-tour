@@ -573,7 +573,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
                   </span>
                   {row.unavailableReason ? <span className="mt-1 block text-xs text-destructive">{row.unavailableReason}</span> : null}
                 </span>
-                <Button size="sm" variant="ghost" disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
+                <Button size="sm" variant={here || elsewhere ? "ghost" : "secondary"} disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
                   {here ? "On this order" : elsewhere ? `On ${row.onOrder?.title}` : "Add"}
                 </Button>
               </li>

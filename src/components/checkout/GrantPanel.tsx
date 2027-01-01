@@ -68,7 +68,7 @@ export default function GrantPanel({ grantId }: { grantId: Id<"sessionGrants"> }
       ) : sold.edits.length ? (
         <div className="flex flex-wrap gap-2">
           {sold.edits.map(({ kind }) => (
-            <Button key={kind} type="button" variant="outline" className="h-11" onClick={() => { setEditing(kind); setNotice(""); }}>{t(EDITS[kind].label)}</Button>
+            <Button key={kind} type="button" variant="ghost" className="h-11" onClick={() => { setEditing(kind); setNotice(""); }}>{t(EDITS[kind].label)}</Button>
           ))}
         </div>
       ) : null}

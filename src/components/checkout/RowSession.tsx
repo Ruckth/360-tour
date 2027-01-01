@@ -31,7 +31,7 @@ export default function RowSession({ session, disabled, run }: { session: RowSes
   useCatchFocus(place, changed && (using ? "used" : "options"));
   if (using) {
     return (
-      <div ref={place} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-gold pl-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="session-used">
+      <div ref={place} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="session-used">
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className="block font-medium">{t("packages.paysVisit", { name: using.packageName })}</span>
           {using.problem ? <span role="alert" className="block text-xs text-destructive">{refusalText(using.problem, copy)}</span>
@@ -56,7 +56,7 @@ export default function RowSession({ session, disabled, run }: { session: RowSes
                 </span>
               </span>
               {block || problem || asking === grantId ? null : (
-                <Button type="button" variant="ghost" className="h-11" disabled={disabled} aria-label={`${t("packages.useOneSession")}: ${packageName}`} onClick={() => { if (confirm) setAsking(grantId); else void apply(grantId); }}>{t("packages.useOneSession")}</Button>
+                <Button type="button" variant="secondary" className="h-11" disabled={disabled} aria-label={`${t("packages.useOneSession")}: ${packageName}`} onClick={() => { if (confirm) setAsking(grantId); else void apply(grantId); }}>{t("packages.useOneSession")}</Button>
               )}
             </div>
             {asking === grantId ? (

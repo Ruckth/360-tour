@@ -135,7 +135,7 @@ export function PayStockBox({ stock, disabled, locked, onBack }: { stock: PaySto
   if (stock.state === "none") return null;
   if (stock.state !== "ready" || !stock.lines) {
     return (
-      <section data-testid="pay-stock" data-state={stock.state} aria-label={s("pay.stock.title")} className="grid gap-1 rounded-xl border border-border/70 p-3 text-sm">
+      <section data-testid="pay-stock" data-state={stock.state} aria-label={s("pay.stock.title")} className="grid gap-1 border-b border-border pb-3 text-sm">
         <h3 className="font-medium">{s(stock.state === "loading" ? "pay.stock.checking" : "pay.stock.unknown")}</h3>
         {stock.state === "unknown" ? <p className="text-muted-foreground">{s("pay.stock.unknownHint")}</p> : null}
       </section>
@@ -144,7 +144,7 @@ export function PayStockBox({ stock, disabled, locked, onBack }: { stock: PaySto
   const { rows, sellMode, branchName, branchId, branchUnavailable } = stock.lines;
   if (branchUnavailable) {
     return (
-      <section data-testid="pay-stock" data-state="branch-unavailable" aria-label={s("pay.stock.title")} className="grid gap-2 rounded-xl border border-border/70 p-3 text-sm">
+      <section data-testid="pay-stock" data-state="branch-unavailable" aria-label={s("pay.stock.title")} className="grid gap-2 border-b border-border pb-3 text-sm">
         <p role="status" className="font-medium text-destructive [overflow-wrap:anywhere]">{s("pay.stock.branchUnavailable", { branch: branchName })}</p>
         <BackToOrder onBack={onBack} disabled={disabled} />
       </section>
@@ -163,7 +163,7 @@ export function PayStockBox({ stock, disabled, locked, onBack }: { stock: PaySto
   const waiting = rows.some((row) => stock.needs.get(row.variantId) === "tick" && !stock.ticked(row));
   const announce = fixing ? s(unsellable.length ? "pay.stock.fixListed" : "pay.stock.fixFirst") : waiting ? s("pay.stock.tickFirst") : "";
   return (
-    <section data-testid="pay-stock" data-state="ready" data-mode={sellMode} aria-label={s("pay.stock.title")} className="grid gap-2 rounded-xl border border-border/70 p-3 text-sm">
+    <section data-testid="pay-stock" data-state="ready" data-mode={sellMode} aria-label={s("pay.stock.title")} className="grid gap-2 border-b border-border pb-3 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="min-w-0 font-medium [overflow-wrap:anywhere]">{collapsed ? s("pay.stock.collapsed", { count: rows.length }) : title}</h3>
         <span data-testid="pay-stock-mode" className={cn("rounded-full px-2 py-0.5 text-xs font-medium", MODE_TONE[sellMode])}>{s(MODE_KEY[sellMode])}</span>

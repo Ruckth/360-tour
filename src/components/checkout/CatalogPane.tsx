@@ -455,7 +455,7 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
         aria-expanded={options ? picking : undefined}
         title={tile.name}
         aria-controls={options && picking ? pickerId : undefined}
-        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 max-sm:@min-[19rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-sm:@min-[19rem]:gap-2 max-sm:@min-[19rem]:p-1.5 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
+        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 max-sm:@min-[19rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-sm:@min-[19rem]:gap-2 max-sm:@min-[19rem]:p-1.5 rounded-xl border border-transparent p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
       >
         {/* Photo, then name, length and price, then the add control: about 76px tall on a phone. */}
         <span className="relative self-stretch">
@@ -473,7 +473,7 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
           <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums max-sm:@min-[19rem]:mt-0 max-sm:@min-[19rem]:text-sm max-sm:@min-[19rem]:leading-tight max-sm:@min-[19rem]:[overflow-wrap:anywhere]">{price}{tile.fullPrice ? <s className="ms-1.5 text-xs font-normal text-muted-foreground"><span className="sr-only">instead of </span>{format(tile.fullPrice)}</s> : null}</span>
         </span>
         {/* Gold fill on hover takes accent-foreground: primary-foreground is cream in light mode. */}
-        <span className="grid size-9 shrink-0 place-items-center rounded-full border border-gold/70 text-gold-text transition group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none max-sm:@min-[19rem]:sr-only">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold/10 text-gold-text transition group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none max-sm:@min-[19rem]:sr-only">
           {options ? <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", picking && "rotate-180")} /> : <Plus aria-hidden className="size-4" />}
           <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
@@ -501,10 +501,10 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
               <Button
                 key={option.durationMin}
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 disabled={Boolean(option.rangedPrice)}
                 ref={index === 0 ? firstOption : undefined}
-                className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums hover:bg-muted"
+                className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
                 onClick={() => {
                   if (option.rangedPrice) return;
                   if (tile.item.kind === "service") void onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
@@ -549,7 +549,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
       <DialogTrigger asChild>
         <button
           type="button"
-          className="mt-1 flex w-full items-center gap-3 rounded-xl border border-dashed border-border p-2 text-left text-sm font-semibold text-muted-foreground transition hover:border-gold/70 hover:text-foreground sm:w-auto sm:pr-6"
+          className="mt-1 flex w-full items-center gap-3 rounded-xl p-2 text-left text-sm font-semibold text-muted-foreground transition hover:bg-card hover:text-foreground sm:w-auto sm:pr-6"
         >
           <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-gold-text"><Plus aria-hidden className="size-5" /></span>
           {label}

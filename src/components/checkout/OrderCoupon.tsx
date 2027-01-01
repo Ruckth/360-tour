@@ -79,10 +79,10 @@ export function OrderCoupon({ view, run, busy, open, onOpenChange: setOpen, hide
           <p className="[overflow-wrap:anywhere]">{posCouponMessage(promotion.problem)}</p>
         </div>
         <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
-          <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={recheck}>
+          <Button size="sm" variant="outline" className="h-7 bg-transparent" disabled={busy} onClick={recheck}>
             Check again
           </Button>
-          <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={remove}>
+          <Button size="sm" variant="outline" className="h-7 bg-transparent" disabled={busy} onClick={remove}>
             Remove
           </Button>
         </div>
@@ -113,7 +113,7 @@ export function OrderCoupon({ view, run, busy, open, onOpenChange: setOpen, hide
         type="button"
         data-add-coupon
         onClick={() => setOpen(true)}
-        className={cn("mb-2 flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", SHORT_SCREEN_HIDDEN)}
+        className={cn("-mx-2 mb-1 flex min-h-10 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none", SHORT_SCREEN_HIDDEN)}
       >
         <TicketPercent aria-hidden className="size-4 shrink-0 text-gold-text" />
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2"><span>Add coupon</span><span className="text-xs font-normal">Code, QR or link</span></span>

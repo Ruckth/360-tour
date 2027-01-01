@@ -143,7 +143,7 @@ export function UseVoucher({ view, vouchers, branchId, run, disabled, asked = 0 
       ) : more || block ? (
         <>
           <button ref={opener} type="button" disabled={disabled || Boolean(block)} aria-describedby={block ? `${id}-why` : undefined} onClick={() => setOpen(true)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60">
+            className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60">
             <Ticket aria-hidden className="size-4 shrink-0 text-gold-text" />
             <span className="min-w-0 flex-1">{t("vouchers.use")}</span>
             {block ? null : <ChevronRight aria-hidden className="size-4 shrink-0" />}

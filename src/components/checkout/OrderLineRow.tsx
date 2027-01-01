@@ -173,7 +173,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
             <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
             <span className="min-w-0 flex-1">{issue.message}</span>
             {issue.kind === "online" ? null : (
-              <Button size="sm" variant="ghost" className="h-7 shrink-0" onClick={() => void updateSource()}>
+              <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void updateSource()}>
                 {issue.kind === "changed" ? <><RefreshCw aria-hidden className="size-3.5" /> Update</> : <><Trash2 aria-hidden className="size-3.5" /> Remove</>}
               </Button>
             )}
@@ -273,15 +273,15 @@ function QtyStepper({ line, waitingQty, most, onTap, run }: { line: OrderLine; w
   };
   return (
     <div className="grid justify-items-end gap-1">
-    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
-      <Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
+    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center rounded-full bg-muted">
+      <Button size="icon" variant="ghost" className="size-8 rounded-full hover:bg-card" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
       </Button>
       <output aria-live="polite" className="min-w-14 text-center text-sm font-semibold font-sans tabular-nums">
         {qty}
         {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
       </output>
-      <Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
+      <Button size="icon" variant="ghost" className="size-8 rounded-full hover:bg-card" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
         <Plus aria-hidden className="size-3.5" />
       </Button>
     </div>
@@ -726,7 +726,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
         />
         {/* Shown once there is a new discount to apply; over the limit, Send takes its place. */}
         {parsed?.ok && !applied && !asking ? (
-          <Button size="sm" variant="ghost" onClick={() => void apply()}>
+          <Button size="sm" variant="secondary" onClick={() => void apply()}>
             Apply {parsed.what}
           </Button>
         ) : null}

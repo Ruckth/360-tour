@@ -83,7 +83,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid gap-1.5">
           <Label htmlFor={branchLabel}>{t("retail.branch")}</Label>
-          {orderBranchId ? <p id={branchLabel} className="flex min-h-11 items-center rounded-md border px-3 text-sm">{selected.name}</p> : (
+          {orderBranchId ? <p id={branchLabel} className="flex min-h-11 items-center text-sm">{selected.name}</p> : (
             <SelectField id={branchLabel} className="h-11 min-h-11" value={selected.branchId} disabled={busy} onValueChange={chosen => {
               const next = branches.find(branch => branch.branchId === chosen);
               if (next) setChosen(next.branchId);
@@ -96,7 +96,7 @@ export default function CheckoutProducts({ branches, orderBranchId, preferredBra
       </div>
       {variants.status === "LoadingFirstPage" ? <p role="status" className="text-sm text-muted-foreground">{t("retail.loading")}</p> : null}
       {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="py-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
-      <div aria-busy={waiting || typed !== query} className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
+      <div aria-busy={waiting || typed !== query} className="grid gap-x-6 gap-y-1 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy}
             onRecount={canCount && variant.needsRecount && !variant.lotTracked ? () => setRecount(last => ({ branchId: selected.branchId, branchName: selected.name, variantId: variant.variantId, attempt: (last?.attempt ?? 0) + 1 })) : undefined}
@@ -156,13 +156,13 @@ function ProductTile({ variant, firstPickupDate, busy, onRecount, add }: { varia
   }
 
   return (
-    <form onSubmit={event => void submit(event)} className="grid min-w-0 gap-2 rounded-xl border bg-card p-3">
+    <form onSubmit={event => void submit(event)} className="grid min-w-0 content-start gap-2 border-b border-border py-3">
       <div className="flex items-start gap-2"><Package aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><p className="min-w-0 break-words text-sm font-medium">{name}</p></div>
       <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{t("retail.onHand", { count: variant.onHand })}{variant.needsRecount ? <>{" · "}{onRecount
         ? <button type="button" aria-label={`${t("stock.states.needsRecount")}: ${name}`} className="-my-3.5 inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2" onClick={onRecount}>{t("stock.states.needsRecount")}</button>
         : t("stock.states.needsRecount")}</> : null}</p>
       <p className="text-sm font-medium tabular-nums">{range ? money(range.minimum) + "–" + money(range.maximum) : money(variant.price)}</p>
-      {range && <div className="grid gap-2 rounded-md border p-3 text-sm">
+      {range && <div className="grid gap-2 text-sm">
         <p><b>{t("range.conditions")}</b><br />{range.conditions}</p>
         <p><b>{t("range.cancellation")}</b><br />{range.cancellationPolicy?.trim() || defaultRangeCancellation(locale)}</p>
         {Number.isSafeInteger(count) && count > 0 && <>
@@ -175,7 +175,7 @@ function ProductTile({ variant, firstPickupDate, busy, onRecount, add }: { varia
       </div>}
       <div className="flex flex-wrap items-center gap-2">
         <Input type="number" min={1} max={MAX_QTY} step={1} inputMode="numeric" aria-label={t("retail.quantityFor", { name })} className="min-h-11 w-16" value={quantity} disabled={busy} onChange={event => setQuantity(event.target.value)} />
-        <Button type="submit" className="min-h-11 flex-1" disabled={busy || !valid} aria-label={t("retail.addNamed", { name })}><Plus aria-hidden className="size-4" /> {t("retail.add")}</Button>
+        <Button type="submit" variant="secondary" className="min-h-11 flex-1" disabled={busy || !valid} aria-label={t("retail.addNamed", { name })}><Plus aria-hidden className="size-4" /> {t("retail.add")}</Button>
       </div>
     </form>
   );

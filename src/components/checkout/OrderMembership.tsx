@@ -40,7 +40,7 @@ export function OrderMembershipPanel({ orderId, customerId, membership, run, dis
       {membership.stale && orderId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
           <span>The guest&apos;s membership changed. Update member prices before taking payment.</span>
-          <Button variant="ghost" size="sm" className="min-h-11" disabled={refreshDisabled}
+          <Button variant="outline" size="sm" className="min-h-11" disabled={refreshDisabled}
             onClick={() => void run(() => actions.refreshMemberPrices({ orderId }))}>Update member prices</Button>
         </div>
       ) : null}

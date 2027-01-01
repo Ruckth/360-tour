@@ -61,7 +61,7 @@ export function LineLink({ view, line }: { view: OrderView; line: OrderLine }) {
         link ? (
           <Button type="button" size="sm" variant="ghost" className="h-11 px-3 font-sans text-sm" aria-label={`Unlink ${line.name}`} onClick={() => setOpen("unlink")}>Unlink…</Button>
         ) : (
-          <Button type="button" size="sm" variant="outline" className="h-11 px-3 font-sans text-sm" onClick={() => setOpen("link")}>
+          <Button type="button" size="sm" variant="secondary" className="h-11 px-3 font-sans text-sm" onClick={() => setOpen("link")}>
             <Link2 aria-hidden className="size-3.5" /> {target === "appointment" ? "Link appointment" : "Link to stay"}
           </Button>
         )
@@ -185,16 +185,16 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
                 )}
               </p>
             ) : null}
-            <ul className="grid max-h-80 gap-2 overflow-y-auto">
+            <ul className="grid max-h-80 divide-y divide-border overflow-y-auto">
               {candidates?.map((candidate) => (
-                <li key={candidate.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border p-3 text-sm" data-testid="link-candidate">
+                <li key={candidate.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm" data-testid="link-candidate">
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{candidate.name}</span>
                     {candidate.reference ? <span className="block text-xs font-medium">Confirmation code {candidate.reference}</span> : null}
                     <span className="block text-xs text-muted-foreground">{candidate.reference && candidate.detail.endsWith(` · ${candidate.reference}`) ? candidate.detail.slice(0, -(candidate.reference.length + 3)) : candidate.detail} · {candidate.guestName} · {candidate.kind === "booking" ? `owes ${formatMoney(candidate.owed)}` : formatMoney(candidate.price)}</span>
                     {candidate.problem ? <span className="block text-xs text-amber-800 dark:text-amber-300">{candidate.problem}</span> : null}
                   </span>
-                  <Button size="sm" variant="outline" disabled={Boolean(candidate.problem)} onClick={() => { setChosen(candidate); setSelectionEdited(true); }}>
+                  <Button size="sm" variant="secondary" disabled={Boolean(candidate.problem)} onClick={() => { setChosen(candidate); setSelectionEdited(true); }}>
                     {candidate.problem ? "Can't link" : "Review"}
                   </Button>
                 </li>
@@ -215,7 +215,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
         ) : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          {chosen ? <Button variant="outline" disabled={saving} onClick={() => { void back(); }}>Back</Button> : <Button variant="outline" onClick={() => { void close(); }}>Cancel</Button>}
+          {chosen ? <Button variant="ghost" disabled={saving} onClick={() => { void back(); }}>Back</Button> : <Button variant="ghost" onClick={() => { void close(); }}>Cancel</Button>}
           {chosen ? (
             <Button disabled={!reason.trim() || saving} onClick={confirm}>
               {saving ? <Spinner className="text-current" /> : <Check aria-hidden className="size-4" />} Confirm link
@@ -278,7 +278,7 @@ function UnlinkDialog({ view, line, link, onClose }: { view: OrderView; line: Or
         </div>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={() => { void close(); }}>Cancel</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => { void close(); }}>Cancel</Button>
           <Button variant="destructive" disabled={!reason.trim() || saving} onClick={confirm}>
             {saving ? <Spinner className="text-current" /> : null} Unlink
           </Button>

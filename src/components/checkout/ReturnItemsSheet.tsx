@@ -140,7 +140,7 @@ function WaitingForManager({ requestId, view, summary, onWithdrawn, onBusyChange
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>
       <SheetActions>
-        <Button type="button" variant="outline" className="h-12" disabled={sending} onClick={() => void withdraw()}>
+        <Button type="button" variant="secondary" className="h-12" disabled={sending} onClick={() => void withdraw()}>
           {sending ? <Spinner label="Withdrawing" className="text-current" /> : null}
           {t("returns.withdrawRequest")}
         </Button>
@@ -282,9 +282,9 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
       <SheetBody>
         {outcome ? <p role="status" className="rounded-lg bg-muted/60 px-3 py-2 text-sm">{t(outcome === "rejected" ? "returns.requestDeclined" : outcome === "expired" ? "returns.requestExpired" : "returns.requestStale")}</p> : null}
         {parts.length ? (
-          <ul className="grid gap-3" aria-label={t("returns.title")}>
+          <ul className="grid divide-y divide-border" aria-label={t("returns.title")}>
             {rows.map(({ lineId: row, name, items }) => (
-              <li key={row} className="grid gap-2 rounded-xl border border-border bg-background p-3">
+              <li key={row} className="grid gap-2 py-3 first:pt-0">
                 <p className="text-sm font-semibold text-pretty [overflow-wrap:anywhere]">{name}</p>
                 {items.filter((part) => !coveredByWhole(part, choices)).map((part) => (
                   <PartChoice key={part.partKey} part={part} choice={choices[part.partKey] ?? null} disabled={frozen} lots={lotOptions?.get(part.partKey)} onChange={(next) => choose(part, next)} />
@@ -311,8 +311,8 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
             {REASONS.map((value) => {
               const text = t(`returns.reasons.${value}`);
               return (
-                <Button key={value} type="button" size="sm" variant={reason === text ? "default" : "outline"} aria-pressed={reason === text} disabled={frozen}
-                  className="h-11 rounded-full px-4" onClick={() => setReason(reason === text ? "" : text)}>{text}</Button>
+                <Button key={value} type="button" size="sm" variant="secondary" aria-pressed={reason === text} disabled={frozen}
+                  className="h-11 rounded-full px-4 aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" onClick={() => setReason(reason === text ? "" : text)}>{text}</Button>
               );
             })}
           </div>
@@ -368,13 +368,13 @@ function PartChoice({ part, choice, disabled, lots, onChange }: {
   const label = part.kind === "whole" ? t("returns.wholePackageShort") : part.kind === "restore" ? t("returns.restoreSession") : part.label;
   const units = choice && part.maxUnits > 1 ? (
     <div role="group" aria-label={t("returns.units", { name: part.label })} className="flex items-center gap-1">
-      <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("returns.fewer")} disabled={disabled || choice.units <= 1} onClick={() => onChange({ ...choice, units: choice.units - 1 })}><Minus aria-hidden className="size-4" /></Button>
+      <Button type="button" size="icon" variant="secondary" className="size-11" aria-label={t("returns.fewer")} disabled={disabled || choice.units <= 1} onClick={() => onChange({ ...choice, units: choice.units - 1 })}><Minus aria-hidden className="size-4" /></Button>
       <Input type="number" inputMode="numeric" min={1} max={part.maxUnits} step={1}
         aria-label={t("returns.units", { name: part.label })}
         aria-invalid={!Number.isSafeInteger(choice.units) || choice.units < 1 || choice.units > part.maxUnits}
         className="h-11 w-20 text-center font-sans tabular-nums" value={choice.units || ""} disabled={disabled}
         onChange={(event) => onChange({ ...choice, units: Number(event.target.value) })} />
-      <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("returns.more")} disabled={disabled || choice.units >= part.maxUnits} onClick={() => onChange({ ...choice, units: choice.units + 1 })}><Plus aria-hidden className="size-4" /></Button>
+      <Button type="button" size="icon" variant="secondary" className="size-11" aria-label={t("returns.more")} disabled={disabled || choice.units >= part.maxUnits} onClick={() => onChange({ ...choice, units: choice.units + 1 })}><Plus aria-hidden className="size-4" /></Button>
     </div>
   ) : null;
   if (part.kind === "goods") {
@@ -388,8 +388,8 @@ function PartChoice({ part, choice, disabled, lots, onChange }: {
           {CONDITIONS.filter(({ value }) => !(part.custody && value === "guest")).map(({ value, key }) => {
             const on = choice?.condition === value;
             return (
-              <Button key={value} type="button" variant={on ? "default" : "outline"} aria-pressed={on} disabled={disabled}
-                className="h-auto min-h-11 whitespace-normal px-2 text-[13px] leading-tight"
+              <Button key={value} type="button" variant="secondary" aria-pressed={on} disabled={disabled}
+                className="h-auto min-h-11 whitespace-normal px-2 text-[13px] leading-tight aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground"
                 onClick={() => onChange(on ? null : { units: choice?.units ?? part.maxUnits, condition: value })}>
                 {t(key)}
               </Button>
