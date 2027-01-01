@@ -181,16 +181,16 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
     );
-    expect(host.textContent).toContain("Effective default recipient: reception@example.com");
+    expect(host.textContent).toContain("Sent to the default address: reception@example.com");
 
     // Typing an explicit override hides the blank-fallback note.
     const input = host.querySelector<HTMLInputElement>("#settings-email-ownerNotificationEmail")!;
     await setInput(input, "custom@example.com");
-    expect(host.textContent).not.toContain("Effective default recipient:");
+    expect(host.textContent).not.toContain("Sent to the default address:");
 
     // Clearing restores the effective recipient without saving.
     await setInput(input, "");
-    expect(host.textContent).toContain("Effective default recipient: reception@example.com");
+    expect(host.textContent).toContain("Sent to the default address: reception@example.com");
     expect(state.update).not.toHaveBeenCalled();
 
     // Missing env config shows source guidance.
@@ -198,7 +198,7 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
     );
-    expect(host.textContent).toContain("No default notification address is configured");
+    expect(host.textContent).toContain("Off: no default address is set up. Enter an address above.");
     expect(host.textContent).not.toContain("reception@example.com");
 
     // Read-only manager never sees recipient PII, only source guidance.
@@ -257,7 +257,7 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     expect(details.textContent).toContain("HTTP 429 from the provider.");
   });
 
-  it("M31: groups booking timers with a joint summary and writes only chatQuoteValidityMinutes when only that field changes", async () => {
+  it("M31: groups booking timers and writes only chatQuoteValidityMinutes when only that field changes", async () => {
     state.tab = "bookingRules";
     await render(
       createElement(StaffAccessProvider, { access: staffAccessFor("owner", "owner@example.com") }, createElement(AdminSettingsView)),
@@ -265,11 +265,10 @@ describe("AdminSettingsView workflows (M24, M25, M26, M31)", () => {
     expect(host.textContent).toContain("Reservation and chat timers");
     expect(host.textContent).toContain("Reservation held while awaiting payment");
     expect(host.textContent).toContain("Guest confirmation window for chat quotes");
-    expect(host.textContent).toContain("Awaiting payment: 30 min · Chat quote confirmation: 15 min");
+    expect(host.textContent).not.toContain("Awaiting payment:");
 
     const chatQuoteInput = host.querySelector<HTMLInputElement>("#settings-bookingRules-chatQuoteValidityMinutes")!;
     await setInput(chatQuoteInput, "25");
-    expect(host.textContent).toContain("Awaiting payment: 30 min · Chat quote confirmation: 25 min");
 
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(state.update).toHaveBeenCalledTimes(1);

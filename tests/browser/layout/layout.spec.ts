@@ -657,7 +657,7 @@ layoutCase("account-settings", (_vp, open) => test("account settings: a 254-char
 
 layoutCase("settings-team", (_vp, open) => test("settings team: the owner's subtitles", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roles.html?layout&view=settings&tab=team&path=/admin/settings");
-  const subtitles = page.locator("p").filter({ hasText: "Managed by the deployment admin" });
+  const subtitles = page.locator("p").filter({ hasText: "Managed outside this screen" });
   await expect(subtitles).toHaveCount(2);
   await run.check("team", { allow: [tabStrip("Settings sections")] });
   // F-26: the subtitle's words wrap whole; only the email in front of them may break where it must.

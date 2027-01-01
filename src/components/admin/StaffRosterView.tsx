@@ -99,9 +99,12 @@ export function StaffRosterView() {
   const [selected, setSelected] = useState<Set<string>>(() => (link.date && link.staffId ? new Set([cellKey(link.staffId, link.date)]) : new Set()));
   // Back to another week drops the picked cells, as the week buttons do.
   const [pickedWeek, setPickedWeek] = useState(weekStart);
+  // Undo of a week change: the week it goes back to gets its picked cells again.
+  const [bringBack, setBringBack] = useState<{ week: string; keys: Set<string> } | null>(null);
   if (pickedWeek !== weekStart) {
     setPickedWeek(weekStart);
-    setSelected(new Set());
+    setSelected(bringBack?.week === weekStart ? bringBack.keys : new Set());
+    setBringBack(null);
   }
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos>({ row: 0, col: 0 });
@@ -217,14 +220,13 @@ export function StaffRosterView() {
     setSelected(new Set([...anchorBase.current, ...keys]));
   }
 
-  async function goToWeek(next: string) {
+  function goToWeek(next: string) {
     if (next === weekStart) return;
-    // D24: a pending selection is never dropped silently; nothing in it has been saved.
-    if (selectedKeys.length && !(await confirm({
-      title: `Clear ${plural(selectedKeys.length, "selected cell")}?`,
-      description: `Changing week clears the selection in ${weekRange(weekStart, weekEnd)}. Nothing has been changed yet.`,
-      confirmLabel: "Clear and change week",
-    }))) return;
+    // D24: a pending selection is never dropped silently. Nothing in it has been saved, so it is said, with Undo.
+    if (selectedKeys.length) {
+      const week = weekStart, keys = new Set(selectedKeys);
+      toast.show(`Cleared ${plural(keys.size, "selected cell")}.`, { label: "Undo", run: () => { setBringBack({ week, keys }); setWeekStart(week); } });
+    } else toast.dismiss();
     setWeekStart(next);
     replaceSelection(new Set());
     setWarnings([]);
@@ -479,58 +481,6 @@ export function StaffRosterView() {
         </div>
       </div>
 
-      <div
-        role="toolbar"
-        aria-label="Change selected cells"
-        className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-4 py-3"
-      >
-        <span className="min-w-24 text-sm font-medium" aria-live="polite">
-          {selectedKeys.length ? `${plural(selectedKeys.length, "cell")} selected` : "Select cells"}
-          {selectedElsewhere ? <span className={cn("block text-xs font-normal", TONES.warning.text)}>{selectedElsewhere} not on {shownDay ? fullDay.format(shownDay) : "this day"}</span> : null}
-        </span>
-        {selectedElsewhere ? (
-          <Button size="sm" variant="ghost" onClick={() => replaceSelection(new Set(selectedKeys.filter((key) => key.endsWith(`|${shownDay}`))))}>
-            Keep only this day
-          </Button>
-        ) : null}
-        {PRESETS.map((preset) => (
-          <Button
-            key={preset.id}
-            size="sm"
-            variant="outline"
-            title={preset.hint}
-            disabled={!selectedKeys.length || busy}
-            onClick={() => applyPlan(preset, preset.label)}
-          >
-            <preset.icon aria-hidden className="size-4" />
-            {preset.label}
-            <span className="font-normal text-muted-foreground">{preset.shifts[0].start}–{preset.shifts[0].end}</span>
-          </Button>
-        ))}
-        <Button size="sm" variant="outline" disabled={!selectedKeys.length || busy} onClick={() => setCustomOpen(true)}>
-          <Settings2 aria-hidden className="size-4" />
-          Custom…
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!selectedKeys.length || busy}
-          onClick={() => applyPlan({ shifts: [], breaks: [] }, "Off")}
-        >
-          Off
-        </Button>
-        <Button size="sm" variant="ghost" disabled={!selectedKeys.length || busy} onClick={() => applyPlan("reset", "Reset to default")}>
-          <RotateCcw aria-hidden className="size-4" />
-          Reset to default
-        </Button>
-        {selectedKeys.length ? (
-          <Button size="sm" variant="ghost" className="ms-auto" onClick={() => replaceSelection(new Set())}>
-            <X aria-hidden className="size-4" />
-            Clear selection
-          </Button>
-        ) : null}
-      </div>
-
       {error ? (
         <Alert variant="destructive" layout="strip">
           <AlertDescription>{error}</AlertDescription>
@@ -607,7 +557,7 @@ export function StaffRosterView() {
                     aria-label={cellLabel(person.name, cell)}
                     onClick={() => toggleKeys([key])}
                     className={cn(
-                      "flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "scroll-mb-48 flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                     )}
                   >
@@ -753,7 +703,7 @@ export function StaffRosterView() {
                         onKeyDown={(event) => onCellKeyDown(event, { row, col })}
                         onFocus={() => setFocus({ row, col })}
                         className={cn(
-                          "relative h-20 cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "relative h-20 scroll-mb-48 cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           date === today && "bg-muted/40",
                           isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                         )}
@@ -774,6 +724,64 @@ export function StaffRosterView() {
               Add staff
             </ButtonLink>
           </div>
+        ) : null}
+      </div>
+
+      <div
+        role="toolbar"
+        aria-label="Change selected cells"
+        // Under the grid, so picking cells never moves them; it holds to the bottom of the screen while any are picked.
+        className={cn(
+          "flex flex-wrap items-center gap-2 border-t border-border px-4 py-3",
+          selectedKeys.length && "sticky bottom-[var(--admin-tab-bar,0px)] z-20 bg-card pb-[max(env(safe-area-inset-bottom),0.75rem)] shadow-sm",
+        )}
+      >
+        <span className="min-w-24 text-sm font-medium" aria-live="polite">
+          {selectedKeys.length ? `${plural(selectedKeys.length, "cell")} selected` : "Select cells"}
+          {selectedElsewhere ? <span className={cn("block text-xs font-normal", TONES.warning.text)}>{selectedElsewhere} not on {shownDay ? fullDay.format(shownDay) : "this day"}</span> : null}
+        </span>
+        {selectedElsewhere ? (
+          <Button size="sm" variant="ghost" onClick={() => replaceSelection(new Set(selectedKeys.filter((key) => key.endsWith(`|${shownDay}`))))}>
+            Keep only this day
+          </Button>
+        ) : null}
+        {selectedKeys.length ? <>
+          {PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              size="sm"
+              variant="outline"
+              title={preset.hint}
+              disabled={busy}
+              onClick={() => applyPlan(preset, preset.label)}
+            >
+              <preset.icon aria-hidden className="size-4" />
+              {preset.label}
+              <span className="font-normal text-muted-foreground max-sm:hidden">{preset.shifts[0].start}–{preset.shifts[0].end}</span>
+            </Button>
+          ))}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setCustomOpen(true)}>
+            <Settings2 aria-hidden className="size-4" />
+            Custom…
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => applyPlan({ shifts: [], breaks: [] }, "Off")}
+          >
+            Off
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => applyPlan("reset", "Reset to default")}>
+            <RotateCcw aria-hidden className="size-4" />
+            Reset to default
+          </Button>
+        </> : null}
+        {selectedKeys.length ? (
+          <Button size="sm" variant="ghost" className="ms-auto" onClick={() => replaceSelection(new Set())}>
+            <X aria-hidden className="size-4" />
+            Clear selection
+          </Button>
         ) : null}
       </div>
 

@@ -335,7 +335,7 @@ it("shows what each use of the AI runs on, why one is off, and fast replies only
   state.confirm.mockResolvedValueOnce(false);
   await render(createElement(AdminSettingsView));
   const rows = [...document.querySelectorAll('[aria-label="AI models"] dl > div')].map((row) => row.textContent);
-  expect(rows).toEqual(["Guest chatclaude-haiku-5-5 · Anthropic", "Guest planning questionsgpt-6.2-sol · OpenAIOff: OPENAI_API_KEY is missing", "Ask AIz-ai/glm-5.3 · OpenRouterOff: OPENROUTER_API_KEY is missing"]);
+  expect(rows).toEqual(["Guest chatclaude-haiku-5-5 · Anthropic", "Guest planning questionsgpt-6.2-sol · OpenAIOff: not set upTechnical detailsOPENAI_API_KEY is missing", "Ask AIz-ai/glm-5.3 · OpenRouterOff: not set upTechnical detailsOPENROUTER_API_KEY is missing"]);
   expect(document.querySelector("#settings-ai-fastReplies")).toBeNull();
   // Nor does a restore warn about a price nobody pays.
   await openHistory();

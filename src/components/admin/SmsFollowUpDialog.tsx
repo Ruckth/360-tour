@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -194,9 +195,10 @@ export function SmsFollowUpDialog({
                 ))}
               </ul>
             ) : (
-              <p className="text-destructive">
-                No resort SMS senders configured. Set <code>SMS_CHANNEL_SENDERS</code> in Convex env before sending.
-              </p>
+              <div>
+                <p className="text-destructive">Off: no sender is set up.</p>
+                <TechnicalDetails>Not set: SMS_CHANNEL_SENDERS</TechnicalDetails>
+              </div>
             )}
           </div>
         ) : (

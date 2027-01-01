@@ -48,6 +48,7 @@ export function VillaSelector({
             {!range && fullPrice ? <><s>{formatMoney(fullPrice, only.currency, { locale })}</s> </> : null}
             <span className="font-semibold text-foreground">{range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, only.currency, { locale }) : formatMoney(price, only.currency, { locale })}</span>
             {villaT("perNight")}
+            {" · "}{villaT("guests", { count: only.maxGuests })}
           </span>
         </span>
         {properties.length > 1 ? (

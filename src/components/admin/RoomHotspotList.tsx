@@ -3,7 +3,7 @@ import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { Plus, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HOTSPOT_RADIUS, SPHERE_RADIUS } from "@/lib/tour-geometry";
@@ -27,7 +27,7 @@ const toArrows = (drafts: Draft[]) =>
   drafts.map(({ id, label, targetRoomSlug, position }) => ({ id: id!, label, targetRoomSlug, position: position.map(Number) }));
 
 /** Hotspots as an editable list with exact positions; the visual editor is `HotspotEditorDialog`. */
-export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) {
+export function RoomHotspotList({ room, rooms, onTyped }: { room: Room; rooms: Room[]; /** Arrows typed and not saved. */ onTyped?: (typed: boolean) => void }) {
   const setHotspots = useMutation(api.catalog.adminProperties.setHotspots);
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
@@ -35,6 +35,7 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
   const [{ base, drafts, touched, adopt }, setState] = useState(() => ({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false }));
   const setDrafts = (next: (current: Draft[]) => Draft[]) => setState((current) => ({ ...current, drafts: next(current.drafts), touched: true }));
   const moved = !sameHotspots(base, room.hotspots);
+  useEffect(() => onTyped?.(touched), [touched, onTyped]);
   // Adjusted while rendering: untouched drafts show the colleague's arrows at once.
   if (moved && !touched) setState({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false });
   // Typed during a save: what was just stored is what these drafts now start from.

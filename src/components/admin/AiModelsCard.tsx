@@ -1,3 +1,4 @@
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { Card } from "@/components/ui/card";
@@ -17,7 +18,10 @@ export function AiModelsCard({ models }: { models: FunctionReturnType<typeof api
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="min-w-0 sm:text-right break-words [overflow-wrap:anywhere]">
                 <span className="font-medium">{use.model}</span>{use.provider ? ` · ${use.provider}` : null}
-                {use.problem ? <span className={cn("block text-[13px]", TONES.warning.text)}>Off: {use.problem}</span> : null}
+                {use.problem ? <>
+                  <span className={cn("block text-[13px]", TONES.warning.text)}>Off: not set up</span>
+                  <TechnicalDetails>{use.problem}</TechnicalDetails>
+                </> : null}
               </dd>
             </div>
           ))}

@@ -437,8 +437,9 @@ function LiveBookingFunnel({
       ? t("chooseDates")
       : !checkOut
         ? t("selectCheckout")
+        // With a stay chosen the bar at the bottom says how many nights: once is enough.
         : nights > 0
-          ? t("nightsSelected", { count: nights })
+          ? (villaMissing ? t("nightsSelected", { count: nights }) : "")
           : t("checkoutAfterCheckin");
 
   // A step whose earlier answers became invalid falls back to the furthest step still allowed.

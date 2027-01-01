@@ -25,6 +25,8 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
     const roomsTab = page.getByRole("tab", { name: "360 rooms" });
     await chooseBranchIfPrompted(page, roomsTab);
     await roomsTab.click();
+    // A room is one row; a tap opens it.
+    await page.getByRole("button", { name: /^\d+\. Living/i }).click();
     const trigger = page.getByRole("listitem").filter({ has: page.getByLabel(/Room name · living/) })
       .getByRole("button", { name: "Edit hotspots" });
     // The production chunk loader remembers a failed import for the life of this document.
@@ -41,6 +43,7 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
       failure.getByRole("button", { name: "Reload page" }).click(),
     ]);
     await page.getByRole("tab", { name: "360 rooms" }).click();
+    await page.getByRole("button", { name: /^\d+\. Living/i }).click();
     await trigger.focus();
     await page.keyboard.press("Enter");
 

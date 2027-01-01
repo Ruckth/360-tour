@@ -85,3 +85,18 @@ it('F02: a saved http(s) link opens the listing in a new tab without leaving the
   expect(listingHref('javascript:alert(1)')).toBeNull();
   expect(listingHref('not a url')).toBeNull();
 });
+
+it('84: while a rate is typed the guests\u2019 own comparison card shows it, marked as not saved', async () => {
+  const property = { currency: 'THB', pricePerNight: 500000, directDiscountPercent: 1000 };
+  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(OtaRatesPanel, { propertyId, property }))));
+  const card = () => document.querySelector('section[aria-label]');
+  expect(card()).toBeNull();
+  await type('ota-rate', '6000');
+  // The direct price after its discount, the typed rate in place of the saved one, the other site as saved.
+  expect(card()!.textContent).toContain('4,500');
+  expect(card()!.textContent).toContain('6,000');
+  expect(card()!.textContent).toContain('5,100');
+  expect(card()!.textContent).not.toContain('4,990');
+  expect(document.body.textContent).toContain('The Booking.com price is not saved yet.');
+  expect(state.upsert).not.toHaveBeenCalled();
+});

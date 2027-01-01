@@ -59,9 +59,9 @@ export function useSmsComposerGuard(session: AdminSession | null, draft: string)
 
   let blockReason: string | null = null;
   if (config && !config.replyEnabled) {
-    blockReason = "SMS replies are turned off for this deployment.";
+    blockReason = "SMS replies are turned off.";
   } else if (config && !config.credentialsConfigured) {
-    blockReason = "Twilio SMS credentials are not configured in Convex.";
+    blockReason = "SMS sending is not set up.";
   } else if (!destination) {
     blockReason = "This SMS conversation has no valid E.164 phone number.";
   } else if (!sender) {

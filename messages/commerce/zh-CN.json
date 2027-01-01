@@ -69,7 +69,7 @@
       "off": "关闭",
       "managers": "仅限经理",
       "everyone": "所有人",
-      "offHelp": "暂时无人可售。已售出的仍可正常使用。",
+      "offHelp": "关闭：暂时无人可售。已售出的仍可正常使用。",
       "managersHelp": "店主和经理可以销售，用于前台试运行。",
       "everyoneHelp": "所有收银人员均可销售。",
       "notOnSale": "暂未开售"
@@ -697,7 +697,6 @@
       "checkoutRules": "结账规则",
       "saleSwitches": "结账可售项目",
       "rulesDisclaimer": "默认设置参照泰国常见做法。请向您的顾问核实；您需对所设规则负责。",
-      "rulesApplyToNewSales": "更改仅适用于保存后的销售。已售出的保留原有条款。",
       "pinnedToFrequent": "已固定到常用 · {count}/{max}",
       "variantCount": "{count, plural, other {# 个规格}}",
       "archive": "归档",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "仅限店主",
-      "intro": "套餐、礼券和退款中取决于法律、税务或会计的规则。",
       "managerNote": "只有店主可以更改收银规则和可售项目。经理可以停用收银机。",
       "rulesTitle": "套餐、礼券和退款规则",
       "rulesOwnerOnly": "只有店主可以更改这些规则。",
@@ -875,7 +873,9 @@
         "adviser": "顾问建议",
         "correction": "更正"
       },
-      "historyChange": "{label}：{before} → {after}"
+      "historyChange": "{label}：{before} → {after}",
+      "why": "原因",
+      "whyAbout": "原因: {name}"
     },
     "terms": {
       "expiry": {
@@ -2788,7 +2788,7 @@
       "page": {
         "ownersOnlyTitle": "“问 AI”仅限所有者使用",
         "ownersOnlyBody": "请让所有者来完成这些任务。",
-        "subtitle": "每项更改都会先显示一张卡片，并且可以撤销。",
+        "subtitle": "在你确认卡片之前不会执行任何操作，并且可以撤销。",
         "ownerOnly": "仅限所有者",
         "tasks": "任务",
         "panes": "“问 AI”分区",
@@ -2802,7 +2802,7 @@
         "fromMenu": "来自任务菜单（不使用 AI）",
         "empty": {
           "title": "需要做什么？",
-          "body": "适用于没有专属页面的少见任务。在“任务”中选一项，卡片会准确显示将要更改的内容，在你确认之前不会执行任何操作。",
+          "body": "适用于没有专属页面的少见任务。",
           "cta": "打开任务"
         },
         "dismiss": "关闭"
@@ -3406,7 +3406,7 @@
         "typing": "“问 AI”正在回复…",
         "empty": {
           "title": "需要做什么？",
-          "body": "用自己的话说，或从任务中选择一项工作。AI 只会准备卡片：在你确认之前不会执行任何操作。"
+          "body": "用自己的话说，或从任务中选择一项工作。"
         },
         "starters": {
           "howTo": "怎么盘点库存？",

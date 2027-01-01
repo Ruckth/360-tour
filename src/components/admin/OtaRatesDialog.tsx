@@ -16,12 +16,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { sourceLabel } from '@/components/admin/labels';
+import { OtaRatePreview } from '@/components/admin/OtaRatePreview';
 import { formatMoney } from '@/shared/format';
 import { TONES } from '@/components/admin/status-tones';
 import { resort } from '@/lib/data/resort-config';
 import { errorText } from '@/shared/format/errors';
 
-type Property = { _id: Id<'properties'>; name: string };
+type Priced = Pick<Doc<'properties'>, 'currency' | 'pricePerNight' | 'directDiscountPercent' | 'rangedPrice'>;
+type Property = { _id: Id<'properties'>; name: string } & Priced;
 type Platform = Doc<'otaRates'>['platform'];
 
 const PLATFORMS: Platform[] = ['booking_com', 'agoda', 'airbnb', 'expedia'];
@@ -49,7 +51,7 @@ export function OtaRatesDialog({ open, onClose, properties }: { open: boolean; o
             </SelectContent>
           </Select>
         </div>
-        {open && selected ? <OtaRatesPanel ref={panel} key={selected} propertyId={selected} onBusyChange={setBusy} /> : null}
+        {open && selected ? <OtaRatesPanel ref={panel} key={selected} propertyId={selected} property={properties.find(property => property._id === selected)} onBusyChange={setBusy} /> : null}
       </div>
     </DialogContent>
   </Dialog>;
@@ -65,8 +67,10 @@ type UrlIntent = 'preserve' | 'set' | 'clear';
 type OtaRate = Doc<'otaRates'>;
 
 /** Add, edit and remove one villa's OTA rates. Used in the dialog above and the villa editor. */
-export function OtaRatesPanel({ propertyId, ref, onBusyChange, onDirtyChange }: {
+export function OtaRatesPanel({ propertyId, property, ref, onBusyChange, onDirtyChange }: {
   propertyId: Id<'properties'>;
+  /** The villa's saved prices, for the preview of what guests will see. */
+  property?: Priced;
   ref?: Ref<{ canDiscard: () => Promise<boolean> }>;
   onBusyChange?: (busy: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -171,6 +175,10 @@ export function OtaRatesPanel({ propertyId, ref, onBusyChange, onDirtyChange }: 
         : savedRate?.url
           ? <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{urlIntent === 'preserve' ? 'Saving keeps the current link unless you enter a new one.' : 'Saving replaces the current link.'} <Button type="button" size="sm" disabled={busy} variant="ghost" onClick={() => { setUrlIntent('clear'); setDirty(true); }}>Clear link</Button></p>
           : null}
+      {property && dirty && parseMoneyInput(nightlyRate) > 0 ? <OtaRatePreview property={property} platform={platform} rates={[
+        ...(rates ?? []).filter(rate => rate.platform !== platform).map(({ platform, nightlyRate, url, updatedAt }) => ({ platform, nightlyRate, url, updatedAt })),
+        { platform, nightlyRate: parseMoneyInput(nightlyRate), url: undefined, updatedAt: now },
+      ]} /> : null}
       <Button type="submit" className="mt-1 justify-self-start" disabled={busy || rates === undefined}>{busy ? <Spinner className="text-current" /> : null}{hasRate ? 'Update rate' : 'Save rate'}</Button>
     </form>
     <div className="grid gap-2">

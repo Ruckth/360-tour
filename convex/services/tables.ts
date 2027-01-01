@@ -420,6 +420,8 @@ export const servicesTables = {
 		cancellationReason: v.optional(v.string()),
 		/** Taken back with Undo right after it was booked, while it is cancelled (shared/appointmentWindow:wasUndone). */
 		undone: v.optional(v.literal(true)),
+		/** The last arrived, in service or no-show tap, for its short Undo (private/statusStep). Good while `revision` is still the row's. */
+		statusStep: v.optional(v.object({ from: v.union(v.literal('booked'), v.literal('arrived')), actor: v.string(), at: v.number(), revision: v.number(), bill: v.optional(billPlaceValidator) })),
 		/** The cancelled or no-show appointment this one was booked again from. */
 		rebookedFromId: v.optional(v.id('appointments'))
 	})

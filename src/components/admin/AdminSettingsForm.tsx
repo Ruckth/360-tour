@@ -1,3 +1,5 @@
+import { SetupRow } from "@/components/admin/notifications/SetupRow";
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -14,8 +16,6 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty } from "@/components/ui/combobox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { FieldLabel as Label } from "@/components/ui/label";
@@ -39,7 +39,6 @@ import {
   SECTIONS,
   TODAYS_EMAIL_FIELDS,
   formatCompareValue,
-  formatTimerMinutes,
   toInput,
   type FieldDef,
   type Section,
@@ -289,10 +288,10 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const emailFallbackContext =
     section === "email" && !values.ownerNotificationEmail.trim()
       ? !readOnly && settings.defaultOwnerNotificationEmail
-        ? `Effective default recipient: ${settings.defaultOwnerNotificationEmail} (from server configuration).`
+        ? `Sent to the default address: ${settings.defaultOwnerNotificationEmail}`
         : !readOnly && settings.defaultOwnerNotificationConfigured === false
-          ? "No default notification address is configured in server settings (OWNER_NOTIFICATION_EMAIL). Enter an address above or check Channels → Backend services."
-          : "Default recipient is managed in server configuration (OWNER_NOTIFICATION_EMAIL in Channels → Backend services)."
+          ? "Off: no default address is set up. Enter an address above."
+          : "Sent to the default address."
       : null;
 
   const setValue = (name: string, value: string) => {
@@ -343,16 +342,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         </span>
         {field.type === "textarea" ? (
           <Textarea {...common} className={cn("min-h-24", error && "border-destructive")} />
-        ) : field.name === "currency" ? (
-          <Select value={common.value} onValueChange={(value) => common.onChange({ target: { value } })} disabled={state.saving || readOnly}>
-            <SelectTrigger id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} className="w-full font-normal"><SelectValue /></SelectTrigger>
-            <SelectContent>{Array.from(new Set([common.value, "THB", "USD", "EUR"].filter(Boolean))).map((currency) => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
-          </Select>
-        ) : field.name === "timezone" ? (
-          <Combobox items={Array.from(new Set([common.value, ...Intl.supportedValuesOf("timeZone")].filter(Boolean)))} value={common.value} onValueChange={(value) => { if (value) common.onChange({ target: { value } }); }} disabled={state.saving || readOnly}>
-            <ComboboxInput containerClassName="m-0" id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} />
-            <ComboboxContent><ComboboxEmpty className="p-3 text-sm text-muted-foreground">No time zones found.</ComboboxEmpty><ComboboxList>{(zone: string) => <ComboboxItem key={zone} value={zone} className="pointer-coarse:min-h-11">{zone}</ComboboxItem>}</ComboboxList></ComboboxContent>
-          </Combobox>
         ) : field.type === "time" ? (
           <TimePicker
             id={id}
@@ -388,6 +377,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             {emailFallbackContext}
           </p>
         ) : null}
+        {showEmailFallback && (readOnly || !settings.defaultOwnerNotificationEmail) ? (
+          <TechnicalDetails>OWNER_NOTIFICATION_EMAIL, under Channels → Backend services</TechnicalDetails>
+        ) : null}
         {error ? (
           <p id={`${id}-error`} className="text-xs text-destructive">
             {error}
@@ -399,13 +391,12 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const businessGroups = [
     { title: "Identity", description: "The name and welcome guests see", names: ["businessName", "tagline"] },
     { title: "Contact", description: "Where guests can reach your team", names: ["contactEmail", "contactPhone", "whatsapp", "lineId", "lineUrl"] },
-    { title: "Location & currency", description: "Your address, local currency and time", names: ["address", "currency", "timezone"] },
+    { title: "Location", description: "Your address. Prices are in ฿; dates and times are Bangkok time.", names: ["address"] },
     { title: "Check-in, check-out & policy", description: "Arrival times and cancellation terms", names: ["checkInTime", "checkOutTime", "cancellationPolicy"] },
   ];
   const bookingRuleGroups = [
     {
       title: "Reservation and chat timers",
-      description: `Awaiting payment: ${formatTimerMinutes(values.unpaidHoldMinutes)} · Chat quote confirmation: ${formatTimerMinutes(values.chatQuoteValidityMinutes)}`,
       names: ["unpaidHoldMinutes", "chatQuoteValidityMinutes"],
     },
     {
@@ -421,6 +412,15 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       title: "Massages",
       // Without a number they are never full; what was chosen comes back with one.
       names: Number(values.beds) > 0 ? ["beds", "whenBedsFull", "firstPlace"] : ["beds", "firstPlace"],
+    },
+  ];
+
+  const noDefault = !savedValues.ownerNotificationEmail?.trim() && settings.defaultOwnerNotificationConfigured === false;
+  const senderRows = section !== "email" ? [] : [
+    { title: "Sender identity", names: ["fromName", "footer"], need: Boolean(errorFor("fromName") || errorFor("footer")), state: values.fromName?.trim() || "Same as business name" },
+    {
+      title: "Alerts to you", names: ["ownerNotificationEmail"], need: noDefault || Boolean(errorFor("ownerNotificationEmail")),
+      state: values.ownerNotificationEmail?.trim() ? (readOnly ? "Sent to your address" : values.ownerNotificationEmail.trim()) : noDefault ? "Off: no address" : "Sent to the default address",
     },
   ];
 
@@ -489,14 +489,16 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             </Card>
           )) : section === "email" ? (
             <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
-              <section className="grid gap-3" aria-label="Sender identity">
-                <h3 className="text-[15px] font-semibold">Sender identity</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "fromName" || field.name === "footer").map(renderField)}</div>
-              </section>
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Alerts to you">
-                <h3 className="text-[15px] font-semibold">Alerts to you</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
-              </section>
+              {/* Closed rows that say where they stand; one that needs something is open and first. */}
+              <div className="flex min-w-0 flex-col divide-y divide-border">
+                {senderRows.map((row) => (
+                  <section key={row.title} aria-label={row.title} className={cn("min-w-0", row.need && "order-first")}>
+                    <SetupRow title={row.title} state={row.state} need={row.need} unsaved={row.names.some((name) => values[name] !== savedValues[name])}>
+                      <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => row.names.includes(field.name)).map(renderField)}</div>
+                    </SetupRow>
+                  </section>
+                ))}
+              </div>
               <EmailPreview
                 sender={values.fromName.trim() || settings.businessName}
                 footer={values.footer}

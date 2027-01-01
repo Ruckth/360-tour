@@ -212,7 +212,7 @@ test.describe("Settings panels", () => {
       if (tab === "ai") {
         const models = panel.getByRole("region", { name: "AI models" });
         await expect(models).toContainText("gpt-6-luna · OpenAI");
-        await expect(models).toContainText("Off: ANTHROPIC_API_KEY is missing");
+        await expect(models).toContainText("Off: not set up");
         const fastReplies = panel.getByRole("switch", { name: "Fast replies" });
         await expect(fastReplies).not.toBeChecked();
         await expect(fastReplies).toHaveAccessibleDescription("2× OpenAI token rates");
@@ -363,16 +363,11 @@ test.describe("Round 1 settings drafts", () => {
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(0, { timeout: 5000 });
   });
 
-  test("currency, searchable time zone and required times use structured pickers", async ({ page }) => {
+  test("no currency or time zone box, and required times use structured pickers", async ({ page }) => {
     await open(page, "?view=settings&tab=business");
-    await page.getByRole("combobox", { name: "Currency", exact: true }).click();
-    await page.getByRole("option", { name: "THB", exact: true }).click();
-    // The closing list gives the focus back first; typing before that would be undone by it.
-    await expect(page.getByRole("combobox", { name: "Currency", exact: true })).toBeFocused();
-    const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
-    await zone.fill("Tokyo");
-    await page.getByRole("option", { name: "Asia/Tokyo", exact: true }).click();
-    await expect(zone).toHaveValue("Asia/Tokyo");
+    await expect(page.getByText("Prices are in ฿; dates and times are Bangkok time.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Currency" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Time zone" })).toHaveCount(0);
     const checkIn = page.getByRole("button", { name: /^Check-in time,/ });
     await checkIn.click();
     await page.getByRole("combobox", { name: "Check-in time hour" }).click();
@@ -434,7 +429,7 @@ test("Channels explains an unavailable setup check without hiding observed deliv
   await expect(page.getByText("Couldn't check channel setup. Recent message activity is still shown.", { exact: true })).toBeVisible();
   const technical = page.getByText("Request failed (404)", { exact: true });
   await expect(technical).not.toBeVisible();
-  await page.getByText("Technical details", { exact: true }).click();
+  await page.getByRole("region", { name: "Messaging channels", exact: true }).getByText("Technical details", { exact: true }).click();
   await expect(technical).toBeVisible();
   const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
   await expect(rows.nth(0)).toContainText("Receiving");

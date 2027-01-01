@@ -754,6 +754,7 @@ import type * as services_commands_setAppointmentAttendee from "../services/comm
 import type * as services_commands_setAppointmentWhatsapp from "../services/commands/setAppointmentWhatsapp.js";
 import type * as services_commands_setServicePrices from "../services/commands/setServicePrices.js";
 import type * as services_commands_setServiceStaffMatrix from "../services/commands/setServiceStaffMatrix.js";
+import type * as services_commands_undoAppointmentStep from "../services/commands/undoAppointmentStep.js";
 import type * as services_commands_undoTogether from "../services/commands/undoTogether.js";
 import type * as services_commands_updateAppointmentDetails from "../services/commands/updateAppointmentDetails.js";
 import type * as services_commands_updateAppointmentStatus from "../services/commands/updateAppointmentStatus.js";
@@ -815,6 +816,7 @@ import type * as services_private_serviceEdits from "../services/private/service
 import type * as services_private_serviceSlots from "../services/private/serviceSlots.js";
 import type * as services_private_serviceSupplies from "../services/private/serviceSupplies.js";
 import type * as services_private_staffLogin from "../services/private/staffLogin.js";
+import type * as services_private_statusStep from "../services/private/statusStep.js";
 import type * as services_private_together from "../services/private/together.js";
 import type * as services_private_visitReturnGuard from "../services/private/visitReturnGuard.js";
 import type * as services_publicServices from "../services/publicServices.js";
@@ -1045,6 +1047,7 @@ import type * as shared_stayHold from "../shared/stayHold.js";
 import type * as shared_stayMoney from "../shared/stayMoney.js";
 import type * as shared_stayRange from "../shared/stayRange.js";
 import type * as shared_stayStatus from "../shared/stayStatus.js";
+import type * as shared_stepUndo from "../shared/stepUndo.js";
 import type * as shared_tenderProjection from "../shared/tenderProjection.js";
 import type * as shared_thaiId from "../shared/thaiId.js";
 import type * as shared_time from "../shared/time.js";
@@ -1878,6 +1881,7 @@ declare const fullApi: ApiFromModules<{
   "services/commands/setAppointmentWhatsapp": typeof services_commands_setAppointmentWhatsapp;
   "services/commands/setServicePrices": typeof services_commands_setServicePrices;
   "services/commands/setServiceStaffMatrix": typeof services_commands_setServiceStaffMatrix;
+  "services/commands/undoAppointmentStep": typeof services_commands_undoAppointmentStep;
   "services/commands/undoTogether": typeof services_commands_undoTogether;
   "services/commands/updateAppointmentDetails": typeof services_commands_updateAppointmentDetails;
   "services/commands/updateAppointmentStatus": typeof services_commands_updateAppointmentStatus;
@@ -1939,6 +1943,7 @@ declare const fullApi: ApiFromModules<{
   "services/private/serviceSlots": typeof services_private_serviceSlots;
   "services/private/serviceSupplies": typeof services_private_serviceSupplies;
   "services/private/staffLogin": typeof services_private_staffLogin;
+  "services/private/statusStep": typeof services_private_statusStep;
   "services/private/together": typeof services_private_together;
   "services/private/visitReturnGuard": typeof services_private_visitReturnGuard;
   "services/publicServices": typeof services_publicServices;
@@ -2169,6 +2174,7 @@ declare const fullApi: ApiFromModules<{
   "shared/stayMoney": typeof shared_stayMoney;
   "shared/stayRange": typeof shared_stayRange;
   "shared/stayStatus": typeof shared_stayStatus;
+  "shared/stepUndo": typeof shared_stepUndo;
   "shared/tenderProjection": typeof shared_tenderProjection;
   "shared/thaiId": typeof shared_thaiId;
   "shared/time": typeof shared_time;

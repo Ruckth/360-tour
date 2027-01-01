@@ -69,7 +69,7 @@ export function BranchesSettings() {
         <div className="min-w-0 flex-1 basis-56 sm:basis-64">
           <h2 className="font-serif text-3xl text-foreground">Branches</h2>
           <p className="mt-2 text-[13px] leading-5 text-muted-foreground">
-            Every location your company operates. Guests only see Active branches. Only company owners change this page.
+            Every location your company operates. Only company owners change this page.
           </p>
           <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
             State changes open with the Phuket launch, when bookings and checkout enforce them.
@@ -133,7 +133,7 @@ export function BranchesSettings() {
 
                 {branch.state === "setup" ? (
                   <p className="mt-3 rounded-lg bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
-                    While in Setup: hidden from guests with live sales off. Assigned staff can configure and preview it while other active branches continue unchanged.
+                    Assigned staff can configure and preview it while other active branches continue unchanged.
                   </p>
                 ) : null}
 

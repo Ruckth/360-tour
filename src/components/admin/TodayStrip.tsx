@@ -1,3 +1,4 @@
+import { Toast, useToast } from "@/components/ui/toast";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
@@ -84,6 +85,8 @@ export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
   onOpen: (booking: AdminBooking, element: Element) => void;
 }) {
   const today = useResortBusinessDate();
+  // The row of a guest just checked out goes; its Undo stays here.
+  const toast = useToast();
   // Moves on at 06:00, by itself.
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const visitOn = useStaffAccess().customerSwitches?.visit === true;
@@ -155,12 +158,13 @@ export function TodayStrip({ villaName, oneVilla = false, onOpen }: {
                   <TierBadge tier={profiles.get(booking._id)!.tier} />
                 </span> : null}
                 {open === "balanceDue" ? <StayPayment booking={booking} />
-                  : open === "notArrived" || (open === "leaving" && didNotArrive(booking, lateDay)) ? <NotArrived booking={booking} today={today} leaving={open === "leaving"} /> : null}
+                  : open === "notArrived" || (open === "leaving" && didNotArrive(booking, lateDay)) ? <NotArrived booking={booking} today={today} leaving={open === "leaving"} say={(text, undo) => toast.show(text, undo && { label: "Undo", run: undo })} /> : null}
               </>}
             />
           ))}
         </ul>
       ) : null}
+      <Toast {...toast} />
     </section>
   );
 }
@@ -172,7 +176,7 @@ const LazyCancelStayDialog = lazySheet(() => import("./BookingCorrectionDialogs"
  * A guest who should have arrived and nobody checked in: on the way after all, or a no-show. Nothing is charged by
  * itself. `leaving`: their check-out day has come too, so the stay is checked out or a no-show.
  */
-function NotArrived({ booking, today, leaving }: { booking: AdminBooking; today: string; leaving: boolean }) {
+function NotArrived({ booking, today, leaving, say }: { booking: AdminBooking; today: string; leaving: boolean; say: (text: string, undo?: () => Promise<unknown>) => void }) {
   const stillComing = useMutation(api.bookings.commands.updateBooking.stillComing);
   const [asking, setAsking] = useState<"checkOut" | "noShow" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -194,7 +198,7 @@ function NotArrived({ booking, today, leaving }: { booking: AdminBooking; today:
     <div className="grid gap-1">
       <div className="flex flex-wrap gap-2">
         {leaving ? detail
-          ? <Suspense fallback={checkOutButton}><StayStatusButtons stay={detail} only="checked_out" ask={asking === "checkOut"} className="min-h-11" onDone={() => setAsking(null)} /></Suspense>
+          ? <Suspense fallback={checkOutButton}><StayStatusButtons stay={detail} only="checked_out" ask={asking === "checkOut"} className="min-h-11" onDone={(done, undo) => { setAsking(null); say(`${booking.guestName}: ${done}`, undo); }} /></Suspense>
           : checkOutButton
           : booking.checkOut >= today ? <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={() => void coming()}>Still coming</Button> : null}
         <Button size="sm" variant="outline" className="min-h-11" disabled={busy || asking === "noShow"} onClick={() => setAsking("noShow")}>Cancel as no-show</Button>

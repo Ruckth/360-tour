@@ -69,7 +69,7 @@
       "off": "끄기",
       "managers": "매니저만",
       "everyone": "전체",
-      "offHelp": "아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
+      "offHelp": "끄기: 아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
       "managersHelp": "오너와 매니저가 판매할 수 있습니다. 카운터에서 미리 연습할 때 사용합니다.",
       "everyoneHelp": "결제 담당자 모두 판매할 수 있습니다.",
       "notOnSale": "아직 판매 전"
@@ -697,7 +697,6 @@
       "checkoutRules": "결제 규칙",
       "saleSwitches": "결제에서 판매 가능한 항목",
       "rulesDisclaimer": "기본값은 태국의 일반적인 관행을 따릅니다. 자체 자문가와 확인하세요. 설정한 규칙에 대한 책임은 사업장에 있습니다.",
-      "rulesApplyToNewSales": "변경 사항은 저장 후 판매분부터 적용됩니다. 이미 판매된 항목은 기존 조건을 유지합니다.",
       "pinnedToFrequent": "자주 사용에 고정 · {count}/{max}",
       "variantCount": "{count, plural, other {옵션 #개}}",
       "archive": "보관",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "오너 전용",
-      "intro": "패키지, 상품권, 환불에 관해 법률·세금·회계에 따라 정해지는 규칙입니다.",
       "managerNote": "계산 규칙과 판매 항목은 소유자만 변경할 수 있습니다. 관리자는 계산대 사용을 중지할 수 있습니다.",
       "rulesTitle": "패키지, 상품권, 환불 규칙",
       "rulesOwnerOnly": "이 규칙은 오너만 바꿀 수 있습니다.",
@@ -875,7 +873,9 @@
         "adviser": "자문가 권고",
         "correction": "정정"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "이유",
+      "whyAbout": "이유: {name}"
     },
     "terms": {
       "expiry": {
@@ -2788,7 +2788,7 @@
       "page": {
         "ownersOnlyTitle": "AI에게 요청은 소유자 전용입니다",
         "ownersOnlyBody": "이 작업은 소유자에게 요청하세요.",
-        "subtitle": "모든 변경은 먼저 카드로 표시되며, 되돌릴 수 있습니다.",
+        "subtitle": "카드를 확인하기 전에는 아무것도 실행되지 않으며, 되돌릴 수 있습니다.",
         "ownerOnly": "소유자 전용",
         "tasks": "작업",
         "panes": "AI에게 요청 섹션",
@@ -2802,7 +2802,7 @@
         "fromMenu": "작업 메뉴에서 (AI 없음)",
         "empty": {
           "title": "무엇을 하시겠어요?",
-          "body": "전용 화면이 없는 드문 작업용입니다. 작업에서 하나를 고르면 바뀔 내용을 정확히 보여 주는 카드가 나오고, 확인하기 전에는 아무것도 실행되지 않습니다.",
+          "body": "전용 화면이 없는 드문 작업용입니다.",
           "cta": "작업 열기"
         },
         "dismiss": "닫기"
@@ -3406,7 +3406,7 @@
         "typing": "AI에게 요청이 답하는 중…",
         "empty": {
           "title": "무엇을 할까요?",
-          "body": "평소 말로 요청하거나 작업에서 고르세요. AI는 카드만 준비하며, 확인하기 전에는 아무것도 실행되지 않습니다."
+          "body": "평소 말로 요청하거나 작업에서 고르세요."
         },
         "starters": {
           "howTo": "재고는 어떻게 세나요?",

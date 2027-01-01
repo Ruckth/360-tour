@@ -77,10 +77,7 @@ export function BranchChooser({ email }: { email: string | null }) {
   const { branches } = useAdminBranch();
   return (
     <GateCard title="Choose a branch to start">
-      <p>
-        You work at {branches.length} branches. Pick where to start. You can switch any time from the branch button in the
-        sidebar or at the top of the screen.
-      </p>
+      <p>You work at {branches.length} branches.</p>
       <BranchChoices />
       <p className="text-xs">{email ? `Signed in as ${email}. ` : ""}We remember your choice on this device only.</p>
       <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>

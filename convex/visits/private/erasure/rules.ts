@@ -237,12 +237,12 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    by: ['createdBy', 'cancelledBy', 'statusStep.actor', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
     erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'stayStatusTransition.prior.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
     ...byCustomer, contacts: [guest],
-    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone', 'siteStay.link', 'siteStay.uid'],
+    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'stayStatusTransition.prior.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone', 'siteStay.link', 'siteStay.uid'],
     // An agent is somebody else, unless it is the guest's own name.
     text: ['agentName'],
     handled: invites,

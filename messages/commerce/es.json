@@ -69,7 +69,7 @@
       "off": "Desactivado",
       "managers": "Solo gerentes",
       "everyone": "Todos",
-      "offHelp": "Nadie puede venderlos todavía. Lo ya vendido sigue funcionando.",
+      "offHelp": "Desactivado: nadie puede venderlos todavía. Lo ya vendido sigue funcionando.",
       "managersHelp": "Propietarios y gerentes pueden venderlos, para probar en recepción.",
       "everyoneHelp": "Todos en caja pueden venderlos.",
       "notOnSale": "Aún no a la venta"
@@ -697,7 +697,6 @@
       "checkoutRules": "Reglas de caja",
       "saleSwitches": "Qué puede vender la caja",
       "rulesDisclaimer": "Los valores predeterminados siguen la práctica habitual en Tailandia. Revísalos con tus propios asesores; tú eres responsable de las reglas que fijes.",
-      "rulesApplyToNewSales": "Los cambios se aplican a las ventas hechas después de guardar. Lo ya vendido mantiene sus condiciones.",
       "pinnedToFrequent": "Fijado en Frecuentes · {count} de {max}",
       "variantCount": "{count, plural, one {# variante} other {# variantes}}",
       "archive": "Archivar",
@@ -841,7 +840,6 @@
     },
     "rules": {
       "ownerOnly": "Solo propietario",
-      "intro": "Reglas que dependen de la ley, los impuestos o la contabilidad, para paquetes, vales y reembolsos.",
       "managerNote": "Solo el propietario cambia las reglas de caja y lo que se puede vender. Los gerentes pueden retirar una caja.",
       "rulesTitle": "Reglas para paquetes, vales y reembolsos",
       "rulesOwnerOnly": "Solo el propietario puede cambiar estas reglas.",
@@ -875,7 +873,9 @@
         "adviser": "Recomendación del asesor",
         "correction": "Corrección"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Por qué",
+      "whyAbout": "Por qué: {name}"
     },
     "terms": {
       "expiry": {
@@ -2788,7 +2788,7 @@
       "page": {
         "ownersOnlyTitle": "Preguntar a la IA es solo para propietarios",
         "ownersOnlyBody": "Pide a un propietario que haga estas tareas.",
-        "subtitle": "Cada cambio muestra primero una tarjeta, y puedes deshacerlo.",
+        "subtitle": "Nada se ejecuta hasta que confirmes una tarjeta, y puedes deshacerlo.",
         "ownerOnly": "Solo propietarios",
         "tasks": "Tareas",
         "panes": "Secciones de Preguntar a la IA",
@@ -2802,7 +2802,7 @@
         "fromMenu": "Desde el menú Tareas (sin IA)",
         "empty": {
           "title": "¿Qué necesitas hacer?",
-          "body": "Para tareas poco frecuentes que no tienen pantalla propia. Elige una en Tareas: una tarjeta muestra exactamente qué cambiará y nada se ejecuta hasta que confirmes.",
+          "body": "Para tareas poco frecuentes que no tienen pantalla propia.",
           "cta": "Abrir Tareas"
         },
         "dismiss": "Cerrar"
@@ -3406,7 +3406,7 @@
         "typing": "Preguntar a la IA está respondiendo…",
         "empty": {
           "title": "¿Qué necesitas hacer?",
-          "body": "Pídelo con tus palabras o elige un trabajo en Tareas. La IA solo prepara una tarjeta: nada se ejecuta hasta que la confirmes."
+          "body": "Pídelo con tus palabras o elige un trabajo en Tareas."
         },
         "starters": {
           "howTo": "¿Cómo cuento el inventario?",

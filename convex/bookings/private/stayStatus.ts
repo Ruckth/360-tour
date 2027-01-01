@@ -1,10 +1,11 @@
-import type { Id } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { markBookingPayersStale, markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 import { bookingRevision, assertBookingRevision } from '../../shared/bookingMoney';
 import { refuse } from '../../shared/refuse';
 import { lateArrivalDay, resortTodayIso } from '../../shared/time';
 import { stayStatusReason } from '../../shared/stayStatus';
+import { STEP_UNDO_MS, UNDO_GONE } from '../../shared/stepUndo';
 import { appendBookingHistory } from './money';
 import { stayDue } from './stayDue';
 import { loadBooking } from './stays';
@@ -44,15 +45,42 @@ export async function recordStayStatusChange(ctx: MutationCtx, { bookingId, expe
 	if (note && note.length > 500) refuse('refused', 'Use at most 500 characters for the reason.');
 	await ctx.db.patch(bookingId, {
 		stayStatus, revision: revision + 1,
-		stayStatusTransition: { revision: revision + 1, actor: actor.tokenIdentifier, reason: note, at: now }
+		stayStatusTransition: {
+			revision: revision + 1, actor: actor.tokenIdentifier, reason: note, at: now,
+			// A check-in or check-out can be undone for a moment; taking one back is already a correction.
+			...(stayStatus ? { from: booking.stayStatus ?? 'none', ...(replay ? { prior: { actor: replay.actor, reason: replay.reason, at: replay.at } } : {}) } : {}),
+		}
 	});
-	await appendBookingHistory(ctx, bookingId, {
-		kind: 'stay_status_changed', actor: actor.email, reason: note, effectiveAt: now,
+	await noteStayStatus(ctx, booking, stayStatus, { actor: actor.email, reason: note, effectiveAt: now });
+	await afterStayStatus(ctx, booking);
+}
+
+/** The history line and what reads the stay status, after it changed. */
+async function noteStayStatus(ctx: MutationCtx, booking: Doc<'bookings'>, stayStatus: Doc<'bookings'>['stayStatus'], entry: { actor: string; reason?: string; effectiveAt: number }) {
+	await appendBookingHistory(ctx, booking._id, {
+		kind: 'stay_status_changed', ...entry,
 		before: { stayStatus: booking.stayStatus ?? null }, after: { stayStatus: stayStatus ?? null }
 	});
+}
+
+async function afterStayStatus(ctx: MutationCtx, booking: Doc<'bookings'>) {
 	// Check-in and check-out change the guest's stay status, last stay and lifecycle.
 	await markCustomerValueStale(ctx, [booking.customerId]);
 	if (booking.customerId) await schedulePointsSource(ctx, `stay:${booking._id}`);
 	// A started stay's money now counts toward the tier for the payers of its receipts too.
-	await markBookingPayersStale(ctx, bookingId);
+	await markBookingPayersStale(ctx, booking._id);
+}
+
+/**
+ * Takes a check-in or check-out back right after it was tapped, to exactly what the stay said before: its
+ * status, and who recorded that and when. Only for the person who tapped, while nothing else changed the stay.
+ */
+export async function undoStayStatus(ctx: MutationCtx, { bookingId, expectedRevision }: { bookingId: Id<'bookings'>; expectedRevision: number }, actor: { tokenIdentifier: string; email: string }): Promise<void> {
+	const booking = await loadBooking(ctx, bookingId), step = booking.stayStatusTransition, now = Date.now();
+	if (booking.status !== 'confirmed' || !step?.from || step.actor !== actor.tokenIdentifier || step.revision !== expectedRevision
+		|| bookingRevision(booking) !== expectedRevision || now - (step.at ?? 0) > STEP_UNDO_MS) refuse('refused', UNDO_GONE);
+	const stayStatus = step.from === 'none' ? undefined : step.from, revision = expectedRevision + 1;
+	await ctx.db.patch(bookingId, { stayStatus, revision, stayStatusTransition: step.prior && { ...step.prior, revision } });
+	await noteStayStatus(ctx, booking, stayStatus, { actor: actor.email, reason: 'Undone right after the tap', effectiveAt: now });
+	await afterStayStatus(ctx, booking);
 }

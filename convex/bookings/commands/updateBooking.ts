@@ -4,7 +4,7 @@ import { assertBookingRevision } from '../../shared/bookingMoney';
 import { assertNotOnOpenOrder, onlyToday, requireMoveWithinReach } from '../../pos/model';
 import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid } from '../private/stays';
-import { recordStayStatusChange } from '../private/stayStatus';
+import { recordStayStatusChange, undoStayStatus as takeBackStayStatus } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
 import { writeBooking } from '../private/money';
 import { didNotArrive } from '../../shared/stayCancel';
@@ -62,6 +62,21 @@ export const recordStayStatus = adminMutation({
 		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status === 'not_checked_in' ? undefined : args.status });
 		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
 		await recordStayStatusChange(ctx, args, { tokenIdentifier, email: ctx.admin.email });
+	}
+});
+
+/** The short Undo of a check-in or check-out, by whoever tapped it. */
+export const undoStayStatus = adminMutation({
+	right: 'bookings',
+	args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		requireListed(ctx.operationsAccess, 'book');
+		const booking = await loadBooking(ctx, args.bookingId), from = booking.stayStatusTransition?.from;
+		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, { stayStatus: from === 'none' ? undefined : from });
+		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
+		await takeBackStayStatus(ctx, args, { tokenIdentifier, email: ctx.admin.email });
+		return null;
 	}
 });
 

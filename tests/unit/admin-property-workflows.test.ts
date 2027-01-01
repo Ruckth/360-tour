@@ -73,6 +73,7 @@ vi.mock("convex/react", () => ({
 import { AdminPropertiesView } from "@/components/admin/AdminPropertiesView";
 import { AdminPropertyEditor } from "@/components/admin/AdminPropertyEditor";
 import { PropertyPhotosEditor } from "@/components/admin/PropertyPhotosEditor";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { PropertyRoomsEditor } from "@/components/admin/PropertyRoomsEditor";
 import { RoomHotspotList } from "@/components/admin/RoomHotspotList";
 
@@ -294,6 +295,19 @@ describe("A colleague saves while the villa form is open (218, 226)", () => {
     expect(state.mutations).toEqual([["catalog/adminProperties:setTranslation", {
       propertyId: "prop-1", locale: "th", tagline: "ใหม่", description: "", amenities: [], expected: { tagline: "เดิม", description: "", amenities: [] },
     }]]);
+  });
+
+  it("has no currency box; a villa stored in another currency says so and is corrected without converting", async () => {
+    await editor();
+    expect(host.querySelector("#pr-currency")).toBeNull();
+    expect(host.querySelector('[data-testid="villa-currency"]')).toBeNull();
+    state.propertyDetail!.property = makeProperty({ currency: "USD" });
+    await editor();
+    expect(host.querySelector('[data-testid="villa-currency"]')!.textContent).toContain("stored in USD, so Checkout leaves it out");
+    await act(async () => button("Change to ฿")!.click());
+    expect(field("pr-price").value).toBe("8500");
+    await submitDetails();
+    expect(state.mutations).toEqual([["catalog/properties:update", { propertyId: "prop-1", currency: "THB", expectedRevision: 0 }]]);
   });
 
   it("sends nothing when nothing was changed", async () => {
@@ -576,6 +590,20 @@ describe("Lighter copies of room pictures (73)", () => {
     expect(posts).toEqual(["Pool-4096.png", "Pool-2048.png", "Pool-2048.png"]);
   });
 
+  it("shows a room as one row that opens, with Replace instead of the picture's address, and marks what is typed (82)", async () => {
+    await render(createElement(TooltipProvider, null, createElement(PropertyRoomsEditor, { propertyId: "prop-1" as Id<"properties">, rooms: [room("Pool", uploaded)] })));
+    const row = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(row().textContent).toBe("1. Pool");
+    expect(host.querySelector("#room-Pool-name")).toBeNull();
+    await act(async () => row().click());
+    expect(button("Replace")).toBeDefined();
+    expect([...host.querySelectorAll("input")].map((input) => input.value)).not.toContain(uploaded);
+    await setInput(host.querySelector<HTMLInputElement>("#room-Pool-name")!, "Pool deck");
+    await act(async () => row().click());
+    expect(row().textContent).toBe("1. Pool · not saved");
+    expect(host.querySelector<HTMLInputElement>("#room-Pool-name")!.value).toBe("Pool deck");
+  });
+
   it("makes them from the picked file when a room is added", async () => {
     stubUpload();
     await editor([]);
@@ -588,4 +616,20 @@ describe("Lighter copies of room pictures (73)", () => {
     await vi.waitFor(() => expect(saved()).toEqual(["room-new"]));
     expect(state.lighterCopies).toHaveBeenCalledWith(file, "Pool Deck");
   });
+});
+
+it("keeps the web address and callback time folded, and opens one that holds something unsaved (83)", async () => {
+  state.propertyDetail = { property: makeProperty(), rooms: [], slugLocked: false, deleteBlocker: null };
+  await render(createElement(AdminPropertyEditor, { propertyId: "prop-1" }));
+  const fold = (title: string) => [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")!.textContent!.startsWith(title))!;
+  expect(fold("Web address").open).toBe(false);
+  expect(fold("Callback time").open).toBe(false);
+  const input = document.querySelector<HTMLInputElement>("#pr-slug")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new-address");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(fold("Web address").open).toBe(true);
+  expect(fold("Web address").querySelector("summary")!.textContent).toContain("not saved");
+  expect(fold("Callback time").open).toBe(false);
 });

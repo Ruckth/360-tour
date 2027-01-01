@@ -168,3 +168,17 @@ export function Toast({
     </div>
   );
 }
+
+/**
+ * The same message and its action, in the page's own flow: for a sheet or a dialog, where the card at the
+ * bottom would cover its buttons or stand behind it.
+ */
+export function ToastLine({ current, busy, error, run }: Pick<ReturnType<typeof useToast>, "current" | "busy" | "error" | "run">) {
+  if (!current) return null;
+  return (
+    <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
+      <span className={cn("min-w-0 wrap-anywhere", error && "text-destructive")}>{error || current.message}</span>
+      {current.action && !error ? <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void run()}>{current.action.label}</Button> : null}
+    </p>
+  );
+}

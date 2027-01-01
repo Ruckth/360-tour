@@ -34,7 +34,6 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
           {t("admin.checkoutRules")}
           {owner ? <StatusBadge tone="warning" label={t("rules.ownerOnly")} className="font-sans" /> : null}
         </h2>
-        <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{t("rules.intro")}</p>
       </header>
 
       <div role="note" className={cn("flex items-start gap-2.5 rounded-xl border p-4 text-sm", TONES.info.bg, TONES.info.text, TONES.info.border)}>
