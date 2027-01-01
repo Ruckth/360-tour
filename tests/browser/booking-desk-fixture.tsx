@@ -475,6 +475,8 @@ registerFixtureFunctions({
     },
     "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => (holdPreferences ? undefined : preferences[calendar] ?? null),
     "services/admin:listServices": () => services,
+    // Who a chat is with, for a booking opened from it; ?nobodyChat: it says nothing of them.
+    "services/chatTimes:guest": () => params.has("nobodyChat") ? { name: "", email: "", phone: "" } : { name: "Marta Silva", email: "marta@example.com", phone: "+351 555 010 020", language: "es" as const },
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to, lists }: { from: number; to: number; lists?: boolean }) => {
       const shifts = [];

@@ -113,8 +113,8 @@ export type PlaceDay = {
 	short: Array<BedsShort & { start: number }>;
 };
 
-/** Each day's open places from `since` on: every start all of them can be saved at. */
-export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing, rest }: PlaceAsk, days: readonly Range[], since: number): Promise<PlaceDay[]> {
+/** Each day's open places from `since` on: every start all of them can be saved at. `guest`: with the beds as for somebody who books online. */
+export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing, rest }: PlaceAsk, days: readonly Range[], since: number, { guest = false } = {}): Promise<PlaceDay[]> {
 	const occupyMs = Math.max(...people.map(person => person.occupyMs));
 	const read = await readDays(ctx, staff, days, { occupyMs, moving, around: choosing.shortestMs, everybody: beds !== null });
 	return read.map(({ date, starts, therapists: all, plans, rostered, inUse, held }) => {
@@ -125,7 +125,7 @@ export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds
 			const short = bedsShort(beds.have, inUse, wanted(start), held);
 			return short ? [[start, short] as const] : [];
 		}));
-		const never = beds !== null && bedsClosed(beds, false);
+		const never = beds !== null && bedsClosed(beds, guest);
 		const open = openRanges(people, therapists, never ? later.filter(start => !missing.has(start)) : later);
 		// Only where a bed is all that is missing: elsewhere nobody is free either.
 		const free = startsIn([...(never ? openRanges(people, therapists, [...missing.keys()]) : open).values()].flat());

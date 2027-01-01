@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
 import { allSame, and, asksWhenBooked, canWait, asLastTime, handPrice, massageName, planFor, pressures, sessionsLeft, stayOf, stayOn, unanswered, waitsFor, withPeople, withService, type HandBooking, type HandGuest, type HandMassage, type Intakes } from "@/lib/admin/in-hand/hold";
 import { TIMES } from "@/lib/admin/in-hand/places";
-import { groupServices } from "@/lib/service-picker";
+import { groupServices, SEARCH_FROM } from "@/lib/service-picker";
 import { formatOptionPrice, hasDurations, priceFrom, serviceOptions } from "@/lib/service-options";
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { formatMoney } from "@/shared/format";
@@ -33,7 +33,6 @@ type StaffId = Id<"staff">;
 type Service = Doc<"services">;
 type AddOn = Doc<"serviceAddOns">;
 type Tray = "guest" | "service" | "length" | "addons" | "therapist" | "when" | "people" | "questions" | "more";
-const SEARCH_FROM = 9;
 
 export type HandBarProps = {
   booking: HandBooking;

@@ -54,8 +54,8 @@ export type HandMassage = {
   answers?: IntakeAnswers;
 };
 
-/** `search`: typed to find the guest, and not chosen yet. `waitingId`: they are on the waiting list until this is saved. */
-export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string; waitingId?: Id<"spaWaiting"> };
+/** `search`: typed to find the guest, and not chosen yet. `waitingId`: they are on the waiting list until this is saved. `chat`: where it was agreed. */
+export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string; waitingId?: Id<"spaWaiting">; chat?: Id<"conversations"> };
 
 export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
@@ -171,6 +171,7 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
     }),
     ...(joins ? { joins } : {}),
     ...(booking.waitingId ? { waitingId: booking.waitingId } : {}),
+    ...(booking.chat ? { chatSessionId: booking.chat } : {}),
   };
 }
 
@@ -210,6 +211,18 @@ export function fromWaiting(row: Pick<WaitingRow, "_id" | "people" | "minutes" |
     : stay ? { kind: "stay", name, ...stay, ...known } : known.customerId ? { kind: "before", name, contact, ...known } : { kind: "new", name, phone, email, ...(language ? { language } : {}) };
   const one = newBooking(service, { durationMin: row.minutes, staffId: row.staffId && service.staffIds.includes(row.staffId) ? row.staffId : undefined });
   return { ...withPeople(one, row.people), guest, notes: row.notes ?? "", waitingId: row._id };
+}
+
+export type SavedGuest = NonNullable<FunctionReturnType<typeof api.services.guests.savedGuest>>;
+/** A new one for a customer whose page is open: their last massage at its length, where it is still on sale. The bar offers the rest of it in one press. */
+export function forCustomer({ name, contact, ...known }: SavedGuest, services: readonly Service[], other: Service): HandBooking {
+  const last = services.find((service) => service._id === known.last?.serviceId);
+  return { ...newBooking(last ?? other, last && { durationMin: known.last!.minutes }), guest: { kind: "before", name, contact, ...known } };
+}
+
+/** What a guest said yes to in a chat: that massage for as many people, for whom the chat is with. */
+export function fromChat({ durationMin, people, chat, guest }: { durationMin: number; people: number; chat: Id<"conversations">; guest: Omit<Extract<HandGuest, { kind: "new" }>, "kind"> | null }, service: Service): HandBooking {
+  return { ...withPeople(newBooking(service, { durationMin }), people), guest: guest && (guest.name || guest.phone || guest.email) ? { kind: "new", ...guest } : null, chat };
 }
 
 /** "3 sessions left", else the last massage: what helps to choose, in a few words. */

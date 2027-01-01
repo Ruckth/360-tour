@@ -31,6 +31,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { isChatSessionActive, withLastSeen } from "convex/shared/chatPresence";
 import { Toast, useToast } from "@/components/ui/toast";
+import { useMayBook } from "@/components/admin/may-book";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useKeepAfterClose } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -135,6 +136,7 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
 
 // Loaded when staff first press Book: the booking form is not part of reading chats.
 const ChatBooking = lazy(() => import("@/components/admin/ChatBooking"));
+const ChatFreeTimes = lazy(() => import("@/components/admin/ChatFreeTimes"));
 
 type ToolDialog = "quality" | "sms" | "shortcuts";
 
@@ -182,8 +184,10 @@ export function ChatsView() {
     | AdminFactProperty[]
     | undefined;
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
-  const canBook = useAdminNav().some((page) => page.href === "/admin/hotel");
-  const [booking, setBooking] = useState<AdminSession | null>(null);
+  const pages = useAdminNav(), mayBook = useMayBook(), canBook = pages.some((page) => page.href === "/admin/hotel"), canSendTimes = mayBook && pages.some((page) => page.href === "/admin/staff/calendar");
+  const [booking, setBooking] = useState<AdminSession | null>(null), [times, setTimes] = useState<Id<"conversations"> | null>(null);
+  /** Offered, never sent: it waits in the reply box for staff to read, below what they typed. */
+  const offerWords = (words: string) => reply.setDraft([reply.draft.trim(), words].filter(Boolean).join("\n\n"));
   const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());
@@ -427,6 +431,7 @@ export function ChatsView() {
     selectedSession,
     replyDraft: reply.draft,
     onBook: canBook && selectedSession ? () => setBooking(selectedSession) : undefined,
+    onFreeTimes: canSendTimes && selectedSession ? () => setTimes(selectedSession._id) : undefined,
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
@@ -1078,10 +1083,18 @@ export function ChatsView() {
             onClose={() => setBooking(null)}
             onBooked={(summary) => {
               setBooking(null);
-              // Offered, never sent: it waits in the reply box for staff to read.
-              if (summary && booking._id === selectedSessionId) reply.setDraft([reply.draft.trim(), summary].filter(Boolean).join("\n\n"));
+              if (summary && booking._id === selectedSessionId) offerWords(summary);
               toast.show(summary ? "Booked. The summary is in the reply box." : "Booked.");
             }}
+          />
+        </Suspense>
+      ) : null}
+      {times && times === selectedSessionId ? (
+        <Suspense fallback={null}>
+          <ChatFreeTimes
+            sessionId={times}
+            onClose={() => setTimes(null)}
+            onWords={(words) => { setTimes(null); offerWords(words); toast.show("The times are in the reply box."); }}
           />
         </Suspense>
       ) : null}

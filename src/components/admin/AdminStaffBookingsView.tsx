@@ -5,6 +5,7 @@ import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { useAddress, useRecordInAddress } from "@/platform/address-state";
 import { useSearchParams } from "@/platform/navigation";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
@@ -769,7 +770,7 @@ function StaffCalendar() {
   /** The empty places are asked for together with the bar's code, not after it. */
   const askAhead = (start: HandStart) => {
     wantHand();
-    if (!start.booking && !start.back) convex.prewarmQuery({ query: api.services.places.openPlaces, args: firstQuestion(activeServices, start) });
+    if (!start.booking && !start.back && !start.asked && !start.customer) convex.prewarmQuery({ query: api.services.places.openPlaces, args: firstQuestion(activeServices, start) });
   };
   const take = (start: HandStart, then?: WaitingBar) => {
     toast.dismiss();
@@ -885,9 +886,13 @@ function StaffCalendar() {
     if (!holding) take(newStart());
   };
   useCalendarKeys(data && activeServices.length > 0 && mayBook ? startNew : undefined, toast);
-  useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, () => {
+  // Who a chat is with, or whose page this was pressed on, is asked for before the bar opens, so it opens with them in it.
+  const chatGuest = useQueryStatus(api.services.chatTimes.guest, mayBook && link.asked ? { sessionId: link.asked.chat as Id<"conversations"> } : "skip");
+  const saved = useQueryStatus(api.services.guests.savedGuest, mayBook && link.customerId ? { customerId: link.customerId as Id<"customers"> } : "skip");
+  useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook && (!link.asked || !chatGuest.isPending) && (!link.customerId || !saved.isPending), () => {
     // A free time pressed on the roster: that therapist, from then.
-    if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined } });
+    if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined }, ...(link.asked ? { asked: { serviceId: link.asked.serviceId as Id<"services">, durationMin: link.asked.minutes, people: link.asked.people, chat: link.asked.chat as Id<"conversations">, guest: chatGuest.data ?? null } } : {}) });
+    else if (!holding && saved.data) take({ ...newStart(), customer: saved.data });
     else startNew();
   });
   // Saved: a second tap in the same moment does nothing.

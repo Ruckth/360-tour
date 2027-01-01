@@ -1,3 +1,6 @@
+/** From this many services on, a list of them has a search and groups. */
+export const SEARCH_FROM = 9;
+
 /** Services by category, both A→Z. */
 export function groupServices<T extends { name: string; category: string }>(services: readonly T[]) {
   const groups = new Map<string, T[]>();

@@ -275,3 +275,29 @@ describe('a stay booked for a guest picked from the saved ones', () => {
 		expect((await other.t.run(ctx => ctx.db.get(id)))?.customerId).toBeUndefined();
 	});
 });
+
+describe('one customer, from their own page', () => {
+	it('with their last massage and the sessions left, and the contact masked; the profile kept after a merge', async () => {
+		const spa = await resort(), kept = await spa.customer('Anna Sample', { phone: '+66810000041' }), old = await spa.customer('A. Sample', { mergedInto: kept });
+		await spa.visit('10:00', { attendeeId: old, serviceId: spa.oilId, serviceNameSnapshot: 'Oil massage' });
+		await spa.grant(kept);
+		const ask = (customerId: Id<'customers'>, by = spa.admin) => by.query(api.services.guests.savedGuest, { customerId });
+		const found = await ask(old);
+		expect(found).toMatchObject({ customerId: kept, name: 'Anna Sample', contact: { kind: 'phone', last4: '0041' }, last: { serviceId: spa.oilId, minutes: 60 }, sessions: [{ left: 3 }] });
+		expect(JSON.stringify(found)).not.toContain('66810000041');
+	});
+	it('nobody that takes no new visit, and nobody for who may not open or book them', async () => {
+		const spa = await resort(), open = await spa.customer('Anna Sample'), archived = await spa.customer('Old Sample', { archivedAt: NOW }), leaving = await spa.customer('Going Sample', { erasingAt: NOW });
+		const ask = (customerId: Id<'customers'>, by = spa.admin) => by.query(api.services.guests.savedGuest, { customerId });
+		expect([await ask(archived), await ask(leaving), (await ask(open))?.name]).toEqual([null, null, 'Anna Sample']);
+		await expect(ask(open, await manager(spa, { access: ['money', 'openAll'] }) as never)).rejects.toThrow('Not authorized');
+		await expect(ask(open, await manager(spa, { access: ['care', 'book'], role: 'cashier' }) as never)).rejects.toThrow();
+		expect(await ask(open, await manager(spa, { branch: 'city' }) as never)).toBeNull();
+		// Only today's customers: somebody without a visit today stays closed.
+		const today = await manager(spa, { access: ['book'] }) as never;
+		expect(await ask(open, today)).toBeNull();
+		await spa.visit('10:00', { attendeeId: open, status: 'booked' }, DATE);
+		vi.setSystemTime(at('08:00'));
+		expect((await ask(open, today))?.name).toBe('Anna Sample');
+	});
+});
