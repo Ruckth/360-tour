@@ -201,7 +201,7 @@ function RoomCard({
             event.target.value = "";
           }}
         />
-        <Button size="sm" variant="outline" disabled={save.saving} onClick={() => fileInput.current?.click()}>
+        <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={save.saving} onClick={() => fileInput.current?.click()}>
           <Upload aria-hidden className="size-4" />
           Replace
         </Button>
@@ -324,11 +324,11 @@ function AddRoomForm({ propertyId, upload, copies }: { propertyId: Id<"propertie
               className="pt-2"
             />
             {file ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                 <span className="min-w-0 truncate text-foreground">
                   Selected file: <strong className="font-medium">{file.name}</strong>
                 </span>
-                <Button type="button" size="sm" variant="outline" className="h-8" disabled={saving} onClick={clearSelectedFile}>
+                <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-8" disabled={saving} onClick={clearSelectedFile}>
                   Remove selected file
                 </Button>
               </div>

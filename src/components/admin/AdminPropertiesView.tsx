@@ -40,7 +40,7 @@ export function AdminPropertiesView() {
 
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:px-6">
-      <section className="min-w-0 border border-border bg-card">
+      <section className="min-w-0 border-y border-border">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
           <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
             Villas used by the AI concierge, the chat channels and the booking flow. Only active villas are offered to guests.
@@ -123,7 +123,7 @@ export function AdminPropertiesView() {
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       No {status === "all" ? "" : `${PROPERTY_STATUS[status].label.toLowerCase()} `}villas match &ldquo;{query.trim()}&rdquo;.
                     </span>
-                    <Button size="sm" variant="outline" onClick={() => setQuery("")}>
+                    <Button size="sm" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => setQuery("")}>
                       Clear search
                     </Button>
                   </>
@@ -190,7 +190,7 @@ function NewVillaDialog({ open, onClose }: { open: boolean; onClose: () => void 
           </Field>
           <DialogFooter className="items-center">
             <SaveStatus save={save} />
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={save.saving}>

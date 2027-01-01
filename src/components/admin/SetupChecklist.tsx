@@ -297,8 +297,8 @@ function TestEmailButton() {
       <Button
         type="button"
         size="sm"
-        variant="outline"
-        className="h-7 shrink-0"
+        variant="ghost"
+        className="min-h-11 shrink-0 underline underline-offset-4"
         disabled={state.busy}
         onClick={async () => {
           setState({ busy: true });
@@ -357,7 +357,7 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
       <div
         data-testid="setup-checklist-link"
         className={cn(
-          "flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-4 py-3",
+          "flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border py-3",
           className,
         )}
       >
@@ -370,7 +370,7 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
             <span className={cn("block h-full", TONES.success.dot)} style={{ width: `${(done / items.length) * 100}%` }} />
           </span>
         </div>
-        <ButtonLink href="/admin/settings" variant="outline" size="sm" className="shrink-0">
+        <ButtonLink href="/admin/settings" variant="ghost" size="sm" className="min-h-11 shrink-0 underline underline-offset-4">
           {complete ? "View checklist" : "Open checklist"}
         </ButtonLink>
       </div>
@@ -384,7 +384,7 @@ export function SetupChecklistCard({ compact = false, className }: { compact?: b
   const fold = "border-t border-border [&>summary]:px-4";
 
   return (
-    <details open={!complete} className={cn("group min-w-0 max-w-full border border-border bg-card", className)}>
+    <details open={!complete} className={cn("group min-w-0 max-w-full border-y border-border sm:rounded-lg sm:border", className)}>
       <summary className="flex min-w-0 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="min-w-0 flex-1">
           <span className="block break-words text-base font-semibold text-foreground">{complete ? "Setup complete" : "Finish setting up"}</span>

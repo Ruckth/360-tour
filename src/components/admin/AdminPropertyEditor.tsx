@@ -257,8 +257,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
   const actions = (
     <>
       <Button
-        variant="outline"
+        variant="ghost"
         size="sm"
+        className="min-h-11"
         disabled={busy || dirty}
         title={dirty ? "Save changes before duplicating this villa" : "New draft with these details, photos, 360 rooms and OTA rates"}
         onClick={() =>
@@ -273,8 +274,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
       {property.status === "draft" ? (
         <>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
             disabled={busy || deleteBlocker !== null}
             aria-describedby={deleteBlocker ? "delete-blocker" : undefined}
             onClick={remove}
@@ -294,8 +296,9 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
         </>
       ) : property.status === "active" ? (
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="min-h-11"
           disabled={busy}
           onClick={() =>
             changeStatus("archived", "Archive this villa?", "It's hidden from guests and chat. Existing bookings stay as they are. You can restore it later.", "Archive")
@@ -317,7 +320,7 @@ function PropertyHeader({ property, tab, deleteBlocker, dirty, onDeleted }: { pr
   );
   // The admin shell already has the page's h1 (for screen readers); the villa name is the h2.
   return (
-    <section className="grid gap-2 border border-border bg-card px-4 py-3">
+    <section className="grid gap-2 border-b border-border pb-3">
       <PaneHeader
         level="page"
         title={<><VillaSwitcher propertyId={property._id} name={property.name} tab={tab} /><TabTitle record={property.name} /></>}

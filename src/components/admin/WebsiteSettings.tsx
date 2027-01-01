@@ -138,7 +138,7 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
           <Alert variant="destructive">
             <AlertDescription className="grid gap-2">
               <span>These switches changed while you were editing. Load the latest values, then make your change again.</span>
-              <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => { setDraft(null); setMessage(null); }}>Load latest</Button>
+              <Button type="button" variant="ghost" size="sm" className="w-fit min-h-11 underline underline-offset-4" onClick={() => { setDraft(null); setMessage(null); }}>Load latest</Button>
             </AlertDescription>
           </Alert>
         ) : message ? (

@@ -38,7 +38,7 @@ export function ChannelsPanel() {
                   <p className="break-words py-2 [overflow-wrap:anywhere]">{config.message}</p>
                 </details>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={config.retry}>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={config.retry}>
                 <RotateCw aria-hidden="true" className="size-4" />
                 Retry
               </Button>

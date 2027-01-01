@@ -135,7 +135,7 @@ export function BranchReturnBanner() {
     <div role="status" className="mx-auto w-full max-w-7xl px-3 pt-4 sm:px-6">
       <div className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-foreground">
         <p className="min-w-0 flex-1 basis-60 wrap-anywhere">Switching branch closed the record you had open in {returnTo.name}.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void returnToPrevious()}>
+        <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4" onClick={() => void returnToPrevious()}>
           Back to {returnTo.name}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={dismissReturn}>

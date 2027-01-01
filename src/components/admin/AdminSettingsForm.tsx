@@ -12,7 +12,6 @@ import {
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -50,7 +49,7 @@ import {
 function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   const id = "settings-ai-fastReplies";
   return (
-    <Card className="p-5 lg:p-6">
+    <section className="border-t border-border pt-5">
       <label htmlFor={id} className="flex min-h-11 items-center justify-between gap-4">
         <span className="grid gap-1">
           <span id={`${id}-label`} className="text-[15px] font-semibold">Fast replies</span>
@@ -58,7 +57,7 @@ function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; di
         </span>
         <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} />
       </label>
-    </Card>
+    </section>
   );
 }
 
@@ -98,7 +97,7 @@ function EmailPreview({ sender, footer, recipient, unavailable }: { sender: stri
         <p>Your villa stay is confirmed. We look forward to welcoming you.</p>
         {footer ? <p className="whitespace-pre-wrap text-muted-foreground">{footer}</p> : null}
         {recipient ? <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" className="min-h-11" disabled={unavailable || sending} onClick={() => void send()}>
+          <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" disabled={unavailable || sending} onClick={() => void send()}>
             {sending ? <Spinner label="Sending" /> : null}Send test email
           </Button>
           <p className="text-xs text-muted-foreground">{unavailable ? "Save or review changes before sending." : `Test recipient: ${recipient}`}</p>
@@ -457,7 +456,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 <p className="mt-2 text-muted-foreground">The newer save updated another settings tab.</p>
               ) : null}
               <div className="mt-3">
-                <Button type="button" variant="outline" size="sm" disabled={state.saving} onClick={() => void loadCurrentSettings()}>
+                <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4 sm:min-h-9" disabled={state.saving} onClick={() => void loadCurrentSettings()}>
                   {dirty ? "Replace my draft with current settings" : "Load current settings"}
                 </Button>
               </div>
@@ -468,25 +467,25 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         {also?.before}
         {todaysEmails ? (
           <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
-            <Card role="region" aria-label="Emails guests get now" className="grid min-w-0 gap-3 p-4 sm:p-5 lg:p-6">
+            <section role="region" aria-label="Emails guests get now" className="grid min-w-0 gap-3 border-t border-border pt-5">
               <h3 className="text-lg font-semibold">Emails guests get now</h3>
               <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
-            </Card>
+            </section>
           </fieldset>
         ) : null}
         {also ? <fieldset disabled={state.saving} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{also.after}</fieldset> : null}
         {/* Read-only for managers: the fields show the settings, and nothing can be saved. */}
         <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
           {section === "business" ? businessGroups.map((group) => (
-            <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
+            <section key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 lg:grid-cols-[1fr_2fr] lg:gap-8">
               <header className="min-w-0">
                 <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
                 <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p>
               </header>
               <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
-            </Card>
+            </section>
           )) : section === "bookingRules" ? bookingRuleGroups.map((group) => (
-            <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
+            <section key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 lg:grid-cols-[1fr_2fr] lg:gap-8">
               <header className="min-w-0">
                 <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
                 {group.description ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p> : null}
@@ -508,9 +507,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                   />
                 ) : null}
               </div>
-            </Card>
+            </section>
           )) : section === "email" ? (
-            <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
+            <section className="grid min-w-0 gap-4 border-t border-border pt-5">
               {/* Closed rows that say where they stand; one that needs something is open and first. */}
               <div className="flex min-w-0 flex-col divide-y divide-border">
                 {senderRows.map((row) => (
@@ -527,8 +526,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 recipient={readOnly ? "" : savedValues.ownerNotificationEmail.trim() || settings.defaultOwnerNotificationEmail || account.email || ""}
                 unavailable={dirty || isStale || state.saving}
               />
-            </Card>
-          ) : <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 sm:grid-cols-2 lg:p-6">
+            </section>
+          ) : <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 sm:grid-cols-2">
             {fields.map(renderField)}
             <Disclosure label="Example guest reply" className="border-t border-border sm:col-span-2">
               <div className="grid gap-1.5 text-sm">
@@ -537,7 +536,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 <p>Check-in starts at {settings.checkInTime} resort time. Let us know if you plan to arrive early.</p>
               </div>
             </Disclosure>
-          </Card>}
+          </section>}
           {section === "ai" ? <AiModelsCard models={aiModels} /> : null}
           {hasFastReplies ? <FastRepliesCard
             checked={values.fastReplies === "true"}
@@ -556,7 +555,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
           </section> : null}
         </fieldset>
 
-      <Card className="min-w-0 px-5 py-3 lg:px-6 [&>details]:border-t-0">
+      <div className="min-w-0 border-t border-border pt-2 [&>details]:border-t-0">
         <HistoryDisclosure hint={settings.updatedAt ? `Last saved ${staffDateTime(settings.updatedAt)}${settings.updatedByEmail ? ` by ${personLabel(settings.updatedByEmail)}` : ""}` : usingDefaults ? "Using built-in defaults" : undefined}>
           {dirty && !readOnly ? <p className="text-xs text-muted-foreground">Save or discard your changes first.</p> : null}
           <RecordHistoryPanel
@@ -568,8 +567,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             disabled={state.saving || dirty || settings.revision > revision}
           />
         </HistoryDisclosure>
-        {usingDefaults && !readOnly ? <Button type="submit" variant="outline" disabled={state.saving || dirty} className="mb-2">{state.saving ? <Spinner label="Saving defaults" /> : null}Save defaults</Button> : null}
-      </Card>
+        {usingDefaults && !readOnly ? <Button type="submit" variant="ghost" disabled={state.saving || dirty} className="mb-2 min-h-11 underline underline-offset-4">{state.saving ? <Spinner label="Saving defaults" /> : null}Save defaults</Button> : null}
+      </div>
 
         {showSaveBar ? <StickyActionBar data-testid="settings-save-bar">
           <div className="mr-auto min-w-0 text-sm">

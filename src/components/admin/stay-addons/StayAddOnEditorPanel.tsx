@@ -15,7 +15,6 @@ import { PhotoPickerButton } from "@/components/admin/PhotoPickerButton";
 import { HistoryDisclosure } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoUpload } from "@/components/admin/usePhotoUpload";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { SaveStatus, useSaveStatus } from "@/components/ui/save-status";
 import { staffDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -760,8 +759,8 @@ export function StayAddOnEditorPanel({
   }
 
   return (
-    <Card className="min-w-0 overflow-hidden p-0">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-5">
+    <section className="min-w-0 border-t border-border pt-4 lg:border-t-0 lg:border-s lg:ps-6 lg:pt-0">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
         <div className="min-w-0">
           <h3
             ref={headingRef}
@@ -779,7 +778,7 @@ export function StayAddOnEditorPanel({
         {!isArchived ? <SaveStatus {...saveStatus.props} /> : null}
       </div>
 
-      <div className="min-w-0 p-4 sm:p-5">
+      <div className="min-w-0 pt-4">
         <StayAddOnFieldsForm
           draft={draft}
           properties={properties}
@@ -851,7 +850,8 @@ export function StayAddOnEditorPanel({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
+              className="min-h-11 sm:min-h-9"
               disabled={archiveBusy}
               onClick={() => void handleRestore()}
             >
@@ -862,11 +862,11 @@ export function StayAddOnEditorPanel({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               aria-expanded={archiveConfirmOpen}
               aria-controls={`${fieldPrefix}-archive-confirm`}
               disabled={archiveBusy}
-              className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
               onClick={() => setArchiveConfirmOpen((open) => !open)}
             >
               <Archive aria-hidden className="size-4" />
@@ -889,7 +889,8 @@ export function StayAddOnEditorPanel({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
+                className="min-h-11 sm:min-h-9"
                 disabled={archiveBusy}
                 onClick={() => setArchiveConfirmOpen(false)}
               >
@@ -918,6 +919,6 @@ export function StayAddOnEditorPanel({
           </HistoryDisclosure>
         </div>
       </div>
-    </Card>
+    </section>
   );
 }

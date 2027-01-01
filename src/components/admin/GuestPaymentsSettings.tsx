@@ -241,7 +241,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see card again.</p>
         )}
       </section>
-      <section className="space-y-3">
+      <section className="space-y-3 border-t border-border pt-6">
         <h2 className="text-base font-semibold">Bank transfer for stays</h2>
         <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}</AlertDescription></Alert>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -315,7 +315,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see Thai QR again.</p>
         )}
       </section>
-      <section className="space-y-2">
+      <section className="space-y-2 border-t border-border pt-6">
         <h2 className="text-base font-semibold">Remember guest details</h2>
         <label className="flex items-center justify-between gap-4">
           <span className="text-sm">Let guests choose to keep their name, email and phone on their device for {REMEMBER_ME_DAYS} days. Never card or link details. Turning this off removes them from a device the next time it opens the booking form or privacy page.</span>
@@ -330,8 +330,8 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
                 : "What you are changing was just changed by someone else."} Yours is not saved.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="min-h-11" onClick={takeSaved}>Use the saved one</Button>
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setBegun({ ...begun, ...pick(saved, clash) })}>Keep what I typed</Button>
+            <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={takeSaved}>Use the saved one</Button>
+            <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => setBegun({ ...begun, ...pick(saved, clash) })}>Keep what I typed</Button>
           </div>
         </AlertDescription></Alert>
       )}

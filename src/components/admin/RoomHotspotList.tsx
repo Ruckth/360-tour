@@ -62,7 +62,7 @@ export function RoomHotspotList({ room, rooms, onTyped }: { room: Room; rooms: R
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-lg bg-muted/40 p-3">
+    <form onSubmit={submit} className="grid gap-3 border-t border-border pt-3">
       <p className="text-xs text-muted-foreground">
         Position is x, y, z from the viewer: y points up, and in the first view x grows to the left. Hotspots placed
         visually sit {HOTSPOT_RADIUS} away, inside the panorama sphere (radius {SPHERE_RADIUS}).
@@ -112,8 +112,8 @@ export function RoomHotspotList({ room, rooms, onTyped }: { room: Room; rooms: R
         <Button
           type="button"
           size="sm"
-          variant="outline"
-          className="mr-auto h-10"
+          variant="ghost"
+          className="mr-auto min-h-11 sm:min-h-10"
           onClick={() => setDrafts((current) => [...current, { label: "", targetRoomSlug: "", position: ["0", "0", String(-HOTSPOT_RADIUS)] }])}
         >
           <Plus aria-hidden className="size-4" />

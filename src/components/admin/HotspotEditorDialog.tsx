@@ -346,11 +346,11 @@ export function HotspotEditorDialog({
                       Retry panorama
                     </Button>
                     {preview && viewRoom._id !== room._id ? (
-                      <Button type="button" size="sm" variant="outline" onClick={() => setViewSlug(room.slug)}>
+                      <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" onClick={() => setViewSlug(room.slug)}>
                         Return to {room.name}
                       </Button>
                     ) : (
-                      <Button type="button" size="sm" variant="outline" onClick={() => void requestClose()}>
+                      <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" onClick={() => void requestClose()}>
                         Review room photo
                       </Button>
                     )}
@@ -371,8 +371,8 @@ export function HotspotEditorDialog({
                 {!phone || panoramaState === "error" ? <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="h-8 px-2 text-xs"
+                  variant="ghost"
+                  className="min-h-11 px-2 text-xs sm:min-h-8"
                   onClick={() => add([0, 0, -HOTSPOT_RADIUS])}
                 >
                   <Plus aria-hidden className="size-3.5" />
@@ -384,7 +384,7 @@ export function HotspotEditorDialog({
                   {phone ? "No hotspots yet. Choose Add to place one." : "No hotspots yet. Click the panorama or use Add hotspot to place one."}
                 </p>
               ) : (
-                <ul className="grid gap-1.5">
+                <ul className="divide-y divide-border border-y border-border">
                   {drafts.map((draft) => {
                     const angles = hotspotPositionToAngles(draft.position);
                     const isSelected = draft.key === selectedKey;
@@ -400,8 +400,8 @@ export function HotspotEditorDialog({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => select(isSelected ? null : draft.key)}
-                          className={`grid w-full gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            isSelected ? "border-foreground bg-muted text-foreground" : "border-border bg-background hover:bg-muted/60"
+                          className={`grid w-full gap-0.5 px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                            isSelected ? "bg-muted text-foreground shadow-[inset_2px_0_0_var(--color-foreground)]" : "hover:bg-muted/60"
                           }`}
                         >
                           <span className="break-words font-medium text-foreground [overflow-wrap:anywhere]">Edit {displayLabel}</span>
@@ -459,12 +459,12 @@ export function HotspotEditorDialog({
                       })}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Nudge hotspot position">
+                  <div className="grid grid-cols-2 gap-1" role="group" aria-label="Nudge hotspot position">
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
+                      variant="ghost"
+                      className="min-h-11 text-xs sm:min-h-8"
                       onClick={() =>
                         change(selected.key, {
                           position: nudgeHotspotPosition(selected.position, -NUDGE_STEP_DEG, 0),
@@ -477,8 +477,8 @@ export function HotspotEditorDialog({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
+                      variant="ghost"
+                      className="min-h-11 text-xs sm:min-h-8"
                       onClick={() =>
                         change(selected.key, {
                           position: nudgeHotspotPosition(selected.position, NUDGE_STEP_DEG, 0),
@@ -491,8 +491,8 @@ export function HotspotEditorDialog({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
+                      variant="ghost"
+                      className="min-h-11 text-xs sm:min-h-8"
                       onClick={() =>
                         change(selected.key, {
                           position: nudgeHotspotPosition(selected.position, 0, NUDGE_STEP_DEG),
@@ -505,8 +505,8 @@ export function HotspotEditorDialog({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
+                      variant="ghost"
+                      className="min-h-11 text-xs sm:min-h-8"
                       onClick={() =>
                         change(selected.key, {
                           position: nudgeHotspotPosition(selected.position, 0, -NUDGE_STEP_DEG),

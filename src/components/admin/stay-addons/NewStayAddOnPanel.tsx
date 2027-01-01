@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { PhotoPickerButton } from "@/components/admin/PhotoPickerButton";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { AddOnThumb, StayAddOnFieldsForm } from "./StayAddOnFieldsForm";
@@ -99,8 +98,8 @@ export function NewStayAddOnPanel({
   }
 
   return (
-    <Card className="min-w-0 overflow-hidden p-0">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5">
+    <section className="min-w-0 border-t border-border pt-4 lg:border-t-0 lg:border-s lg:ps-6 lg:pt-0">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div className="min-w-0">
           <h3
             ref={headingRef}
@@ -114,7 +113,7 @@ export function NewStayAddOnPanel({
           </p>
         </div>
       </div>
-      <form onSubmit={handleSubmit} noValidate className="min-w-0 p-4 sm:p-5">
+      <form onSubmit={handleSubmit} noValidate className="min-w-0 pt-4">
         <StayAddOnFieldsForm
           draft={draft}
           properties={properties}
@@ -151,7 +150,7 @@ export function NewStayAddOnPanel({
         />
 
         <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button type="button" variant="outline" size="sm" disabled={saving || photoBusy} onClick={onCancel}>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" disabled={saving || photoBusy} onClick={onCancel}>
             Cancel
           </Button>
           <Button type="submit" size="sm" disabled={saving || photoBusy}>
@@ -160,6 +159,6 @@ export function NewStayAddOnPanel({
           </Button>
         </div>
       </form>
-    </Card>
+    </section>
   );
 }

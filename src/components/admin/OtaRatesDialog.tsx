@@ -183,12 +183,12 @@ export function OtaRatesPanel({ propertyId, property, ref, onBusyChange, onDirty
     </form>
     <div className="grid gap-2">
       <h3 className="text-sm font-semibold">Current rates</h3>
-      {rates === undefined ? <div role="status" aria-label="Loading rates" className="grid gap-2">{[0, 1].map(i => <Skeleton key={i} className="h-16 w-full" />)}</div> : rates.length ? rates.map(rate => <div key={rate._id} className="grid gap-1 rounded-lg border border-border p-3">
+      {rates === undefined ? <div role="status" aria-label="Loading rates" className="grid gap-2">{[0, 1].map(i => <Skeleton key={i} className="h-16 w-full" />)}</div> : rates.length ? <div className="divide-y divide-border border-y border-border">{rates.map(rate => <div key={rate._id} className="grid gap-1 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <strong>{sourceLabel(rate.platform)} · {formatMoney(rate.nightlyRate, resort.currency)}</strong>
-          <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void startRowEdit(rate); }}>Edit</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+          <div className="flex gap-1">
+            <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={() => { void startRowEdit(rate); }}>Edit</Button>
+            <Button size="sm" variant="ghost" className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9" disabled={busy} onClick={async () => {
               if (!(await confirm({ title: `Remove the ${sourceLabel(rate.platform)} rate?`, confirmLabel: 'Remove', destructive: true }))) return;
               if (pending.current) return;
               setPending(true); setError('');
@@ -199,7 +199,7 @@ export function OtaRatesPanel({ propertyId, property, ref, onBusyChange, onDirty
         {rate.url ? <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span className="break-all">{rate.url}</span>{listingHref(rate.url) ? <a className="font-medium text-primary underline underline-offset-2" href={listingHref(rate.url)!} target="_blank" rel="noopener noreferrer" aria-label={`Open ${sourceLabel(rate.platform)} listing in a new tab`}>Open listing ↗</a> : null}</p> : null}
         <p className="text-xs text-muted-foreground">Last checked: {staffDateTime(rate.updatedAt)}</p>
         {now - rate.updatedAt > STALE_AFTER_DAYS * DAY_MS ? <p className={`text-xs ${TONES.warning.text}`}>Rate is {Math.floor((now - rate.updatedAt) / DAY_MS)} days old, please re-check and save it again.</p> : null}
-      </div>) : <p className="text-muted-foreground">No OTA rates yet. Without them, guests see no price comparison.</p>}
+      </div>)}</div> : <p className="text-muted-foreground">No OTA rates yet. Without them, guests see no price comparison.</p>}
     </div>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
   </div>;

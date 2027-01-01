@@ -5,7 +5,6 @@ import type { BranchState } from "convex/shared/branchTypes";
 import { MapPin, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { staffDate } from "@/shared/format/dates";
 import { personLabel } from "../person-label";
@@ -92,20 +91,20 @@ export function BranchesSettings() {
           <Spinner label="Loading branches" />
         </div>
       ) : sorted.length === 0 ? (
-        <Card className="min-w-0 p-6 text-sm text-muted-foreground">
+        <p className="border-t border-border py-6 text-sm text-muted-foreground">
           No branches yet. Add your first branch to begin setup.
-        </Card>
+        </p>
       ) : (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border border-y border-border">
           {sorted.map((branch) => {
             const isArchived = branch.state === "archived";
             return (
-              <Card
+              <article
                 key={branch._id}
                 data-testid="branch-card"
                 data-branch-key={branch.key}
                 data-branch-state={branch.state}
-                className="min-w-0 p-5 lg:p-6"
+                className="min-w-0 py-5"
               >
                 <div className="flex min-w-0 flex-wrap items-start gap-3">
                   <div className="grid min-w-0 flex-1 basis-48 grid-cols-[minmax(0,1fr)] gap-1 sm:basis-56">
@@ -120,8 +119,9 @@ export function BranchesSettings() {
                   {!isArchived ? (
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
+                      className="min-h-11"
                       aria-label={`Edit profile for ${branch.name}`}
                       onClick={() => setEditingBranchId(branch._id)}
                     >
@@ -132,7 +132,7 @@ export function BranchesSettings() {
                 </div>
 
                 {branch.state === "setup" ? (
-                  <p className="mt-3 rounded-lg bg-muted/40 px-3 py-2 text-[13px] text-muted-foreground">
+                  <p className="mt-3 text-[13px] text-muted-foreground">
                     Assigned staff can configure and preview it while other active branches continue unchanged.
                   </p>
                 ) : null}
@@ -163,7 +163,7 @@ export function BranchesSettings() {
                     <dd className="min-w-0 break-words font-medium text-foreground [overflow-wrap:anywhere]">{branch.issuer.address}</dd>
                   </div>
                 </dl>
-              </Card>
+              </article>
             );
           })}
         </div>
