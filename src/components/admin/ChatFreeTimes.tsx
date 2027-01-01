@@ -56,7 +56,7 @@ export default function ChatFreeTimes({ sessionId, onClose, onWords }: {
         </DialogHeader>
         <div className="grid min-w-0 gap-3">
           <Asked asked={asked} service={service} services={active} loading={services === undefined} onChange={change} />
-          {!question ? null : !shown ? <p role="status" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"><Spinner label="Loading" />Looking for free times…</p>
+          {!question ? null : !shown ? <p role="status" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden />Looking for free times…</p>
             : shown.problem ? <p role="alert" className="text-sm">{shown.problem}</p>
               : shown.starts.length ? <Times offer={shown} question={question} sessionId={sessionId} onChange={setStarts} />
                 : <p role="status" className="text-sm">No free place in the week from {shortDay(asked.from)}. Choose another day.</p>}

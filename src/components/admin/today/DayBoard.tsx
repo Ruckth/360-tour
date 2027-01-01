@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
 import { balanceTotals, displayDate, hotelStatusColor, stayBalance, statusKey } from "../admin-bookings-shared";
+import { useMayBook } from "../may-book";
 import { dueSince } from "../TodayStrip";
 import { clockOf, hoursOf, spaDay, villaLanes, type Appointment, type Groups, type Phase, type Stay, type Villa, type VillaLane } from "./day-board";
 import type { Read } from "./use-read";
@@ -176,7 +177,9 @@ function Therapists({ day, today, dayStart }: { day: ReturnType<typeof spaDay>; 
   const span = day.to - day.from, hours = hoursOf(day);
   const at = (minute: number) => ((minute - day.from) / span) * 100;
   const time = (minute: number) => clockOf(minute, dayStart);
-  const inside = day.now >= day.from && day.now <= day.to;
+  const inside = day.now >= day.from && day.now <= day.to, mayBook = useMayBook();
+  // The next quarter of an hour: nothing is booked in the past.
+  const next = Math.ceil(day.now / 15) * 15;
   return (
     <section aria-label="Therapists" className="@container min-w-0">
       <div className={cn(LANE, "text-xs text-muted-foreground")}>
@@ -192,7 +195,10 @@ function Therapists({ day, today, dayStart }: { day: ReturnType<typeof spaDay>; 
             <span className={NAME}>{lane.name}</span>
             {/* What an empty place on this line is: whose, which day, and between which hours. */}
             <div data-therapist={lane.id} data-day={today} data-from={time(day.from)} data-to={time(day.to)} className="@container relative min-w-0" style={{ height: `${lane.rows * 2.75}rem` }}>
-              {hours.map((minute) => <span key={minute} aria-hidden data-place="" data-therapist={lane.id} data-day={today} data-time={time(minute)} style={{ left: `${at(minute)}%`, width: `${(60 / span) * 100}%` }} className="absolute inset-y-0 border-s border-border/60" />)}
+              {hours.map((minute) => {
+                const empty = mayBook && minute + 60 > next && !lane.massages.some((one) => one.start < minute + 60 && one.until > minute);
+                return <Hour key={minute} therapist={lane} today={today} time={time(minute)} bookAt={empty ? time(Math.max(minute, next)) : null} style={{ left: `${at(minute)}%`, width: `${(60 / span) * 100}%` }} />;
+              })}
               {/* Under the bars, so it crosses no word. */}
               {inside ? <span aria-hidden data-now="" style={{ left: `${at(day.now)}%` }} className="pointer-events-none absolute -inset-y-1 w-0.5 bg-destructive" /> : null}
               {lane.massages.map((massage) => <MassageBar key={massage.appointment._id} {...massage} therapist={lane} today={today} at={at} time={time} />)}
@@ -204,7 +210,24 @@ function Therapists({ day, today, dayStart }: { day: ReturnType<typeof spaDay>; 
   );
 }
 
-/** To scale, with its turnaround after it. Its words may stand past its end, as far as the next one; what has no room isn't cut in half. */
+/**
+ * One hour on a therapist's line. With a mouse an empty one opens the calendar with a new booking there; the bar says so when the
+ * therapist isn't working then. Not with a finger, which would miss a massage beside it, nor one by one with a keyboard: "New massage" is for them.
+ */
+function Hour({ therapist, today, time, bookAt, style }: { therapist: { id: string; name: string }; today: string; time: string; bookAt: string | null; style: CSSProperties }) {
+  const place = { "aria-hidden": true, "data-place": "", "data-therapist": therapist.id, "data-day": today, "data-time": time, style } as const, line = "absolute inset-y-0 border-s border-border/60";
+  if (!bookAt) return <span {...place} className={line} />;
+  return (
+    <Link {...place} tabIndex={-1} title={`New massage, ${bookAt} with ${therapist.name}`} href={staffCalendarHref({ date: today, staffId: therapist.id, bookAt })} className={cn(line, "group grid place-items-center pointer-coarse:pointer-events-none")}>
+      <span className="grid size-[calc(100%-4px)] place-items-center rounded-sm border-[1.5px] border-dashed border-emerald-700 bg-card text-sm font-semibold opacity-0 group-hover:opacity-100 dark:border-emerald-500">+</span>
+    </Link>
+  );
+}
+
+/**
+ * To scale, with its turnaround after it. Its words may stand past its end, as far as the next one; what has no room isn't cut in half.
+ * A mouse opens it on the bar and on the words; what is empty beside them belongs to the hour. A finger gets all of it.
+ */
 function MassageBar({ appointment, who, start, end, until, room, row, therapist, today, at, time }: ReturnType<typeof spaDay>["lanes"][number]["massages"][number] & {
   therapist: { id: string; name: string }; today: string; at: (minute: number) => number; time: (minute: number) => string;
 }) {
@@ -222,11 +245,12 @@ function MassageBar({ appointment, who, start, end, until, room, row, therapist,
         data-appointment={appointment._id} data-therapist={therapist.id} data-day={today} data-time={time(start)} data-until={time(end)}
         aria-label={`${hours}: ${who}, ${appointment.serviceNameSnapshot}, with ${therapist.name}, ${label}`}
         style={{ left: `${at(start)}%`, top, width: `clamp(${across(end)}, 8rem, ${across(room)})` }}
-        className={cn("absolute h-11 min-w-6 rounded-sm", FOCUS)}
+        className={cn("absolute h-11 min-w-6 rounded-sm pointer-fine:pointer-events-none", FOCUS)}
       >
+        <span aria-hidden style={{ width: across(end) }} className="absolute inset-y-0 min-w-6 pointer-events-auto" />
         <span aria-hidden className={cn("@container flex h-full flex-col justify-center ps-1.5 text-xs leading-4", over && "text-muted-foreground")}>
-          <span className="hidden font-semibold whitespace-nowrap tabular-nums @[2rem]:block">{resortTime24(appointment.start)}{status === "booked" ? null : <span className="hidden font-normal @[6.5rem]:inline"> {label}</span>}</span>
-          <span className="hidden truncate @[3.5rem]:block">{who}</span>
+          <span className="pointer-events-auto hidden w-fit max-w-full font-semibold whitespace-nowrap tabular-nums @[2rem]:block">{resortTime24(appointment.start)}{status === "booked" ? null : <span className="hidden font-normal @[6.5rem]:inline"> {label}</span>}</span>
+          <span className="pointer-events-auto hidden w-fit max-w-full truncate @[3.5rem]:block">{who}</span>
         </span>
       </Link>
     </>

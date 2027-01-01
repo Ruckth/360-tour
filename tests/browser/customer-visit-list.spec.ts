@@ -212,9 +212,9 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("a manager takes the customer to the calendar, for several people or the waiting list: the bar there has them in it", async ({ page }) => {
+test("who has the calendar too takes the customer there, for several people or the waiting list: the bar there has them in it", async ({ page }) => {
   const errors = watch(page);
-  await page.goto(open("as=manager&path=/admin/visit-panel?who=Nicha%26panel=again"));
+  await page.goto(open("as=owner&path=/admin/visit-panel?who=Nicha%26panel=again"));
   await page.getByRole("button", { name: "Book again" }).click({ timeout: 30_000 });
   await page.getByRole("link", { name: "Several people or the waiting list: on the calendar" }).click();
   await expect(page.getByTestId("in-hand")).toContainText("Nicha Sutham", { timeout: 30_000 });

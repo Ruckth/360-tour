@@ -13,6 +13,7 @@ import { customerPath } from "../customers/customer-ui";
 import { PageLink, useTodayLinks } from "../customers/PageLink";
 import { TierBadge } from "../customers/TierBadge";
 import { useArrivalProfiles } from "../customers/useGuestProfiles";
+import { useMayBook } from "../may-book";
 import { ArrivalExtras } from "../StayExtras";
 import { useStaffAccess } from "../staff-access";
 import { dueSince, type todayGroups } from "../TodayStrip";
@@ -25,13 +26,16 @@ type Appointment = import("convex/server").FunctionReturnType<typeof import("con
 const SHOWN = 8;
 const LINK = "inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4";
 
-/** One list of the day: every row, folded after a few with "Show all 14". Nothing at all for an empty one. */
-function List<T>({ title, heading, rows, children }: { title: string; heading?: ReactNode; rows: readonly T[]; children: (row: T) => ReactNode }) {
+/** One list of the day: every row, folded after a few with "Show all 14". Nothing at all for an empty one. `add`: one more of these. */
+function List<T>({ title, heading, add, rows, children }: { title: string; heading?: ReactNode; add?: { label: string; href: Parameters<typeof Link>[0]["href"] }; rows: readonly T[]; children: (row: T) => ReactNode }) {
   const [all, setAll] = useState(false);
-  if (!rows.length && !heading) return null;
+  if (!rows.length && !heading && !add) return null;
   return (
     <section aria-label={title} className="min-w-0">
-      <h2 className="text-sm font-semibold">{heading ?? <>{title} <span className="font-normal text-muted-foreground tabular-nums">{rows.length}</span></>}</h2>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+        <h2 className="text-sm font-semibold">{heading ?? <>{title} <span className="font-normal text-muted-foreground tabular-nums">{rows.length}</span></>}</h2>
+        {add ? <Link href={add.href} className={`${LINK} -my-3`}>{add.label}</Link> : null}
+      </div>
       <ul className="-mx-3 divide-y divide-border sm:-mx-4">{(all ? rows : rows.slice(0, SHOWN)).map(children)}</ul>
       {!all && rows.length > SHOWN ? <Button variant="ghost" className="-ms-4 min-h-11" aria-label={`Show all ${rows.length}: ${title}`} onClick={() => setAll(true)}>Show all {rows.length}</Button> : null}
     </section>
@@ -54,14 +58,14 @@ export function DayLists({ groups, villas, today, lateDay, appointments, open, d
   dayStart: number;
 }) {
   const visitOn = useStaffAccess().customerSwitches?.visit === true;
-  const linkOf = useTodayLinks();
+  const linkOf = useTodayLinks(), mayBook = useMayBook();
   const visitLink = (visit: string) => ({ target: { visit }, known: linkOf(visit) });
   // Company-wide staff also get each linked guest's profile (Customers Phase 2).
   const profiles = useArrivalProfiles((groups?.arriving ?? []).map((stay) => stay._id), lateDay, today);
   const openVisit = (who: string, href: Parameters<typeof Link>[0]["href"]) => <Link href={href} aria-label={`Open visit: ${who}`} className={`${LINK} whitespace-nowrap`}>Open visit</Link>;
   return (
     <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-6 lg:gap-x-10 lg:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
-      <List title="Arrivals" rows={groups?.arriving ?? []}>
+      <List title="Arrivals" rows={groups?.arriving ?? []} add={groups && mayBook ? { label: "New stay", href: "/admin/hotel?new=1" } : undefined}>
         {(stay) => (
           <Row
             key={stay._id}
@@ -96,6 +100,8 @@ export function DayLists({ groups, villas, today, lateDay, appointments, open, d
       {open !== undefined ? (
         <List
           title="Spa"
+          // The calendar opens with the booking bar at the first free place: one more tap books it.
+          add={mayBook ? { label: "New massage", href: "/admin/staff/calendar?new=1" } : undefined}
           rows={appointments ?? []}
           heading={<Link href={staffCalendarHref({ date: today, openOnly: true })} className="-my-3 inline-flex min-h-11 items-center underline-offset-4 hover:underline">Spa · {open} open</Link>}
         >

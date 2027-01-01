@@ -11,7 +11,7 @@ import { withSearch, type AppHref } from "@/platform/href";
  * `bookAt`): what a guest agreed to in a chat. `customerId`: with a new booking for that customer in the hand.
  */
 export type StaffCalendarLink = { date?: string; staffId?: string; appointmentId?: string; openOnly?: true; bookAt?: string; cover?: string; asked?: AskedInChat; customerId?: string };
-export type AskedInChat = { serviceId: string; minutes: number; people: number; chat: string };
+type AskedInChat = { serviceId: string; minutes: number; people: number; chat: string };
 export type StaffRosterLink = { date?: string; staffId?: string };
 
 const ID = /^[\w-]{1,64}$/;

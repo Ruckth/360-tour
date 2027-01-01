@@ -113,7 +113,10 @@ test("over a slow line the bar opens once it knows the guest, and not without th
   await openCalendar(page, "ipad", `${FROM_CHAT}&late=300`);
   await expect(bar(page)).toContainText("Marta");
   await expect(main(page)).toContainText("14:00");
-  await expect(page).not.toHaveURL(/new=1|chat=/);
+  // What it read from the address is gone from it: a reload opens the calendar alone.
+  const address = () => page.evaluate(() => document.body.dataset.navigation ?? "");
+  await expect.poll(address).toMatch(/^\/admin|^\/\?/);
+  expect(await address()).not.toMatch(/new=1|chat=|service=/);
 });
 
 test("a chat that says nothing of the guest, and a massage no longer on sale, open the bar as usual", async ({ page }) => {

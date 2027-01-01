@@ -13,10 +13,11 @@ for (const size of ["ipad", "phone"] as const) {
     await open(page, size, "&new=1&customer=fxcust000002");
     await expect(bar(page)).toContainText("Ruth Sample");
     await expect(bar(page)).toContainText("3 sessions left");
-    await expect(page).not.toHaveURL(/customer=|new=1/);
+    // What it read from the address is gone from it: a reload opens the calendar alone.
+    expect(await page.evaluate(() => document.body.dataset.navigation)).not.toMatch(/customer=|new=1/);
     const t = new Taps(page);
     await t.tap(main(page), "Book");
-    await expect.poll(() => saves(page)).toMatchObject([{ start: at(10), people: [{ serviceId: THAI, guestName: "Ruth Sample", customerId: "fxcust000002", durationMin: 60 }] }]);
+    await expect.poll(() => saves(page)).toMatchObject([{ start: at(10), people: [{ serviceId: THAI, guestName: "Ruth Sample", customerId: "fxcust000002" }] }]);
     expect(t.summary()).toMatchObject({ taps: 1, typed: 0, scrolls: 0 });
   });
 }

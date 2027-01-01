@@ -115,7 +115,9 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await open(page, "?day=empty");
     await expect(page.getByText("Nothing is waiting.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Arriving 0" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Arrivals" })).toHaveCount(0);
+    // The first stay of the day starts here; nobody's list is shown for the rest.
+    await expect(page.getByRole("region", { name: "Arrivals" })).toHaveText("Arrivals 0New stay");
+    await expect(page.getByRole("region", { name: "Leaving" })).toHaveCount(0);
     await fits(page);
     await shot(page, `empty-${size}`);
   });
@@ -127,6 +129,25 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await expect(page.getByRole("region", { name: "Money taken" })).toHaveCount(0);
     await expect(page.locator('a[href^="/admin/hotel"], a[href^="/admin/chats"], a[href^="/admin/transfers"]')).toHaveCount(0);
     await shot(page, `spa-${size}`);
+  });
+
+  test("a new stay and a new massage start beside their lists, only for who may book", async ({ page }) => {
+    await open(page);
+    const stay = page.getByRole("region", { name: "Arrivals" }).getByRole("link", { name: "New stay" }), massage = page.getByRole("region", { name: "Spa", exact: true }).getByRole("link", { name: "New massage" });
+    await expect(stay).toHaveAttribute("href", "/admin/hotel?new=1");
+    await expect(massage).toHaveAttribute("href", "/admin/staff/calendar?new=1");
+    // Each can be pressed: the row under it doesn't lie over it.
+    await stay.click({ trial: true });
+    await massage.click({ trial: true });
+    // Twice the text: each stays whole beside its list's name, or under it.
+    await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await shot(page, `new-large-${size}`);
+    await open(page, "?mayNotBook");
+    await expect(page.getByRole("region", { name: "Arrivals" }).getByRole("listitem")).toHaveCount(8);
+    await expect(page.getByRole("region", { name: "Spa", exact: true }).getByRole("listitem")).toHaveCount(6);
+    await expect(page.getByRole("link", { name: /^New / })).toHaveCount(0);
+    await expect(page.locator("a[data-place]")).toHaveCount(0);
   });
 
   test("no money without the right to it", async ({ page }) => {
@@ -236,6 +257,40 @@ test("computer: every bar lies in its villa or at its time, adds up to the numbe
     });
     expect(low, dark ? "dark" : "light").toEqual([]);
   }
+});
+
+test("computer: an empty hour on a therapist's line opens the calendar with a booking there, from now on only", async ({ page }) => {
+  await page.setViewportSize(SIZES.computer);
+  await open(page);
+  await page.clock.setFixedTime(new Date("2026-11-12T14:20:00+07:00"));
+  await page.reload();
+  const hour = (who: string, time: string) => page.locator(`[data-therapist="${who}"][data-place][data-time="${time}"]`), link = (who: string, time: string) => page.locator(`a[data-therapist="${who}"][data-place][data-time="${time}"]`);
+  await expect(hour("fxstaff1", "13:00")).toHaveCount(1);
+  // Mali works 14:00 to 15:15 and is free at 16:00; Ploy is free in this hour, from the next quarter on.
+  await expect(hour("fxstaff2", "14:00")).toHaveCount(1);
+  await expect(link("fxstaff2", "14:00")).toHaveCount(0);
+  await expect(link("fxstaff2", "15:00")).toHaveCount(0);
+  await expect(link("fxstaff2", "16:00")).toHaveAttribute("href", "/admin/staff/calendar?date=2026-11-12&staff=fxstaff2&at=16%3A00&new=1");
+  await expect(page.locator("a[data-place][data-time^='13']")).toHaveCount(0);
+  const plus = link("fxstaff2", "16:00").locator("span");
+  await expect(plus).toHaveCSS("opacity", "0");
+  await link("fxstaff2", "16:00").hover();
+  await expect(plus).toHaveCSS("opacity", "1");
+  await shot(page, "hour-hover");
+  // Farid's words reach past the end of the massage: they still open it, and what is empty beside them is the hour's.
+  await page.getByRole("link", { name: /^14:00 to 15:00: Farid Holm/ }).getByText("Farid Holm").click({ trial: true });
+  await link("fxstaff2", "16:00").click({ trial: true });
+  // The keyboard goes from bar to bar, not through every hour; "New massage" is its way in.
+  expect(await page.locator("a[data-place]").evaluateAll((all) => all.every((one) => one.getAttribute("tabindex") === "-1" && one.getAttribute("aria-hidden") === "true"))).toBe(true);
+});
+
+test("phone: a finger on an empty hour opens nothing", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: SIZES.phone, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" })).newPage();
+  await open(page);
+  await board(page).click();
+  const empty = page.locator("a[data-place]").first();
+  await expect(empty).toHaveCSS("pointer-events", "none");
+  await page.context().close();
 });
 
 for (const [size, viewport] of Object.entries({ ...SIZES, tablet: { width: 820, height: 1180 } })) test(`${size}: what is left of the month before is one line that opens its rows`, async ({ page }) => {
