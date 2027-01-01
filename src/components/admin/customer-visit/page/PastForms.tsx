@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import PastAnswers from "../forms/PastAnswers";
 import { day } from "./visit-status";
+import { PART } from "../look";
 
 const SHOWN = 5;
 
@@ -24,7 +25,7 @@ const answered = (value: string | number | boolean) => (typeof value === "boolea
 /** Filled-in forms of this customer, and what they answered for a booking, when booking or before the service. One tap opens one. */
 export default function PastForms(props: Props) {
   return (
-    <section aria-label={props.date ? "Forms of this visit" : "Past forms"} className="grid min-w-0 content-start gap-2 rounded-xl border border-border bg-card p-4">
+    <section aria-label={props.date ? "Forms of this visit" : "Past forms"} className={PART}>
       <h2 className="text-base font-semibold">{props.date ? "Forms of this visit" : "Past forms"}</h2>
       <InlineErrorBoundary message="Couldn't show past forms." resetKey={props.customerId}>
         <List key={props.customerId} {...props} />

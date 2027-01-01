@@ -37,7 +37,7 @@ export default function NoVisitToday({ visit, customerId, permissions }: Props) 
   });
   return (
     <div className="grid min-w-0 gap-4">
-      <section aria-label="No booking today" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+      <section aria-label="No booking today" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-0.5">
           <h2 className="text-base font-semibold">No booking today</h2>
           <ButtonLink href={customerVisitPath(customerId, { visit: visit.key })} variant="link" className="h-auto min-h-11 justify-self-start p-0 text-muted-foreground pointer-coarse:min-h-11">

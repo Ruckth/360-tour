@@ -107,7 +107,8 @@ function ValueFacts({ value }: { value: Value }) {
   const next = NEXT_TIER[value.tier];
   const notes = valueNotes(value);
   return <>
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
+    {/* Two beside each other on a phone; one under the other when very large text leaves no room. */}
+    <dl className="grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc(50%_-_1rem)),1fr))] gap-x-4 gap-y-3 lg:grid-cols-4">
       <Fact label="Tier" value={value.tier === "none" ? "No tier yet" : <TierBadge tier={value.tier} className="text-sm" />}
         about={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. {TIER_CLAWBACK_NOTE}</>}
         note={next ? `${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}` : null} />

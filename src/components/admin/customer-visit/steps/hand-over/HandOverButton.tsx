@@ -27,7 +27,7 @@ export default function HandOverButton({ visit, formKey, customerId }: { visit: 
   }
   return (
     <>
-      <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => hasCode(email) ? lock() : setChoosing(true)}>
+      <Button type="button" variant="ghost" className="min-h-11 -ml-4 justify-self-start" onClick={() => hasCode(email) ? lock() : setChoosing(true)}>
         <Hand aria-hidden className="size-4" />Hand to customer
       </Button>
       {choosing ? (

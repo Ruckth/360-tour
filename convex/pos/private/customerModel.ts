@@ -1,6 +1,7 @@
 import { mergeGuestBinding } from './guestIdentity';
 import { ConvexError, v } from 'convex/values';
 import { maskContact } from '../../shared/phone';
+import { MERGE_MOVES, type MergeMove } from '../../shared/customerMerge';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, requireAdmin, requireStaff } from '../../auth/model';
@@ -140,6 +141,7 @@ async function moveOrders(ctx: MutationCtx, job: MergeJob, limit: number) {
     return { moved: Math.min(orders.length, limit), done: orders.length <= limit };
 }
 
+// MERGE_MOVES is their order, and what the review window shows before a merge.
 // A stage can resume against its shrinking source index. Short stages finish in one
 // transaction; only a full batch needs another scheduled invocation.
 const mergeStages = {
@@ -151,8 +153,8 @@ const mergeStages = {
     memberships: (ctx, job, remaining) => moveMemberships(ctx, job, Math.min(remaining, MEMBERSHIP_MERGE_BATCH)),
     // Customer tags (Customers redesign PR 2): joined to the kept customer's within its 20 cap.
     tags: moveTags,
-} satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
-const stageOrder = Object.keys(mergeStages) as MergeStage[];
+} satisfies Record<MergeStage | MergeMove, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
+const stageOrder: readonly MergeStage[] = MERGE_MOVES;
 
 /**
  * All stages share one transaction budget. Credit and memberships also retain their tighter

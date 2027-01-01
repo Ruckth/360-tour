@@ -6,11 +6,13 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useId, useState } from "react";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { cn } from "@/lib/utils";
 import StepActions from "../steps/StepActions";
 import type { StepBodyProps } from "../types";
 import { useNoteDraft, type NoteDraft } from "./pieces/note-draft";
 import { useVisitWrite } from "./pieces/use-visit-write";
 import { lockedWhile } from "../locked";
+import { PICK } from "../look";
 
 /** The note after the treatment: tap what fits, save. Own words are optional. */
 function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
@@ -54,7 +56,7 @@ function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
         <p role="status" className="font-semibold">Note saved</p>
         {shown.quick.length ? <p>{shown.quick.join(", ")}</p> : null}
         {shown.text ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shown.text}</p> : null}
-        <Button type="button" variant="outline" className="mt-2 min-h-11 justify-self-start" onClick={() => setSent(null)}>Change</Button>
+        <Button type="button" variant="ghost" className="mt-2 min-h-11 -ml-4 justify-self-start" onClick={() => setSent(null)}>Change</Button>
       </div>
     );
   }
@@ -73,7 +75,7 @@ function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
               <Button type="button" className="min-h-11 justify-self-start" onClick={join}>Join both</Button>
             </>
           ) : (
-            <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => setDraft({ ...note, base: version })}>
+            <Button type="button" variant="ghost" className="h-auto min-h-11 -ml-4 justify-self-start whitespace-normal" onClick={() => setDraft({ ...note, base: version })}>
               Replace theirs with mine
             </Button>
           )}
@@ -81,7 +83,7 @@ function Step({ visit, customerId, permissions, step, onDone }: StepBodyProps) {
       ) : null}
       <div role="group" aria-label="Tap what fits" className="flex min-w-0 flex-wrap gap-2">
         {chips.map((chip) => (
-          <Button key={chip} type="button" size="sm" className="h-auto min-h-11 whitespace-normal" variant={note.quick.includes(chip) ? "default" : "outline"}
+          <Button key={chip} type="button" size="sm" variant="ghost" className={cn(PICK, "h-auto min-h-11 whitespace-normal")}
             aria-pressed={note.quick.includes(chip)} onClick={() => toggle(chip)}>{chip}</Button>
         ))}
       </div>

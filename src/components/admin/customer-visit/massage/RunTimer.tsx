@@ -24,7 +24,7 @@ function Clock({ visit, startedAt, minutes }: { visit: StepBodyProps["visit"]; s
       </p>
       <p className="text-sm text-muted-foreground">Started {staffTime(startedAt)}, {minutes} minutes booked.</p>
       <p role="status" className={cn("text-sm font-semibold", !time.ending && "sr-only")}>{time.ending ? "5 minutes left or less." : ""}</p>
-      <Button type="button" size="sm" variant="outline" className="min-h-11 justify-self-start" aria-pressed={sound} onClick={toggle}>
+      <Button type="button" size="sm" variant="ghost" className="min-h-11 -ml-3 justify-self-start" aria-pressed={sound} onClick={toggle}>
         {sound ? "Sound at 5 minutes is on" : "Sound at 5 minutes"}
       </Button>
     </div>

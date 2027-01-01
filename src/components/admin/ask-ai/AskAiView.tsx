@@ -280,7 +280,7 @@ function AskAiPage() {
             onNew={() => openThread(null)}
           />
         ) : chatStatus === false ? (
-          <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={() => openMenu(null)}>
+          <Button type="button" variant="ghost" size="sm" className="max-sm:-ml-3 max-sm:h-11 sm:-mr-3" onClick={() => openMenu(null)}>
             <ListChecks aria-hidden className="size-4" />
             {t("page.tasks")}
           </Button>
@@ -305,7 +305,7 @@ function AskAiPage() {
             size="sm"
             aria-pressed={pane === value}
             onClick={() => setPane(value)}
-            className={cn("h-auto min-h-9 min-w-0 whitespace-normal py-1.5 leading-snug text-muted-foreground [overflow-wrap:anywhere] max-sm:min-h-10", pane === value && "bg-background text-foreground shadow-sm hover:bg-background")}
+            className={cn("h-auto min-h-9 min-w-0 whitespace-normal px-1 py-1.5 leading-snug text-muted-foreground [overflow-wrap:anywhere] max-sm:min-h-10", pane === value && "bg-background text-foreground hover:bg-background")}
           >
             {t(value === "cards" && chatOn ? "page.pane.chat" : `page.pane.${value}`)}
           </Button>

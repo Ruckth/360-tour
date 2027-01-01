@@ -41,7 +41,7 @@ export default function PhotoCompareDialog({ customerId, chosen, permissions, on
           : why ? (
             <div className="grid justify-items-start gap-3">
               <p role="status" className="text-sm">{why}</p>
-              {!first.angle && first.canChange ? <Button type="button" variant="outline" onClick={() => setSettingAngle(true)}>Set the angle</Button> : null}
+              {!first.angle && first.canChange ? <Button type="button" variant="ghost" onClick={() => setSettingAngle(true)}>Set the angle</Button> : null}
               <div className="w-32"><Thumb file={first} className="w-full" /></div>
             </div>
           ) : (

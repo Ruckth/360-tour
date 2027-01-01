@@ -1,5 +1,7 @@
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { lastOf, type PastVisit } from "./use-last";
+import { PICK } from "../../look";
 
 export type Pressure = "gentle" | "medium" | "firm";
 const PRESSURES: readonly [Pressure, string][] = [["gentle", "Gentle"], ["medium", "Medium"], ["firm", "Firm"]];
@@ -44,7 +46,7 @@ function Choice({ label, from, options, value, disabled, onPick }: {
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm"><span className="font-semibold">{label}</span>{from ? <span className="text-xs text-muted-foreground">{from}</span> : null}</p>
       <div className="flex min-w-0 flex-wrap gap-2">
         {options.map(([option, words]) => (
-          <Button key={option} type="button" size="sm" className="h-auto min-h-11 min-w-11 whitespace-normal" variant={value === option ? "default" : "outline"}
+          <Button key={option} type="button" size="sm" variant="ghost" className={cn(PICK, "h-auto min-h-11 min-w-11 whitespace-normal")}
             aria-pressed={value === option} disabled={disabled(option)} onClick={() => onPick(option)}>{words}</Button>
         ))}
       </div>

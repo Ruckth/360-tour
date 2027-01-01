@@ -19,7 +19,7 @@ export default function HowToCard(props: HowToCardProps) {
   if (!guide || !mayOpen(guide.page.href)) return null;
   if (props.plays) return <Playing guide={guide} {...props} />;
   return (
-    <button type="button" lang={language} onClick={props.onPlay} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <button type="button" lang={language} onClick={props.onPlay} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-muted/60 px-4 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span className="min-w-0 flex-1 font-medium">{guide.title[language]}</span>
       <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground"><Play aria-hidden className="size-4" />{GUIDE_TEXT.play[language]}</span>
     </button>
@@ -36,7 +36,7 @@ function Playing({ guide, shown, arrived }: HowToCardProps & { guide: Guide }) {
   const from = guide.whatIf && shown.path, steps = from ? guide.whatIf!.steps : guide.steps;
   const start = shown.step && steps[shown.step - 1] ? shown.step - 1 : undefined;
   return (
-    <section ref={section} tabIndex={-1} lang={language} aria-label={guide.title[language]} data-how-to={guide.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm focus:outline-none">
+    <section ref={section} tabIndex={-1} lang={language} aria-label={guide.title[language]} data-how-to={guide.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card focus:outline-none">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
         <div className="min-w-0">
           <p className="font-semibold leading-snug">{guide.title[language]}</p>

@@ -21,8 +21,8 @@ export default function NumbersCard(props: VisitCardProps) {
     <div ref={focusRoot} className="contents">
     <CardShell title="Numbers over time" actions={add && customerId && !adding ? (
       <>
-        <Button size="sm" variant="outline" data-focus="vitals" onClick={() => { remember("vitals"); setAdding({ kind: "vitals" }); }}>Add vital signs</Button>
-        <Button size="sm" variant="outline" data-focus="scan" onClick={() => { remember("scan"); setAdding({ kind: "scan" }); }}>Add body scan</Button>
+        <Button size="sm" variant="ghost" data-focus="vitals" onClick={() => { remember("vitals"); setAdding({ kind: "vitals" }); }}>Add vital signs</Button>
+        <Button size="sm" variant="ghost" data-focus="scan" onClick={() => { remember("scan"); setAdding({ kind: "scan" }); }}>Add body scan</Button>
       </>
     ) : null}>
       <HealthGate customerId={customerId} permissions={permissions}>

@@ -6,7 +6,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { useRouter } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { chasePath, FILTER_LABELS } from "./customer-chase";
-import { CHASE_FILTERS, viewPath, type ChaseFilter } from "./customer-ui";
+import { CHASE_FILTERS, CHOICE, viewPath, type ChaseFilter } from "./customer-ui";
 
 const CHASE_OPTIONS = CHASE_FILTERS.map(value => ({ value, label: FILTER_LABELS[value] }));
 
@@ -24,17 +24,17 @@ export function DirectoryFilters({ views, currentView, chase }: {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button size="icon" variant="outline" className="relative size-11" title="Customer filters" aria-label={active ? "Customer filters, active" : "Customer filters"}>
+        <Button size="icon" variant="ghost" className="relative size-11" title="Customer filters" aria-label={active ? "Customer filters, active" : "Customer filters"}>
           <SlidersHorizontal aria-hidden className="size-5" />
           {active ? <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-background" /> : null}
         </Button>
       </DialogTrigger>
       <DialogContent className="md:max-w-sm" aria-describedby={undefined}>
         <DialogTitle>Customer filters</DialogTitle>
-        <fieldset className="grid grid-cols-2 gap-2">
+        <fieldset className="grid grid-cols-2 gap-x-4">
           <legend className="mb-2 text-sm font-medium">View</legend>
           {views.map(({ value, label, href }) => (
-            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted has-checked:border-primary has-checked:bg-primary/5 has-checked:font-semibold has-focus-visible:ring-2 has-focus-visible:ring-ring">
+            <label key={value} className={CHOICE}>
               <input type="radio" name={viewGroup} value={value} checked={currentView === value} onChange={() => router.replace(href)} className="size-4 shrink-0 accent-primary" />
               {label}
             </label>

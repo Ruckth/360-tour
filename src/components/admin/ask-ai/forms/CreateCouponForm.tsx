@@ -87,14 +87,14 @@ export function CreateCouponForm({ initial, onChange }: TaskFormProps) {
               aria-describedby={readsAsBaht ? `${ids.amount}-hint` : undefined}
               className="h-11 min-w-0 flex-1"
             />
-            <fieldset className="flex shrink-0 rounded-lg border border-border p-0.5">
+            <fieldset className="flex shrink-0 rounded-lg bg-muted p-0.5">
               <legend className="sr-only">{t("forms.createCoupon.unit")}</legend>
               {(["percent", "baht"] as const).map((value) => (
                 <label
                   key={value}
                   className={cn(
-                    "grid min-h-10 min-w-11 cursor-pointer place-items-center rounded-md px-3 text-sm font-semibold text-muted-foreground transition-colors duration-150 ease-out hover:bg-muted",
-                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:checked]:bg-primary has-[:checked]:text-primary-foreground",
+                    "grid min-h-10 min-w-11 cursor-pointer place-items-center rounded-md px-3 text-sm font-semibold text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground",
+                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:checked]:bg-background has-[:checked]:text-foreground",
                   )}
                 >
                   <input type="radio" name={`${ids.amount}-unit`} value={value} checked={unit === value} onChange={() => setUnit(value)} className="sr-only" />
@@ -110,7 +110,7 @@ export function CreateCouponForm({ initial, onChange }: TaskFormProps) {
               key={preset.label}
               type="button"
               onClick={() => { setAmount(preset.value.replace(/,/g, "")); setUnit(preset.kind === "percent" ? "percent" : "baht"); }}
-              className="min-h-10 rounded-full border border-border px-3 text-xs font-medium transition-colors duration-150 ease-out hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-10 rounded-full bg-muted px-3 text-xs font-medium transition-colors duration-150 ease-out hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {preset.label}
             </button>

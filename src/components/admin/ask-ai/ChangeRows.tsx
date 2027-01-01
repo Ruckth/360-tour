@@ -9,7 +9,8 @@ import type { CardRow, CardValue } from "./ask-ai-types";
 /**
  * A card's before → after rows, in ChangeConfirmDialog's look: the old value struck through, then the new one in
  * bold. Dates, money and counts never break mid-value on a phone; a method's name ("FIFO (เข้าก่อนออกก่อน)") wraps between its
- * words; free text and SKUs break only when one alone is wider than the card.
+ * words; free text and SKUs break only when one alone is wider than the card. With very large text the value goes under
+ * its name, so an amount is never cut.
  * Rows come from the server's dry run, never from the AI's text. With `copyLink` (what a change did, on a done card), a
  * short link the same rows call live gets the Links list's Copy button for its full address.
  */
@@ -19,11 +20,11 @@ export function ChangeRows({ rows, copyLink = false }: { rows: readonly CardRow[
   if (!rows.length) return null;
   const live = copyLink && rows.some((row) => row.label === "linkStatus" && row.value.type === "choice" && row.value.choice === "active");
   return (
-    <dl className="m-0 grid px-3 py-1.5 text-sm">
+    <dl className="@container m-0 grid px-3 py-1.5 text-sm">
       {rows.map((row, index) => (
         <div
           key={`${row.label}-${index}`}
-          className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-3 border-b border-dashed border-border py-1.5 last:border-b-0 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]"
+          className="grid gap-x-3 border-b border-dashed border-border py-1.5 last:border-b-0 @[14rem]:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] sm:@[14rem]:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]"
         >
           <dt className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{rowLabel(format, row.label)}</dt>
           <dd className="m-0 min-w-0">

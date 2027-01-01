@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { formatDate, useResortBusinessDate } from "@/shared/format/dates";
 import { lazyPart } from "../../load/lazy-part";
 import { useOpening } from "../../load/use-opening";
+import { PART } from "../../look";
 
 /** Shared by the health cards and entry forms (Part D). Staff words are English; customer words are in messages/health. */
 
@@ -171,13 +172,13 @@ export function HealthResults({ customerId, permissions, children }: {
   const see = permissions.includes("healthSee");
   const { data, failed, retry } = useHealthData(customerId, see);
   if (!see) return null;
-  if (failed) return <p role="alert" className="text-sm">Couldn’t load the results. <Button size="sm" variant="outline" onClick={retry}>Try again</Button></p>;
+  if (failed) return <p role="alert" className="text-sm">Couldn’t load the results. <Button size="sm" variant="ghost" onClick={retry}>Try again</Button></p>;
   return data ? <>{children(data)}</> : <SkeletonRows label="Loading results" rows={3} />;
 }
 
 export function CardShell({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} className="grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4">
+    <section aria-label={title} className={PART}>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">{title}</h2>
         {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}

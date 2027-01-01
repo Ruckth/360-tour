@@ -54,18 +54,18 @@ export function OpenBills({ customerId, canStart }: { customerId: CustomerId; ca
   if (status === "LoadingFirstPage") return <SkeletonRows label="Loading open bills" rows={2} />;
   return (
     <div className="grid gap-2">
-      <ul className="grid max-h-80 gap-1 overflow-y-auto">
+      <ul className="grid max-h-80 divide-y divide-border overflow-y-auto">
         {results.map((bill) => (
           <li key={bill._id}>
-            <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+            <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
               <span className="font-medium">{bill.title}</span>
               <span className="text-right tabular-nums"><span className="text-xs text-muted-foreground">Bill total </span>{formatMoney(bill.total, bill.currency)} <span className="text-xs text-muted-foreground">· {staffDate(bill.updatedAt)}</span></span>
             </Link>
           </li>
         ))}
       </ul>
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(10)}>Load more bills</Button> : null}
-      {canStart ? <ButtonLink href={customerCheckoutPath(customerId)} variant="outline">Start a new bill</ButtonLink> : null}
+      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(10)}>Load more bills</Button> : null}
+      {canStart ? <ButtonLink href={customerCheckoutPath(customerId)} variant="ghost">Start a new bill</ButtonLink> : null}
     </div>
   );
 }

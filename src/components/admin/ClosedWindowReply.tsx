@@ -82,7 +82,7 @@ function FollowUpComposer({ sessionId, replyToMessageId, instagram }: Props) {
   }
 
   return <div className="mt-3 space-y-2">
-    {loadError && <Button size="sm" type="button" variant="outline" className="pointer-coarse:min-h-11" onClick={() => { setLoadError(false); setErrorMessage(""); setStatus(""); setReload(reload + 1); }}>Try again</Button>}
+    {loadError && <Button size="sm" type="button" variant="secondary" className="pointer-coarse:min-h-11" onClick={() => { setLoadError(false); setErrorMessage(""); setStatus(""); setReload(reload + 1); }}>Try again</Button>}
     {options?.mode === "manual" && !submitted && <label className="grid gap-1 text-sm">
       Staff follow-up about this guest’s request
       <Textarea
@@ -111,5 +111,5 @@ function FollowUpComposer({ sessionId, replyToMessageId, instagram }: Props) {
 
 export function ClosedWindowReply(props: Props) {
   const [open, setOpen] = useState(false);
-  return open ? <FollowUpComposer {...props} /> : <Button className="mt-3 pointer-coarse:min-h-11" type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>Follow-up options</Button>;
+  return open ? <FollowUpComposer {...props} /> : <Button className="mt-3 h-auto min-h-9 max-w-full whitespace-normal pointer-coarse:min-h-11" type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>Follow-up options</Button>;
 }

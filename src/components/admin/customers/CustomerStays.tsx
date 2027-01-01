@@ -67,7 +67,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
     <section id={id} aria-labelledby={headingId} className={cn("grid scroll-mt-16 content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
-        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay</Button> : null}
+        {canLink ? <Button ref={opener} variant="ghost" className="-mr-4" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay</Button> : null}
       </div>
       {loading ? <SkeletonRows label="Loading stays" rows={2} />
         : order.length === 0 && upcoming.status === "Exhausted" && earlier.status === "Exhausted" ? (
@@ -77,12 +77,12 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
             {groups.map(({ label, rows, more }) => rows.length || more?.status === "CanLoadMore" ? (
               <div key={label} className="grid gap-1">
                 <h4 className="admin-eyebrow">{label}</h4>
-                <ul className="grid gap-2">
+                <ul className="divide-y divide-border">
                   {rows.map((stay) => {
                     const name = `${stay.propertyName}, ${stayDates(stay)}`;
                     return (
                       <li key={stay._id} ref={focus.rowRef(stay._id)} tabIndex={-1} aria-label={name}
-                        className="grid gap-2 rounded-lg border border-border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        className="grid gap-2 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                           <BedDouble aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                           <div className="grid min-w-0 flex-1 gap-0.5">
@@ -90,8 +90,8 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
                             <span className="text-xs text-muted-foreground">{stay.nights} {stay.nights === 1 ? "night" : "nights"} · {stayStatusText(stay)} · {linkSourceText(stay.link)}</span>
                           </div>
                           {stay.status === "cancelled" ? <Badge variant="muted">Cancelled</Badge> : null}
-                          <div className="flex flex-wrap gap-2">
-                            {hotel ? <ButtonLink href={bookingPath(stay._id)} variant="outline" size="sm" aria-label={`Open booking: ${name}`}>Open booking</ButtonLink> : null}
+                          <div className="flex flex-wrap gap-1">
+                            {hotel ? <ButtonLink href={bookingPath(stay._id)} variant="ghost" size="sm" aria-label={`Open booking: ${name}`}>Open booking</ButtonLink> : null}
                             {readOnly ? null : <Button variant="ghost" size="sm" disabled={write.busy} aria-label={`Unlink stay: ${name}`} onClick={() => void remove(stay)}>{write.pending === stay._id ? "Unlinking…" : "Unlink"}</Button>}
                           </div>
                         </div>
@@ -101,7 +101,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast, id, classN
                   })}
                 </ul>
                 {more && (more.status === "CanLoadMore" || more.status === "LoadingMore") ? (
-                  <Button variant="outline" className="justify-self-start" disabled={more.status === "LoadingMore"} onClick={() => more.loadMore(PAGE)}>Load more {label.toLowerCase()} stays</Button>
+                  <Button variant="ghost" className="justify-self-start" disabled={more.status === "LoadingMore"} onClick={() => more.loadMore(PAGE)}>Load more {label.toLowerCase()} stays</Button>
                 ) : null}
               </div>
             ) : null)}
@@ -164,12 +164,12 @@ function StaySuggestions({ customerId, write, onLinked, onUndone }: {
     return <p className="text-sm text-muted-foreground">No other stays match this customer&apos;s phone or email. To link any other stay, open it in Hotel and choose this customer.</p>;
   }
   return (
-    <ul className="grid max-h-96 gap-2 overflow-y-auto">
+    <ul className="grid max-h-96 divide-y divide-border overflow-y-auto">
       {suggestions.map((stay) => {
         const name = `${stay.guestName}, ${stay.propertyName}, ${stayDates(stay)}`;
         const other = stay.currentCustomer;
         return (
-          <li key={stay._id} className="grid gap-2 rounded-lg border border-border p-3 text-sm">
+          <li key={stay._id} className="grid gap-2 py-2.5 text-sm">
             <div className="flex flex-wrap items-center gap-3">
               <div className="grid min-w-0 flex-1 gap-0.5">
                 <span className="font-medium [overflow-wrap:anywhere]">{stay.guestName} · {stay.propertyName}</span>
@@ -193,7 +193,7 @@ function StaySuggestions({ customerId, write, onLinked, onUndone }: {
                 <p>This stay is linked to {other.name} ({contactLabel(other.contact)}), {linkSourceText(stay.link).toLowerCase()}. Move it to this customer?</p>
                 <div className="flex flex-wrap gap-2">
                   <Button ref={confirmButton} size="sm" disabled={write.busy} onClick={() => void choose(stay)}>Move stay</Button>
-                  <Button size="sm" variant="outline" onClick={() => cancel(stay._id)}>Cancel</Button>
+                  <Button size="sm" variant="ghost" onClick={() => cancel(stay._id)}>Cancel</Button>
                 </div>
               </div>
             ) : null}

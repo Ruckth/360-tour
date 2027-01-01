@@ -12,6 +12,7 @@ import { VisitCardSlot } from "./cards";
 import PastForms from "./PastForms";
 import { VISIT_PARTS } from "./parts";
 import { day } from "./visit-status";
+import { PART } from "../look";
 
 type Props = { visit: VisitData; customerId: Id<"customers"> | null; permissions: readonly CustomerPermission[] };
 
@@ -33,7 +34,7 @@ export default function VisitRecord({ visit, customerId, permissions }: Props) {
       {customerId && permissions.includes("book") ? (
         <Suspense fallback={null}><VISIT_PARTS.BookAgain visit={visit} customerId={customerId} permissions={permissions} onClose={() => {}} /></Suspense>
       ) : null}
-      <section aria-label="What was done" className="grid min-w-0 gap-1 rounded-xl border border-border bg-card p-4">
+      <section aria-label="What was done" className={PART}>
         <h2 className="text-base font-semibold">What was done</h2>
         <ul className="min-w-0 divide-y divide-border">
           {visit.steps.map((step) => (
@@ -59,7 +60,7 @@ function Care({ visit }: { visit: VisitData }) {
   const note = current?.note, map = current?.map;
   if (!note && !map?.mapped) return null;
   return (
-    <section aria-label="Note and body map" className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-4">
+    <section aria-label="Note and body map" className={PART}>
       <h2 className="text-base font-semibold">Note and body map</h2>
       {note ? (
         <div className="grid min-w-0 gap-1 text-sm">

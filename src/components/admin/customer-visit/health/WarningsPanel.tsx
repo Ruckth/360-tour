@@ -60,7 +60,7 @@ function Warnings({ customerId, permissions, onTyped }: { customerId: Id<"custom
                 {SOURCE[warning.source]}, {warning.by}, {day(warning.from)}{warning.until ? ` until ${day(warning.until)}` : ""}{warning.rule ? ` · ${RULE[warning.rule]}` : ""}
               </p>
               {warning.canClose ? (
-                <Button size="sm" variant="outline" className="justify-self-start" onClick={async () => {
+                <Button size="sm" variant="ghost" className="-ml-3 justify-self-start" onClick={async () => {
                   if (!await confirm({ title: "Remove this warning?", description: warning.rule ? "Its rule stops at once. The record of it stays." : "It stops showing. The record of it stays.", confirmLabel: "Remove warning" })) return;
                   setError("");
                   close({ warningId: warning.id, expectedRevision: warning.revision }).catch((failure) => setError(errorText(failure)));

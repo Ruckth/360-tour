@@ -38,7 +38,7 @@ function Page({ href }: { href: string }) {
   // A page that has left the menu since: the answer stands alone.
   if (!mayOpen(href)) return null;
   return (
-    <div lang={language} data-how-to-page="" className="flex w-full max-w-md flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-2 text-sm">
+    <div lang={language} data-how-to-page="" className="flex w-full max-w-md flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 py-2 pl-4 pr-2 text-sm">
       <Crumbs href={href} screen={phone ? "phone" : "computer"} /><OpenPage href={href} language={language} className="max-sm:h-10" />
     </div>
   );
@@ -55,10 +55,10 @@ function Guide(props: HowToCardProps) {
   if (ready) return <ready.Card {...props} />;
   if (!failed) return <Room big={props.plays} />;
   return (
-    <div lang={language} className="grid justify-items-start gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+    <div lang={language} className="grid justify-items-start gap-2 rounded-xl bg-muted/60 px-4 py-3 text-sm">
       <p role="alert">{TEXT.failed[language]}</p>
       {/* Trying again without a reload can't work: a browser keeps a failed download for the life of the page. */}
-      <Button type="button" size="sm" variant="outline" className="max-sm:h-10" onClick={() => window.location.reload()}>{TEXT.reload[language]}</Button>
+      <Button type="button" size="sm" variant="secondary" className="bg-background max-sm:h-11" onClick={() => window.location.reload()}>{TEXT.reload[language]}</Button>
     </div>
   );
 }
@@ -66,7 +66,7 @@ function Guide(props: HowToCardProps) {
 /** Holds the card's room while its code loads, so the chat does not jump: the same frame, and about the same words. */
 function Room({ big }: { big: boolean }) {
   const narrow = useIsMobile();
-  if (!big) return <div aria-hidden className="h-14 rounded-xl border border-border bg-card" />;
+  if (!big) return <div aria-hidden className="h-14 rounded-xl bg-muted/60" />;
   return (
     <div aria-hidden data-how-to-room="" className="rounded-2xl border border-border bg-card motion-safe:animate-pulse">
       <div className={cn("border-b border-border", narrow ? "h-32" : "h-20")} />

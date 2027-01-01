@@ -1,10 +1,10 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { PART, PICK } from "../look";
 
 /** The small pieces the Activities and Forms tabs share. */
 
@@ -13,13 +13,13 @@ export const selectClass = "w-auto max-w-full pointer-coarse:min-h-11";
 
 export default function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <Card role="group" aria-label={title} className="grid min-w-0 content-start gap-3 p-4">
+    <div role="group" aria-label={title} className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">{title}</h3>
         {action}
       </div>
       {children}
-    </Card>
+    </div>
   );
 }
 
@@ -46,8 +46,8 @@ export function Chips<T extends string>({ label, options, selected, onToggle }: 
       {options.map(option => {
         const on = selected.includes(option.value);
         return (
-          <Button key={option.value} type="button" size="sm" variant={on ? "default" : "outline"} aria-pressed={on} disabled={option.disabled}
-            onClick={() => onToggle(option.value)} className="h-auto min-h-9 whitespace-normal">
+          <Button key={option.value} type="button" size="sm" variant="ghost" aria-pressed={on} disabled={option.disabled}
+            onClick={() => onToggle(option.value)} className={cn(PICK, "h-auto min-h-9 whitespace-normal")}>
             {option.label}{option.note && <span className="font-normal opacity-70">{option.note}</span>}
           </Button>
         );
@@ -81,8 +81,7 @@ export function ItemList({ label, items, selected, onSelect, children }: {
       <div role="group" aria-label={label} className="flex flex-wrap gap-2 lg:flex-col">
         {items.map(item => (
           <button key={item.key} type="button" aria-pressed={item.key === selected} onClick={() => onSelect(item.key)}
-            className={cn("grid min-h-11 min-w-0 gap-0.5 rounded-lg border px-3 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring lg:w-full",
-              item.key === selected ? "border-foreground bg-muted" : "border-border hover:bg-muted")}>
+            className={cn("grid min-h-11 min-w-0 gap-0.5 rounded-lg border border-transparent px-3 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring lg:w-full", PICK, "lg:not-aria-pressed:bg-transparent lg:hover:bg-muted")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{item.name}</span>
             <span className="text-xs text-muted-foreground">{item.note}</span>
           </button>

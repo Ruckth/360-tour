@@ -36,7 +36,7 @@ export function MembershipCard({ customerId, className }: { customerId: Id<"cust
       {data === undefined ? <SkeletonRows label="Loading membership" rows={1} /> : (
         <>
           {data.active.length ? data.active.map(plan => (
-            <div key={plan.id} className="grid gap-1 rounded-lg border border-border p-3">
+            <div key={plan.id} className="grid gap-1 py-1">
               <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 {plan.name}
                 <StatusBadge tone="success" label="Active" />

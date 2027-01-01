@@ -43,7 +43,7 @@ export function Muscle({ data, view, setView, full = false, tools }: { data: Hea
     const earlier = now ? from.slice(from.indexOf(now.scan) + 1) : [];
     const was = (older ? earlier.filter((item) => item === older) : earlier).find((item) => measured(item, key) !== undefined);
     return (
-      <div className="min-w-0 rounded-lg border border-border p-2" role="group" aria-label={label}>
+      <div className="min-w-0 border-t border-border pt-2" role="group" aria-label={label}>
         <p className="text-xs text-muted-foreground">{label}</p>
         <p className="font-semibold tabular-nums">{now ? `${number(now.value)} kg` : "–"}</p>
         {now && now.scan !== newer ? <p className="text-xs font-medium">From {day(now.scan.date)}</p> : null}

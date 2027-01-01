@@ -117,7 +117,7 @@ function Stage({ file, permissions, position, holdRef, onShow, onPrevious, onNex
             </div>
             <Button type="button" variant="ghost" size="sm" disabled={saving || !drawing.lines.length} onClick={() => setDrawing({ ...drawing, lines: drawing.lines.slice(0, -1) })}><Undo2 aria-hidden className="size-4" />Undo line</Button>
             <span className="flex-1" />
-            <Button type="button" variant="outline" size="sm" disabled={saving} onClick={cancel}>Cancel</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={cancel}>Cancel</Button>
             <Button type="button" size="sm" disabled={saving || !drawing.lines.length} onClick={() => void saveDrawing([...file.marks, ...drawing.lines])}>Save drawing</Button>
           </>
         ) : (
@@ -147,16 +147,16 @@ function Stage({ file, permissions, position, holdRef, onShow, onPrevious, onNex
             : picture ? <Picture url={url} label={`${fileTitle(file)}, ${fileDay(file.takenAt)}`} zoom={ZOOMS[zoom]} marks={showMarks ? file.marks : []} drawing={drawing} onLines={lines => drawing && setDrawing({ ...drawing, lines })} />
               : (
                 <div className="grid size-full grid-rows-[auto_1fr] gap-2 p-2">
-                  <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-self-center rounded-lg border border-border bg-background px-4 text-sm font-semibold">Open the PDF</a>
-                  <iframe src={url} title="PDF file" className="size-full rounded-lg border border-border bg-white" />
+                  <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-self-center rounded-lg bg-background px-4 text-sm font-semibold hover:bg-background/70">Open the PDF</a>
+                  <iframe src={url} title="PDF file" className="size-full rounded-lg bg-white" />
                 </div>
               )}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm">
         <span className="max-sm:w-full">{fileDay(file.takenAt)}, {fileTime(file.takenAt)}, by {file.takenBy}</span>
         {/* Drawing and correcting say what they are: as two pencil icons they were taken for each other. */}
-        {mayDraw && !drawing ? <Button type="button" variant="outline" size="sm" aria-label="Draw on this photo" disabled={!url} onClick={() => { setZoom(0); setDrawing({ color: INKS[0].color, lines: [] }); }}><PenLine aria-hidden className="size-4" />Draw</Button> : null}
-        {onDetails && file.canChange && !drawing ? <Button type="button" variant="outline" size="sm" onClick={onDetails}><SlidersHorizontal aria-hidden className="size-4" />Change details</Button> : null}
+        {mayDraw && !drawing ? <Button type="button" variant="ghost" size="sm" aria-label="Draw on this photo" disabled={!url} onClick={() => { setZoom(0); setDrawing({ color: INKS[0].color, lines: [] }); }}><PenLine aria-hidden className="size-4" />Draw</Button> : null}
+        {onDetails && file.canChange && !drawing ? <Button type="button" variant="ghost" size="sm" onClick={onDetails}><SlidersHorizontal aria-hidden className="size-4" />Change details</Button> : null}
         {onCompare && !drawing ? <Button type="button" variant="link" size="sm" className="pointer-coarse:min-h-11" aria-label="Compare with another photo" onClick={onCompare}><Columns2 aria-hidden className="size-4" />Compare</Button> : null}
         {file.marks.length && !drawing ? <Button type="button" variant="link" size="sm" className="pointer-coarse:min-h-11" aria-pressed={!showMarks} onClick={() => setShowMarks(!showMarks)}>{showMarks ? "Hide drawing" : "Show drawing"}</Button> : null}
         {file.marks.length && !drawing && file.canChange ? <Button type="button" variant="link" size="sm" className="pointer-coarse:min-h-11" disabled={saving} onClick={() => void saveDrawing([])}>Remove drawing</Button> : null}

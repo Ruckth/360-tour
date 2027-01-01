@@ -133,9 +133,9 @@ function VariantChoice({ row, group, checked, cleared, onKeep }: {
   return (
     <label
       className={cn(
-        "flex min-h-11 items-start gap-3 rounded-lg border border-border bg-background p-3 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        row.archived ? "cursor-not-allowed bg-muted/30" : "cursor-pointer hover:bg-muted/40",
-        checked && "border-primary bg-primary/5",
+        "flex min-h-11 items-start gap-3 rounded-lg p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+        row.archived ? "cursor-not-allowed" : "cursor-pointer hover:bg-muted/60",
+        checked && "bg-muted",
       )}
     >
       <input

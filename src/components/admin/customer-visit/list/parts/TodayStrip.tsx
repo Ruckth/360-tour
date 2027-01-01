@@ -31,11 +31,11 @@ const TodayStrip: ComponentType<{ current?: string }> = ({ current }) => {
   }, [current, loaded]);
   return (
     <nav aria-label="Today’s visits" className="flex min-w-0 gap-2 border-b border-border px-3 py-2">
-      <Link href="/admin/customers?scope=today" className={cn(CHIP, "border-border bg-card font-semibold hover:bg-muted")}>Today</Link>
+      <Link href="/admin/customers?scope=today" className={cn(CHIP, "border-transparent font-semibold hover:bg-muted")}>Today</Link>
       <div ref={strip} className="relative flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none]">
         {rows.map((row) => (
           <RowLink key={row.visit} row={row} aria-current={row.visit === current ? "page" : undefined}
-            className={cn(CHIP, "border-transparent hover:bg-muted aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:shadow-sm")}>
+            className={cn(CHIP, "border-transparent hover:bg-muted aria-[current=page]:border-foreground/60 aria-[current=page]:bg-muted")}>
             <span className="text-xs text-muted-foreground tabular-nums">{row.start === null ? "Stay" : staffTime(row.start)}</span>
             <span className="font-semibold">{row.name.split(" ")[0]}</span>
           </RowLink>

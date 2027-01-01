@@ -40,15 +40,15 @@ export function EntryActions({ entry, open, all, papers, mayRefund, onOpen, onRe
   return (
     <div className="flex flex-wrap items-start gap-2">
       {others.map((paper) => (
-        <Button key={JSON.stringify(paper.ref)} type="button" variant="outline" data-kind={paper.kind} className={cn("h-auto min-h-11 whitespace-normal text-left", paper.status !== "issued" && "text-muted-foreground line-through")} onClick={() => onOpen(paper)}>
+        <Button key={JSON.stringify(paper.ref)} type="button" variant="secondary" data-kind={paper.kind} className={cn("h-auto min-h-11 whitespace-normal text-left", paper.status !== "issued" && "text-muted-foreground line-through")} onClick={() => onOpen(paper)}>
           {paperName(paper)}
         </Button>
       ))}
-      {early.map((row) => <Button key={row.key} type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Take payment: ${row.service}`} onClick={() => onTake({ appointmentId: row.appointmentId })}>Take payment</Button>)}
+      {early.map((row) => <Button key={row.key} type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Take payment: ${row.service}`} onClick={() => onTake({ appointmentId: row.appointmentId })}>Take payment</Button>)}
       {refunds.map(({ row, target }) => {
         // After money has gone back, the button says what is still there to give.
         const left = row.status === "partRefunded" && row.paid ? moneyText(row.paid, row.currency) : null;
-        return <Button key={row.key} type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" aria-label={`Refund ${transactionText(row).title}${left ? `, ${left} left` : ""}`} onClick={() => onRefund(target)}>{refunds.length > 1 ? `Refund ${transactionText(row).title}` : "Refund"}{left ? `, ${left} left` : ""}</Button>;
+        return <Button key={row.key} type="button" variant="ghost" className="h-auto min-h-11 whitespace-normal" aria-label={`Refund ${transactionText(row).title}${left ? `, ${left} left` : ""}`} onClick={() => onRefund(target)}>{refunds.length > 1 ? `Refund ${transactionText(row).title}` : "Refund"}{left ? `, ${left} left` : ""}</Button>;
       })}
     </div>
   );
@@ -57,7 +57,7 @@ export function EntryActions({ entry, open, all, papers, mayRefund, onOpen, onRe
 /** Everything in the row, each with its own figures, payments and refunds. */
 export function EntryItems({ entry, ...props }: DetailsProps & { entry: Entry }) {
   return (
-    <ul aria-label="What is in this row" className="grid divide-y divide-border rounded-xl border border-border">
+    <ul aria-label="What is in this row" className="grid divide-y divide-border border-y border-border">
       {entry.rows.map((row) => <Item key={row.key} entry={entry} row={row} {...props} />)}
     </ul>
   );
@@ -73,7 +73,7 @@ function Item({ entry, row, customerId, papers, payerless, busy, onTake }: Omit<
   const elsewhere = row.kind === "stay" ? { href: bookingPath(row.bookingId), label: "Open booking" }
     : without && (row.kind === "receipt" || row.kind === "bill") ? { href: orderPath(row.orderId), label: row.kind === "bill" ? "Open bill" : "Open receipt" } : null;
   return (
-    <li data-testid="row-item" data-kind={row.kind} className="grid gap-1 p-3">
+    <li data-testid="row-item" data-kind={row.kind} className="grid gap-1 py-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
         <span className="grid min-w-0 content-start gap-0.5">
           <span className="font-medium [overflow-wrap:anywhere]">{text.title}</span>

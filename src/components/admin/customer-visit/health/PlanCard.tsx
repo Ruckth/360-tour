@@ -28,7 +28,7 @@ export default function PlanCard({ customerId, permissions, visit }: VisitCardPr
   }
   return (
     <div ref={focusRoot} className="contents">
-    <CardShell title="Doctor’s plan" actions={add && customerId && !writing ? <Button size="sm" variant="outline" data-focus="write" onClick={() => { remember("write"); setWriting({}); }}>Write review</Button> : null}>
+    <CardShell title="Doctor’s plan" actions={add && customerId && !writing ? <Button size="sm" variant="ghost" data-focus="write" onClick={() => { remember("write"); setWriting({}); }}>Write review</Button> : null}>
       {standing && !writing ? <RulesNow standing={standing} /> : null}
       <HealthGate customerId={customerId} permissions={permissions} ask>
         {(status: HealthStatus) => writing ? (
@@ -49,7 +49,7 @@ export default function PlanCard({ customerId, permissions, visit }: VisitCardPr
                     </div>
                   ) : <p className="text-sm text-muted-foreground">No review yet.</p>}
                   {add && (data.results.length || data.review) ? (
-                    <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setSharing(true)}>Results link for the customer</Button>
+                    <Button size="sm" variant="ghost" className="-ml-3 justify-self-start" onClick={() => setSharing(true)}>Results link for the customer</Button>
                   ) : null}
                   {sharing ? <Suspense fallback={null}><SharePanel customerId={customerId!} data={data} onClose={() => setSharing(false)} /></Suspense> : null}
                 </>
