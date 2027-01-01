@@ -21,7 +21,7 @@ export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { TRIP_RECEIPT_DAYS, isForContact, issueTripLink, tripLinkStands, withdrawTripLink } from './private/tripAccess';
 export { stayByCapability, type GuestCapability } from './private/guestCapability';
-export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
+export { applyGuestRule, customerWhenReopened, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).

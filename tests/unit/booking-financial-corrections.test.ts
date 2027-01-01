@@ -677,6 +677,14 @@ describe("cancel and reopen", () => {
     expect(mutations.reopenBooking).not.toHaveBeenCalled();
   });
 
+  it("says that a no-show fee stays on its own bill, and nothing of it for another cancelled stay", async () => {
+    const cancelled = { ...booking, status: "cancelled", money: { ...money, net: 0, gross: 0, credit: 0, refundable: 0 } } as BookingDetail;
+    await render(createElement(ReopenBookingDialog, { booking: cancelled, onClose: vi.fn() }));
+    expect(document.body.textContent).not.toContain("no-show fee");
+    await render(createElement(ReopenBookingDialog, { booking: { ...cancelled, noShow: true } as BookingDetail, onClose: vi.fn() }));
+    expect(document.body.textContent).toContain("A no-show fee stays on its own bill. Discard or refund it in Checkout.");
+  });
+
   it("reopens with a required reason and an archived-villa reason", async () => {
     const cancelled = { ...booking, status: "cancelled", propertyStatus: "archived", money: { ...money, net: 0, gross: 0, credit: 0, refundable: 0 } } as BookingDetail;
     await render(createElement(ReopenBookingDialog, { booking: cancelled, onClose: vi.fn() }));

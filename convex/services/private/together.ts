@@ -30,6 +30,7 @@ const UNDO_MS = 10 * 60_000;
 const UNDONE = 'Undone right after booking';
 export const UNDO_LATE = 'Too late to undo. Move or cancel it on the calendar.';
 export const UNDO_CHANGED = 'Can’t undo: this booking was changed since.';
+export const UNDO_STAY_CANCELLED = 'Can’t undo: the stay was cancelled since. Book the massage again on the calendar.';
 const SAME_THERAPIST = 'Choose a different therapist for each person';
 const GROUP_CHANGED = 'The booking you are adding to was changed. Look at the calendar, then start again.';
 const KEY_USED = 'This was saved already with other details. Look at the calendar, then start again.';
@@ -196,6 +197,9 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 	for (const row of save.rows) {
 		const appointment = await ctx.db.get(row.appointmentId);
 		if (!appointment || appointmentRevision(appointment) !== row.revision) refuse('refused', UNDO_CHANGED);
+		// A cancelled stay takes no new massage, so none comes back to one that was cancelled since.
+		const stay = row.cancelled && appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
+		if (stay?.status === 'cancelled' && (stay.cancelledAt ?? Infinity) >= save.savedAt) refuse('refused', UNDO_STAY_CANCELLED);
 		appointments.push(appointment);
 	}
 	const moving = appointments.map(row => row._id);
