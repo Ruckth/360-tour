@@ -47,7 +47,7 @@ it('D14: the all-dates lookup lists bounded matches and one selection opens the 
   expect(state.args).toContainEqual({ query: 'Lena', cursor: null });
   expect(document.body.textContent).toContain('1 match for “Lena” within 12 months of today');
   expect(document.body.textContent).toContain('Thai massage · Mali');
-  await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Lena Park'))!.click());
+  await act(async () => [...document.querySelectorAll('a')].find(b => b.textContent?.includes('Lena Park'))!.click());
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ _id: 'a20', start }));
   const first = state.results.searchAppointments as { results: unknown[]; windowDays: number };
   state.results.searchAppointments = { ...first, continueCursor: 'more' };

@@ -4,8 +4,8 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import { applicableIntakeFields, type IntakeAnswers, type IntakeField } from "convex/shared/intakeRules";
+import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +29,8 @@ function registrationError(failure: unknown, fallback: string) {
   return fallback;
 }
 
+/** Person marks drawn at most; the words beside them always say the number. */
+const MOST_MARKS = 12;
 const STATUS = { pending: "Pending", registered: "Registered", expired: "Details expired" };
 const REASONS: { value: Reason; label: string }[] = [
   { value: "duplicate", label: "Duplicate guest" },
@@ -52,33 +54,70 @@ export function StayingGuests(props: RosterProps) {
   return roster ? <GuestRoster key={[props.target.propertyId, props.target.bookingId, roster.canEdit].join(":")} {...props} roster={roster} /> : null;
 }
 
+const freeNumber = (guests: { number: number }[]) => {
+  let number = 1;
+  while (guests.some(guest => guest.number === number)) number += 1;
+  return number;
+};
+
+/** The guests on the register, and an empty row for everybody else the booking is for, while guests can be added. */
+export function registerRows({ guests, expected, canAdd }: Pick<Roster, "guests" | "expected" | "canAdd">) {
+  const rows: { number: number; guest: Guest | null }[] = guests.map(guest => ({ number: guest.number, guest }));
+  while (canAdd && rows.length < expected) rows.push({ number: freeNumber(rows), guest: null });
+  return rows.sort((a, b) => a.number - b.number);
+}
+
+/** "2 of 4 registered", and the same as small person marks. */
+function RegisterCount({ registered, expected, rows }: { registered: number; expected: number; rows: number }) {
+  if (!expected) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground tabular-nums" aria-live="polite">
+      {registered > expected ? `${registered} registered, booked for ${expected}` : `${registered} of ${expected} registered`}
+      <span aria-hidden className="flex gap-0.5" data-testid="register-marks">
+        {Array.from({ length: Math.min(Math.max(expected, rows), MOST_MARKS) }, (_, index) => <UserRound key={index} data-on={index < registered || undefined} className={cn("size-4", index < registered ? "fill-current text-foreground" : "text-muted-foreground/60")} />)}
+      </span>
+    </p>
+  );
+}
+
 function GuestRoster({ target, villa, reference, roster, className, onDirtyChange }: RosterProps & { roster: Roster }) {
   const addGuest = useMutation(api.bookings.occupantRegistration.addGuest);
   const openForEdit = useMutation(api.bookings.occupantRegistration.openForEdit);
-  const addRequest = useRef<string | null>(null);
+  /** One request for each row, so a second tap after a lost answer finds the guest already added. */
+  const addRequests = useRef(new Map<number, string>());
   const readAttempt = useRef(0);
   const returnFocus = useRef<HTMLElement | null>(null);
   const headingId = useId();
   const section = useRef<HTMLHeadingElement>(null);
   const dialogTitle = useRef<HTMLHeadingElement>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const [read, setRead] = useState<{ data: OpenRegistration } | { error: string } | null>(null);
   const [selection, setSelection] = useState<{ kind: "edit" | "remove"; guest: Guest } | null>(null);
 
-  async function add() {
-    setAdding(true);
+  /** Adds the guest of one row. The server refuses a number another desk has just taken. */
+  async function add(number: number) {
+    setAdding(number);
     setError("");
-    addRequest.current ??= crypto.randomUUID();
+    const requestId = addRequests.current.get(number) ?? crypto.randomUUID();
+    addRequests.current.set(number, requestId);
     try {
-      await addGuest({ ...target, requestId: addRequest.current });
-      addRequest.current = null;
+      const id = await addGuest({ ...target, requestId, number });
+      addRequests.current.delete(number);
+      return id;
     } catch (failure) {
       setError(registrationError(failure, "Couldn’t add the guest. Try again."));
+      return null;
     } finally {
-      setAdding(false);
+      setAdding(null);
     }
+  }
+
+  /** An empty row: one tap adds the guest and opens their form. */
+  async function start(number: number, trigger: HTMLElement) {
+    const id = await add(number);
+    if (id) select("edit", { id, number, revision: 0, status: "pending", maskedDocument: null }, trigger);
   }
 
   async function load(guest: Guest) {
@@ -109,34 +148,39 @@ function GuestRoster({ target, villa, reference, roster, className, onDirtyChang
   const editAllowed = selection?.kind === "edit" && roster.canEdit &&
     roster.guests.some(guest => guest.id === selection.guest.id && guest.status !== "expired");
 
+  const rows = registerRows(roster);
+  const registered = roster.guests.filter(guest => guest.status !== "pending").length;
+
   return (
-    <Card className={cn("grid gap-2 p-3 shadow-none sm:p-4", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-labelledby={headingId} className={cn("grid gap-2 border-t border-border pt-4", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 id={headingId} ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
-        {roster.canAdd ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={adding} onClick={() => void add()}>{adding ? "Adding guest…" : "Add staying guest"}</Button> : null}
+        <RegisterCount registered={registered} expected={roster.expected} rows={rows.length} />
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {roster.guests.length === 0 ? <p className="text-sm text-muted-foreground">No staying guests added.</p> : null}
-      {roster.guests.length > 0 ? <ul aria-labelledby={headingId} className="grid divide-y divide-border">
-        {roster.guests.map(guest => (
-          <li key={guest.id} className="flex items-center justify-between gap-2 py-1.5">
+      {rows.length === 0 ? <p className="text-sm text-muted-foreground">No staying guests added.</p> : <ul aria-labelledby={headingId} className="grid divide-y divide-border">
+        {rows.map(({ number, guest }) => (
+          <li key={number} className="flex items-center justify-between gap-2 py-1.5">
             <div className="min-w-0 text-sm">
-              <p className="font-medium">Guest {guest.number}</p>
-              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+              <p className={cn("font-medium", !guest && "text-muted-foreground")}>Guest {number}</p>
+              {guest ? <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
                 <span>{STATUS[guest.status]}</span>
                 {guest.maskedDocument ? <span>Document {guest.maskedDocument}</span> : null}
-              </p>
+              </p> : null}
             </div>
             <div className="flex shrink-0 gap-1">
-              {roster.canEdit && guest.status !== "expired" ? <Button
-                size="sm" variant="outline" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={(guest.status === "registered" ? "Edit registration for Guest " : "Register Guest ") + guest.number}
-                onClick={event => select("edit", guest, event.currentTarget)}
-              >{guest.status === "registered" ? <span>Edit<span className="hidden md:inline"> registration</span></span> : "Register"}</Button> : null}
-              <Button size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={"Remove Guest " + guest.number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button>
+              {guest ? <Button size="sm" variant="ghost" className="order-last text-muted-foreground max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={"Remove Guest " + number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button> : null}
+              {!guest || roster.canEdit && guest.status !== "expired" ? <Button
+                size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={(guest?.status === "registered" ? "Edit registration for Guest " : "Register Guest ") + number}
+                disabled={!guest && adding !== null} aria-busy={adding === number || undefined}
+                onClick={event => { if (guest) select("edit", guest, event.currentTarget); else void start(number, event.currentTarget); }}
+              >{guest?.status === "registered" ? <span>Edit<span className="hidden md:inline"> registration</span></span> : "Register"}</Button> : null}
             </div>
           </li>
         ))}
-      </ul> : null}
+      </ul>}
+      {/* More guests than the booking is for. */}
+      {roster.canAdd && rows.every(row => row.guest) ? <Button size="sm" variant="ghost" className="-ml-2.5 justify-self-start max-md:min-h-11" disabled={adding !== null} onClick={() => void add(freeNumber(roster.guests))}>{adding !== null ? "Adding guest…" : "Add staying guest"}</Button> : null}
       <Dialog open={selection !== null} onOpenChange={open => { if (!open && !working) close(); }}>
         {selection ? <DialogContent
           className="max-md:gap-3 max-md:px-4 max-md:pt-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:[&>[data-slot=dialog-close]]:size-11"
@@ -176,14 +220,14 @@ function GuestRoster({ target, villa, reference, roster, className, onDirtyChang
               {read ? <p role="alert" className="text-sm text-destructive">{read.error}</p> :
                 <p role="status" className="text-sm text-muted-foreground">Opening registration…</p>}
               <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-                <Button variant="outline" onClick={close}>Cancel</Button>
+                <Button variant="ghost" onClick={close}>Cancel</Button>
                 {read ? <Button onClick={() => void load(selection.guest)}>Try again</Button> : null}
               </DialogFooter>
             </>
           )}
         </DialogContent> : null}
       </Dialog>
-    </Card>
+    </section>
   );
 }
 
@@ -234,7 +278,7 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-        <Button type="button" variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={working} onClick={onClose}>Cancel</Button>
         <Button variant="destructive" disabled={working || !reason}>{working ? "Removing…" : "Remove guest"}</Button>
       </DialogFooter>
     </form>
@@ -328,7 +372,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
       </fieldset>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
         {conflict ? <Button type="button" onClick={onReload}>Review current registration</Button> :
           <Button disabled={saving}>{saving ? "Confirming…" : "Confirm registration"}</Button>}
       </DialogFooter>
@@ -358,7 +402,7 @@ function SavedDocumentNumber({ target, revision }: { target: OccupantTarget; rev
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span aria-live="polite">Saved number {number ?? "••••"}</span>
       {number ? <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11" onClick={() => setNumber(undefined)}>Hide number</Button> :
-        <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={loading} onClick={() => void verifyOriginal()}>
+        <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11" disabled={loading} onClick={() => void verifyOriginal()}>
           {loading ? "Revealing…" : "Reveal to verify original"}
         </Button>}
       {error ? <p role="alert" className="basis-full text-destructive">{error}</p> : null}

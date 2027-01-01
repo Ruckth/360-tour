@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
  */
 type RowAction =
   | { onClick: (event: MouseEvent<HTMLButtonElement>) => void; open?: boolean; disabled?: boolean; current?: boolean; pressed?: boolean; href?: never }
-  | { href: Href; onClick?: never; open?: never; disabled?: never; current?: never; pressed?: never };
+  // A link takes `onClick` to open in place (platform/link opensInPlace); it never preloads then.
+  | { href: Href; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void; current?: boolean; open?: never; disabled?: never; pressed?: never };
 
 export type RowProps = RowAction & {
   /** `card`: a row that stands alone in a card (a div with the card's p-4 inset), not in a list. */
@@ -78,7 +79,7 @@ export function Row(props: RowProps) {
         <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>
         {subtitle ? <span data-slot="row-subtitle" className="block text-xs text-muted-foreground empty:hidden">{subtitle}</span> : null}
       </span>
-      {meta ? <span className="ms-auto shrink-0 text-end">{meta}</span> : null}
+      {meta ? <span className="ms-auto max-w-full shrink-0 text-end">{meta}</span> : null}
     </>
   );
   // A single line of text centres beside a photo; with a subtitle the text starts at the top.
@@ -102,7 +103,7 @@ export function Row(props: RowProps) {
       {/* With a subtitle, trailing controls line up with the title, as the meta does. */}
       <div className={cn("group/row-head flex items-center gap-2 has-[[data-slot=row-subtitle]:not(:empty)]:items-start", inset.x)}>
         {props.href !== undefined ? (
-          <Link data-slot="row-action" href={props.href} className={action}>{content}</Link>
+          <Link data-slot="row-action" href={props.href} onClick={props.onClick} preload={!props.onClick} aria-current={props.current ? "true" : undefined} className={action}>{content}</Link>
         ) : (
           <button
             type="button"

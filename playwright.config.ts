@@ -42,6 +42,7 @@ const deskSpecs = [
   "marketing-dashboard-scope",
   "profitability",
   "public-chat-transcripts",
+  "record-address",
   "secret-link-navigation",
   "spa-desk-interactions",
   "spa-stay-picker",

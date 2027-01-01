@@ -44,7 +44,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
     'pos/guestProfileOptions:forCustomer',
     'pos/customers:contactMatches', 'pos/customers:createCustomer', 'pos/customers:updateCustomer', 'pos/customers:customerHistory', 'pos/customerHistory:customerTimeline',
     'pos/customerConsent:customerConsent', 'pos/customerConsent:customerOccasions', 'pos/customerConsent:recordConsent', 'pos/customerConsent:setOccasions', 'pos/customerConsent:withdrawConsent',
-    'pos/customerTags:addTag', 'pos/customerTags:removeTag',
+    'pos/customerTags:addTag', 'pos/customerTags:removeTag', 'pos/customerTags:addTagToCustomers', 'pos/customerTags:removeTagFromCustomers',
     'visits/day:bookNext', 'visits/day:bookOptions', 'visits/day:cancelNext', 'visits/day:contact', 'visits/day:createCustomer', 'visits/day:freeTimes', 'visits/day:linkCustomer', 'visits/day:moveNext', 'visits/day:updateContact',
     'visits/stay:handKey', 'visits/visit:arrive',
     'notifications/admin:beforeCustomerVisitChange',
@@ -207,6 +207,8 @@ test('without a list, the page being on or off changes no answer outside the pag
       const off = await client.ask(endpoint);
       pageIs(true);
       if (endpoint.name === 'auth/staffAccess:myAccess') expect({ ...JSON.parse(on) as object, customerSwitches: undefined, customerPermissions: undefined }).toEqual(JSON.parse(off));
+      // The setup list says which switches are on, which is its whole point.
+      else if (endpoint.name === 'settings/settings:setupChecklist' && on.startsWith('{')) expect({ ...JSON.parse(on) as object, switchedOn: undefined }).toEqual({ ...JSON.parse(off) as object, switchedOn: undefined });
       else expect(on, endpoint.name).toBe(off);
     }
   }
@@ -229,8 +231,12 @@ test('off, on and off again: a list keeps closing what it closed, and opens noth
 
 /** Till actions that stop at another rule before the customer: their own tests cover who the customer may be. The last is given a phone number, and answers nothing about a customer. */
 const OTHER_RULE_FIRST = [
-  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent',
+  'pos/checkoutCredit:addCreditTopUp', 'pos/commands/attach:attach', 'pos/commands/openOrderForLink:openOrderForLink', 'pos/memberships:addMembershipSale', 'pos/memberships:orderMembership', 'pos/retail:add', 'pos/packages:addToOrder', 'pos/vouchers:addToOrder', 'messaging/smsPilot:recordSmsConsent', 'services/waiting:keepOnList',
 ];
+/** Asked by a booking form that is already open, so it answers an empty contact instead of refusing. */
+const EMPTY_CONTACT = 'services/guests:guestContact';
+/** What is asked by a booking already on screen, and says "nobody" instead of refusing. */
+const NOBODY: Record<string, unknown> = { [EMPTY_CONTACT]: { phone: '', email: '' }, 'services/guests:savedGuest': null };
 /** Company-wide customer work, which stays outside every list. */
 const OUTSIDE_LISTS = 'Your access doesn\'t include this part of a customer.';
 test('without openAll, someone who isn\'t here today is closed in every endpoint, and answers like nobody at all', async () => {
@@ -243,6 +249,11 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
       const about = (customerId: string) => ({ given: 'customerId', customers: customerId });
       const away = await desk.ask(endpoint, about(customers.priya));
       if (away === await stranger.ask(endpoint, about(customers.priya)) || away.includes(OUTSIDE_LISTS)) continue;
+      if (endpoint.name in NOBODY) {
+        expect(JSON.parse(away), endpoint.name).toEqual(NOBODY[endpoint.name]);
+        expect(await desk.ask(endpoint, about(gone))).toBe(away);
+        continue;
+      }
       if (!away.includes(REFUSED)) { others.push(endpoint.name); continue; }
       closed.push(endpoint.name);
       expect(await desk.ask(endpoint, about(gone)), endpoint.name).toBe(away);
@@ -254,7 +265,7 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
   expect([...new Set(closed)].sort()).toEqual([...new Set([
     ...Object.values(OPENS).flat().filter(name => names.has(name) && !name.startsWith('visits/')), 'marketing/invites:forCustomer', 'pos/customers:setCustomerArchived', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     'pos/customers:customerQuickView', 'pos/customers:payerPreview', 'pos/commands/addItem:addItem', 'pos/commands/createOrder:createOrder', 'pos/commands/linkCustomer:linkCustomer', 'pos/commands/linkTripStay:linkTripStay',
-    'pos/commands/openStayCheckout:openStayCheckout', 'services/commands/createAppointment:createAppointment',
+    'pos/commands/openStayCheckout:openStayCheckout', 'services/commands/createAppointment:createAppointment', 'bookings/commands/createBooking:createBooking',
   ])].sort());
 });
 
@@ -317,9 +328,15 @@ test('a manager keeps running the branch; a list closes only what its switches s
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
     'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'bookings/commands/updateBooking:undoStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', EMPTY_CONTACT, 'services/guests:savedGuest', 'services/guests:waitingGuest', 'services/commands/setAskedFor:setAskedFor',
+    // Agreed in a chat: `openAll` for the chat and `book` for the massage.
+    'services/chatTimes:guest', 'services/chatTimes:offer',
+    // Who waits for a place: a booking to be.
+    ...['fitsNow', 'keepOnList', 'takeOffList', 'waitingList'].map(name => `services/waiting:${name}`),
+    'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     // Stays from other sites' calendars: `book`, like a stay of our own.
     ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
+    ...['addGuest', 'answer', 'undoGuest'].map(name => `bookings/calendar/siteGuests:${name}`),
     // What a guest answered: `care` or `treat`.
     'services/intake:saveBeforeServiceAnswers',
     // Booking details: a guest's WhatsApp yes and saved message language.

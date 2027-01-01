@@ -42,7 +42,7 @@ function useMediaKitParam() {
 export function MediaKitButton() {
   const { set } = useMediaKitParam();
   return (
-    <Button size="sm" variant="outline" onClick={() => set(true)}>
+    <Button size="sm" variant="ghost" onClick={() => set(true)}>
       <Images className="size-4" aria-hidden="true" />
       Media kit
     </Button>

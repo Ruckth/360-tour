@@ -69,7 +69,7 @@
       "off": "Disattivato",
       "managers": "Solo responsabili",
       "everyone": "Tutti",
-      "offHelp": "Nessuno può ancora venderli. Ciò che è già stato venduto resta valido.",
+      "offHelp": "Disattivato: nessuno può ancora venderli. Ciò che è già stato venduto resta valido.",
       "managersHelp": "Titolari e responsabili possono venderli, per una prova alla cassa.",
       "everyoneHelp": "Tutti alla cassa possono venderli.",
       "notOnSale": "Non ancora in vendita"
@@ -233,7 +233,17 @@
       "whoFor": "Chi usa le sedute?",
       "guestHint": "Scrivi nome, telefono o email, poi scegli l’ospite.",
       "servicesKept": "Servizi che valgono ancora",
-      "paysVisit": "{name} copre questa visita"
+      "paysVisit": "{name} copre questa visita",
+      "drawnUsed": "{count, plural, one {# usata} other {# usate}}",
+      "drawnPaid": "{count, plural, one {# pagata, non usata} other {# pagate, non usate}}",
+      "drawnGoodwill": "{count} in omaggio",
+      "drawnReturned": "{count, plural, one {# resa} other {# rese}}",
+      "moneyNow": "Ora si possono rimborsare {amount} per {count, plural, one {la seduta pagata} other {le # sedute pagate}}.",
+      "moneyStill": "Si possono ancora rimborsare {amount}, come sono stati pagati.",
+      "moneyEnds": "Ora si possono rimborsare {amount}. Dopo aver prolungato, non più.",
+      "afterThis": "Dopo aver prolungato",
+      "stays": "Resta",
+      "moves": "Passa"
     },
     "pay": {
       "cash": "Contanti",
@@ -244,6 +254,7 @@
       "splitPayment": "Pagamento diviso",
       "chargeTerminal": "Addebita {amount} sul terminale",
       "requestPromptPay": "Richiedi {amount} con PromptPay",
+      "qrLabel": "QR PromptPay per {amount}",
       "collectCash": "Incassa {amount} in contanti",
       "confirmAmount": "Conferma {amount}",
       "closeNothingDue": "Chiudi conto {amount}",
@@ -277,6 +288,7 @@
       "acceptHint": "Accettalo per continuare. Ciò che è già stato inviato al terminale o al cassetto appare come Controlla il pagamento precedente.",
       "acceptHandover": "Accetta il pagamento",
       "notifyGuest": "Invia l'e-mail di conferma del pagamento della prenotazione",
+      "notifyGuestBy": "Invia la conferma del pagamento della prenotazione con {app}",
       "terminalReference": "Riferimento terminale",
       "reloadToContinue": "Ricarica questa cassa per accettare di nuovo pagamenti",
       "requoted": "I prezzi sono cambiati da quando è stato aperto l’ordine. Ora mostra i prezzi di oggi.",
@@ -290,6 +302,7 @@
       "takePaymentBy": "Incassa con",
       "split": "Dividi",
       "addPart": "Aggiungi pagamento",
+      "equalParts": "Dividi in {count} parti uguali",
       "part": "Pagamento {n}",
       "partRest": "Pagamento {n} · rimanente",
       "partAmount": "Importo pagamento {n}",
@@ -694,7 +707,6 @@
       "checkoutRules": "Regole di cassa",
       "saleSwitches": "Cosa si può vendere in cassa",
       "rulesDisclaimer": "Le impostazioni predefinite seguono la prassi comune in Thailandia. Verificale con i tuoi consulenti: sei responsabile delle regole che imposti.",
-      "rulesApplyToNewSales": "Le modifiche valgono per le vendite successive al salvataggio. Ciò che è già stato venduto mantiene le sue condizioni.",
       "pinnedToFrequent": "Fissati in Frequenti · {count} di {max}",
       "variantCount": "{count, plural, one {# variante} other {# varianti}}",
       "archive": "Archivia",
@@ -838,7 +850,6 @@
     },
     "rules": {
       "ownerOnly": "Solo titolare",
-      "intro": "Regole che dipendono da legge, fisco o contabilità, per pacchetti, buoni e rimborsi.",
       "managerNote": "Solo il proprietario cambia le regole di cassa e cosa si può vendere. I responsabili possono ritirare una cassa.",
       "rulesTitle": "Regole per pacchetti, buoni e rimborsi",
       "rulesOwnerOnly": "Solo il titolare può modificare queste regole.",
@@ -872,7 +883,9 @@
         "adviser": "Consiglio del consulente",
         "correction": "Correzione"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Perché",
+      "whyAbout": "Perché: {name}"
     },
     "terms": {
       "expiry": {
@@ -964,6 +977,13 @@
       "none": "Ancora nessuna cassa. Un dispositivo lo diventa quando apre la cassa.",
       "more": "Sono elencate solo le 32 casse più recenti.",
       "retire": "Ritira cassa",
+      "rename": "Rinomina",
+      "renameTitle": "Dai un nome a {till}",
+      "renameHint": "Compare quando si passa un pagamento e su un conto bloccato. Vuoto torna al numero.",
+      "name": "Nome della cassa",
+      "save": "Salva",
+      "cancel": "Annulla",
+      "renamed": "Nome salvato.",
       "retireTitle": "Ritirare {till}?",
       "retireHint": "Non potrà più incassare e non si può annullare.",
       "retireReason": "Browser o dispositivo sostituito",
@@ -1260,7 +1280,9 @@
         "partSaved": "{branch}: le altre modifiche sono salvate, ma il riepilogo scorte del mattino no. Riprova.",
         "ruleAndDigestUnsaved": "{branch}: {state} è salvato. La regola di riconteggio e il riepilogo scorte del mattino non sono stati salvati. Riprova.",
         "linkBranchRefused": "Quel link è di una sede che non puoi aprire; viene mostrata {branch}.",
-        "dismiss": "Chiudi"
+        "dismiss": "Chiudi",
+        "today": "Vedi il messaggio di oggi",
+        "todayNone": "Oggi non c'è nulla da inviare."
       },
       "goLive": {
         "open": "Configura la vendita da magazzino",
@@ -1419,7 +1441,13 @@
           "submitWith": "Avvia inventario · {count, plural, one {# articolo} other {# articoli}}",
           "leadsOnly": "Solo i responsabili di magazzino possono avviare un inventario.",
           "leadsOnlyHint": "Puoi contare quando c'è un giro aperto.",
-          "continue": "Vai a quell'inventario"
+          "continue": "Vai a quell'inventario",
+          "sale": "Vendita −{count}",
+          "youCount": "Lei conta {count}",
+          "example": "Olio di cocco",
+          "counterSees": "Cosa vede chi conta",
+          "blindLead": "I responsabili vedono la quantità di sistema alla verifica.",
+          "openHint": "Chi conta vede la quantità di sistema."
         },
         "sheet": {
           "title": "Inventario · {branch}",
@@ -1920,7 +1948,8 @@
           "label": "Sezioni della valorizzazione",
           "value": "Valore",
           "margins": "Margini",
-          "losses": "Perdite"
+          "losses": "Perdite",
+          "used": "Usato nei trattamenti"
         },
         "title": "Valorizzazione",
         "loading": "Caricamento della valorizzazione del magazzino",
@@ -2211,6 +2240,17 @@
           "correction": "Correzione",
           "opening_stock": "Giacenza iniziale"
         }
+      },
+      "used": {
+        "about": "Informazioni sulla merce usata nei trattamenti",
+        "intro": "Quanto sono costati gli articoli usati nei trattamenti, secondo il metodo dell'azienda. Una visita corretta restituisce i suoi articoli.",
+        "loading": "Caricamento della merce usata nei trattamenti",
+        "notStarted": "La merce usata nei trattamenti compare quando la valorizzazione è avviata.",
+        "total": "Usato a {date}",
+        "items": "Valore per articolo",
+        "noCost": "Non nel totale, perché senza costo registrato: {items}.",
+        "empty": "Nessuna merce usata nei trattamenti a {date}.",
+        "more": "{count, plural, one {# altro articolo è} other {# altri articoli sono}} nel totale."
       },
       "compare": {
         "tab": "Tutte le filiali",
@@ -2620,7 +2660,8 @@
           "failed": "Impossibile salvare la bozza.",
           "requested": "Richiesto",
           "onOrder": "Già ordinato"
-        }
+        },
+        "thisOrder": "{quantity} questo ordine"
       },
       "scan": {
         "button": "Scansiona un codice a barre",
@@ -2766,7 +2807,7 @@
       "page": {
         "ownersOnlyTitle": "Chiedi all’IA è riservato ai titolari",
         "ownersOnlyBody": "Chiedi a un titolare di eseguire queste attività.",
-        "subtitle": "Ogni modifica mostra prima una scheda, e puoi annullarla.",
+        "subtitle": "Nulla parte finché non confermi una scheda, e puoi annullare.",
         "ownerOnly": "Solo titolari",
         "tasks": "Attività",
         "panes": "Sezioni di Chiedi all’IA",
@@ -2780,7 +2821,7 @@
         "fromMenu": "Dal menu Attività (senza IA)",
         "empty": {
           "title": "Cosa devi fare?",
-          "body": "Per attività rare che non hanno una schermata. Scegline una da Attività: una scheda mostra esattamente cosa cambierà e nulla parte finché non confermi.",
+          "body": "Per attività rare che non hanno una schermata.",
           "cta": "Apri Attività"
         },
         "dismiss": "Chiudi"
@@ -3070,7 +3111,7 @@
         "firstDay": "Primo giorno di assenza",
         "lastDay": "Ultimo giorno di assenza",
         "hours": "Orario",
-        "appointmentsInWay": "Appuntamenti in conflitto",
+        "appointmentsInWay": "Appuntamenti da riassegnare",
         "timeOffState": "Assenza",
         "teamEmail": "Email di accesso",
         "teamName": "Nome",
@@ -3373,6 +3414,7 @@
         "yesterday": "Ieri {time}"
       },
       "chat": {
+        "gone": "Quella chat non è disponibile.",
         "label": "Chiedi all’IA",
         "you": "Tu",
         "conversation": "Conversazione",
@@ -3383,7 +3425,7 @@
         "typing": "Chiedi all’IA sta rispondendo…",
         "empty": {
           "title": "Cosa serve fare?",
-          "body": "Chiedi con parole tue o scegli un lavoro da Attività. L’IA prepara solo una scheda: nulla viene eseguito finché non confermi."
+          "body": "Chiedi con parole tue o scegli un lavoro da Attività."
         },
         "starters": {
           "howTo": "Come conto le scorte?",

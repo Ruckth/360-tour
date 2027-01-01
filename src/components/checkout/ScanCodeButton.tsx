@@ -55,7 +55,7 @@ function ScanCode({ words, className, disabled, onScan, onLoadFailed, onRestoreF
 
   return (
     <>
-      <Button ref={trigger} type="button" variant="outline" className={cn("h-10 shrink-0 px-3", className)} disabled={disabled} aria-busy={loading || undefined} onClick={openScanner} aria-label={words?.title ?? t("scanLabel")} aria-haspopup="dialog">
+      <Button ref={trigger} type="button" variant="ghost" className={cn("h-10 shrink-0 px-3", className)} disabled={disabled} aria-busy={loading || undefined} onClick={openScanner} aria-label={words?.title ?? t("scanLabel")} aria-haspopup="dialog">
         {loading ? <Spinner label={t("starting")} className="text-current" /> : <ScanQrCode aria-hidden className="size-4" />}
         <span className="hidden @sm:inline">{t("scan")}</span>
       </Button>

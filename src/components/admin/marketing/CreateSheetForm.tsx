@@ -59,23 +59,24 @@ export function CreateSheetForm({
             {error}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
+        {/* Narrow: the main button takes the width, the others stand below and wrap with large text, so nothing is cut (86). */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal">
+          <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
           {liveLabel ? (
             <>
-              <Button type="button" variant="outline" disabled={saving !== null} onClick={submitDraft} className="flex-1 sm:flex-none">
+              <Button type="button" variant="ghost" disabled={saving !== null} onClick={submitDraft}>
                 {saving === "draft" ? <Spinner label="Saving" className="text-current" /> : null}
                 {draftLabel}
               </Button>
-              <Button type="submit" disabled={saving !== null} className="flex-1 sm:flex-none">
+              <Button type="submit" disabled={saving !== null} className="max-sm:order-first max-sm:col-span-full">
                 {saving === "live" ? <Spinner label="Saving" className="text-current" /> : liveIcon}
                 {liveLabel}
               </Button>
             </>
           ) : (
-            <Button type="submit" disabled={saving !== null} className="flex-1 sm:flex-none">
+            <Button type="submit" disabled={saving !== null} className="max-sm:order-first max-sm:col-span-full">
               {saving === "draft" ? <Spinner label="Saving" className="text-current" /> : null}
               {draftLabel}
             </Button>

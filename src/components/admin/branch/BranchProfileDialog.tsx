@@ -200,7 +200,7 @@ function BranchProfileDialogBody({
           <Alert variant="warning">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span>{staleError && error ? error : "This branch changed. Reload it and try again."}</span>
-              <Button type="button" variant="outline" size="sm" disabled={saving || !hasNewerRevision} onClick={reloadLatest}>
+              <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4 sm:min-h-9" disabled={saving || !hasNewerRevision} onClick={reloadLatest}>
                 {hasNewerRevision ? "Reload latest" : "Loading latest…"}
               </Button>
             </AlertDescription>
@@ -218,8 +218,8 @@ function BranchProfileDialogBody({
           })}
         </div>
 
-        <fieldset className="grid gap-3 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-2">
-          <legend className="px-1 text-xs font-medium text-muted-foreground">Receipt issuer</legend>
+        <fieldset className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+          <legend className="pr-2 text-xs font-medium text-muted-foreground">Receipt issuer</legend>
           {!isEdit && defaultIssuer?.sourceBranchName ? (
             <p className="text-xs leading-5 text-muted-foreground sm:col-span-2">
               Legal name and tax ID copied from {defaultIssuer.sourceBranchName}. Verify both for this branch.
@@ -244,7 +244,7 @@ function BranchProfileDialogBody({
         ) : null}
 
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+          <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>

@@ -3,7 +3,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Plus } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Callout, EditorSheet, FieldError, NumberField, SheetForm } from "@/components/admin/marketing/MarketingBits";
@@ -29,6 +29,7 @@ import { formatMoney } from "@/shared/format";
 import { assertRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import { reviewProductDraft, type ProductDraft, type VariantDraft } from "./stock-product-draft";
 import type { CatalogueStatus } from "./stock-types";
+import { RecordSteps } from "@/components/admin/RecordSteps";
 
 type VatProfile = FunctionArgs<typeof api.commerce.stock.saveProduct>["vatProfile"];
 type CategoryRow = FunctionReturnType<typeof api.commerce.stock.listCategories>[number];
@@ -73,6 +74,8 @@ export function ProductEditorSheet({
   onSaved,
   onAdded,
   nextId,
+  previousId,
+  onStep,
   onNext,
 }: {
   branchId: Id<"branches">;
@@ -84,10 +87,14 @@ export function ProductEditorSheet({
   onAdded?: (productId: Id<"products">) => void;
   /** The product after this one in the list it was opened from: Save and next opens it here. */
   nextId?: Id<"products">;
+  previousId?: Id<"products">;
+  /** The arrows: another product of the list, nothing saved on the way. */
+  onStep?: (productId: Id<"products">) => void;
   onNext?: (productId: Id<"products">) => void;
 }) {
   // Read ahead, so the next product is there when this one is saved.
   useQuery(api.commerce.stock.getProduct, nextId ? { branchId, productId: nextId } : "skip");
+  useQuery(api.commerce.stock.getProduct, previousId ? { branchId, productId: previousId } : "skip");
   const detail = useQuery(api.commerce.stock.getProduct, productId ? { branchId, productId } : "skip");
   const categories = useQuery(api.commerce.stock.listCategories, { branchId });
 
@@ -113,6 +120,7 @@ export function ProductEditorSheet({
       onSaved={onSaved}
       onAdded={onAdded}
       onNext={nextId && onNext ? () => onNext(nextId) : undefined}
+      steps={productId && onStep ? <RecordSteps what="product" onPrevious={previousId ? () => onStep(previousId) : undefined} onNext={nextId ? () => onStep(nextId) : undefined} /> : null}
     />
   );
 }
@@ -126,6 +134,7 @@ function ProductEditorForm({
   onSaved,
   onAdded,
   onNext,
+  steps,
 }: {
   branchId: Id<"branches">;
   detail: ProductDetail;
@@ -135,6 +144,7 @@ function ProductEditorForm({
   onSaved: (productId: Id<"products">) => void;
   onAdded?: (productId: Id<"products">) => void;
   onNext?: () => void;
+  steps?: ReactNode;
 }) {
   const t = useTranslations("Commerce.range");
   const productsT = useTranslations("Commerce.stock.products");
@@ -434,12 +444,15 @@ function ProductEditorForm({
       onClose={requestClose}
       onCloseAutoFocus={onCloseAutoFocus}
       header={
-        <>
-          <SheetTitle>{detail ? `Edit ${detail.product.name}` : "New product"}</SheetTitle>
-          <SheetDescription>
-            Set product details, VAT profile, and sellable variants (up to {STOCK_MAX_LINES}).
-          </SheetDescription>
-        </>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <SheetTitle>{detail ? `Edit ${detail.product.name}` : "New product"}</SheetTitle>
+            <SheetDescription>
+              Set product details, VAT profile, and sellable variants (up to {STOCK_MAX_LINES}).
+            </SheetDescription>
+          </div>
+          {steps}
+        </div>
       }
     >
       {/* No stock is posted here, so a typed Enter saves; a scanner's still doesn't. */}
@@ -455,7 +468,7 @@ function ProductEditorForm({
             {isDraft ? "Put on sale and next" : "Save and next"}
           </Button>
         ) : (
-          <Button type="button" variant="outline" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("another")}>
+          <Button type="button" variant="ghost" disabled={saving} className="max-sm:min-h-11 pointer-coarse:h-11" onClick={() => void save("another")}>
             Create and add another
           </Button>
         )}
@@ -498,7 +511,7 @@ function ProductEditorForm({
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button type="button" size="sm" onClick={() => applyReview(review.merged)}>Apply review</Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => applyReview(liveDraft)}>Reload live values</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => applyReview(liveDraft)}>Reload live values</Button>
             </div>
           </Callout>
         ) : null}
@@ -535,7 +548,7 @@ function ProductEditorForm({
               <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(single.priceBaht)} value={single.rangedPrice}
                 onChange={rangedPrice => updateVariant(0, { rangedPrice })} />
             </div>
-            <Button type="button" variant="outline" size="sm" className="justify-self-start pointer-coarse:h-11" onClick={addVariant}>
+            <Button type="button" variant="secondary" size="sm" className="justify-self-start pointer-coarse:h-11" onClick={addVariant}>
               <Plus aria-hidden className="size-4" />
               Add variant
             </Button>
@@ -552,7 +565,7 @@ function ProductEditorForm({
             </div>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={variants.length >= STOCK_MAX_LINES}
               onClick={addVariant}

@@ -51,6 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
   addOns: "Add-ons",
   addOnsMinutes: "Add-on minutes",
   addOnsPrice: "Add-ons price",
+  askedFor: "Asked for",
 };
 
 const TIME_FIELDS = new Set(["start", "end", "blockedUntil", "effectiveAt", "paidAt", "depositPaidAt", "refundedAt", "cancelledAt"]);
@@ -114,7 +115,7 @@ export function AppointmentHistory({
           ))}
         </ol>
       )}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>{status === "LoadingMore" ? "Loading history…" : "Load earlier history"}</Button> : null}
+      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="ghost" className="-ms-4 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>{status === "LoadingMore" ? "Loading history…" : "Load earlier history"}</Button> : null}
     </Disclosure>
   );
 }

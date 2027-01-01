@@ -250,6 +250,7 @@ export const displaysCurrentResult = v.union(v.object({
 "vat": v.number(),
 "vatUnknown": v.optional(v.literal(true)),
 "due": v.number(),
+"promptPay": v.optional(v.object({ "promptPayId": v.string(), "accountName": v.string(), "amount": v.number() })),
 "activeAt": v.number(),
 "goodwillDiscount": v.optional(v.number()),
 }), v.object({

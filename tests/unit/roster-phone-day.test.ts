@@ -7,12 +7,13 @@ import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { StaffRosterView } from '@/components/admin/StaffRosterView';
 
 const state = vi.hoisted(() => ({ apply: vi.fn(), search: '' }));
-vi.mock('@/platform/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")), useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }));
 vi.mock('@/components/admin/RecordHistoryPanel', () => ({ RecordHistoryPanel: () => null }));
 const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
 const staff = ['Mali', 'Nok', 'Pim'].map((name, i) => ({ _id: `staff${i}`, name, role: 'Therapist', color: '#abc' }));
 let week = {
-  dates, staff, lastBatch: null,
+  dates, staff, lastBatch: null, time: [],
   cells: staff.flatMap(person => dates.map(date => ({ staffId: person._id, date, shifts: [{ start: '09:00', end: '17:00' }], breaks: [], note: null, override: false, patternHistoryKnown: true, patternKnownFrom: '2026-01-01', appointments: 0, timeOff: [] }))),
 };
 const initialCells = week.cells;
@@ -79,7 +80,7 @@ it('opens the week grid with staff names pinned and returns to the selected day'
   expect(friday().getAttribute('aria-pressed')).toBe('true');
 }, 30_000);
 
-it('D24: selections on days that are not shown are counted and named, and changing week asks before clearing them', async () => {
+it('D24: selections on days that are not shown are counted and named, and changing week clears them with Undo', async () => {
   await act(async () => root.render(createElement(ConfirmProvider, null, createElement(StaffRosterView))));
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Fri 4 Dec"]')!.click());
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('li button')].find(b => b.textContent?.includes('Mali'))!.click());
@@ -90,8 +91,10 @@ it('D24: selections on days that are not shown are counted and named, and changi
   expect(document.querySelector('[aria-label^="Fri 4 Dec"]')!.getAttribute('aria-label')).toBe('Fri 4 Dec, 1 selected');
 
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Next week"]')!.click());
-  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')?.textContent).toContain('Clear 2 selected cells?');
-  await act(async () => byText('Cancel').click());
+  // No question (142): it is said, and Undo goes back to that week with both cells picked.
+  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+  expect(document.body.textContent).toContain('Cleared 2 selected cells.');
+  await act(async () => byText('Undo').click());
   expect(document.body.textContent).toContain('2 cells selected');
 
   await act(async () => byText('Keep only this day').click());
@@ -121,3 +124,16 @@ it('D24: a concurrent change while the editor is open is sent as the reviewed pl
   await act(async () => document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(malisFriday()).toEqual({ shifts: evening, breaks: [] });
 }, 30_000);
+
+it('62: the tools appear as a bar under the grid only once cells are picked, and no week control moves', async () => {
+  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(StaffRosterView))));
+  const bar = () => document.querySelector<HTMLElement>('[role="toolbar"][aria-label="Change selected cells"]')!;
+  expect(bar().textContent).toBe('Select cells');
+  expect(bar().querySelectorAll('button')).toHaveLength(0);
+  expect(bar().className).not.toContain('sticky');
+  // After the grid, so it can never push the cells under a finger.
+  expect(document.querySelector('table')!.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async () => document.querySelector<HTMLButtonElement>('li button')!.click());
+  expect(bar().className).toContain('sticky');
+  expect([...bar().querySelectorAll('button')].map(b => b.textContent)).toContain('Off');
+});

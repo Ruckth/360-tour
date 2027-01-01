@@ -74,6 +74,19 @@ export function nextSessionUnit({ total, returnedUnits, usedUnits = [] }: { tota
 export const sessionShare = (paidShare: number, total: number, unit: number) =>
   incrementalShare(paidShare, { unitsSold: total, unitsBefore: unit - 1, unitsThrough: unit }).amount;
 
+/**
+ * Unused paid sessions whose money can still go back. A package sold under terms that end the money with its last day
+ * gives nothing back once it ended, unless the days an unused one is refunded in full still run (`protectedUnused`).
+ */
+export const refundableSessions = ({ paid, ended, keepsValue, protectedUnused = false }: { paid: number; ended: boolean; keepsValue: boolean; protectedUnused?: boolean }) =>
+  ended && !keepsValue && !protectedUnused ? 0 : paid;
+/** What the next `sessions` of a package give back in money: refunds take theirs from the first on. */
+export const sessionsRefund = ({ paidShare, total, returnedUnits }: { paidShare: number; total: number; returnedUnits: number }, sessions: number) =>
+  incrementalShare(paidShare, { unitsSold: total, unitsBefore: returnedUnits, unitsThrough: returnedUnits + sessions }).amount;
+/** Unused sessions after a later last day. Where the money ended with the package, they come back as a gift, never to be refunded. */
+export const sessionsExtended = ({ paid, goodwill, ended, keepsValue }: BenefitBuckets & { ended: boolean; keepsValue: boolean }): BenefitBuckets =>
+  ended && !keepsValue ? { paid: 0, goodwill: paid + goodwill } : { paid, goodwill };
+
 /** A package voucher spends at face; revoking unused face returns its frozen paid value. */
 export function quotePackageVoucherReturn(input: {
   paidShare: number;

@@ -24,7 +24,7 @@ export function GuestPicker({ label, hint, name, onName, guest, onGuest, disable
   const found = useQuery(api.pos.customers.searchCustomers, !guest && search.length >= 2 ? { query: search } : "skip");
   if (guest) {
     return (
-      <div className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-gold/40 bg-gold/5 pl-3">
+      <div className="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-muted pl-3">
         <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{t("vouchers.forName", { name: guest.name })}</span>
         <Button type="button" size="icon" variant="ghost" className="size-11 shrink-0" disabled={disabled} aria-label={t("vouchers.takeOff")} onClick={() => onGuest(null)}><X aria-hidden className="size-4" /></Button>
       </div>

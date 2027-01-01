@@ -32,6 +32,9 @@ import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
 import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
+
+const BillLabel = lazy(() => import("./BillLabel"));
+const GuestHolds = lazy(() => import("./GuestHolds"));
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { loadAttempts, usePaymentAttempt, usePayMode } from "./pay-desk-backend";
 import { useConnected } from "@/shared/convex/use-connected";
@@ -138,7 +141,7 @@ export function OrderPanel({
   const [moreBelow, setMoreBelow] = useState(false);
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const [confirm, setConfirm] = useState<"clear" | "discard" | null>(null);
+  const [confirm, setConfirm] = useState<"clear" | "discard" | "label" | null>(null);
   const [expanded, setExpanded] = useCheckoutDraftState<string | null>(`${view?.order._id ?? "new"}:expanded`, null);
   const { discountNotice: pendingDiscount, setDiscountNotice } = useCheckoutDiscountNotice();
   const [reviewRestore, setReviewRestore] = useState(false);
@@ -169,6 +172,7 @@ export function OrderPanel({
   if (rewardFor !== null && rewardFor !== rewardKey) setRewardFor(null);
   const useReward = rewardKey !== null && rewardFor === rewardKey;
   const vouchers = useOrderVouchers(view, useReward);
+  const [codeAsked, setCodeAsked] = useState(0);
   const creditFits = vouchers.parts.length < COMMERCE_LIMITS.sale.distinctFundingVouchers;
   const credit = creditFits && creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
     ? creditAmounts(payerCredit, view, vouchers)
@@ -254,9 +258,9 @@ export function OrderPanel({
     <ul className="grid gap-3">{lines.map(line => <li key={line._id}><p className="font-medium">{line.name} · {formatMoney(line.net)}</p><p className="text-xs text-muted-foreground">{line.detail} · Quantity {line.qty}</p></li>)}</ul>
     {access.capabilities.orders && onOpenOrder ? (reviewRestore
       ? <OrderLifecycle orderId={view.order._id} onPending={setRestorePending} onDone={() => setReviewRestore(false)} onOpen={(id) => { setReviewRestore(false); onOpenOrder(id); }} />
-      : <Button variant="outline" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
+      : <Button variant="ghost" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
     <OrderHistory orderId={view.order._id} /><Suspense fallback={null}><FinancialHistory orderId={view.order._id} view={view} /></Suspense>
-    {onClose ? <Button variant="outline" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
+    {onClose ? <Button variant="ghost" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
   </div>;
 
   // With enlarged text the header and footer can outgrow the screen. The rows keep a minimum
@@ -264,23 +268,22 @@ export function OrderPanel({
   // scrolls, so every action stays reachable; at normal text only the rows scroll.
   return (
     <div ref={panelRef} className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
-      <div className="flex flex-wrap max-sm:flex-nowrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
-        <div className="flex min-w-0 flex-1 sm:basis-40 items-center gap-3">
-          {paying ? null : <span aria-hidden className="hidden sm:grid size-10 shrink-0 place-items-center rounded-full border border-border bg-muted/60 text-gold-text">
-            <ReceiptText className="size-[18px]" strokeWidth={1.5} />
-          </span>}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-4 py-3 sm:px-5 lg:py-4 [@media(max-height:32rem)]:py-1">
+        {/* With large text the buttons go under it, so the order's number stays readable. */}
+        <div className="flex min-w-0 flex-1 basis-28 items-center gap-3 sm:basis-40">
           <div className="min-w-0 flex-1">
             <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
-            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
+            {paying ? <p className={cn("mt-1 leading-tight font-semibold font-sans whitespace-nowrap tabular-nums", dueSize(formatMoney(stillDue.due)))} data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
+              {view?.order.label ? ` · “${view.order.label}”` : ""}
               {/* Beside the catalog the strip above already names the customer; the phone sheet covers the strip. */}
               {onClose && view?.customer ? ` · ${view.customer.name}` : ""}
               {busy ? <span role="status" className="ml-2 text-xs">Saving…</span> : null}
             </p>
           </div>
         </div>
-        <div className="ml-auto flex shrink-0 max-w-full flex-wrap max-sm:flex-nowrap items-center justify-end gap-2">
+        <div className="ml-auto flex shrink-0 max-w-full flex-wrap items-center justify-end gap-2">
         {paying ? (
           <Button variant="ghost" size="sm" className="min-h-11 text-sm" disabled={paymentSubmitting} onClick={() => {
             // The tender pressed in the panel; while the panel is still loading, the one it opened with.
@@ -302,6 +305,7 @@ export function OrderPanel({
               className="size-9 rounded-xl"
               disabled={!orderId || !itemCount}
               items={[
+                { label: view?.order.label ? "Change label…" : "Label this bill…", hidden: view?.order.state !== "unpaid", onSelect: () => setConfirm("label") },
                 { label: "Clear order", onSelect: () => setConfirm("clear") },
                 // Cashiers' Orders list only open orders, so they couldn't restore one they discard.
                 { label: "Discard order…", destructive: true, hidden: !access.capabilities.orders, onSelect: () => { void confirmDiscard().then((discard) => { if (discard) setConfirm("discard"); }); } },
@@ -316,13 +320,16 @@ export function OrderPanel({
                   <DialogDescription>Removes every item. The order keeps its number, customer and booking; price changes stay in the audit log.</DialogDescription>
                 </DialogHeader>
                 <DialogFooter>
-                  <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+                  <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
                   <Button variant="destructive" onClick={clear}>Clear order</Button>
                 </DialogFooter>
               </CheckoutDialogContent>
             </Dialog>
             <Dialog open={confirm === "discard"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
               {confirm === "discard" && view ? <DiscardOrderDialog view={view} onClose={() => setConfirm(null)} /> : null}
+            </Dialog>
+            <Dialog open={confirm === "label"} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
+              {confirm === "label" && view ? <Suspense fallback={null}><BillLabel orderId={view.order._id} label={view.order.label} onClose={() => setConfirm(null)} /></Suspense> : null}
             </Dialog>
           </>
         )}
@@ -334,9 +341,15 @@ export function OrderPanel({
         </div>
       </div>
 
+      {view && vouchers.holds && !paying && !rowsLocked ? (
+        <Suspense fallback={null}>
+          <GuestHolds key={view.order._id} holds={vouchers.holds} run={run} disabled={busy || waiting || offline}
+            onVoucher={lines.length && !payDesk && vouchers.shown && !vouchers.block && vouchers.vouchers.length < vouchers.max && vouchers.total < totals.due ? () => setCodeAsked((n) => n + 1) : undefined} />
+        </Suspense>
+      ) : null}
       {discountNotice}
       {view?.tripStay && !paying ? (
-        <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 bg-muted/30 px-4 py-2.5 sm:px-5">
+        <div data-testid="linked-trip-stay" aria-label="Linked stay" className="border-b border-border/70 px-4 py-2.5 sm:px-5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">For stay</p>
@@ -368,7 +381,8 @@ export function OrderPanel({
         </div>
       ) : null}
       {paying && view ? (
-        <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
+        <Suspense fallback={<div data-pay-open="" className="grid flex-1 place-items-center"><Spinner /></div>}>
+          <span hidden data-pay-open="" />
           <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} vouchers={vouchers.parts} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} savingRef={paymentSaving} waitingRef={paymentWaiting} armed={armed} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
@@ -472,7 +486,7 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
-              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
+              {view && vouchers.shown && !payDesk ? <UseVoucher key={view.order._id} view={view} vouchers={vouchers} asked={codeAsked} branchId={branchId} run={run} disabled={busy || waiting || offline} /> : null}
               {view && !payDesk && vouchers.reward.available > 0 ? <Suspense fallback={null}><UseReward view={view} reward={vouchers.reward} use={useReward} disabled={payLocked} onUseChange={(use) => setRewardFor(use ? rewardKey : null)} /></Suspense> : null}
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} first={vouchers} blocked={creditFits ? undefined : <CreditOff />} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
@@ -486,11 +500,12 @@ export function OrderPanel({
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 @min-[22rem]:grid-cols-4">
+                  {/* The same bar as on the next step, where the chosen one is filled. */}
+                  <div className="mt-2 grid grid-cols-2 gap-x-1.5 rounded-xl bg-muted py-0.5 @min-[22rem]:grid-cols-4 @min-[22rem]:rounded-full">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
-                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
+                      <Button key={method} className={cn(TENDER, "whitespace-normal text-balance")} variant="ghost" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}
-                    <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
+                    <Button variant="ghost" aria-label="Split payment" className={TENDER} disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
                 </>
               )}
@@ -501,6 +516,11 @@ export function OrderPanel({
     </div>
   );
 }
+
+/** The amount to collect, as large as fits beside "Order" and Close on a 360 px phone. */
+const dueSize = (amount: string) => amount.length > 11 ? "text-[26px]" : amount.length > 9 ? "text-[30px]" : "text-[40px]";
+
+const TENDER = "h-auto min-h-11 min-w-0 rounded-full px-1 py-2 text-sm hover:bg-card lg:text-[13px]";
 
 /** A tapped item the server has not saved yet: its name at once, its price only once it is on the bill. */
 function AddingItem({ row }: { row: AddingRow }) {

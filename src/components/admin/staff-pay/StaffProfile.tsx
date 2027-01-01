@@ -44,9 +44,9 @@ export function StaffProfile({ staffId }: { staffId: Id<"staff"> }) {
               <PaneHeader
                 level="page"
                 title={person.name}
-                badge={<StatusBadge tone={person.status === "archived" ? "muted" : "info"} label={person.status === "archived" ? `${person.role} · Archived` : person.role} />}
+                badge={<StatusBadge plain tone="muted" label={person.status === "archived" ? `${person.role} · Archived` : person.role} />}
                 description={header ? `Started ${fullDate(header.hireDate)} · ${header.tenureText} · ${header.loginEmail ? `Signs in as ${header.loginEmail}` : "No login linked"}` : undefined}
-                actions={<ButtonLink size="sm" variant="outline" href={staffCalendarHref({ staffId })}>Calendar</ButtonLink>}
+                actions={<ButtonLink size="sm" variant="ghost" href={staffCalendarHref({ staffId })}>Calendar</ButtonLink>}
               />
             </div>
           </div>

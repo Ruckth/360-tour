@@ -180,8 +180,8 @@ function ApprovalsButton({ heldGoods, requests, publish, linked }: { heldGoods: 
         {publish ? null : (
           <DialogTrigger asChild>
             <Button
-              variant="outline"
-              className="shrink-0 border-gold/60 text-gold-text hover:bg-gold/10 hover:text-gold-text"
+              variant="ghost"
+              className="shrink-0 text-gold-text hover:bg-gold/10 hover:text-gold-text"
               data-testid="approvals-button"
               {...{ [APPROVALS_AREA]: "" }}
             >

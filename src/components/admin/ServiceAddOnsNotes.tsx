@@ -36,7 +36,7 @@ export function CategoryRenameWarning({ serviceName, from, to, lost, onKeep }: {
 /** Staff bookings › Add-ons while its list (or the tab's own code) loads. */
 export function ServiceAddOnsLoading() {
   return (
-    <section role="status" aria-label="Loading add-ons" className="grid gap-3 border border-border bg-card p-4">
+    <section role="status" aria-label="Loading add-ons" className="grid gap-3 p-4">
       <Skeleton className="h-4 w-72 max-w-full" />
       {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
     </section>
@@ -58,7 +58,7 @@ export function ServiceAddOnsExcerpt({ linked, loading = false, category, longes
   const total = longestMin + linked.reduce((sum, { addOn }) => sum + addOn.durationMin, 0);
   const fits = total + bufferMin <= DAY_MINUTES;
   return (
-    <section aria-labelledby={id} aria-busy={loading || undefined} className="grid gap-2 rounded-lg border border-border/60 p-3">
+    <section aria-labelledby={id} aria-busy={loading || undefined} className="grid gap-2 border-t border-border pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id={id} className="text-sm font-medium">Add-ons for this service</h3>
         <Link href={adminStaffTabPath("addons")} className="text-xs font-medium text-foreground underline underline-offset-2">Edit in Add-ons</Link>

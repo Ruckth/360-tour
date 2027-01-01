@@ -13,6 +13,9 @@ crons.cron('purge old messaging events', '40 20 * * *', internal.messaging.maint
 crons.cron('purge old provider message ids', '50 20 * * *', internal.messaging.maintenance.purgeProviderMessages, {});
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
 crons.interval('clean saves Undo no longer needs', { hours: 1 }, internal.services.maintenance.cleanAppointmentSaves, {});
+// 03:30 Asia/Bangkok: guests who waited for a place at the spa, 30 days after the day they wished for.
+crons.cron('clean the spa waiting list', '30 20 * * *', internal.services.maintenance.cleanWaiting, {});
+crons.interval('clean stay saves Undo no longer needs', { hours: 1 }, internal.bookings.maintenance.cleanStaySaves, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});
 // Reads one sale line and stops when nothing was sold since the last run.
@@ -49,6 +52,8 @@ crons.cron('purge expired pay links', '45 3 * * *', internal.pos.guestPay.purgeE
 crons.cron('purge expired receipt links', '55 3 * * *', internal.pos.receiptLinks.purgeExpired, {});
 // Messages to guests with a set time (notifications). Until the owner presses Start, a tick reads one settings row and stops.
 crons.interval('send due notifications', { minutes: 10 }, internal.notifications.run.tick, {});
+// 09:00 Asia/Bangkok. On the morning after a month or a partner payout run ends, the owners who asked for it hear that it is ready.
+crons.cron('tell owners a month is ready', '0 2 * * *', internal.notifications.staff.monthEnd, {});
 // Where our WhatsApp texts stand at Meta. Idle until the owner sent them for approval.
 crons.interval('read WhatsApp texts', { hours: 1 }, internal.notifications.whatsapp.readTexts, {});
 // 03:55 Asia/Bangkok.

@@ -18,6 +18,7 @@ import { ConfigurationHistoryRecords, HistoryDisclosure } from "./RecordHistoryP
 import { StatusBadge } from "./StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Field, PROPERTY_STATUS, SaveStatus, Thumb, useSaver, type PropertyStatus } from "./property-form";
+import { useViewInAddress } from "@/platform/view-in-address";
 
 function propertyPath(propertyId: string): AppHref {
   return `/admin/properties/${propertyId}`;
@@ -25,8 +26,9 @@ function propertyPath(propertyId: string): AppHref {
 
 export function AdminPropertiesView() {
   const properties = useQuery(api.catalog.properties.adminList, {});
-  const [status, setStatus] = useState<PropertyStatus | "all">("all");
-  const [query, setQuery] = useState("");
+  // Kept in the address, so opening a villa and coming Back finds the same list (381).
+  const [status, setStatus] = useViewInAddress<PropertyStatus | "all">("status", "all", (value) => Object.hasOwn(PROPERTY_STATUS, value));
+  const [query, setQuery] = useViewInAddress<string>("q", "", (value) => value.length <= 80);
   const [creating, setCreating] = useState(false);
   const needle = query.trim().toLowerCase();
   const slugNeedle = needle.replace(/^\/?(?:rooms\/)?/, "");
@@ -38,13 +40,14 @@ export function AdminPropertiesView() {
 
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:px-6">
-      <section className="min-w-0 border border-border bg-card">
+      <section className="min-w-0 border-y border-border">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
           <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
             Villas used by the AI concierge, the chat channels and the booking flow. Only active villas are offered to guests.
           </p>
           <Input
             id="villa-search"
+            maxLength={80}
             type="search"
             aria-label="Search villa name or slug"
             placeholder="Search name or slug…"
@@ -120,7 +123,7 @@ export function AdminPropertiesView() {
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       No {status === "all" ? "" : `${PROPERTY_STATUS[status].label.toLowerCase()} `}villas match &ldquo;{query.trim()}&rdquo;.
                     </span>
-                    <Button size="sm" variant="outline" onClick={() => setQuery("")}>
+                    <Button size="sm" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => setQuery("")}>
                       Clear search
                     </Button>
                   </>
@@ -187,7 +190,7 @@ function NewVillaDialog({ open, onClose }: { open: boolean; onClose: () => void 
           </Field>
           <DialogFooter className="items-center">
             <SaveStatus save={save} />
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={save.saving}>

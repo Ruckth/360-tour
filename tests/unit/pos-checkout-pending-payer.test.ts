@@ -16,6 +16,9 @@ import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { staffAccessFor } from "./admin-shell-convex";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 /** The admin page's URL state: a new order replaces ?customer= with ?order=, so the pending payer goes. */
 const shown: { orderId: OrderId | null; payer: string | null } = { orderId: null, payer: null };

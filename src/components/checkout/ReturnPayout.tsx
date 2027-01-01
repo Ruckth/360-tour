@@ -44,7 +44,7 @@ function MethodChoice({ claim, method, disabled, onChange }: { claim: ReturnClai
     <div role="group" aria-label={t("returns.otherMethod")} className="grid grid-cols-2 gap-1.5 min-[420px]:grid-cols-4">
       {METHODS.map((value) => {
         const on = (method ?? claim.method) === value;
-        return <Button key={value} type="button" variant={on ? "default" : "outline"} aria-pressed={on} className="h-11" disabled={disabled} onClick={() => onChange(value)}>{methodName(value)}</Button>;
+        return <Button key={value} type="button" variant="secondary" aria-pressed={on} className="h-11 aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground" disabled={disabled} onClick={() => onChange(value)}>{methodName(value)}</Button>;
       })}
     </div>
   );
@@ -157,7 +157,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
   if (record.status === "authorized" && !here) {
     const continueHere = record.isOperator && !record.claimed;
     panel = continueHere ? null : manager ? (
-      <div className="grid gap-2 rounded-xl border border-border p-3">
+      <div className="grid gap-2">
         <p className="text-sm">{t("returns.heldElsewhere")}</p>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input type="checkbox" className="size-5 accent-foreground" checked={stopped} disabled={sending} onChange={(event) => setStopped(event.target.checked)} />
@@ -195,8 +195,8 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
           {t("buttons.moneyGivenBackRecord")}
         </Button>
         <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant="outline" className="h-11" disabled={sending} onClick={() => void record_(claim, "failed")}>{t("returns.notGivenBack")}</Button>
-          <Button type="button" variant="outline" className="h-11" disabled={sending} onClick={() => void record_(claim, "unknown")}>{t("returns.stateUnknown")}</Button>
+          <Button type="button" variant="secondary" className="h-11" disabled={sending} onClick={() => void record_(claim, "failed")}>{t("returns.notGivenBack")}</Button>
+          <Button type="button" variant="secondary" className="h-11" disabled={sending} onClick={() => void record_(claim, "unknown")}>{t("returns.stateUnknown")}</Button>
         </div>
       </>
     );
@@ -230,7 +230,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
     actionsArea = here ? (
       <div className="grid grid-cols-2 gap-2">
         <Button type="button" className="h-auto min-h-12 whitespace-normal" disabled={sending || at === null} onClick={() => void record_(claim, "given", at ?? undefined)}>{t("returns.givenBack")}</Button>
-        <Button type="button" variant="outline" className="h-auto min-h-12 whitespace-normal" disabled={sending} onClick={() => void record_(claim, "failed")}>{t("returns.wasNotGiven")}</Button>
+        <Button type="button" variant="secondary" className="h-auto min-h-12 whitespace-normal" disabled={sending} onClick={() => void record_(claim, "failed")}>{t("returns.wasNotGiven")}</Button>
       </div>
     ) : null;
   } else if (step.kind === "failed") {
@@ -254,7 +254,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
     const { claim } = step;
     const other = method && method !== claim.method ? method : null;
     if (manager) panel = changing ? <MethodChoice claim={claim} method={method} disabled={sending} onChange={setMethod} />
-      : <Button type="button" variant="outline" className="h-11 justify-self-start" disabled={sending} onClick={() => setChanging(true)} data-return-method="">{t("returns.otherMethod")}</Button>;
+      : <Button type="button" variant="ghost" className="-mx-2 h-11 justify-self-start px-2" disabled={sending} onClick={() => setChanging(true)} data-return-method="">{t("returns.otherMethod")}</Button>;
     // Another way is saved first; giving the money back stays its own step.
     actionsArea = other ? (
       <Button type="button" className="h-auto min-h-12 whitespace-normal text-[15px]" disabled={sending} onClick={() => void retry(claim, "Payout method changed before it was given").then(() => setChanging(false))}>
@@ -291,7 +291,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
         </ul>
         <section aria-label={t("returns.whereItGoes")} className="grid gap-2">
           <p className="text-xs font-medium text-muted-foreground">{t("returns.whereItGoes")}</p>
-          <ul className="grid gap-2 text-sm" data-return-claims="">
+          <ul className="grid divide-y divide-border text-sm *:py-2" data-return-claims="">
             {record.creditReturns?.map(({ paid, goodwill }, index) => paid + goodwill > 0 ? (
               <li key={`credit:${index}`} data-return-credit="credit">{destinationText({ kind: "credit", amount: paid + goodwill })}</li>
             ) : null)}
@@ -307,7 +307,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
               ];
             })}
             {record.claims.map((claim) => (
-              <li key={claim.key} data-claim-state={claim.state} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-lg border border-border px-3 py-2">
+              <li key={claim.key} data-claim-state={claim.state} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="font-semibold">{destinationText({ kind: "external", method: claim.method, amount: claim.amount })}</span>
                 <span className="text-xs text-muted-foreground">{t(STATE_KEYS[claim.state])}{claim.reference ? ` · ${claim.reference}` : ""}{claim.state !== "given" && claim.state !== "cancelled" ? ` · ${t("returns.refundDueBy", { date: date(claim.dueAt) })}` : ""}</span>
               </li>

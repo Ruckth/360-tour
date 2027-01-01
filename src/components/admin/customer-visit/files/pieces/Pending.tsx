@@ -16,7 +16,7 @@ export function Pending({ customerId }: { customerId: Id<"customers"> }) {
   if (!items.length) return null;
   const waiting = items.filter(item => item.status === "waiting").length;
   return (
-    <section aria-label="Not saved yet" className="grid gap-2 rounded-xl border border-border p-3">
+    <section aria-label="Not saved yet" className="grid gap-2">
       <p role="status" className="text-sm font-medium">
         {waiting ? `${waiting} not sent yet. Kept on this page until sent.` : items.some(item => item.status === "sending") ? "Saving…" : "Not saved"}
       </p>
@@ -33,14 +33,14 @@ export function Pending({ customerId }: { customerId: Id<"customers"> }) {
             {item.problem ? <span className="text-destructive">{item.problem}</span> : null}
             {item.status === "refused" ? (
               <>
-                <Button type="button" variant="outline" size="sm" onClick={() => retry(item.key)}><RotateCw aria-hidden className="size-4" />Send again</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => retry(item.key)}><RotateCw aria-hidden className="size-4" />Send again</Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => drop(item.key)}><X aria-hidden className="size-4" />Remove</Button>
               </>
             ) : null}
           </li>
         ))}
       </ul>
-      {waiting ? <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => retryWaiting(owner)}><RotateCw aria-hidden className="size-4" />Send all again</Button> : null}
+      {waiting ? <Button type="button" variant="ghost" size="sm" className="-ml-3 justify-self-start" onClick={() => retryWaiting(owner)}><RotateCw aria-hidden className="size-4" />Send all again</Button> : null}
     </section>
   );
 }

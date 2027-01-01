@@ -29,8 +29,10 @@ import { useSafeQueueCounts } from "./waiting-chats";
 import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { isChatSessionActive, withLastSeen } from "convex/shared/chatPresence";
 import { Toast, useToast } from "@/components/ui/toast";
+import { useMayBook } from "@/components/admin/may-book";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useKeepAfterClose } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
@@ -63,6 +65,7 @@ import {
   truncate,
   visitorLabel,
   latestColleagueReply,
+  replyWindowOver,
 } from "@/components/admin/admin-chat-format";
 import type {
   AdminMessage,
@@ -76,6 +79,9 @@ import { keepFocusOnClose } from "@/lib/focus-return";
 import { shortcutKey } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/shared/format/errors";
+import Link from "@/platform/link";
+import { opensInPlace } from "@/platform/href";
+import { firstName, useTabTitle } from "@/lib/react/use-tab-title";
 
 const PRESENCE_CLOCK_MS = 10_000;
 
@@ -132,6 +138,7 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
 
 // Loaded when staff first press Book: the booking form is not part of reading chats.
 const ChatBooking = lazy(() => import("@/components/admin/ChatBooking"));
+const ChatFreeTimes = lazy(() => import("@/components/admin/ChatFreeTimes"));
 
 type ToolDialog = "quality" | "sms" | "shortcuts";
 
@@ -140,7 +147,7 @@ export function ChatsView() {
   const presenceMinute = Math.floor(now / 60_000) * 60_000;
   const largeViewport = useMediaQuery("(min-width: 1024px)");
   const isLargeViewport = largeViewport === true;
-  const { searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
+  const { sessionHref, searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
   const adminStatus = readOption(searchParams.get("state"), adminStatusOptions, FILTER_DEFAULTS.state);
   // Older Done links omitted activity because All used to be the default.
   const status = readOption(
@@ -179,8 +186,18 @@ export function ChatsView() {
     | AdminFactProperty[]
     | undefined;
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
-  const canBook = useAdminNav().some((page) => page.href === "/admin/hotel");
-  const [booking, setBooking] = useState<AdminSession | null>(null);
+  const pages = useAdminNav(), mayBook = useMayBook(), canBook = pages.some((page) => page.href === "/admin/hotel"), canSendTimes = mayBook && pages.some((page) => page.href === "/admin/staff/calendar");
+  const [booking, setBooking] = useState<AdminSession | null>(null), [times, setTimes] = useState<Id<"conversations"> | null>(null);
+  /** Offered, never sent: it waits in the reply box for staff to read, below what they typed, where the box then stands. */
+  const offerWords = (words: string) => {
+    const typed = reply.draft.trim(), draft = [typed, words].filter(Boolean).join("\n\n");
+    if (draft.length > MAX_ADMIN_REPLY_LENGTH) return false;
+    reply.setDraft(draft);
+    if (typed) requestAnimationFrame(() => { for (const id of ["admin-reply-desktop", "admin-reply-mobile"]) { const box = document.getElementById(id); if (box) box.scrollTop = box.scrollHeight; } });
+    return true;
+  };
+  // Another chat: what was open for the one before doesn't come back with it.
+  if (times && times !== selectedSessionId) setTimes(null);
   const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());
@@ -313,6 +330,7 @@ export function ChatsView() {
     () => chronologicalTranscriptMessages(transcriptPagination.results),
     [transcriptPagination.results],
   );
+  const replyOver = replyWindowOver(sessionDetail?.replyWindow, now);
   const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId,
     { newestAt: transcriptMessages.at(-1)?.timestamp, colleagueReply: latestColleagueReply(transcriptMessages) });
   const unqualifiedDeepLink =
@@ -368,6 +386,8 @@ export function ChatsView() {
     reply.pending,
   ]);
 
+  // Only a name the guest gave: a label made of their email, handle or channel says nothing (465).
+  useTabTitle(selectedSession && visitorLabel(selectedSession) === selectedSession.visitorName?.trim() ? firstName(selectedSession.visitorName) : null);
   const isLine = selectedSession?.channel === "line";
   const lineQuota = useLinePushQuota(isLine, selectedSession?._id);
   const aiAssist = useAiTurnAssist({ session: selectedSession, messages: transcriptMessages, composer: reply,
@@ -422,6 +442,8 @@ export function ChatsView() {
     selectedSession,
     replyDraft: reply.draft,
     onBook: canBook && selectedSession ? () => setBooking(selectedSession) : undefined,
+    // No reply box, nothing to put them in: the follow-up under it is for other words.
+    onFreeTimes: canSendTimes && selectedSession && !replyOver ? () => setTimes(selectedSession._id) : undefined,
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
@@ -449,7 +471,7 @@ export function ChatsView() {
     if (detailFailed) return (
       <div role="alert" className="grid content-start justify-items-start gap-3 p-4 text-sm">
         <p className="text-destructive">This chat couldn’t load.</p>
-        <Button type="button" variant="outline" className="min-h-11" onClick={rereadChat}>Try again</Button>
+        <Button type="button" variant="secondary" className="min-h-11" onClick={rereadChat}>Try again</Button>
         {compact ? <Button type="button" variant="ghost" className="min-h-11" onClick={closeQueueSession}>Back to chats</Button> : null}
       </div>
     );
@@ -533,7 +555,7 @@ export function ChatsView() {
       ? {
           message: "No matching chats on this page.",
           action: (
-            <Button type="button" size="sm" onClick={handleNextPage}>
+            <Button type="button" size="sm" variant="secondary" onClick={handleNextPage}>
               Check older chats
             </Button>
           ),
@@ -541,7 +563,7 @@ export function ChatsView() {
       : queryText && activeFilterCount === 0
         ? {
             message: "No chat matches this search.",
-            action: <Button type="button" size="sm" onClick={() => setSearchQuery("")}>Clear search</Button>,
+            action: <Button type="button" size="sm" variant="secondary" onClick={() => setSearchQuery("")}>Clear search</Button>,
           }
       : trimmedSearchQuery || activeFilterCount > 0
         ? {
@@ -550,6 +572,7 @@ export function ChatsView() {
               <Button
                 type="button"
                 size="sm"
+                variant="secondary"
                 onClick={() => {
                   setSearchQuery("");
                   updateChatParams({
@@ -571,7 +594,7 @@ export function ChatsView() {
           ? {
               message: "You’re all caught up. No chats are waiting for your reply.",
               action: (
-                <Button type="button" size="sm" onClick={() => setStatus("all")}>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setStatus("all")}>
                   Show all open chats
                 </Button>
               ),
@@ -580,7 +603,7 @@ export function ChatsView() {
             ? {
                 message: adminStatus === "done" ? "No completed chats yet." : `No ${adminStatus} chats here.`,
                 action: (
-                  <Button type="button" size="sm" onClick={() => setQueue("open")}>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setQueue("open")}>
                     Show open chats
                   </Button>
                 ),
@@ -589,7 +612,7 @@ export function ChatsView() {
               ? {
                   message: "No open chats match this activity filter.",
                   action: (
-                    <Button type="button" size="sm" onClick={() => setStatus("all")}>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => setStatus("all")}>
                       Show all open chats
                     </Button>
                   ),
@@ -672,8 +695,8 @@ export function ChatsView() {
   const shortcutsDialog = toolDialogProps("shortcuts");
   return (
     <>
-      <div className="min-h-0 flex-1 p-3 sm:p-5">
-        <div className="grid h-full min-h-0 overflow-hidden max-lg:rounded-none max-lg:border-0 rounded-xl border border-border/60 bg-card shadow-sm lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <div className="min-h-0 flex-1">
+        <div className="grid h-full min-h-0 overflow-hidden bg-card lg:grid-cols-[22rem_minmax(0,1fr)]">
           {/* The list keeps its 22rem track at every width: nothing in it may widen the column. */}
           <aside
             aria-label="Chat list"
@@ -708,9 +731,11 @@ export function ChatsView() {
                 label="Chat queue"
                 controls="admin-chat-list"
                 fill
+                // With very large text the tabs keep their words and the strip scrolls, rather than lie over each other.
+                className="[&>[role=tab]]:min-w-max"
               />}
-              <div className="mt-1 flex gap-2">
-                <div className="relative min-w-0 flex-1">
+              <div className="mt-1 flex flex-wrap gap-2">
+                <div className="relative min-w-0 flex-[1_1_9rem]">
                   <Search
                     aria-hidden="true"
                     className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -732,8 +757,8 @@ export function ChatsView() {
                   <PopoverTrigger asChild>
                     <Button
                       type="button"
-                      variant="outline"
-                      className={cn("h-9 shrink-0 rounded-lg px-3", activeFilterCount > 0 && "border-ring")}
+                      variant="ghost"
+                      className="-mr-3 h-9 shrink-0 rounded-lg px-3 aria-expanded:bg-muted"
                       aria-label={activeFilterCount > 0 ? `Filters ${activeFilterCount} active` : "Filters"}
                     >
                       <Filter aria-hidden="true" className="h-4 w-4" />
@@ -775,7 +800,8 @@ export function ChatsView() {
                         value={emptyFilter}
                         onValueChange={setEmptyFilter}
                         aria-labelledby="admin-chat-empty-filter"
-                        className="grid grid-cols-2"
+                        variant="segmented"
+                        className="grid grid-cols-2 rounded-2xl"
                       >
                         {(["non_empty", "empty"] satisfies EmptyChatFilter[]).map((option) => (
                           <ToggleGroupItem key={option} value={option} className="px-2">
@@ -792,7 +818,8 @@ export function ChatsView() {
                         value={channelFilter}
                         onValueChange={setChannelFilter}
                         aria-labelledby="admin-chat-channel-filter"
-                        className="grid grid-cols-2"
+                        variant="segmented"
+                        className="grid grid-cols-2 rounded-2xl"
                       >
                         {channelFilterOptions.map((option) => (
                           <ToggleGroupItem key={option} value={option} className="min-w-0 justify-start px-2">
@@ -829,8 +856,9 @@ export function ChatsView() {
                     <div className="flex justify-end">
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
+                        className="-mr-3"
                         disabled={activeFilterCount === 0}
                         onClick={() => {
                           updateChatParams({
@@ -896,7 +924,7 @@ export function ChatsView() {
               ) : null}
             </div>
 
-            <div id="admin-chat-list" aria-busy={loadingSessions} className="min-h-0 overflow-y-auto px-2 pb-2">
+            <div id="admin-chat-list" aria-busy={loadingSessions} className="min-h-0 overflow-y-auto border-t border-border/60 pb-2">
               {cleared ? (
                 <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
                   No reply needed · {cleared}
@@ -932,22 +960,24 @@ export function ChatsView() {
                     key={session._id}
                     data-session-id={session._id}
                     className={cn(
-                      "group relative mb-0.5 flex items-center rounded-xl border border-transparent transition hover:bg-muted/60",
+                      "group relative flex items-center border-b border-border/60 transition last:border-b-0 hover:bg-muted/60",
                       selected &&
-                        "border-gold/15 bg-gold/10 before:absolute before:inset-y-4 before:left-0 before:w-0.5 before:rounded-full before:bg-gold-text",
+                        "bg-gold/10 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-gold-text",
                     )}
                   >
-                    <button
-                      type="button"
-                      onClick={(event) => openQueueSession(session._id, event.currentTarget)}
+                    <Link
+                      href={sessionHref(session._id)}
+                      preload={false}
+                      onClick={opensInPlace((link) => openQueueSession(session._id, link))}
                       aria-current={selected ? "true" : undefined}
-                      className="min-w-0 flex-1 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      className="min-w-0 flex-1 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                       {/* Two lines, so the landscape iPad shows about ten: who, where and how long; then what they said. */}
-                      <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                         <ChannelIcon channel={session.channel} className="h-3.5 w-3.5 shrink-0" />
                         <span className="sr-only">{sourceLabel(session.channel)} ·</span>
-                        <span className="min-w-0 truncate text-[15px] font-medium text-foreground" title={visitorLabel(session)}>
+                        {/* With very large text the time goes under the name instead of cutting it to two letters. */}
+                        <span className="min-w-0 flex-[1_1_5rem] truncate text-[0.9375rem] font-medium text-foreground" title={visitorLabel(session)}>
                           {visitorLabel(session)}
                         </span>
                         <span className={cn("ml-auto shrink-0 pl-2 text-xs", waiting ? "font-semibold text-amber-800 dark:text-amber-300" : "text-muted-foreground")}>
@@ -976,7 +1006,7 @@ export function ChatsView() {
                           </span>
                         ) : null}
                       </span>
-                    </button>
+                    </Link>
                     {unansweredMessageId ? (
                       <Button
                         type="button"
@@ -1008,7 +1038,7 @@ export function ChatsView() {
               {failedPage !== undefined ? (
                 <>
                   <span role="status">{failedPage === 0 ? "Couldn’t load chats." : "Couldn’t load older chats."}</span>
-                  <Button type="button" variant="outline" size="sm"
+                  <Button type="button" variant="secondary" size="sm"
                     onClick={() => {
                       const failure = listResults[String(failedPage)];
                       const expiredCursor = failedPage > 0 && failure instanceof Error && failure.message.includes("InvalidCursor");
@@ -1020,7 +1050,7 @@ export function ChatsView() {
                   </Button>
                 </>
               ) : !invalidMessageDateRange && !loadingSessions && (loadingOlder || !lastPage?.isDone) ? (
-                <Button type="button" variant="outline" size="sm" onClick={handleNextPage}
+                <Button type="button" variant="ghost" size="sm" className="-mr-3" onClick={handleNextPage}
                   disabled={loadingOlder || !lastPage || !(lastPage.continueCursor ?? lastPage.nextCursor)}>
                   {loadingOlder ? "Loading older chats…" : "Load older chats"}
                   <ChevronRight aria-hidden="true" className="size-4" />
@@ -1065,9 +1095,22 @@ export function ChatsView() {
             onClose={() => setBooking(null)}
             onBooked={(summary) => {
               setBooking(null);
-              // Offered, never sent: it waits in the reply box for staff to read.
-              if (summary && booking._id === selectedSessionId) reply.setDraft([reply.draft.trim(), summary].filter(Boolean).join("\n\n"));
-              toast.show(summary ? "Booked. The summary is in the reply box." : "Booked.");
+              const here = summary && booking._id === selectedSessionId && !replyOver;
+              toast.show(!here ? "Booked." : offerWords(summary) ? "Booked. The summary is in the reply box." : "Booked. The summary doesn’t fit in the reply box with what you typed.");
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {times && times === selectedSessionId && !replyOver ? (
+        <Suspense fallback={null}>
+          <ChatFreeTimes
+            sessionId={times}
+            onClose={() => setTimes(null)}
+            onWords={(words) => {
+              if (!offerWords(words)) return false;
+              setTimes(null);
+              toast.show("The times are in the reply box.");
+              return true;
             }}
           />
         </Suspense>

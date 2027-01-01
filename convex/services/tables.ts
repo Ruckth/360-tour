@@ -6,11 +6,15 @@ import { defineTable } from 'convex/server';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
 import { payPlanValidator } from '../shared/payPlan';
+import { timeWishValidator } from '../shared/timeWish';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { commissionReason } from '../shared/staffPay/commission';
 import { payProgrammeValidator, rateValidator, saleTypeValidator } from '../shared/staffPay/programme';
 import { planChangeValidator } from '../shared/staffPay/plans';
+
+const timeOffTimes = v.object({ start: v.number(), end: v.number(), label: v.string() });
+const busyTimes = v.array(v.object({ from: v.number(), to: v.number() }));
 
 // Owned by services; assembled only by convex/schema.ts.
 export const servicesTables = {
@@ -39,8 +43,18 @@ export const servicesTables = {
 			appointmentId: v.id('appointments'),
 			/** Its revision after the save: a higher one means somebody changed it since. */
 			revision: v.number(),
-			/** Where a moved or cancelled booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
-			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
+			/**
+			 * Where a moved or cancelled booking was, and what of that time its therapist was not free for even then; `booked`: what of it
+			 * was with another guest, which time off must not hide, and `off`: what of it was time off, which the end of a shift must
+			 * not hide. Missing: it was booked.
+			 */
+			before: v.optional(v.object({
+				start: v.number(), staffId: v.id('staff'), busy: busyTimes, booked: v.optional(busyTimes), off: v.optional(busyTimes),
+				/** Its length and price, when the save made it shorter. */
+				terms: v.optional(v.object({ end: v.number(), blockedUntil: v.number(), price: v.number(), serviceDurationMin: v.optional(v.number()), serviceNameSnapshot: v.optional(v.string()) })),
+			})),
+			/** Whether this guest is told, where it is not as for the others of the save (`told`): the one booking that made room. */
+			told: v.optional(v.boolean()),
 			/** What it was before it was cancelled. */
 			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
 			/** Whether the guest knew of it then, so taking the cancellation back is no news to them. */
@@ -55,8 +69,36 @@ export const servicesTables = {
 		told: v.optional(v.boolean()),
 		/** The most beds in use where they were before a move or a cancellation, while Settings says never. */
 		bedsBefore: v.optional(v.number()),
+		/** Time off it added (no `was`), changed or took away (no `now`). `inside`: who was booked in it then, so Undo knows a newer one. */
+		timeOff: v.optional(v.array(v.object({
+			timeOffId: v.id('staffTimeOff'), staffId: v.id('staff'), was: v.optional(timeOffTimes), now: v.optional(timeOffTimes),
+			inside: v.optional(v.array(v.id('appointments'))),
+		}))),
+		/** The guest it put on the waiting list, or who came off it: on again with Undo. */
+		waiting: v.optional(v.object({ waitingId: v.id('spaWaiting'), was: v.union(v.literal('new'), v.literal('open')) })),
 		undoneAt: v.optional(v.number()),
 	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
+
+	/**
+	 * Guests who want a massage there is no place for yet (services/private/waiting), until they are booked or taken off,
+	 * or 30 days after the day they wished for (services/maintenance:cleanWaiting). Nobody is told by themselves.
+	 */
+	spaWaiting: defineTable({
+		guestName: v.string(),
+		/** As typed, or as on the booking they had. Whoever was found has theirs on their profile or stay. */
+		guestPhone: v.optional(v.string()), guestEmail: v.optional(v.string()), guestLocale: v.optional(messageLanguage),
+		customerId: v.optional(v.id('customers')), bookingId: v.optional(v.id('bookings')),
+		/** The same massage for everybody who comes. */
+		serviceId: v.id('services'), durationMin: v.number(), people: v.number(),
+		/** The day they wished for, and when on it; missing: any time. */
+		date: v.string(), time: v.optional(timeWishValidator),
+		/** The therapist they asked for. */
+		staffId: v.optional(v.id('staff')),
+		notes: v.optional(v.string()),
+		createdBy: v.string(), createdAt: v.number(),
+		/** Since when they are off the list, kept for Undo, and whether that was with a booking. */
+		goneAt: v.optional(v.number()), booked: v.optional(v.boolean()),
+	}).index('by_goneAt_and_date', ['goneAt', 'date']),
 
 	appointmentPayments: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: storedPaymentMethod,
@@ -361,6 +403,8 @@ export const servicesTables = {
 		 * (src/lib/admin/parties.ts).
 		 */
 		togetherId: v.optional(v.string()),
+		/** The therapist the guest asked for, whoever they are with. Missing: not known, which is not "nobody". */
+		askedStaffId: v.optional(v.id('staff')),
 		chatSessionId: v.optional(v.id('conversations')),
 		source: v.union(
 			v.literal('web'),
@@ -420,6 +464,8 @@ export const servicesTables = {
 		cancellationReason: v.optional(v.string()),
 		/** Taken back with Undo right after it was booked, while it is cancelled (shared/appointmentWindow:wasUndone). */
 		undone: v.optional(v.literal(true)),
+		/** The last arrived, in service or no-show tap, for its short Undo (private/statusStep). Good while `revision` is still the row's. */
+		statusStep: v.optional(v.object({ from: v.union(v.literal('booked'), v.literal('arrived')), actor: v.string(), at: v.number(), revision: v.number(), bill: v.optional(billPlaceValidator) })),
 		/** The cancelled or no-show appointment this one was booked again from. */
 		rebookedFromId: v.optional(v.id('appointments'))
 	})
@@ -579,6 +625,10 @@ export const servicesTables = {
 		/** Signed satang: a deduction is negative. */
 		amount: v.number(), label: v.string(), challengeId: v.optional(v.string()), reason: v.optional(v.string()),
 		fromClose: v.boolean(), status: v.union(v.literal('active'), v.literal('removed')), actor: v.string(), createdAt: v.number(),
+		/** Day or hour pay the owner confirmed from the roster's suggestion: one active line per person and month. */
+		origin: v.optional(v.literal('roster')),
+		/** The press that added it to several people at once: pressed again, it adds nothing. */
+		requestKey: v.optional(v.string()),
 	}).index('by_month_and_staffId', ['month', 'staffId']).index('by_staffId_and_month', ['staffId', 'month']),
 
 	// Staff pay PR8: each person's pay in a closed or paid month, as it was when the month closed. Closing writes one row
@@ -600,5 +650,13 @@ export const servicesTables = {
 		floor: v.union(v.number(), v.null()),
 		commission: v.object({ service: v.number(), product: v.number(), package: v.number(), session: v.number(), stayAddon: v.number() }),
 		commissionTotal: v.number(), bonus: v.number(), topUp: v.number(), adjustments: v.number(), total: v.number(),
+		/** What of the commission corrects bills of earlier months; not kept for months closed before it was shown. */
+		earlier: v.optional(v.array(v.object({ month: v.string(), amount: v.number() }))),
+		/** When this person's pay was ticked as sent, and by whom. A month marked paid without ticks was paid to everybody. */
+		paidAt: v.optional(v.number()), paidBy: v.optional(v.string()),
 	}).index('by_month_and_staffId', ['month', 'staffId']),
+
+	// One row per stretch of time staff pay has been counting without a break, for the note on Staff pay > Month:
+	// bills paid from `from` on are counted. The nightly check moves `through`, and starts a new row after a longer pause.
+	payCounting: defineTable({ from: v.number(), through: v.number() }).index('by_from', ['from']),
 };

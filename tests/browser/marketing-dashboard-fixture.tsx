@@ -4,9 +4,12 @@ import { createRoot } from "react-dom/client";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "@/components/admin/marketing/dashboard/DashboardView";
 import { dashboardParams, dashboardRequest } from "@/components/admin/marketing/dashboard/dashboard-url";
 import { dashboardReport, FIXTURE_AS_OF, FIXTURE_FROM, FIXTURE_TODAY, firstRunReport, previousPeriodReport, PROPERTIES, untrackedReport } from "./marketing-dashboard-data";
+import { GivenAwayView } from "@/components/admin/marketing/dashboard/GivenAway";
+import { BookedThroughNightsView } from "@/components/admin/marketing/dashboard/BookedThroughNights";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { HeardFrom } from "convex/shared/heardFrom";
 import "@/app.css";
+import { GIVEN_AWAY } from "./given-away-data";
 
 /*
  * Release 3b marketing dashboard on fixture data (marketing-dashboard-data.ts, from kit/data.md).
@@ -15,6 +18,8 @@ import "@/app.css";
  *     | compare (each figure's change against the 30 days before) | compare-finance (the same on the Finance view)
  *     | compare-today (dates that run to today: the change compares both periods through yesterday)
  *     | notes (three notes folded into one line) | notes-open (the same, opened)
+ *     | booked-through (nights and money by where each stay was booked) | booked-through-none | booked-through-many (too many stays for one table)
+ *     | given-away (Finance, with what was given away and by whom)
  *   scenario=…   the same as case=
  *   breakdown=campaign&campaign=c-fb-nov | breakdown=link&link=l-a1 | breakdown=source&source=facebook…
  *                the dashboard opened from another page's link: the breakdown already drilled, the
@@ -64,13 +69,19 @@ function reportFor(request: ReportRequest): ReportData {
   return { ...base, from: request.range.from, to: request.range.to };
 }
 
+/** Out of order on purpose: the table puts the most nights first and "Not noted" last. */
+const BOOKED_THROUGH = scenario === "booked-through-many" ? null : { otherMoney: scenario === "booked-through" ? 1 : 0, rows: scenario !== "booked-through" ? [] : [
+  { through: null, stays: 9, nights: 41, received: 12_300_000 }, { through: "airbnb" as const, stays: 4, nights: 13, received: 0 }, { through: "agent" as const, agent: "Sun Trips", stays: 2, nights: 6, received: 5_400_000 },
+  { through: "agent" as const, stays: 1, nights: 2, received: 1_800_000 }, { through: "direct" as const, stays: 12, nights: 38, received: 45_600_000 }, { through: "line" as const, stays: 3, nights: 7, received: 6_150_050 },
+] };
+
 function record(key: string, value: unknown) {
   const list = JSON.parse(document.body.dataset[key] ?? "[]");
   document.body.dataset[key] = JSON.stringify([...list, value]);
 }
 
 function firstRequest(): ReportRequest {
-  const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance"].includes(scenario) ? "cash" as const : "cohort" as const };
+  const local = { ...initialRequest(FIXTURE_TODAY), basis: ["refunds", "negative-net", "compare-finance", "given-away"].includes(scenario) ? "cash" as const : "cohort" as const };
   if (fromAddress) return dashboardRequest(params, FIXTURE_TODAY, local);
   if (scenario === "compare-today") return { ...local, range: { preset: "custom", from: FIXTURE_FROM, to: FIXTURE_TODAY } };
   return notes ? { ...local, property: PROPERTIES[2].id } : local;
@@ -117,6 +128,8 @@ function Fixture() {
         onOpenStay={(id) => record("stays", id)}
         onSaveSpend={async (draft) => record("spend", draft)}
         now={FIXTURE_AS_OF}
+        givenAway={scenario.startsWith("given-away") ? () => <GivenAwayView given={GIVEN_AWAY} orderHref={(id) => `#order-${id}`} onOpenStay={(id) => record("stays", id)} /> : undefined}
+        bookedThrough={scenario.startsWith("booked-through") ? () => <BookedThroughNightsView answer={BOOKED_THROUGH} /> : undefined}
       />
     </main>
   );

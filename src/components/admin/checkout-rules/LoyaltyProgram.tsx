@@ -4,7 +4,6 @@ import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/shared/format/errors";
@@ -49,7 +48,7 @@ export function LoyaltyProgram({ onSaved }: { onSaved: (message: string) => void
     }
   }
 
-  return <Card role="region" aria-labelledby="loyalty-program-title" className="grid gap-3 p-5 lg:p-6">
+  return <section aria-labelledby="loyalty-program-title" className="grid gap-3 border-t border-border pt-5">
     <h3 id="loyalty-program-title" className="text-[15px] font-semibold">Guest points</h3>
     {!data ? <p role="status">Loading points settings…</p> : draft && data.canEdit ? (
       <form onSubmit={save} className="grid gap-3">
@@ -71,7 +70,7 @@ export function LoyaltyProgram({ onSaved }: { onSaved: (message: string) => void
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving || stale || (!program && !draft.enabled)}>{saving ? "Saving…" : "Save points settings"}</Button>
-          <Button type="button" variant="outline" disabled={saving} onClick={() => { setDraft(null); setError(""); }}>Cancel</Button>
+          <Button type="button" variant="ghost" disabled={saving} onClick={() => { setDraft(null); setError(""); }}>Cancel</Button>
         </div>
       </form>
     ) : (
@@ -79,8 +78,8 @@ export function LoyaltyProgram({ onSaved }: { onSaved: (message: string) => void
         <p className="text-sm">{program?.status === "on"
           ? `Guests earn ${program.rule.points} ${program.rule.points === 1 ? "point" : "points"} per ${formatMoney(program.rule.perAmount, "THB")} paid on eligible stays and services.`
           : "Points earning is off."}</p>
-        {data.canEdit ? <Button type="button" variant="outline" onClick={edit}>{program ? "Edit points settings" : "Set up points"}</Button> : null}
+        {data.canEdit ? <Button type="button" variant="ghost" className="min-h-11" onClick={edit}>{program ? "Edit points settings" : "Set up points"}</Button> : null}
       </div>
     )}
-  </Card>;
+  </section>;
 }

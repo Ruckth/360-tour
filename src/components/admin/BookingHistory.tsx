@@ -12,6 +12,7 @@ import { MONEY_METHOD_LABELS, PAYMENT_ORIGIN_LABELS, staffLabel } from "./admin-
 import { STATUS_LABELS } from "./labels";
 import { formatMoney } from "@/shared/format";
 import { heardFromLabel } from "./heard-from";
+import { bookedThroughName } from "convex/shared/bookedThrough";
 
 const PAGE = 10;
 
@@ -34,6 +35,7 @@ const KIND_LABELS: Record<string, string> = {
   reopened: "Reopened",
   terms_accepted: "Guest agreed to the booking terms",
   heard_from: "Heard from changed",
+  site_answered: "Answered what the other site changed",
   deleted: "Deleted",
 };
 
@@ -46,7 +48,7 @@ const FIELD_LABELS: Record<string, string> = {
   cancelReason: "Cancellation reason", confirmationCode: "Reference", guestEmailsOff: "Guest emails off",
   providerRefundWaived: "Provider refund waived", amount: "Amount", method: "Method", origin: "Source", context: "Refund of", notifiedGuest: "Guest emailed",
   keptPaid: "Payment kept", archivedVillaReason: "Archived villa reason", legacy: "Recorded before itemised payments",
-  effectiveAt: "Received on", note: "Note", heardFrom: "Heard from", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
+  effectiveAt: "Received on", note: "Note", heardFrom: "Heard from", bookedThrough: "Booked through", agentName: "Agent", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
   guestLocale: "Language", whatsappUpdates: "WhatsApp updates",
 };
 
@@ -74,6 +76,7 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
     if (field === "origin") return PAYMENT_ORIGIN_LABELS[value] ?? value;
     if (field === "context") return value === "credit" ? "Credit on a live stay" : "Cancelled stay";
     if (field === "heardFrom") return heardFromLabel(value);
+    if (field === "bookedThrough") return bookedThroughName(value);
     if (field === "guestLocale") return MESSAGE_LANGUAGE_NAMES[value as MessageLanguage] ?? value;
     return value;
   }
@@ -99,7 +102,7 @@ function rows(kind: string, before: unknown, after: unknown): Row[] {
   const a = (after && typeof after === "object" ? after : {}) as Record<string, unknown>;
   if (kind === "created" || kind === "deleted") {
     const snapshot = kind === "created" ? a : b;
-    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus", "heardFrom"]
+    return ["checkIn", "checkOut", "guests", "guestName", "total", "status", "paymentStatus", "heardFrom", "bookedThrough", "agentName"]
       .filter((field) => field in snapshot)
       .map((field) => ({ field, before: null, after: snapshot[field], changed: false }));
   }
@@ -176,7 +179,7 @@ export function BookingHistory({
         </ol>
       )}
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" size="sm" className="justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" size="sm" className="-ms-3 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? "Loading history…" : "Load earlier history"}
         </Button>
       ) : null}

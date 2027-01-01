@@ -5,7 +5,6 @@ import { lazy, Suspense } from "react";
 import { formatMoney } from "@/shared/format";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Spinner } from "@/components/ui/spinner";
 import { useNow } from "@/lib/staff-bookings";
@@ -71,7 +70,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   return (
     <>
       {rows.length ? (
-        <ul className="grid gap-3" aria-label="Requests">
+        <ul className="grid divide-y divide-border" aria-label="Requests">
           {rows.map((row) => {
             const chosen = row._id === selectedId;
             const status = states?.[row._id];
@@ -109,12 +108,12 @@ export default function ApprovalsList({ rows, states, history, verifying, select
       {verifying ? <Spinner label="Checking request eligibility" /> : null}
       {history?.some(row => !rows.some(active => active._id === row._id)) ? <section aria-label="Missed requests" className="grid gap-2">
         <h3 className="text-sm font-semibold">Missed</h3>
-        <ul className="grid gap-2">{history.filter(row => !rows.some(active => active._id === row._id)).map(row => <MissedRow key={row._id} row={row} />)}</ul>
+        <ul className="grid divide-y divide-border">{history.filter(row => !rows.some(active => active._id === row._id)).map(row => <MissedRow key={row._id} row={row} />)}</ul>
       </section> : null}
       {searching ? <Spinner label="Checking older requests" /> : null}
       {!count && more && !searching ? <p className="text-sm text-muted-foreground" data-testid="approvals-none-loaded">None you can approve in the newest requests.</p> : null}
       {more && !searching ? (
-        <Button type="button" variant="outline" className="w-full" disabled={loadingMore} onClick={onMore}>
+        <Button type="button" variant="ghost" className="w-full" disabled={loadingMore} onClick={onMore}>
           {loadingMore ? <Spinner label="Loading more" className="text-current" /> : null}
           Show more requests
         </Button>
@@ -126,7 +125,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
 
 function UnavailableQueueRow({ row, status }: { row: ApprovalQueueRow; status: string }) {
   const title = row.kind === "returnItems" ? "Return items" : row.kind === "adjustment" ? "Adjustment" : queueAsk(row);
-  return <li className="grid gap-0.5 rounded-xl border border-border px-4 py-3 text-sm">
+  return <li className="grid gap-0.5 py-3 text-sm">
     <span className="font-medium">{personName(row.requesterEmail)} · {title}</span>
     <span className="text-xs text-muted-foreground">{status} · {status === "Expired" ? "Expired at" : "Expires"} {orderTime(row.expiresAt)}</span>
     {"orderTitle" in row && row.orderTitle ? <span className="text-xs">{row.orderTitle}</span> : null}
@@ -136,7 +135,7 @@ function UnavailableQueueRow({ row, status }: { row: ApprovalQueueRow; status: s
 /** A request that ran out before anyone decided: who asked, for what and why. Nothing was approved; asking again is the cashier's. */
 function MissedRow({ row }: { row: ExpiredApprovalQueueRow }) {
   const order = "orderTitle" in row ? row.orderTitle : undefined;
-  return <li className="grid gap-0.5 rounded-xl border border-border px-4 py-3 text-sm">
+  return <li className="grid gap-0.5 py-3 text-sm">
     <span className="font-medium [overflow-wrap:anywhere]">{personName(row.requesterEmail)} {row.kind === "adjustment" ? <Suspense fallback="asks for a change"><TargetAsk row={row} /></Suspense>
       : row.kind === "returnItems" ? `asks to return items · ${formatMoney(row.summary.amount ?? 0)}` : queueAsk(row)}</span>
     <span data-sentence-budget="ignore" className="text-muted-foreground italic [overflow-wrap:anywhere]">“{row.reason}”</span>
@@ -167,11 +166,11 @@ function SelectedTarget({ row, onResult }: { row: Extract<ApprovalQueueRow, { ki
 /** The open order request: its one detail read, then the reason, totals and Decline · Approve. */
 function SelectedOrderRequest({ row, onResult }: { row: OrderRow; onResult: (text: string) => void }) {
   const view = orderRequest(useQuery(api.pos.staffApprovals.detail, { requestId: row._id }));
-  if (view === undefined) return <li data-testid="approval-request" data-approval-selected="true"><Card className="grid gap-2 p-4"><Spinner label="Loading request" /></Card></li>;
+  if (view === undefined) return <li data-testid="approval-request" data-approval-selected="true"><div className="grid gap-2 py-4"><Spinner label="Loading request" /></div></li>;
   if (view === null) {
     return (
       <li data-testid="approval-request" data-approval-selected="true">
-        <Card className="grid gap-1 p-4 text-sm"><p className="font-semibold">{personName(row.requesterEmail)} {queueAsk(row)}</p><p className="text-muted-foreground">No longer waiting.</p></Card>
+        <div className="grid gap-1 py-4 text-sm"><p className="font-semibold">{personName(row.requesterEmail)} {queueAsk(row)}</p><p className="text-muted-foreground">No longer waiting.</p></div>
       </li>
     );
   }
@@ -189,7 +188,7 @@ function ApprovalItem({ request, lineName, title, onResult }: { request: Approva
 
   return (
     <li data-testid="approval-request" data-approval-selected="true">
-    <Card className="grid gap-2 p-4">
+    <div className="grid gap-2 py-4">
       <p className="text-xs text-muted-foreground text-pretty [overflow-wrap:anywhere]">{lineName ?? custom}{lineName || custom ? " · " : ""}{title}</p>
       <p className="text-[15px] font-semibold text-balance [overflow-wrap:anywhere]">{personName(request.requesterEmail)} {approvalAsk(request)}</p>
       {/* The cashier's own words, not an explanation. */}
@@ -205,7 +204,7 @@ function ApprovalItem({ request, lineName, title, onResult }: { request: Approva
       {request.status === "pending" && !expiring
         ? <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { onResult(""); void decide(choice).then((result) => { if (result) onResult(result); }); }} />
         : <p className="text-sm text-muted-foreground">No longer waiting.</p>}
-    </Card>
+    </div>
     </li>
   );
 }

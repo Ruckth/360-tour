@@ -61,13 +61,31 @@ export async function findDevicePaymentTill(ctx: QueryCtx, deviceKey: string) {
 
 export async function ensurePaymentTill(ctx: MutationCtx, deviceKey: string) {
   const till = await findDevicePaymentTill(ctx, deviceKey);
-  if (till) return till._id;
+  if (till) {
+    if (till.number === undefined) {
+      reserveWrites(ctx, 1);
+      await ctx.db.patch('tills', till._id, { number: await tillNumber(ctx, till) });
+    }
+    return till._id;
+  }
+  const [latest] = await readPaymentRows(ctx, () => ctx.db.query('tills').order('desc').take(1));
+  const number = latest ? await tillNumber(ctx, latest) + 1 : 1;
   reserveWrites(ctx, 1);
-  return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey) });
+  return await ctx.db.insert('tills', { key: 'payment', paymentDeviceHash: await sha256(deviceKey), number });
 }
 
-export function paymentTillLabel(till: Pick<Doc<'tills'>, '_id'> & Partial<Pick<Doc<'tills'>, 'key'>>) {
-  return `${till.key === 'default' ? 'Default till' : 'Till'} ${till._id.slice(-8).toUpperCase()}`;
+/** Tills read to number one from before numbers were written: tills are never deleted, so its place holds. */
+const NUMBERED_TILLS = 500;
+
+export async function tillNumber(ctx: QueryCtx, till: Doc<'tills'>) {
+  if (till.number !== undefined) return till.number;
+  const earlier = await readPaymentRows(ctx, () => ctx.db.query('tills')
+    .withIndex('by_creation_time', q => q.lt('_creationTime', till._creationTime)).take(NUMBERED_TILLS));
+  return earlier.length + 1;
+}
+
+export async function paymentTillLabel(ctx: QueryCtx, till: Doc<'tills'>) {
+  return till.name ?? `${till.key === 'default' ? 'Default till' : 'Till'} ${await tillNumber(ctx, till)}`;
 }
 
 export async function retirePaymentTill(
@@ -87,11 +105,20 @@ export async function paymentTills(ctx: QueryCtx) {
   return { tills: tills.slice(0, TILL_PAGE_SIZE), more: tills.length > TILL_PAGE_SIZE };
 }
 
-export async function openPaymentAttempts(ctx: QueryCtx) {
+async function openAttemptGroups(ctx: QueryCtx) {
   const states = ['collecting', 'refused', 'recovering'] as const;
-  const groups = await Promise.all(states.map(status => readPaymentRows(ctx, () =>
+  return await Promise.all(states.map(status => readPaymentRows(ctx, () =>
     ctx.db.query('paymentAttempts').withIndex('by_status', q => q.eq('status', status)).take(ATTEMPT_STATUS_LIMIT + 1),
   )));
+}
+
+/** The attempts still open, the oldest first. */
+export async function waitingAttempts(ctx: QueryCtx) {
+  return (await openAttemptGroups(ctx)).flatMap(group => group.slice(0, ATTEMPT_STATUS_LIMIT)).sort((a, b) => a._creationTime - b._creationTime);
+}
+
+export async function openPaymentAttempts(ctx: QueryCtx) {
+  const groups = await openAttemptGroups(ctx);
   return {
     attempts: groups.flatMap(group => group.slice(0, ATTEMPT_STATUS_LIMIT).map(attempt => ({
       attemptId: attempt._id, orderId: attempt.orderId, tillId: attempt.tillId,

@@ -8,7 +8,10 @@ import { paginationOptsValidator, paginationResultValidator } from 'convex/serve
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
-import { readCommerceSettings, readSellMode, readStockAvailability } from '../commerce/model';
+import { activeItemsByCode, readCommerceSettings, readSellMode, readStockAvailability } from '../commerce/model';
+import { normalizeBarcode } from '../shared/commerce/barcode';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { readBudget } from '../lib/readBudget';
 import { MAX_QTY } from '../shared/orderMath';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder } from './private/orderModel';
@@ -24,6 +27,24 @@ const variantValidator = v.object({
   /** Counted lot by lot, on Balances; the till offers no one-number count. */
   lotTracked: v.optional(v.literal(true)),
 });
+
+/** The till's card for each product, with the branch's stock. */
+async function variantCards(ctx: QueryCtx, branchId: Id<'branches'>, variants: Doc<'productVariants'>[]) {
+  const budget = readBudget(ctx);
+  budget.range();
+  const results = await Promise.all(variants.map(async variant => {
+    budget.document(variant);
+    budget.range();
+    const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
+      q.eq('variantId', variant._id).eq('branchId', branchId)).unique();
+    if (stock) budget.document(stock);
+    return { variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
+      sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false,
+      ...(variant.lotTracked ? { lotTracked: true as const } : {}) };
+  }));
+  budget.assert();
+  return results;
+}
 
 export const browse = staffQuery({
   capability: 'checkout', scope: 'selectedBranch',
@@ -41,20 +62,22 @@ export const browse = staffQuery({
       q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')) :
       ctx.db.query('productVariants').withIndex('by_active_product', q => q.eq('status', 'active').eq('productStatus', 'active'));
     const page = await source.paginate(opts);
-    const budget = readBudget(ctx);
-    budget.range();
-    const results = await Promise.all(page.page.map(async variant => {
-      budget.document(variant);
-      budget.range();
-      const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
-        q.eq('variantId', variant._id).eq('branchId', branchId)).unique();
-      if (stock) budget.document(stock);
-      return { variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
-        sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false,
-        ...(variant.lotTracked ? { lotTracked: true as const } : {}) };
-    }));
-    budget.assert();
+    const results = await variantCards(ctx, branchId, page.page);
     return { ...page, page: results };
+  },
+});
+
+/** What a code scanned at the till sells here: the items with that barcode or SKU. None where products aren't sold. */
+export const scanned = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), code: v.string() },
+  returns: v.array(variantValidator),
+  handler: async (ctx, { branchId, code: read }) => {
+    const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
+    const settings = await readCommerceSettings(ctx);
+    const code = normalizeBarcode(read);
+    if (branch.state !== 'active' || !productsEnabled(settings.saleSwitches.products, ctx.staff.capabilities.approve) || !code || code.length > 100) return [];
+    return await variantCards(ctx, branchId, (await activeItemsByCode(ctx, code)).all.map(item => item.variant));
   },
 });
 

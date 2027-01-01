@@ -23,22 +23,29 @@ import { resortTodayIso } from 'convex/shared/time';
 import { errorText } from "@/shared/format/errors";
 import { displayDate, isoNights, type AdminProperty, type DateBlock } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";
-import { SiteStayDetails } from "./SiteStayDetails";
+import type { GuestAdded } from "./site-guests/use-guest-added";
+import { ImportedStay } from "./site-guests/ImportedStay";
 
 export type BlockTarget =
   | { kind: "new"; propertyId?: string; start?: string; end?: string }
   | { kind: "host"; block: DateBlock }
   | { kind: "ota"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays"> };
 
-/** Add / edit / remove a host date block. Nights of another site open with what that site says, and a name staff can add. */
+/** Add / edit / remove a host date block. Nights of another site open with what that site says, and a guest staff can add. */
 export function DateBlockDialog({
   target,
   properties,
   onClose,
+  onBlocked,
+  onGuestAdded,
 }: {
   target: BlockTarget;
   properties: AdminProperty[];
   onClose: () => void;
+  /** Nights were closed: the page says so, with Undo. */
+  onBlocked?: (blocks: NewBlock[]) => void;
+  /** A guest was added to another site's stay: it is a booking now. */
+  onGuestAdded?: (added: GuestAdded) => void;
 }) {
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? "Villa";
 
@@ -58,7 +65,7 @@ export function DateBlockDialog({
               ? "This older block has no editable record."
               : `Closed on ${source}, so closed here too. Change the dates on ${source}.`}
           </p>
-          {target.stay ? <SiteStayDetails stayId={target.stay} site={source} /> : null}
+          {target.stay ? <ImportedStay stayId={target.stay} site={source} onAdded={(added) => { onClose(); onGuestAdded?.(added); }} /> : null}
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               Close
@@ -72,22 +79,32 @@ export function DateBlockDialog({
   if (target.kind === "host") {
     return <HostBlockForm key={target.block._id} block={target.block} properties={properties} onClose={onClose} />;
   }
-  return <HostBlockForm block={null} prefill={target} properties={properties} onClose={onClose} />;
+  return <HostBlockForm block={null} prefill={target} properties={properties} onClose={onClose} onBlocked={onBlocked} />;
 }
 
-type BlockResult = { propertyId: string; error: string | null };
+type BlockResult = { propertyId: string; blockId?: Id<"dateBlocks"> | null; error: string | null };
+/** A block as it was saved. */
+export type NewBlock = { blockId: Id<"dateBlocks">; expected: { propertyId: Id<"properties">; start: string; end: string; reason: string } };
 
 function HostBlockForm({
   block,
   prefill,
   properties,
-  onClose,
+  onClose: close,
+  onBlocked,
 }: {
   block: DateBlock | null;
   prefill?: { propertyId?: string; start?: string; end?: string };
   properties: AdminProperty[];
   onClose: () => void;
+  onBlocked?: (blocks: NewBlock[]) => void;
 }) {
+  const made = useRef<NewBlock[]>([]);
+  /** Also when it is closed over the list of villas that couldn't be: the others are. */
+  const onClose = () => {
+    close();
+    if (made.current.length) onBlocked?.(made.current);
+  };
   const addDateBlocks = useMutation(api.bookings.calendar.addDateBlocks.addDateBlocks);
   const updateDateBlock = useMutation(api.bookings.calendar.updateDateBlock.updateDateBlock);
   const removeDateBlock = useMutation(api.bookings.calendar.removeDateBlock.removeDateBlock);
@@ -161,10 +178,9 @@ function HostBlockForm({
     setBusy(true);
     setError("");
     try {
-      const saved = [
-        ...(await addDateBlocks({ propertyIds: reviewedIds, ...range })),
-        ...previewConflicts,
-      ];
+      const added = await addDateBlocks({ propertyIds: reviewedIds, ...range });
+      made.current = [...made.current, ...added.flatMap(({ blockId, propertyId: villa }) => blockId ? [{ blockId, expected: { propertyId: villa, ...range, reason: reason.trim() } }] : [])];
+      const saved = [...added, ...previewConflicts];
       if (saved.every((result) => result.error === null)) {
         onClose();
         return;

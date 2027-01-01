@@ -3,12 +3,18 @@ import { assertNoActivePayment } from '../private/paymentAttempt';
 import { markBillChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
+import type { Id } from '../../_generated/dataModel';
+import type { MutationCtx } from '../../_generated/server';
 import { staffMutation } from '../../auth/model';
 import { attemptKey, cleanReason } from '../../shared/bookingMoney';
+import { orderTitle } from '../../shared/orderMath';
 import { orderLines } from '../private/orderLines';
 import { lifecycleArgs, lineSnapshot, logOrder } from '../private/orderModel';
 import { canAccessCheckoutOrderBranch } from '../private/checkoutAccess';
 import { closedOrderMessage, orderAllows } from '../private/orderStates';
+import { isBareBill, NOT_KEPT } from '../private/orderLifecycle';
+import { pendingApproval } from '../private/staffApprovalState';
+import { openHandoversForOrder } from '../private/handoverCustody';
 
 /**
  * Discards an unpaid order staff no longer want: it leaves Unpaid orders and appears under
@@ -62,4 +68,83 @@ export const discardOrder = staffMutation({
 		});
 		return { replayed: false };
 	}
+});
+
+/** Changes of a bill read to see who worked on it; one with more is no price question. */
+const CHANGES = 50;
+
+/** Whether only this person ever touched the bill: a colleague may be adding to it at another till. */
+async function onlyTheirs(ctx: MutationCtx, orderId: Id<'orders'>, email: string) {
+	const changes = await ctx.db.query('recordChanges')
+		.withIndex('by_entityType_and_entityId_and_recordedAt', (q) => q.eq('entityType', 'order').eq('entityId', orderId)).take(CHANGES);
+	return changes.length < CHANGES && changes.every((change) => change.actor === email);
+}
+
+/**
+ * The bill the till turns away from. One with only tapped items (a price question) leaves Unpaid for Discarded;
+ * every other stays as it is. Never refused: leaving a bill must not fail.
+ */
+export const leaveBill = staffMutation({
+  capability: 'checkout',
+	args: { orderId: v.id('orders') },
+	/** The bill's title when it was set aside. */
+	returns: v.union(v.null(), v.string()),
+	handler: async (ctx, { orderId }) => {
+		const staff = ctx.staff;
+		const order = await ctx.db.get(orderId);
+		if (!order || order.status !== 'draft' || order.createdBy !== staff.email || !canAccessCheckoutOrderBranch(staff, order)) return null;
+		const lines = await orderLines(ctx, orderId);
+		if (!isBareBill(order, lines)
+			|| await ctx.db.query('orderPayments').withIndex('by_orderId', (q) => q.eq('orderId', orderId)).first()
+			|| await pendingApproval(ctx, orderId)
+			|| !await onlyTheirs(ctx, orderId, staff.email)
+			|| (await openHandoversForOrder(ctx, order)).some((row) => row.withGuest > 0)) return null;
+		const now = Date.now();
+		await markBillChaseStale(ctx, order);
+		await ctx.db.patch(orderId, { status: 'discarded', discardedAt: now, discardedBy: staff.email, discardReason: NOT_KEPT, revision: order.revision + 1, updatedAt: now });
+		await logOrder(ctx, orderId, staff.email, 'discarded', {
+			reason: NOT_KEPT,
+			before: { status: order.status, revision: order.revision, itemCount: order.itemCount, total: order.total, due: order.due, lines: lines.map(lineSnapshot) },
+			after: { status: 'discarded' }
+		});
+		return orderTitle(order.orderNumber);
+	}
+});
+
+/** "Keep it": the person who just left a bill takes it back, and it is kept from then on. */
+export const keepBill = staffMutation({
+  capability: 'checkout',
+	args: { orderId: v.id('orders') },
+	returns: v.null(),
+	handler: async (ctx, { orderId }) => {
+		const staff = ctx.staff;
+		const order = await ctx.db.get(orderId);
+		if (!order || !canAccessCheckoutOrderBranch(staff, order)) throw new ConvexError('Order not found');
+		if (order.status === 'draft' && order.kept) return null;
+		if (order.status !== 'discarded' || order.discardReason !== NOT_KEPT || order.discardedBy !== staff.email) {
+			throw new ConvexError('This bill can’t be taken back here. Ask a manager to restore it from Discarded.');
+		}
+		await markBillChaseStale(ctx, order);
+		await ctx.db.patch(orderId, { status: 'draft', kept: true, discardedAt: undefined, discardedBy: undefined, discardReason: undefined, revision: order.revision + 1, updatedAt: Date.now() });
+		await logOrder(ctx, orderId, staff.email, 'restored', { before: { status: 'discarded', discardReason: NOT_KEPT }, after: { status: 'draft' } });
+		return null;
+	}
+});
+
+const LABEL_LENGTH = 40;
+
+/** The short label on an open bill; an empty one takes it off. A longer one is refused rather than cut. */
+export const labelOrder = staffMutation({
+  capability: 'checkout',
+  args: { orderId: v.id('orders'), label: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { orderId, label }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order || !canAccessCheckoutOrderBranch(ctx.staff, order)) throw new ConvexError('Order not found');
+    if (order.status !== 'draft') throw new ConvexError('Only an open bill can be labelled.');
+    const text = label.trim();
+    if (text.length > LABEL_LENGTH) throw new ConvexError(`Keep the label to ${LABEL_LENGTH} characters.`);
+    await ctx.db.patch(orderId, { label: text || undefined });
+    return null;
+  },
 });

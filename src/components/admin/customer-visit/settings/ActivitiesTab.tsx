@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
@@ -93,7 +94,7 @@ export default function ActivitiesTab() {
         key: activity.key, name: activity.name,
         note: activity.key === GENERAL_ACTIVITY ? "Services in no activity" : activity.key === STAY_ACTIVITY ? "Villa stays" : servicesNote(draftOf(activity, activities, options).serviceIds.length),
       }))}>
-        <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => void discardRef.current().then(ok => { if (ok) setAdding(true); })}>
+        <Button type="button" size="sm" variant="ghost" className="-ml-3 justify-self-start" onClick={() => void discardRef.current().then(ok => { if (ok) setAdding(true); })}>
           <Plus aria-hidden className="size-4" />New activity
         </Button>
         {removed.length > 0 && (
@@ -160,7 +161,11 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
   discardRef: { current: () => Promise<boolean> };
   onSave: (draft: Draft, revision: number) => Promise<void>; onRemove: () => Promise<void>;
 }) {
-  const { draft, revision, dirty, set, saved, reset, stale } = useDraft(initial, activity.revision);
+  const { draft, base, revision, dirty, set, saved, reset, stale } = useDraft(initial, activity.revision);
+  // Layout is folded away (27), and open for whoever came by the visit page's “Layout” link. Folded, it still says it has changes.
+  const [layoutOpen, setLayoutOpen] = useState(usePageSearchParams().get("activity") === activity.key);
+  const layoutOf = (from: Draft) => JSON.stringify([from.layout, from.hideEmpty, from.cards]);
+  const layoutChanged = layoutOf(draft) !== layoutOf(base);
   const { confirmDiscard } = useUnsavedGuard(dirty, { search: ["tab"] });
   useEffect(() => { discardRef.current = confirmDiscard; }, [discardRef, confirmDiscard]);
   const [saving, setSaving] = useState(false);
@@ -188,7 +193,7 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
         <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">{activity.name}</h3>
         <div className="flex flex-wrap gap-2">
           {example && (
-            <Button asChild size="sm" variant="outline">
+            <Button asChild size="sm" variant="ghost">
               <Link href={`/admin/customers/${example.customerId}?tab=visit`}><Eye aria-hidden className="size-4" />See it with {example.name.split(" ")[0]}</Link>
             </Button>
           )}
@@ -219,7 +224,7 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
             {!fixed && (
               <div className="grid gap-1.5">
                 <p className="text-sm font-medium">Show it when the customer has</p>
-                <ToggleGroup aria-label="Show it when the customer has" sizing="fit" value={draft.show} onValueChange={show => change({ show })}>
+                <ToggleGroup variant="segmented" aria-label="Show it when the customer has" sizing="fit" value={draft.show} onValueChange={show => change({ show })}>
                   {SHOW.map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
                 </ToggleGroup>
               </div>
@@ -273,13 +278,17 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
             <Textarea aria-label="Quick notes" rows={Math.max(5, draft.quickNotes.length + 1)} className="[field-sizing:content]" value={draft.quickNotes.join("\n")} onChange={event => change({ quickNotes: event.target.value.split("\n") })} />
           </Section>
         </div>
-        <Section title="Layout">
-          <ToggleGroup aria-label="Columns" sizing="fit" value={draft.layout} onValueChange={layout => change({ layout })}>
+        <div role="group" aria-label="Layout" className="min-w-0 border-t border-border pt-1">
+          <Disclosure open={layoutOpen} onOpenChange={setLayoutOpen} contentClassName="grid gap-3"
+            label={<span className="text-base font-semibold">Layout</span>}
+            hint={<>{cardCount(draft.cards.filter(card => card.on).length)} shown{layoutChanged && <NotSaved />}</>}>
+          <ToggleGroup variant="segmented" aria-label="Columns" sizing="fit" value={draft.layout} onValueChange={layout => change({ layout })}>
             {LAYOUT.map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
           </ToggleGroup>
           <SwitchRow label="Hide empty cards" note="A card appears once there is something in it." checked={draft.hideEmpty} onChange={hideEmpty => change({ hideEmpty })} />
-          <CardRows cards={draft.cards} oneColumn={draft.layout === "one"} onChange={cards => change({ cards })} />
-        </Section>
+          <CardRows cards={draft.cards} saved={base.cards} oneColumn={draft.layout === "one"} onChange={cards => change({ cards })} />
+          </Disclosure>
+        </div>
       </div>
       <SaveBar dirty={dirty} saving={saving} error={error} stale={stale} onReset={() => { setError(""); reset(); }}
         onSave={() => void run(async () => {
@@ -291,7 +300,12 @@ function ActivityEditor({ activity, activities, options, forms, initial, discard
   );
 }
 
-function CardRows({ cards, oneColumn, onChange }: { cards: Draft["cards"]; oneColumn: boolean; onChange: (cards: Draft["cards"]) => void }) {
+const cardCount = (count: number) => count === 1 ? "1 card" : `${count} cards`;
+const NotSaved = () => <span className="font-medium text-foreground"> · Not saved</span>;
+
+function CardRows({ cards, saved, oneColumn, onChange }: { cards: Draft["cards"]; saved: Draft["cards"]; oneColumn: boolean; onChange: (cards: Draft["cards"]) => void }) {
+  // Opens by itself when a card is switched off, so the row moved there stays in view.
+  const [offOpen, setOffOpen] = useState(false);
   const groups = oneColumn ? [{ label: "On the page", items: cards.filter(card => card.on) }]
     : [{ label: "Left column", items: cards.filter(card => card.on && card.column === "main") }, { label: "Right column", items: cards.filter(card => card.on && card.column === "side") }];
   const update = (id: VisitCardId, next: Partial<Draft["cards"][number]>) => onChange(cards.map(card => card.id === id ? { ...card, ...next } : card));
@@ -304,6 +318,7 @@ function CardRows({ cards, oneColumn, onChange }: { cards: Draft["cards"]; oneCo
     onChange(next);
   };
   const off = cards.filter(card => !card.on);
+  const offChanged = off.some(card => saved.find(item => item.id === card.id)?.on);
   const row = (card: Draft["cards"][number], items: Draft["cards"], index: number) => {
     const { label, need } = VISIT_CARDS[card.id];
     const views = CARD_VIEWS[card.id];
@@ -323,7 +338,7 @@ function CardRows({ cards, oneColumn, onChange }: { cards: Draft["cards"]; oneCo
               )}
             </>
           )}
-          <Switch aria-label={`Show ${label}`} checked={card.on} onCheckedChange={on => update(card.id, { on })} />
+          <Switch aria-label={`Show ${label}`} checked={card.on} onCheckedChange={on => { if (!on) setOffOpen(true); update(card.id, { on }); }} />
         </div>
         {card.on && views && (
           <SelectField aria-label={`${label} opens as`} className={`${selectClass} justify-self-start`} value={card.view ?? views[0][0]} onValueChange={view => update(card.id, { view })}
@@ -342,10 +357,9 @@ function CardRows({ cards, oneColumn, onChange }: { cards: Draft["cards"]; oneCo
         </div>
       ))}
       {off.length > 0 && (
-        <div>
-          <p className="text-xs font-semibold text-muted-foreground">Not shown</p>
+        <Disclosure open={offOpen} onOpenChange={setOffOpen} label="Not shown" hint={<>{cardCount(off.length)}{offChanged && <NotSaved />}</>}>
           <ul className="grid divide-y divide-border">{off.map((card, index) => row(card, off, index))}</ul>
-        </div>
+        </Disclosure>
       )}
     </div>
   );
@@ -375,7 +389,7 @@ function NewStep({ forms, onClose, onAdd }: { forms: readonly FormConfig[]; onCl
           <label className="grid gap-1 text-sm font-medium">Name<Input autoFocus maxLength={40} value={name} placeholder="For example, skin photo" onChange={event => setName(event.target.value)} /></label>
           <div className="grid gap-1.5">
             <p className="text-sm font-medium">What happens</p>
-            <ToggleGroup aria-label="What happens" sizing="fit" value={kind} onValueChange={setKind}>
+            <ToggleGroup variant="segmented" aria-label="What happens" sizing="fit" value={kind} onValueChange={setKind}>
               {OWN_KINDS.map(value => <ToggleGroupItem key={value} value={value}>{STEP_WORDS[value]}</ToggleGroupItem>)}
             </ToggleGroup>
           </div>

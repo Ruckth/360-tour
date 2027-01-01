@@ -1,3 +1,4 @@
+import { ToastLine, useToast } from "@/components/ui/toast";
 import { useMutation } from "convex/react";
 import { useState, type ReactNode } from "react";
 import { api } from "convex/_generated/api";
@@ -12,6 +13,7 @@ import { formatMoney } from "@/shared/format";
 import { useResortBusinessDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { BookedOnBill } from "./BookedOnBill";
+import { cn } from "@/lib/utils";
 import { checkoutDue, displayDate, dueParts } from "./admin-bookings-shared";
 import { DisabledReason } from "./DisabledReason";
 import { ReasonField } from "@/components/ui/reason-field";
@@ -51,21 +53,28 @@ const ACTIONS: Record<Status, { title: string; save: string; done: string }> = {
  * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place. One tapped
  * by mistake is taken back with a reason, so the stay can be cancelled or be a no-show again.
  */
-export function StayStatusButtons({ stay, only, size = "sm", variant = "outline", className, ask, beforeTakePayment, onDone }: {
+export function StayStatusButtons({ stay, only, size = "sm", variant = "ghost", main, className, ask, beforeTakePayment, onDone }: {
   stay: StayAtDesk;
   /** Just this one, where the other makes no sense (the receipt). */
   only?: "checked_in" | "checked_out";
   size?: "sm" | "default";
-  variant?: "outline" | "default";
+  variant?: "ghost" | "outline" | "default";
+  /** The step of the day, drawn as the one filled button. */
+  main?: Status;
   className?: string;
   /** Open `only`'s question at once: its button was already pressed, before the stay was read. For a press that always asks. */
   ask?: boolean;
   beforeTakePayment?: () => Promise<boolean>;
-  onDone: (notice: string) => void;
+  /** `undo`: takes a check-in or check-out back, for a few seconds. */
+  onDone: (notice: string, undo?: () => Promise<unknown>) => void;
 }) {
   const today = useResortBusinessDate();
   const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const record = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
+  const takeBack = useMutation(api.bookings.commands.updateBooking.undoStayStatus);
+  const takeStepBack = useMutation(api.services.commands.undoAppointmentStep.undoAppointmentStep);
+  // Inside the question, where a toast would hide behind it.
+  const marked = useToast();
   const mark = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const openCheckout = useStayCheckout();
   // Spa visits are marked by whoever runs the spa calendar.
@@ -98,7 +107,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     await record({ bookingId: stay._id, expectedRevision: stay.revision, status: next, ...(reason.trim() ? { reason: reason.trim() } : {}) });
     setAsking(null);
     setReason("");
-    onDone(ACTIONS[next].done);
+    onDone(ACTIONS[next].done, next === "not_checked_in" ? undefined : () => takeBack({ bookingId: stay._id, expectedRevision: stay.revision + 1 }));
   });
   const press = (next: Status) => {
     setError("");
@@ -108,7 +117,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
     } else void save(next);
   };
   const button = (next: Status, label: string) => (
-    <Button size={size} variant={variant} className={className} disabled={pending !== null} onClick={() => press(next)}>
+    <Button size={size} variant={next === main ? "default" : variant} className={className} disabled={pending !== null} onClick={() => press(next)}>
       {pending === next && !asking ? <Spinner className="text-current" /> : null}
       {label}
     </Button>
@@ -141,14 +150,17 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               </DialogDescription>
             </DialogHeader>
             {asking === "checked_out" && unmarked.length && operations ? (
-              <ul className="grid gap-3" aria-label="Spa visits to mark">
+              <ul className="divide-y divide-border border-y border-border" aria-label="Spa visits to mark">
                 {unmarked.map((visit) => (
-                  <li key={visit._id} className="grid gap-2 rounded-lg border border-border p-3">
+                  <li key={visit._id} className="grid gap-1 py-3">
                     <p className="text-sm font-medium wrap-anywhere">{visit.serviceName} {resortDateLabel(resortTodayIso(visit.start), { year: false })}: done or no-show?</p>
                     <div className="grid grid-cols-2 gap-2">
                       {([["completed", "Done"], ["no_show", "No-show"]] as const).map(([status, label]) => (
-                        <Button key={status} variant="outline" disabled={pending !== null} onClick={() => void run(visit._id, async () => {
-                          await mark({ appointmentId: visit._id, status, expectedRevision: visit.revision });
+                        <Button key={status} variant="ghost" disabled={pending !== null} onClick={() => void run(visit._id, async () => {
+                          const result = await mark({ appointmentId: visit._id, status, expectedRevision: visit.revision });
+                          if (status === "no_show" && result?.undo) {
+                            marked.show(`${visit.serviceName} marked no-show.`, { label: "Undo", run: () => takeStepBack({ appointmentId: visit._id, expectedRevision: visit.revision + 1 }) });
+                          }
                         })}>{label}</Button>
                       ))}
                     </div>
@@ -156,6 +168,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
                 ))}
               </ul>
             ) : null}
+            <ToastLine {...marked} />
             {why === "balance" && toPay > 0 ? (<div className="grid gap-1.5">
               <DisabledReason reason={stay.checkoutLive && CHECKOUT_LIVE}>
                 <Button className="w-full" disabled={pending !== null || stay.checkoutLive} onClick={() => void run("pay", async () => {
@@ -173,7 +186,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
               {why ? <ReasonField label={anyway ? "Or check out anyway. Why?" : "Reason"} chips={why === "balance" ? DEBT_REASONS : why === "visit" ? VISIT_REASONS : why === "uncounted" ? UNCOUNTED_REASONS : TIMING_REASONS[asking]} value={reason} onChange={setReason} maxLength={500} disabled={pending !== null} /> : null}
               {problem}
               <DialogFooter>
-                <Button type="submit" variant={anyway ? "outline" : "default"} disabled={(why !== null && !reason.trim()) || pending !== null}>
+                <Button type="submit" variant={anyway ? "ghost" : "default"} disabled={(why !== null && !reason.trim()) || pending !== null}>
                   {pending === asking ? <Spinner className="text-current" /> : null}
                   {anyway ? "Check out anyway" : ACTIONS[asking].save}
                 </Button>
@@ -189,12 +202,21 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "outline"
 /** Where the guest is, with the buttons to record it. `onNoShow`: offered for a guest who should have arrived and did not. */
 export function StayStatusPanel({ stay, beforeTakePayment, onNoShow, children }: { stay: StayAtDesk; beforeTakePayment: () => Promise<boolean>; onNoShow?: () => void; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
+  const toast = useToast();
+  const today = useResortBusinessDate();
+  // With nothing to take, checking the guest in or out is what the day asks for. Otherwise Take payment is.
+  const main = stay.status !== "confirmed" || checkoutDue(stay) > 0 ? undefined : !stay.stayStatus && stay.checkIn <= today && today < stay.checkOut ? "checked_in" as const : stay.stayStatus === "checked_in" && stay.checkOut <= today ? "checked_out" as const : undefined;
   return (
-    <section className="grid gap-2 rounded-lg border border-border p-3" aria-label="Guest stay status">
+    <section className="grid gap-1" aria-label="Guest stay status">
       <p className="text-sm font-medium">{stay.stayStatus === "checked_in" ? "Checked in" : stay.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
       {children}
-      {stay.status === "confirmed" ? <div className="flex flex-wrap items-center gap-2"><StayStatusButtons stay={stay} className="max-md:min-h-11" beforeTakePayment={beforeTakePayment} onDone={setNotice} />{onNoShow ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
+      {stay.status === "confirmed" ? <div className={cn("flex flex-wrap items-center gap-x-1", !main && "-ms-3")}><StayStatusButtons stay={stay} main={main} className="max-md:min-h-11" beforeTakePayment={beforeTakePayment} onDone={(done, undo) => {
+        setNotice(undo ? "" : done);
+        if (undo) toast.show(done, { label: "Undo", run: undo });
+        else toast.dismiss();
+      }} />{onNoShow ? <Button size="sm" variant="ghost" className="max-md:min-h-11" disabled={stay.checkoutLive} onClick={onNoShow}>Cancel as no-show</Button> : null}</div> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
+      <ToastLine {...toast} />
     </section>
   );
 }

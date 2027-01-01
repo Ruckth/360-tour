@@ -21,6 +21,7 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/components/admin/staff-pay/ProfilePayPlan", () => ({ ProfilePayPlan: () => null }));
 
+import { shareTexts } from "@/components/admin/staff-pay/ProfileEarnings";
 import { StaffProfile } from "@/components/admin/staff-pay/StaffProfile";
 import { roadSteps } from "@/components/admin/staff-pay/LevelRoad";
 
@@ -45,7 +46,19 @@ const PROFILE = {
   },
   payLines: [] as { id: string; kind: string; label: string; amount: number; reason?: string }[],
   lastMonth: { month: "2026-11", total: 2_400_000, status: "paid" },
-  daily: Array.from({ length: 60 }, (_, i) => ({ date: `2026-${i < 29 ? "10" : "11"}-01`, parts: [i * 100, 0, 0, 0, 0] })),
+  daily: [
+    ...Array.from({ length: 30 }, (_, i) => {
+      const day = String(i + 1).padStart(2, "0");
+      return { date: `2026-11-${day}`, parts: [i === 9 ? 867_000 : i === 25 ? 500_000 : 0, 0, 0, 0, 0] };
+    }),
+    ...Array.from({ length: 16 }, (_, i) => {
+      const day = String(i + 1).padStart(2, "0");
+      return {
+        date: `2026-12-${day}`,
+        parts: i === 15 ? [1_014_000, 6_900, 60_000, 90_000, 0] : [0, 0, 0, 0, 0],
+      };
+    }),
+  ],
   rates: { groupId: "therapist", groupName: "Therapist rates", rates: { service: { kind: "percent", bps: 1000 }, product: { kind: "percent", bps: 1000 }, package: { kind: "percent", bps: 500 }, session: { kind: "fixed", amount: 10_000 }, stayAddon: none },
     overrides: [{ saleType: "service", label: "Signature ritual", rate: { kind: "fixed", amount: 35_000 } }] },
   subtitles: { service: "44 treatments · ฿68,400 after discounts", product: "1 item · ฿690", package: "1 package · ฿12,000", session: "9 prepaid sessions", stayAddon: "None this month" },
@@ -185,6 +198,63 @@ describe("Staff profile", () => {
     await render(createElement(StaffProfile, { staffId }));
     expect(text()).toContain("Top level");
     expect(text()).not.toContain("Road to");
+  });
+
+  it("draws the month against the same days of last month, and its commission as one list whose parts add up", async () => {
+    await render(createElement(StaffProfile, { staffId }));
+    const section = document.querySelector('section[aria-labelledby="profile-commission"]')!;
+    const chart = section.querySelector('[data-slot="metric-chart"]')!;
+    // The month so far, to the same total as the strip: no 7 or 30 days, no second list.
+    expect(chart.querySelector('[aria-label="Period"]')).toBeNull();
+    expect(chart.querySelector("ul")).toBeNull();
+    expect(chart.textContent).toContain("฿11,709");
+    expect(chart.textContent).toContain("▲ 35.1%vs the same days in November");
+    const slider = chart.querySelector('[role="slider"]')!;
+    expect(slider.getAttribute("aria-label")).toBe("Commission in December, day by day. Arrow keys read each day.");
+    expect(slider.getAttribute("aria-valuemax")).toBe("16");
+    await act(async () => slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+    expect(slider.getAttribute("aria-valuetext")).toBe("Wed, Dec 16: ฿11,709");
+    expect(chart.textContent).toContain("Wed, Dec 16 vs Nov 16");
+
+    // The bar and the list name the same four types. Nothing was earned on stay add-ons, so nothing is said of them.
+    expect(section.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Services ฿10,140, Products ฿69, Packages & plans ฿600, Prepaid sessions used ฿900");
+    expect([...section.querySelectorAll("li")].map((row) => [...row.querySelectorAll(".tabular-nums > span")].map((cell) => cell.textContent))).toEqual([["87%", "฿10,140"], ["<1%", "฿69"], ["5%", "฿600"], ["8%", "฿900"]]);
+    expect(section.textContent).not.toContain("Stay add-ons");
+  });
+
+  it("reads each day to the satang, with no day to compare after a shorter month", async () => {
+    state.results["services/pay/profile:profile"] = { ...PROFILE, today: "2027-03-31", lastMonth: { month: "2027-02", total: 0, status: "open" },
+      month: { ...PROFILE.month, month: "2027-03", commission: { service: 12_345, product: 0, package: 0, session: 0, stayAddon: 0 }, commissionTotal: 12_345, lastMonthSamePoint: 0 },
+      daily: [...Array.from({ length: 28 }, (_, i) => ({ date: `2027-02-${String(i + 1).padStart(2, "0")}`, parts: [0, 0, 0, 0, 0] })),
+        ...Array.from({ length: 31 }, (_, i) => ({ date: `2027-03-${String(i + 1).padStart(2, "0")}`, parts: [i === 30 ? 12_345 : 0, 0, 0, 0, 0] }))] };
+    await render(createElement(StaffProfile, { staffId }));
+    const chart = document.querySelector('[data-slot="metric-chart"]')!;
+    expect(chart.textContent).toContain("฿123.45");
+    expect(chart.textContent).toContain("none on the same days in February");
+    await act(async () => chart.querySelector('[role="slider"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+    expect(chart.textContent).toContain("Wed, Mar 31");
+    expect(chart.textContent).not.toContain("Mar 31 vs");
+  });
+
+  it("says one line, and draws nothing, before the first sale of the month", async () => {
+    const nothing = { service: 0, product: 0, package: 0, session: 0, stayAddon: 0 };
+    state.results["services/pay/profile:profile"] = { ...PROFILE, month: { ...PROFILE.month, commission: nothing, counts: nothing, commissionTotal: 0 } };
+    await render(createElement(StaffProfile, { staffId }));
+    const section = document.querySelector('section[aria-labelledby="profile-commission"]')!;
+    expect(section.textContent).toBe("Commission in DecemberNothing sold or treated yet.");
+  });
+});
+
+describe("shareTexts", () => {
+  const points = (texts: (string | null)[]) => texts.reduce((sum, text) => sum + Number(text?.match(/^(\d+)%$/)?.[1] ?? 0), 0);
+  it("gives whole percents that add up to 100", () => {
+    expect(shareTexts([1, 1, 1])).toEqual(["34%", "33%", "33%"]);
+    expect(shareTexts([374_250, 6_449, 56_075, 20_000])).toEqual(["82%", "2%", "12%", "4%"]);
+    for (const amounts of [[7, 11, 13, 17, 19], [1_014_000, 6_900, 60_000, 90_000], [99_999, 1]]) expect(points(shareTexts(amounts))).toBe(100);
+  });
+  it("gives money taken back no share, and nothing when nothing was earned", () => {
+    expect(shareTexts([300, -50, 100])).toEqual(["75%", null, "25%"]);
+    expect(shareTexts([-50, 0])).toEqual([null, null]);
   });
 });
 

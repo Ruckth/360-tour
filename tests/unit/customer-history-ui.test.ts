@@ -51,6 +51,7 @@ vi.mock("convex/react", () => ({
     })),
 }));
 
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
 import { CustomerTransactions } from "@/components/admin/customers/CustomerTransactions";
@@ -325,7 +326,7 @@ describe("Packages & vouchers", () => {
     expect(document.body.textContent).toContain("No packages, vouchers or credit on this profile.");
     // Adjust credit is a manager's action: hidden unless the profile allows it.
     expect(document.body.textContent).not.toContain("Adjust credit");
-    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(CustomerLedger, { customerId, canAdjust: true }))));
     expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toContain("Adjust credit");
   });
 
@@ -362,7 +363,7 @@ describe("Credit", () => {
     state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 70000 }], selected: { branchId: "b1", balance: 70000, removable: 70000, partial: false }, partial: false };
     const saved = vi.fn();
-    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true, onSaved: saved })));
+    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(CustomerLedger, { customerId, canAdjust: true, onSaved: saved }))));
     const open = [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!;
     await act(async () => open.click());
     expect(document.body.textContent).toContain("฿700 recorded at Koh Samui");
@@ -389,7 +390,7 @@ describe("Credit", () => {
   it("says when a credit balance may be low, and offers removal only up to what the server allows", async () => {
     state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 90000 }], selected: { branchId: "b1", balance: 90000, removable: 10000, partial: true }, partial: false };
-    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(CustomerLedger, { customerId, canAdjust: true }))));
     await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
     await act(async () => (document.querySelector('input[value="remove"]') as HTMLInputElement).click());
     expect(document.body.textContent).toContain("฿900 recorded at Koh Samui · ฿100 added by adjustments can be removed");
@@ -411,7 +412,7 @@ describe("Credit", () => {
   it("keeps the dialog in place while a chosen branch reloads", async () => {
     state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 0 }, { branchId: "b2", name: "Beach", balance: 0 }], selected: null, partial: false, usable: false };
-    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(CustomerLedger, { customerId, canAdjust: true }))));
     await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
     const select = document.querySelector<HTMLButtonElement>('button[id$="-branch"]')!;
     select.focus();

@@ -19,6 +19,10 @@ const browser = vi.hoisted(() => {
   const state = { entries: ["/admin/bookings"], index: 0, listeners: new Set<() => void>() };
   const emit = () => state.listeners.forEach((listener) => listener());
   const router = {
+    latestLocation: () => {
+      const [pathname, search] = state.entries[state.index]!.split("?");
+      return { pathname: pathname!, search: search ? `?${search}` : "" };
+    },
     push: (url: string) => {
       state.entries = [...state.entries.slice(0, state.index + 1), url];
       state.index += 1;
@@ -39,7 +43,8 @@ const browser = vi.hoisted(() => {
 
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ sessionId: "session-a", userId: "user-a" }) }));
 
-vi.mock("@/platform/navigation", () => ({
+vi.mock("@/platform/navigation", async () => ({
+  ...(await import("../browser/navigation-mock")),
   useRouter: () => browser.router,
   useSearchParams: () => new URLSearchParams(browser.url().split("?")[1] ?? ""),
 }));

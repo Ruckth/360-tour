@@ -24,7 +24,7 @@ export function ReceiveRowAction({ order, onReceive }: { order: OrderRow; onRece
   if (!awaitsDelivery(order)) return null;
   if (order.selfReceiptBlocked) return <p className="text-xs text-muted-foreground lg:max-w-40">{t("selfReceipt")}</p>;
   return (
-    <Button type="button" size="sm" className="max-sm:w-full" aria-label={t("actionFor", { reference: order.reference })} {...nearby(ReceiveDeliverySheet)} onClick={onReceive}>
+    <Button type="button" size="sm" variant="secondary" aria-label={t("actionFor", { reference: order.reference })} {...nearby(ReceiveDeliverySheet)} onClick={onReceive}>
       {t("action")}
     </Button>
   );
@@ -53,7 +53,7 @@ export function RequestRowAction({ request, access, job, onStart }: {
   const { reference } = request;
   const opening = job?.requestId === request._id;
   return (
-    <Button type="button" size="sm" className="max-sm:w-full" aria-busy={opening}
+    <Button type="button" size="sm" variant="secondary" aria-busy={opening}
       aria-label={action === "approve" ? t("approve.actionFor", { reference }) : t("order.createFor", { reference })}
       {...nearby(action === "approve" ? ApproveRequestSheet : OrderEditorSheet)}
       onClick={() => { if (!job) onStart({ requestId: request._id, reference, action }); }}>

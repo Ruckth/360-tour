@@ -609,7 +609,7 @@ describe('changes to a sold package', () => {
     expect((await s.grant(grantId)).expiresAt).toBe(bangkok('2027-02-22T00:00:00'));
   });
 
-  it('stays named at Checkout as paused, however long ago its old last day was', async () => {
+  it('stays named as paused at Checkout and in the Sold list, however long ago its old last day was', async () => {
     const s = await packageDesk();
     const mia = await s.guest('Mia');
     const paused = await s.sellPackage(mia, { days: 14 }), ended = await s.sellPackage(mia, { days: 14, name: 'Ended' });
@@ -618,6 +618,8 @@ describe('changes to a sold package', () => {
     const { orderId } = await s.visitBill(await s.visit(mia));
     expect((await s.offered(orderId)).visits[0].options).toMatchObject([{ grantId: paused.grantId, left: 5, problem: { code: 'SESSION_PAUSED' } }]);
     expect((await s.packageSheet(ended.grantId))!.state).toBe('expired');
+    const { page } = await s.owner.query(api.pos.vouchers.sold, { paginationOpts: { cursor: null, numItems: 20 } });
+    expect(new Map(page.map(row => [row.kind === 'package' && row.grantId, row.state]))).toEqual(new Map([[paused.grantId, 'paused'], [ended.grantId, 'ended']]));
   });
 
   it('keeps the follow-up of a package that is paused past its old last day', async () => {

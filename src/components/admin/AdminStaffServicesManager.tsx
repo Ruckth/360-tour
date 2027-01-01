@@ -3,12 +3,14 @@ import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/reac
 import { useRouter } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { Archive, ArchiveRestore, CalendarOff, Pencil, PlusIcon, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, CalendarOff, Check, Minus, Pencil, PlusIcon, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
+import { ServicePrices } from "@/components/admin/AdminServicePrices";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
-import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
+import { BulkTimeOffDialog, TimeOffFields, TimeOffSaved, readTimeOff, useChangeTimeOff, useSaveTimeOff, type Person, type SavedTimeOff } from "@/components/admin/AdminStaffTimeOff";
 import { staffCalendarHref } from "@/lib/staff-links";
+import type { Freed } from "@/components/admin/waiting/freed";
 import { adminSettingsTabPath, adminStaffProfilePath } from "@/components/admin/admin-routes";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import Link from "@/platform/link";
@@ -43,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { Toast, useToast } from "@/components/ui/toast";
+import { Toast, ToastLine, useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WEEKDAYS } from "@/lib/staff-bookings";
 import { timeOffInput, timeOffRange, timeOffRangeProblem } from "convex/shared/timeOff";
@@ -53,6 +55,7 @@ import { errorText } from "@/shared/format/errors";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
+import { useViewInAddress } from "@/platform/view-in-address";
 
 type Staff = Doc<"staff">;
 type Service = Doc<"services">;
@@ -79,8 +82,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const [editing, setEditing] = useState<{ kind: "staff"; staff?: Staff } | { kind: "service"; service?: Service } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState({ staff: "", services: "" });
-  const [view, setView] = useState<"list" | "matrix">("list");
-  const [matrixDirty, setMatrixDirty] = useState(false);
+  const [view, setView] = useViewInAddress<"list" | "matrix" | "prices">("view", "list", (value) => value === "matrix" || value === "prices");
+  const [viewDirty, setViewDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
   const archiveStaff = useMutation(api.services.commands.archiveStaff.archiveStaff);
   const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
@@ -97,19 +100,23 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const caps = useStaffAccess().capabilities;
   const canManageTeam = caps.operations && caps.manageTeam;
   // Staff tabs ask via hasDirtyUnsavedGuard(); navigations and reloads are guarded here.
-  const { confirmDiscard } = useUnsavedGuard(matrixDirty && section === "services" && view === "matrix");
+  const { confirmDiscard } = useUnsavedGuard(viewDirty && section === "services" && view !== "list");
+  /** Who does what and Prices stand in place of the list, with their own Save and none of its tools. */
+  const bulk = section === "services" && view !== "list";
 
-  async function switchView(next: "list" | "matrix") {
+  if (view === "list" && viewDirty) setViewDirty(false);
+
+  async function switchView(next: "list" | "matrix" | "prices") {
     if (next === view) return;
     if (!(await confirmDiscard())) return;
-    setMatrixDirty(false);
+    setViewDirty(false);
     setView(next);
   }
 
   if (!staff || !services) {
     return (
-      <section role="status" aria-label={`Loading ${section}`} className="border border-border bg-card">
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+      <section role="status" aria-label={`Loading ${section}`} className="max-sm:-mx-4">
+        <div className="flex items-center gap-2 border-b border-border px-4 pb-3">
           <Skeleton className="h-4 w-72 max-w-full" />
         </div>
         <ul className="divide-y divide-border">
@@ -220,9 +227,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   }
 
   return (
-    <section className="border border-border bg-card">
+    <section className="max-sm:-mx-4">
       {section === "staff" ? <Toast current={archiveNotice.current} busy={archiveNotice.busy} error={archiveNotice.error} run={archiveNotice.run} dismiss={archiveNotice.dismiss} /> : null}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-3">
         <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
           {section === "staff" ? (
             <>
@@ -237,7 +244,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
             "What guests can book, how long it takes, and who can do it."
           )}
         </p>
-        {!(section === "services" && view === "matrix") ? (
+        {!bulk ? (
           <Input
             type="search"
             aria-label={section === "staff" ? "Search staff" : "Search services"}
@@ -254,12 +261,14 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={view} onValueChange={(next) => void switchView(next)} aria-label="Services view">
             <ToggleGroupItem value="list">List</ToggleGroupItem>
             <ToggleGroupItem value="matrix">Who does what</ToggleGroupItem>
+            <ToggleGroupItem value="prices">Prices</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
-        {archivedCount && !(section === "services" && view === "matrix") ? (
+        {archivedCount && !bulk ? (
           <Button
             size="sm"
-            variant={showArchived ? "secondary" : "outline"}
+            variant={showArchived ? "secondary" : "ghost"}
+            className={cn(!showArchived && "max-sm:-ms-3")}
             aria-pressed={showArchived}
             onClick={() => setShowArchived((v) => !v)}
           >
@@ -268,7 +277,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         ) : null}
         {section === "staff" ? (
           <DisabledReason reason={!hasActiveStaff && "Add staff first."}>
-            <Button size="sm" variant="outline" disabled={!hasActiveStaff} onClick={() => setBulkTimeOff(true)}>
+            <Button size="sm" variant="ghost" disabled={!hasActiveStaff} onClick={() => setBulkTimeOff(true)}>
               <CalendarOff aria-hidden className="size-4" />
               Add time off
             </Button>
@@ -277,6 +286,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <DisabledReason reason={section === "services" && !hasActiveStaff && "Add staff first: every service needs someone to perform it."}>
           <Button
             size="sm"
+            variant={bulk ? "ghost" : "default"}
+            className={cn(bulk && "max-sm:-ms-3")}
             disabled={section === "services" && !hasActiveStaff}
             onClick={() => setEditing(section === "staff" ? { kind: "staff" } : { kind: "service" })}
           >
@@ -295,8 +306,10 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <ServiceStaffMatrix
           services={services.filter((s) => s.status === "active")}
           staff={staff.filter((s) => s.status === "active")}
-          onDirtyChange={setMatrixDirty}
+          onDirtyChange={setViewDirty}
         />
+      ) : section === "services" && view === "prices" ? (
+        <ServicePrices services={services.filter((s) => s.status === "active")} onDirtyChange={setViewDirty} />
       ) : (
         <ul className="divide-y divide-border">
           {section === "staff"
@@ -335,7 +348,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
               {needle ? (
                 <>
                   <span>No {section} match “{search[section].trim()}”.</span>
-                  <Button size="sm" variant="outline" onClick={() => setSearch((current) => ({ ...current, [section]: "" }))}>Clear search</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSearch((current) => ({ ...current, [section]: "" }))}>Clear search</Button>
                 </>
               ) : rows.length
                 ? `Every ${section === "staff" ? "staff member" : "service"} is archived.`
@@ -349,14 +362,14 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         </ul>
       )}
 
-      {section === "staff" ? <HistoryDisclosure hint="time off, including removed entries">
+      {section === "staff" ? <div className="px-4"><HistoryDisclosure hint="time off, including removed entries">
         <RecordHistoryPanel entityType="timeOff" title="All staff time off history" />
-      </HistoryDisclosure> : null}
+      </HistoryDisclosure></div> : null}
       {bulkTimeOff ? (
         <BulkTimeOffDialog staff={staff.filter((s) => s.status === "active")} onClose={() => setBulkTimeOff(false)} />
       ) : null}
       {editing?.kind === "staff" ? (
-        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} onClose={() => setEditing(null)} />
+        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} team={staff} onClose={() => setEditing(null)} />
       ) : null}
       {editing?.kind === "service" ? (
         <ServiceDialog
@@ -414,7 +427,7 @@ function Row({
         <Pencil aria-hidden className="size-4" />
       </Button>
       {archived ? (
-        <Button size="sm" variant="outline" onClick={onRestore}>
+        <Button size="sm" variant="ghost" onClick={onRestore}>
           <ArchiveRestore aria-hidden className="size-4" />
           Restore
         </Button>
@@ -430,9 +443,9 @@ function Row({
 /** Each length and price of a service with several, the default marked. */
 function ServiceOptionPills({ service }: { service: Service }) {
   return (
-    <ul aria-label={`${service.name} durations`} className="mt-1.5 flex flex-wrap gap-1.5">
+    <ul aria-label={`${service.name} durations`} className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5">
       {serviceOptions(service).map((option) => (
-        <li key={option.durationMin} className="rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+        <li key={option.durationMin} className="text-xs tabular-nums text-muted-foreground">
           <span className="font-medium text-foreground">{option.durationMin} min</span> {formatMoney(option.price, service.currency)}
           {option.durationMin === service.durationMin ? " · default" : ""}
         </li>
@@ -440,6 +453,9 @@ function ServiceOptionPills({ service }: { service: Service }) {
     </ul>
   );
 }
+
+/** Fields side by side, one under the other as soon as the text is too large for that. */
+const PAIRS = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-3";
 
 function Field({ label, htmlFor, children, className }: { label: string; htmlFor?: string; children: ReactNode; className?: string }) {
   return (
@@ -496,13 +512,14 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
-function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
+/** `team`: everybody, for the names of who takes bookings over. */
+function StaffDialog({ staff, team, onClose }: { staff?: Staff; team: readonly Person[]; onClose: () => void }) {
   const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
   const [signIn, setSignIn] = useState("");
-  const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  const saveTimeOff = useSaveTimeOff();
   // What the form opened with: the time pickers keep its minute steps.
   const [opened] = useState(() => staffFields(staff));
   const [openedWeek] = useState(() => planWeek(openWeek(staff ?? NEW_WEEK), staff ?? NEW_WEEK));
@@ -533,13 +550,15 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [offTyped, setOffTyped] = useState(false);
+  // Time off saved over bookings: who takes them over, before the window closes.
+  const [offSaved, setOffSaved] = useState<SavedTimeOff | null>(null);
   const calendarT = useTranslations("Commerce.calendar");
 
   // Closing mid-save would hide whether the save (and its photo upload) went through.
   const busy = saving || photoBusy;
   const typed = JSON.stringify([draft, plan.week]);
   const unsaved = createdAs ? typed !== createdAs : form.mine.length > 0 || weekChanged || photo.changed;
-  const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
+  const { confirmDiscard } = useUnsavedGuard(!offSaved && (unsaved || signIn !== "" || offTyped));
   const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
 
   const say = (key: StaffField, values: StaffFields) => {
@@ -581,15 +600,16 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       return;
     }
     const timeOff = async (staffId: Id<"staff">) => {
-      const [result] = await addTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
-      if (result && !result.timeOffId) throw new Error(conflictText(result.conflicts));
+      const saved = await saveTimeOff({ staffIds: [staffId], ...offRange, label: off.label || "Time off" });
+      if (saved.people.some((one) => one.conflicts.length)) setOffSaved(saved);
+      else onClose();
     };
     setSaving(true);
     setError("");
     try {
       const existingId = staff?._id ?? createdId;
       // Profile and hours first: saving them again is harmless, so a retry after a
-      // failed time-off insert (e.g. a clash with a booking) can't duplicate the time off.
+      // failed time-off insert can't duplicate the time off.
       // No photo argument keeps the current photo, including one set by URL.
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
         if (staff) {
@@ -626,7 +646,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       const staffId = await photo.save(saveStaff);
       if (!staff && signIn) await linkSignIn({ staffId, email: signIn });
       if (offFrom) await timeOff(staffId);
-      onClose();
+      else onClose();
     } catch (err) {
       setError(errorText(err, "Could not save."));
       showClash();
@@ -642,13 +662,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogTitle>{staff ? `Edit ${staff.name}` : "Add staff"}</DialogTitle>
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        {offSaved ? <TimeOffSaved saved={offSaved} staff={team} onClose={onClose} /> : <form onSubmit={submit} className="grid gap-4">
           {differences.length && !saving ? (
             <ConflictNotice onReload={() => { form.keepMine(); settle("mine"); setError(""); }} onTakeTheirs={useTheirs} differences={differences}>
               Someone else changed this while you were editing. Choose which to keep.
             </ConflictNotice>
           ) : null}
-          <div className="grid grid-cols-2 gap-3">
+          <div className={PAIRS}>
             <Field label="Name" htmlFor="st-name">
               <Input id="st-name" name="name" value={draft.name} onChange={(event) => set("name", event.target.value)} required />
             </Field>
@@ -658,8 +678,8 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           </div>
           {staff && canManageTeam ? <>
             <StaffSignIn staffId={staff._id} name={staff.name} />
-            {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 rounded-md border p-3">
-              <legend className="px-1 text-sm font-medium">Work messages on LINE</legend>
+            {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 border-t border-border pt-4">
+              <legend className="float-left text-sm font-medium">Work messages on LINE</legend>
               <LineLinkPanel ownerType="staff" ownerId={staff._id} />
             </fieldset> : null}
           </> : null}
@@ -697,22 +717,25 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
             <>
               <fieldset className="grid gap-2">
                 <legend className="mb-2 text-sm font-medium">Working days</legend>
-                <div className="flex flex-wrap gap-1.5">
+                {/* One row on a phone; large text takes two. The tick says it, so the days at work aren't five filled buttons. */}
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,2rem),1fr))] gap-y-1">
                   {WEEKDAYS.map((label, weekday) => (
                     <Button
                       key={label}
                       type="button"
                       size="sm"
-                      variant={days.has(weekday) ? "default" : "outline"}
+                      variant="ghost"
+                      className={cn("h-auto min-h-14 min-w-0 flex-col gap-1 px-0 pointer-coarse:min-w-0", !days.has(weekday) && "font-normal text-muted-foreground")}
                       aria-pressed={days.has(weekday)}
                       onClick={() => setWeekDraft((current) => toggleDay(current ?? openWeek(stored), stored, weekday))}
                     >
                       {label}
+                      {days.has(weekday) ? <Check aria-hidden className="size-4" /> : <Minus aria-hidden className="size-4" />}
                     </Button>
                   ))}
                 </div>
               </fieldset>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={PAIRS}>
                 <Field label="Starts" htmlFor="st-start">
                   <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={openedWeek.shift.start} value={plan.shift.start} onValueChange={(start) => setShift({ start })} required />
                 </Field>
@@ -725,8 +748,8 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
                 Daily break
               </label>
               {plan.rest.on ? (
-                <div className="grid grid-cols-3 gap-3">
-                  <Field label="Label" htmlFor="st-break-label">
+                <div className={PAIRS}>
+                  <Field label="Label" htmlFor="st-break-label" className="max-sm:col-span-full">
                     <Input id="st-break-label" name="breakLabel" value={plan.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
                   </Field>
                   <Field label="From" htmlFor="st-break-start">
@@ -744,7 +767,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               ) : null}
             </>
           ) : (
-            <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <p className="border-t border-border pt-3 text-sm text-muted-foreground">
               {hoursSummary(staff!)}. This custom schedule is kept as-is; it can&apos;t be edited in this form.
             </p>
           )}
@@ -752,10 +775,10 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
             <HistoryDisclosure>
               <RecordHistoryPanel entityType="staff" entityId={staff._id} title={`${staff.name} history`} />
             </HistoryDisclosure>
-            <TimeOffList staff={staff} />
+            <TimeOffList staff={staff} team={team} />
           </> : null}
           <fieldset className="grid gap-3 border-t border-border pt-4">
-            <legend className="text-sm font-medium">Add time off (optional)</legend>
+            <legend className="float-left text-sm font-medium">Add time off (optional)</legend>
             <TimeOffFields idPrefix="st-off" onTyped={setOffTyped} />
           </fieldset>
           {simpleSchedule && days.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one working day to save.</p> : null}
@@ -764,7 +787,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
+            <Button type="button" variant="ghost" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || (simpleSchedule && days.size === 0)}>
@@ -772,13 +795,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               Save
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );
 }
 
-export function TimeOffList({ staff }: { staff: Staff }) {
+export function TimeOffList({ staff, team }: { staff: Staff; team: readonly Person[] }) {
   const [range, setRange] = useState<"upcoming" | "past">("upcoming");
   const { results: rows, status, loadMore } = usePaginatedQuery(
     api.services.admin.listTimeOffPage, { staffId: staff._id, range }, { initialNumItems: 20 },
@@ -786,13 +809,16 @@ export function TimeOffList({ staff }: { staff: Staff }) {
   const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
   const [editing, setEditing] = useState<TimeOff | null>(null);
   const [error, setError] = useState("");
-  const confirm = useConfirm();
+  const toast = useToast();
+  const undoSave = useMutation(api.services.commands.undoTogether.undoTogether);
+  const say = ({ key, message }: Pick<TimeOffDone, "key" | "message">) => toast.show(message, { label: "Undo", run: () => undoSave({ key }) });
 
   async function remove(row: TimeOff) {
-    if (!(await confirm({ title: `Remove "${row.label}" time off?`, confirmLabel: "Remove", destructive: true }))) return;
     setError("");
+    const key = crypto.randomUUID();
     try {
-      await removeTimeOff({ timeOffId: row._id });
+      await removeTimeOff({ key, timeOffId: row._id, expected: seen(row) });
+      say({ key, message: removedWords(row) });
     } catch (err) {
       setError(errorText(err, "Could not remove time off."));
     }
@@ -814,9 +840,9 @@ export function TimeOffList({ staff }: { staff: Staff }) {
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{status === "Exhausted" ? (range === "past" ? "No past time off recorded." : "None scheduled.") : "No time off in this page. Load more to continue."}</p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border border-t border-border">
           {rows.map((row) => (
-            <li key={row._id} className="flex items-center gap-2 px-3 py-2">
+            <li key={row._id} className="flex items-center gap-2 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{row.label}</p>
                 <p className="truncate text-xs text-muted-foreground">{formatTimeOff(row)}</p>
@@ -832,37 +858,49 @@ export function TimeOffList({ staff }: { staff: Staff }) {
         </ul>
       )}
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button type="button" variant="outline" size="sm" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>
+        <Button type="button" variant="ghost" size="sm" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>
           {status === "LoadingMore" ? "Loading…" : "Load more time off"}
         </Button>
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} staffName={staff.name} onClose={() => setEditing(null)} /> : null}
+      <ToastLine {...toast} />
+      {editing ? <TimeOffDialog key={editing._id} timeOff={editing} team={team} onDone={say} onClose={() => setEditing(null)} /> : null}
     </section>
   );
 }
 
-export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: { timeOff: TimeOff; staffName?: string; onClose: () => void }) {
-  const [timeOff] = useState(initialTimeOff);
-  const updateTimeOff = useMutation(api.services.commands.updateTimeOff.updateTimeOff);
+/** What the screen shows of a time off, so the server refuses to change or remove a newer one. */
+const seen = ({ start, end, label }: TimeOff) => ({ start, end, label });
+
+/** What the window did, for the page it was over: says `message` with Undo of `key` (undoTogether), and who wanted the time that came free. */
+export type TimeOffDone = { key: string; message: string; freed: readonly Freed[] };
+const removedWords = (row: TimeOff) => `Removed “${row.label}” time off.`;
+
+/** Changes or removes one time off. Changed over somebody's bookings, it stays open with who needs somebody else then, as after adding. */
+export function TimeOffDialog({ timeOff: initialTimeOff, team, onDone, onClose }: { timeOff: TimeOff; team: readonly Person[]; onDone: (done: TimeOffDone) => void; onClose: () => void }) {
+  const [timeOff] = useState(initialTimeOff), staff = team.find((one) => one._id === timeOff.staffId);
+  const change = useChangeTimeOff();
   const removeTimeOff = useMutation(api.services.commands.removeTimeOff.removeTimeOff);
+  const [saved, setSaved] = useState<SavedTimeOff | null>(null);
   const [pending, setPending] = useState<"save" | "remove" | null>(null);
   // Set synchronously, so a double tap can't send two writes before `pending` re-renders.
   const busy = useRef(false);
   const [error, setError] = useState("");
-  const confirm = useConfirm();
   const [typed, setTyped] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(typed);
+  const { confirmDiscard } = useUnsavedGuard(typed && !saved);
   const close = async () => { if (!busy.current && await confirmDiscard()) onClose(); };
 
-  async function act(kind: "save" | "remove", action: () => Promise<unknown>) {
+  /** `action` answers what it did, or null when there is more to show in here. */
+  async function act(kind: "save" | "remove", action: () => Promise<Omit<TimeOffDone, "freed"> | null>) {
     if (busy.current) return;
     busy.current = true;
     setPending(kind);
     setError("");
     try {
-      await action();
+      const done = await action();
+      if (!done) return;
       onClose();
+      onDone({ ...done, freed: [{ staffId: timeOff.staffId, from: timeOff.start, to: timeOff.end }] });
     } catch (err) {
       // The dialog stays open with the edits in place, so Save can be tried again.
       setError(errorText(err, kind === "save" ? "Could not save." : "Could not remove time off."));
@@ -883,36 +921,42 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
     const next = { ...timeOffRange(input), label: input.label || "Time off" };
     const problem = timeOffRangeProblem(next);
     if (problem) { setError(problem); return; }
-    await act("save", () => updateTimeOff({ timeOffId: timeOff._id, ...next, expected: { start: timeOff.start, end: timeOff.end, label: timeOff.label } }));
+    await act("save", async () => {
+      const changed = await change({ timeOffId: timeOff._id, ...next, expected: seen(timeOff) });
+      if (!changed.people.some((one) => one.conflicts.length)) return { key: changed.key, message: `Changed “${next.label}” time off.` };
+      setSaved(changed);
+      return null;
+    });
   }
 
-  // Removing can't be undone here, so it still asks.
   async function remove() {
-    if (busy.current) return;
-    if (!(await confirm({ title: `Remove "${timeOff.label}" time off?`, confirmLabel: "Remove", destructive: true }))) return;
-    await act("remove", () => removeTimeOff({ timeOffId: timeOff._id }));
+    await act("remove", async () => {
+      const key = crypto.randomUUID();
+      await removeTimeOff({ key, timeOffId: timeOff._id, expected: seen(timeOff) });
+      return { key, message: removedWords(timeOff) };
+    });
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit time off{staffName ? ` · ${staffName}` : ""}</DialogTitle>
-          <DialogDescription>{formatTimeOff(timeOff)}</DialogDescription>
+          <DialogTitle>Edit time off{staff ? ` · ${staff.name}` : ""}</DialogTitle>
+          <DialogDescription className={saved ? "sr-only" : undefined}>{formatTimeOff(timeOff)}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        {saved ? <TimeOffSaved saved={saved} staff={team} onClose={onClose} /> : <form onSubmit={submit} className="grid gap-4">
           <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required onTyped={setTyped} />
           <HistoryDisclosure>
             <RecordHistoryPanel entityType="timeOff" entityId={timeOff._id} title="Time off history" />
           </HistoryDisclosure>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter className="sm:justify-between">
-            <Button type="button" variant="outline" onClick={remove} disabled={pending !== null}>
+            <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={remove} disabled={pending !== null}>
               {pending === "remove" ? <Spinner className="text-current" /> : <Trash2 aria-hidden className="size-4" />}
               Remove
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => void close()} disabled={pending !== null}>
+              <Button type="button" variant="ghost" onClick={() => void close()} disabled={pending !== null}>
                 Cancel
               </Button>
               <Button type="submit" disabled={pending !== null}>
@@ -921,7 +965,7 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
               </Button>
             </div>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );

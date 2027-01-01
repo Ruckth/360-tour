@@ -5,7 +5,7 @@ import { internalMutation, publicMutation, publicQuery, staffMutation, staffQuer
 import { assertDeskStayReleased } from '../pos/model';
 import { readGuestPayments } from '../settings/model';
 import { bookingRevision } from '../shared/bookingMoney';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { ownHoldUntil } from '../shared/stayHold';
 import { formatReceiptNumber } from '../shared/orderMath';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from './private/bookingTerms';
 import { checkoutBalance, isPayable } from './private/stays';
@@ -123,8 +123,8 @@ export const startTransfer = publicMutation({
       await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', stayPolicyText(booking)));
       booking = (await ctx.db.get(booking._id))!;
     }
-    // A pending stay keeps its date hold; a confirmed stay with a balance is claimed briefly.
-    const dueAt = booking.status === 'pending' ? bookingHoldExpiresAt(booking) : now + CONFIRMED_STAY_CLAIM_MS;
+    // A pending stay keeps its date hold; one that nothing lets go (confirmed, or a deposit was paid) is claimed briefly.
+    const dueAt = ownHoldUntil(booking) ?? now + CONFIRMED_STAY_CLAIM_MS;
     const checkId = await ctx.db.insert('guestTransferChecks', {
       bookingId: booking._id,
       branchId: setup.branchId,
@@ -209,12 +209,11 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     stayChanged: forOrder ? order?.revision !== check.bookingRevision : !booking || bookingRevision(booking) !== check.bookingRevision,
     stayStillHeld: forOrder ? check.state === 'reserved' || check.state === 'submitted' : booking?.activeTransferCheckId === check._id,
     /**
-     * When the stay's date hold ends (a pending guest stay), else null: closing the check after this
+     * When the stay's date hold ends (a stay still to be paid), else null: closing the check after this
      * cancels the stay and frees its dates. The page compares it with the clock when staff press the
      * button, since a query does not re-run as time passes.
      */
-    releasesStayAt: booking && booking.status === 'pending' && booking.source !== 'admin' && booking.paymentStatus !== 'paid'
-      ? bookingHoldExpiresAt(booking) : null,
+    releasesStayAt: booking ? ownHoldUntil(booking) : null,
     /** What the stay owes online now; differs from the check only if refunded card money changed it. */
     owedMinor: forOrder ? order?.due ?? null : booking ? checkoutBalance(booking) : null,
     createdAt: check.createdAt,

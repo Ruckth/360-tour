@@ -4,7 +4,9 @@ import { CalendarClock, Check, Link2, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { formatMoney } from "@/shared/format";
 import { useForToday } from "@/components/admin/customers/use-for-today";
+import { linkAllowed } from "@/components/admin/admin-access";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
+import { bookingPath } from "@/components/admin/customers/customer-stays";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,9 +19,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
+import { staffCalendarHref } from "@/lib/staff-links";
+import Link from "@/platform/link";
 import type { Id } from "convex/_generated/dataModel";
 import { newAttemptKey } from "./pay-desk";
 import type { LinkCandidate, OrderLine, OrderLink, OrderView } from "./types";
+import { useBookingMessage } from "./use-booking-message";
 import { useCheckoutActions } from "./checkout-actions";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { checkoutErrorText } from "@/shared/format/errors";
@@ -50,15 +55,13 @@ export function LineLink({ view, line }: { view: OrderView; line: OrderLine }) {
   return (
     <>
       {link ? (
-        <span data-testid="line-link" className={cn("inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs font-medium", TONE_LINKED)}>
-          <Check aria-hidden className="size-3.5" /> Linked · {link.target.reference}
-        </span>
+        <Linked link={link} />
       ) : null}
       {canLink ? (
         link ? (
           <Button type="button" size="sm" variant="ghost" className="h-11 px-3 font-sans text-sm" aria-label={`Unlink ${line.name}`} onClick={() => setOpen("unlink")}>Unlink…</Button>
         ) : (
-          <Button type="button" size="sm" variant="outline" className="h-11 px-3 font-sans text-sm" onClick={() => setOpen("link")}>
+          <Button type="button" size="sm" variant="secondary" className="h-11 px-3 font-sans text-sm" onClick={() => setOpen("link")}>
             <Link2 aria-hidden className="size-3.5" /> {target === "appointment" ? "Link appointment" : "Link to stay"}
           </Button>
         )
@@ -67,6 +70,17 @@ export function LineLink({ view, line }: { view: OrderView; line: OrderLine }) {
       {open === "unlink" && link ? <UnlinkDialog view={view} line={line} link={link} onClose={() => setOpen(null)} /> : null}
     </>
   );
+}
+
+/** What the row is linked to, and the way there for people who may open that page. */
+function Linked({ link }: { link: OrderLink }) {
+  const access = useStaffAccess();
+  const href = link.kind === "appointment" ? staffCalendarHref({ appointmentId: link.target.id }) : bookingPath(link.target.id);
+  const chip = cn("inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs font-medium", TONE_LINKED);
+  const text = <><Check aria-hidden className="size-3.5" /> Linked · {link.target.reference}</>;
+  return linkAllowed(href, access)
+    ? <Link data-testid="line-link" href={href} preload={false} className={cn(chip, "min-h-11 underline underline-offset-4")}>{text}</Link>
+    : <span data-testid="line-link" className={chip}>{text}</span>;
 }
 
 const TONE_LINKED = "bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300";
@@ -102,9 +116,11 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<LinkCandidate | null>(null);
   const [reason, setReason] = useState("");
-  const [notifyGuest, setNotifyGuest] = useState(false);
+  const [emailChoice, setEmailChoice] = useState<boolean | null>(null);
+  const message = useBookingMessage(chosen?.kind === "booking" ? [chosen.id] : []);
+  const notifyGuest = emailChoice ?? message.on;
   const [selectionEdited, setSelectionEdited] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || notifyGuest);
+  const { confirmDiscard } = useUnsavedGuard(selectionEdited || Boolean(query.trim() || reason.trim()) || emailChoice !== null);
   const candidates = useQuery(api.pos.sourceReads.linkCandidates, useForToday({ orderId: view.order._id, lineId: line._id, query: query.trim() || undefined }));
   const { operations, bookings } = useStaffAccess().capabilities, mayBook = target === "appointment" ? operations : bookings;
   // The only appointment or stay that fits opens straight on its review; Back still shows the list.
@@ -124,7 +140,7 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
     if (saving || !await confirmDiscard()) return;
     setChosen(null);
     setReason("");
-    setNotifyGuest(false);
+    setEmailChoice(null);
     setSelectionEdited(false);
   }
 
@@ -169,16 +185,16 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
                 )}
               </p>
             ) : null}
-            <ul className="grid max-h-80 gap-2 overflow-y-auto">
+            <ul className="grid max-h-80 divide-y divide-border overflow-y-auto">
               {candidates?.map((candidate) => (
-                <li key={candidate.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border p-3 text-sm" data-testid="link-candidate">
+                <li key={candidate.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm" data-testid="link-candidate">
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{candidate.name}</span>
                     {candidate.reference ? <span className="block text-xs font-medium">Confirmation code {candidate.reference}</span> : null}
                     <span className="block text-xs text-muted-foreground">{candidate.reference && candidate.detail.endsWith(` · ${candidate.reference}`) ? candidate.detail.slice(0, -(candidate.reference.length + 3)) : candidate.detail} · {candidate.guestName} · {candidate.kind === "booking" ? `owes ${formatMoney(candidate.owed)}` : formatMoney(candidate.price)}</span>
                     {candidate.problem ? <span className="block text-xs text-amber-800 dark:text-amber-300">{candidate.problem}</span> : null}
                   </span>
-                  <Button size="sm" variant="outline" disabled={Boolean(candidate.problem)} onClick={() => { setChosen(candidate); setSelectionEdited(true); }}>
+                  <Button size="sm" variant="secondary" disabled={Boolean(candidate.problem)} onClick={() => { setChosen(candidate); setSelectionEdited(true); }}>
                     {candidate.problem ? "Can't link" : "Review"}
                   </Button>
                 </li>
@@ -191,15 +207,15 @@ function LinkDialog({ view, line, target, onClose }: { view: OrderView; line: Or
             <ReasonField value={reason} onChange={setReason} chips={REASON_CHIPS.link} id={`link-reason-${line._id}`} disabled={saving} />
             {chosen.kind === "booking" ? (
               <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={notifyGuest} disabled={saving} onChange={(e) => setNotifyGuest(e.target.checked)} />
-                Send booking payment confirmation email
+                <input type="checkbox" checked={notifyGuest} disabled={saving} onChange={(e) => setEmailChoice(e.target.checked)} />
+                Send booking payment confirmation {message.app && message.app !== "email" ? `by ${message.app}` : "email"}
               </label>
             ) : null}
           </div>
         ) : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          {chosen ? <Button variant="outline" disabled={saving} onClick={() => { void back(); }}>Back</Button> : <Button variant="outline" onClick={() => { void close(); }}>Cancel</Button>}
+          {chosen ? <Button variant="ghost" disabled={saving} onClick={() => { void back(); }}>Back</Button> : <Button variant="ghost" onClick={() => { void close(); }}>Cancel</Button>}
           {chosen ? (
             <Button disabled={!reason.trim() || saving} onClick={confirm}>
               {saving ? <Spinner className="text-current" /> : <Check aria-hidden className="size-4" />} Confirm link
@@ -262,7 +278,7 @@ function UnlinkDialog({ view, line, link, onClose }: { view: OrderView; line: Or
         </div>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={() => { void close(); }}>Cancel</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => { void close(); }}>Cancel</Button>
           <Button variant="destructive" disabled={!reason.trim() || saving} onClick={confirm}>
             {saving ? <Spinner className="text-current" /> : null} Unlink
           </Button>

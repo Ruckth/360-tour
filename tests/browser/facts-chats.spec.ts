@@ -138,7 +138,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     test("No reply needed clears the chat and opens the next one", async ({ page }) => {
       await open(page, "/tests/browser/chats.html?path=/admin/chats");
       const taps = recorder();
-      await taps.tap(page.getByRole("complementary", { name: "Chat list" }).getByRole("button", { name: /^Website · Anna Müller/ }));
+      await taps.tap(page.getByRole("complementary", { name: "Chat list" }).getByRole("link", { name: /^Website · Anna Müller/ }));
       await expect(page.getByRole("heading", { name: "Anna Müller", exact: true })).toBeVisible();
       await taps.tap(page.getByRole("button", { name: "No reply needed", exact: true }));
       await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
@@ -149,7 +149,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       ]);
       // Anna left the Needs you queue.
       const list = page.getByRole("complementary", { name: "Chat list" });
-      await expect(list.getByRole("button", { name: /Anna Müller/ })).toHaveCount(0);
+      await expect(list.getByRole("link", { name: /Anna Müller/ })).toHaveCount(0);
       if (size === "desktop") await expect(list.getByRole("status")).toHaveText("No reply needed · Anna Müller");
     });
 
@@ -172,7 +172,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
     test("contact details are behind the header info button; IDs stay under closed More · technical", async ({ page }) => {
       await open(page, "/tests/browser/chats.html?path=/admin/chats");
-      await page.getByRole("complementary", { name: "Chat list" }).getByRole("button", { name: /^Website · Anna Müller/ }).click();
+      await page.getByRole("complementary", { name: "Chat list" }).getByRole("link", { name: /^Website · Anna Müller/ }).click();
       const pane = size === "phone" ? page.getByTestId("admin-chat-detail-dialog") : page.getByRole("region", { name: "Selected chat" });
       await expect(pane.locator('address[aria-label="Contact"]')).toHaveCount(0);
       await expectAtMostSentences(pane, 1);
@@ -204,7 +204,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
     test("chat actions say chat, never conversation", async ({ page }) => {
       await open(page, "/tests/browser/chats.html?path=/admin/chats");
-      await page.getByRole("complementary", { name: "Chat list" }).getByRole("button", { name: /^Website · Anna Müller/ }).click();
+      await page.getByRole("complementary", { name: "Chat list" }).getByRole("link", { name: /^Website · Anna Müller/ }).click();
       await page.getByRole("button", { name: "More chat actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Archive chat" })).toBeVisible();
       await expect(page.getByText(/conversation/i)).toHaveCount(0);
@@ -214,7 +214,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await open(page, "/tests/browser/chats.html?path=/admin/chats&session=chat-somchai&view=needs_reply");
       if (size === "phone") await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
-      await expect(page.getByText("LINE push quota: unlimited", { exact: true })).toBeVisible();
+      // An everyday quota says nothing in the chat (28).
+      await expect(page.getByText(/LINE push quota/)).toHaveCount(0);
       await page.getByRole("button", { name: "Chat details", exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Chat details", exact: true });
       const technical = sheet.locator("details", { has: page.locator("summary", { hasText: "More · technical" }) });
@@ -250,12 +251,12 @@ test("switching chats keeps an unsent reply as a draft without prompting", async
   await open(page, "/tests/browser/chats.html?path=/admin/chats&session=chat-anna&view=needs_reply");
   const list = page.getByRole("complementary", { name: "Chat list" });
   await page.getByRole("textbox", { name: "Type an admin reply" }).fill("Unsent answer");
-  await list.getByRole("button", { name: /Somchai P/ }).first().click();
+  await list.getByRole("link", { name: /Somchai P/ }).first().click();
   await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Type an admin reply" })).toHaveValue("");
-  await expect(list.getByRole("button", { name: /Anna Müller/ }).first()).toContainText("Draft");
-  await list.getByRole("button", { name: /Anna Müller/ }).first().click();
+  await expect(list.getByRole("link", { name: /Anna Müller/ }).first()).toContainText("Draft");
+  await list.getByRole("link", { name: /Anna Müller/ }).first().click();
   await expect(page.getByRole("heading", { name: "Anna Müller", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Type an admin reply" })).toHaveValue("Unsent answer");
 });

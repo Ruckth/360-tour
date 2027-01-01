@@ -9,6 +9,9 @@ import { FixtureProvider } from "../support/convex-client";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
 const order = () => document.querySelector<HTMLElement>('aside[aria-label="Order"]')!;

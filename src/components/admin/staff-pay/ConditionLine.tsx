@@ -21,12 +21,13 @@ export function ConditionLine({ condition }: { condition: ConditionView }) {
   const ok = met(condition);
   return (
     <li data-met={ok} className="grid gap-1 py-1">
-      <span className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="flex min-w-0 items-center gap-1 font-medium">
+      {/* With enlarged text the label keeps a readable width and the figures wrap below it. */}
+      <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="flex min-w-24 flex-1 items-center gap-1 font-medium">
           <span className="min-w-0 [overflow-wrap:anywhere]">{condition.label}</span>
           {condition.info ? <InfoTip label={`About ${condition.label}`}>{condition.info}</InfoTip> : null}
         </span>
-        <span className={cn("shrink-0 text-xs font-semibold whitespace-nowrap tabular-nums", ok ? "text-emerald-700 dark:text-emerald-400" : "text-gold-text")}>
+        <span className={cn("ms-auto max-w-full shrink-0 text-end text-xs font-semibold tabular-nums", ok ? "text-emerald-700 dark:text-emerald-400" : "text-gold-text")}>
           <span className="sr-only">{ok ? "Met: " : "Not met yet: "}</span>
           {ok ? <Check aria-hidden className="mr-0.5 inline size-3.5" /> : null}
           {metricText(condition.unit, condition.now, condition.op === "gte" ? "down" : "up")}{" "}

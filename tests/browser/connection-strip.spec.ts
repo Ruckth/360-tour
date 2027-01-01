@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { openDesk } from "./helpers/desk-taps";
 import { expect, test, type Page } from "@playwright/test";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /*
  * The line at the top that says there is no connection (global/ConnectionStrip), on the real pages: one line, never on a
@@ -142,8 +143,10 @@ test("phone: a side sheet and the New booking window start below the line and en
   const close = () => dialog.getByRole("button", { name: "Close" }).first().boundingBox();
   // The desk fixture has no line, so only the room is made here.
   const room = (px: number) => page.evaluate((height) => document.documentElement.style.setProperty("--strip", height), `${px}px`);
-  await page.getByRole("button", { name: "New booking" }).click();
-  await expect(dialog.getByRole("heading", { name: "New booking" })).toBeVisible();
+  await openBookingForm(page);
+  // The form itself: on a first open a frame with the same title stands in until its code arrives.
+  await expect(dialog.getByRole("textbox").first()).toBeVisible();
+  await box();
   const title = async () => (await dialog.getByRole("heading", { name: "New booking" }).boundingBox())!.y, before = await title();
   await room(20);
   expect(await title()).toBe(before + 20);

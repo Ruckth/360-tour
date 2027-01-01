@@ -62,7 +62,7 @@ export function GiftSlip({ slip, note, onClose }: { slip: GiftSlipData; note?: s
           <Button type="button" className="h-11" onClick={() => window.print()}><Printer aria-hidden className="size-4" />{t("vouchers.print")}</Button>
           {canShare ? (
             // Closing the share sheet is not a failure.
-            <Button type="button" variant="outline" className="h-11" onClick={() => void navigator.share({ title: t("vouchers.giftSlipTitle"), text: giftSlipText(slip, copy) }).catch(() => undefined)}>
+            <Button type="button" variant="secondary" className="h-11" onClick={() => void navigator.share({ title: t("vouchers.giftSlipTitle"), text: giftSlipText(slip, copy) }).catch(() => undefined)}>
               <Share2 aria-hidden className="size-4" />{t("vouchers.shareToPhone")}
             </Button>
           ) : null}

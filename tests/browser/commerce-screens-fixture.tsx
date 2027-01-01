@@ -164,12 +164,20 @@ const SLIP = { businessName: "Palm Bay Resort and Spa ".repeat(4).trim(), code: 
 const soldPackage: FunctionReturnType<typeof api.pos.packages.detail> = {
   grantId: "fxgrant" as never, revision: 2, name: "Gold Wellness", branchName: "Koh Samui", services: [{ serviceId: "fxthai" as never, name: "Thai massage" }], durationMins: [60],
   guest: null, state: "active", total: 5, paid: 5, goodwill: 0, used: 0, returned: 0, soldAt: Date.parse("2026-10-30T00:00:00+07:00"), expiresAt: Date.parse("2027-05-29T00:00:00+07:00"), pausedAt: null,
-  passedOnAt: null, keepsValue: true, together: [], voucherInside: true, edits: [{ kind: "extend", route: "direct" }, { kind: "pause", route: "approval" }],
+  passedOnAt: null, keepsValue: true, refund: { sessions: 5, amount: 540000 }, together: [], voucherInside: true, edits: [{ kind: "extend", route: "direct" }, { kind: "pause", route: "approval" }],
 };
+
+/** package=mixed: thirty sessions, every kind, sold with another service; package=ended: money that ends once it is extended. */
+const PACKAGES: Record<string, Partial<typeof soldPackage>> = {
+  mixed: { guest: { customerId: "fxmaya" as never, name: "Maximiliane Sonnenschein-Oberhauser" }, total: 28, used: 12, paid: 13, goodwill: 3, returned: 2, refund: { sessions: 13, amount: 1404000 },
+    together: [{ services: ["Herbal compress and hot stone massage"], left: 5, paid: 4, goodwill: 1, refund: { sessions: 4, amount: 720000 } }], edits: [{ kind: "extend", route: "direct" }, { kind: "transfer", route: "direct" }] },
+  ended: { state: "expired", keepsValue: false, expiresAt: Date.now() - 86_400_000, edits: [{ kind: "extend", route: "direct" }] },
+};
+const shownPackage = { ...soldPackage, ...PACKAGES[params.get("package") ?? ""] };
 
 /** Checkout on the empty state, or (receipt=1 | redemption) a commerce receipt, with Approvals once a commerce state is set. */
 function CommerceScreens() {
-  const [backend] = useState(() => cannedCheckout("empty", commerce, { "pos/packages:detail": () => soldPackage }));
+  const [backend] = useState(() => cannedCheckout("empty", commerce, { "pos/packages:detail": () => shownPackage }));
   const receipt = params.get("receipt");
   const [receiptId, setReceiptId] = useState(commerce && receipt === "1" ? COMMERCE_RECEIPT_ID : commerce && receipt === "redemption" ? COMMERCE_REDEMPTION_ID : null);
   const [orderId, setOrderId] = useState<OrderId | null>(null);
@@ -198,7 +206,7 @@ const tree = params.get("queue") === "filtered" ? <FilteredQueue />
   : params.get("history") === "publish" ? <PublishHistory />
   : params.get("history")?.startsWith("cold") ? <ColdHistory empty={params.get("history") === "cold-empty"} />
   : params.get("display") === "order" ? (
-    <IntlProvider locale="en" messages={displayEn} timeZone="Asia/Bangkok"><Screen state={roomOrder as never} /></IntlProvider>
+    <IntlProvider locale="en" messages={displayEn} timeZone="Asia/Bangkok"><Screen state={(params.has("promptpay") ? { ...roomOrder, promptPay: { promptPayId: "0105555123450", accountName: "Cove Company Limited", amount: 434950 } } : roomOrder) as never} /></IntlProvider>
   ) : <CommerceScreens />;
 
 createRoot(document.getElementById("root")!).render(

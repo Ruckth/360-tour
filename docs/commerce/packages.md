@@ -58,7 +58,8 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 
 - 180 days unless the package says otherwise, until 23:59 Bangkok time on its last day. No days of grace.
 - By default the money of unused paid sessions is kept: they can't be used, but a manager can refund them or extend the
-  package. So it isn't lost, and it has no place in "Expired, unused". Packages & vouchers says this in one line.
+  package. So it isn't lost, and it has no place in "Expired, unused". Packages & vouchers says this in one line,
+  and under "Still owed to guests" how much it is, apart from the packages that can still be used.
 - The owner can choose in Checkout rules that sessions end with the package. Then no money can be refunded for them, and
   extending the package brings them back as goodwill. That unused money is not in the "Expired, unused" figure either.
 - Each package follows the choice it was sold with.
@@ -66,6 +67,14 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 - While it is paused, its last day is where Resume would put it today. Every screen shows that day, and Extend and Shorten
   compare with it: Extend can only add days. A day chosen then counts the days paused so far and moves on only by those still
   to come. Past its old last day it is still "Paused", never "Ended", on every screen.
+
+## The package sheet
+
+- Edit · History draws one dot for each session: used, paid and not used, goodwill, returned, each in its own shape, with the
+  last day at the end of the row. Under it stands what a return of the paid ones gives back now, by the rule the return
+  itself follows. It isn't shown while a return is open, nor to staff who can't open that receipt.
+- Extend draws the sessions as they will be. Where extending turns paid sessions into goodwill while their money could
+  still go back, it says so. Pass on draws which ones stay in this guest's history and which go, and the money that can still go back.
 
 ## VAT
 

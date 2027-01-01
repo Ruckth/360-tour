@@ -17,6 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useRouter } from "@/platform/navigation";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { CountRowExample, CountWhileSelling } from "./CountExamples";
 import { countError, type CountCopy } from "./count-errors";
 import { createOperationKey } from "./stock-format";
 import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantPicker";
@@ -153,7 +154,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
           )}
         </div>
         <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>{t("close")}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={onClose}>{t("close")}</Button>
           {openCount ? (
             <ButtonLink href={`/admin/stock/counts/${openCount.sessionId}`} className="min-h-11" onClick={onClose}>{t("start.continue")}</ButtonLink>
           ) : null}
@@ -191,7 +192,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
 
           {kind === "items" ? (
             <div className="grid gap-2">
-              <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={starting || atLimit} onClick={() => setPickerOpen(true)}>
+              <Button type="button" variant="secondary" className="min-h-11 justify-self-start" disabled={starting || atLimit} onClick={() => setPickerOpen(true)}>
                 <Plus aria-hidden className="size-4" />
                 {t("start.findItems")}
               </Button>
@@ -261,14 +262,21 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
           ) : null}
         </section>
 
-        <section className="flex items-start justify-between gap-3">
+        <section className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
           <div className="grid min-w-0 gap-0.5">
             <label htmlFor="count-blind" className="text-sm font-semibold">
               {t("start.blind")} <span className="ms-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{t("start.recommended")}</span>
             </label>
-            <p className="text-sm text-muted-foreground">{t("start.blindHint")}</p>
+            <p className="text-sm text-muted-foreground">{t("start.blindLead")}</p>
           </div>
           <Switch id="count-blind" checked={blind} disabled={starting} onCheckedChange={setBlind} />
+          <div className="col-span-2 grid gap-1">
+            <p className="text-xs font-medium text-muted-foreground">{t("start.counterSees")}</p>
+            <CountRowExample
+              name={firstPick ? itemName(firstPick) : t("start.example")} sku={firstPick?.sku} onHand={firstPick ? firstPick.onHand : 12} blind={blind}
+              label={t(blind ? "start.blindHint" : "start.openHint")}
+            />
+          </div>
         </section>
 
         <section className="grid gap-2" aria-labelledby="count-counters">
@@ -308,11 +316,11 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <p className="text-sm text-muted-foreground">{t(salesMode === "keep" ? "start.keepSellingHint" : "start.pauseHint")}</p>
+          {salesMode === "keep" ? <CountWhileSelling label={t("start.keepSellingHint")} /> : <p className="text-sm text-muted-foreground">{t("start.pauseHint")}</p>}
           {salesMode === "pause" ? (
             <>
               <Callout tone="warning" role="status">{pauseNote}</Callout>
-              <div className="grid gap-0.5 rounded-md border border-border bg-muted/40 px-3 py-2" data-testid="cashier-sees">
+              <div className="grid gap-0.5 rounded-lg bg-muted/60 px-3 py-2" data-testid="cashier-sees">
                 <p className="text-xs font-medium text-muted-foreground">{t("start.cashierSees")}</p>
                 <p className="text-sm">{cashierLine}</p>
               </div>
@@ -326,7 +334,7 @@ export function StartCountSheet({ branchId, branchName, canStart, recountUnits, 
         </section>
       </div>
       <div className="flex justify-end gap-2 border-t border-border px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <Button type="button" variant="outline" className="min-h-11" disabled={starting} onClick={onClose}>{t("cancelButton")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={starting} onClick={onClose}>{t("cancelButton")}</Button>
         <Button type="button" className="min-h-11" disabled={starting || emptyBin} onClick={() => { if (!justOpened()) void start(); }}>
           {starting ? <Spinner label={t("start.submit")} className="text-current" /> : null}
           {salesMode === "pause" ? t("start.submitPause")

@@ -14,7 +14,7 @@ export function ScanDoubtNote({ doubt }: { doubt: ScanDoubt }) {
   return (
     <div role="alert" className="grid gap-2">
       <p className="[overflow-wrap:anywhere]">{t("doubt", { box: doubt.box, number: doubt.now })}</p>
-      <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { doubt.putBack(); setDone(doubt); }}>
+      <Button type="button" variant="secondary" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={() => { doubt.putBack(); setDone(doubt); }}>
         {doubt.before ? t("putBack", { number: doubt.before }) : t("clearBox")}
       </Button>
     </div>

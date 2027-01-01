@@ -5,6 +5,7 @@ import { useState } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useStayCheckout } from "@/components/admin/stay-spa";
 import { dueParts } from "@/components/admin/admin-bookings-shared";
+import { paidOnText } from "@/components/admin/site-guests/paid-on";
 import { BookedOnBill } from "@/components/admin/BookedOnBill";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,6 +13,7 @@ import { formatMoney } from "@/shared/format";
 import { errorText } from "@/shared/format/errors";
 import { saveReturn } from "../money/pieces/return-link";
 import type { VisitCardComponent } from "../types";
+import { PART } from "../look";
 
 const HEADLINE = {
   due: "Balance due", deposit: "Deposit due", deposit_paid: "Deposit received · final price pending",
@@ -31,6 +33,7 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
   const [problems, setProblems] = useState<string[]>([]);
   if (!balance) return <SkeletonRows label="Loading balance" rows={2} />;
   const money = (value: number) => formatMoney(value, balance.currency);
+  const site = paidOnText(balance);
   const parts = balance.state === "due" ? dueParts({ stay: balance.stayOwed, spa: balance.spa, extras: balance.extras }, balance.currency) : null;
 
   async function collect() {
@@ -48,18 +51,21 @@ function Balance({ visitKey, customerId }: { visitKey: string; customerId: Id<"c
   }
 
   return (
-    <section aria-label="Balance" className="grid min-w-0 gap-2 rounded-xl border border-border p-4">
+    <section aria-label="Balance" className={PART}>
       <h2 className="text-base font-semibold">Balance</h2>
       <div>
-        <p className="text-xs text-muted-foreground">{HEADLINE[balance.state]}</p>
-        <p className="text-3xl font-semibold tabular-nums [overflow-wrap:anywhere]">{money(balance.amount)}</p>
-        {balance.state === "due" ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.paid)} of {money(balance.total)} paid for the stay.</p> : null}
+        {site && balance.state === "paid" && balance.paid === 0 ? <p className="text-xl font-semibold">{site}</p> : <>
+          <p className="text-xs text-muted-foreground">{HEADLINE[balance.state]}</p>
+          <p className="text-3xl font-semibold tabular-nums [overflow-wrap:anywhere]">{money(balance.amount)}</p>
+        </>}
+        {site && balance.state === "due" ? <p className="text-sm text-muted-foreground">The villa is p{site.slice(1)}.</p> : null}
+        {balance.state === "due" && !(site && balance.total === 0) ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.paid)} of {money(balance.total)} paid for the stay.</p> : null}
         {parts ? <p className="text-sm text-muted-foreground tabular-nums">{parts}</p> : null}
         {balance.state === "due" && balance.extrasApart > 0 ? <p className="text-sm text-muted-foreground tabular-nums">{money(balance.extrasApart)} of it is on a separate bill.</p> : null}
         {balance.complete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
       </div>
       {balance.collect !== null ? (
-        <Button className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
+        <Button variant="secondary" className="min-h-11 scroll-mb-[calc(var(--admin-tab-bar,0px)+1rem)] justify-self-start" disabled={balance.locked !== null || opening} onClick={() => void collect()}>
           {opening ? <Spinner className="text-current" /> : null}
           Collect {money(balance.ahead.reduce((sum, visit) => sum + visit.due, balance.collect))}
         </Button>

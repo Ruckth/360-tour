@@ -177,9 +177,9 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
       data-screen-only=""
       data-refund-form={line._id}
       className={cn(
-        "@container mt-3 grid scroll-mt-[calc(var(--admin-top,4rem)+3rem)] scroll-mb-4 lg:scroll-mb-0 gap-3 rounded-xl border p-3 font-sans text-sm leading-normal pointer-coarse:[&_button[type=submit]]:min-h-12 print:hidden",
+        "@container mt-3 grid scroll-mt-[calc(var(--admin-top,4rem)+3rem)] scroll-mb-4 lg:scroll-mb-0 gap-3 font-sans text-sm leading-normal pointer-coarse:[&_button[type=submit]]:min-h-12 print:hidden",
         TOUCH_TARGETS,
-        ask ? "border-amber-300 bg-amber-50/70 dark:border-amber-400/40 dark:bg-amber-400/10" : "border-border bg-background",
+        ask ? "rounded-xl border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-400/40 dark:bg-amber-400/10" : "border-t border-border pt-3",
       )}
     >
       <div className="grid gap-1">
@@ -213,7 +213,7 @@ export function RefundForm({ view, line, waiting, onDone, onCancel, onDraftChang
             />
           </div>
         </div>
-        {satang !== null && satang > cap && all > 0 && !uncertain ? <Button type="button" variant="outline" disabled={saving} onClick={() => setAmount(satangInput(all))}>Use remaining amount</Button> : null}
+        {satang !== null && satang > cap && all > 0 && !uncertain ? <Button type="button" variant="secondary" disabled={saving} onClick={() => setAmount(satangInput(all))}>Use remaining amount</Button> : null}
         <p id={`${id}-amount-hint`} className={cn("text-xs", amountProblem ? "text-destructive" : "sr-only")}>
           {amountProblem ?? (cap === Number.POSITIVE_INFINITY ? "" : cap > 0 ? `Up to ${satangMoney(cap, line.currency)}` : "Nothing left to refund.")}
         </p>

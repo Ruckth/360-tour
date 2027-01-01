@@ -336,6 +336,22 @@ describe("receive from the order row", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("does not warn about the order it is changing itself while the delivery is being saved", async () => {
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24)]));
+    let answer!: (value: unknown) => void;
+    mutation(api.commerce.purchasing.receivePurchaseOrder).mockReturnValue(new Promise((done) => { answer = done; }));
+    const onPosted = vi.fn();
+    await render(sheet({ onPosted }));
+    await type("po-acc-a", "24");
+    await act(async () => submitButton()!.click());
+    query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 0)], { order: { revision: 2, issuedRevision: 1 } }));
+    await render(sheet({ onPosted }));
+    expect(text()).not.toContain("Purchase order changed while receiving");
+    expect(text()).not.toContain("More than the order allows");
+    await act(async () => answer({ id: "receipt_1" }));
+    expect(onPosted).toHaveBeenCalledOnce();
+  });
+
   it("says when the due quantity changes and leaves what is in the fields alone", async () => {
     query(api.commerce.purchasing.order, orderDetail("1", [orderLine("a", 24), orderLine("b", 24)]));
     const receive = mutation(api.commerce.purchasing.receivePurchaseOrder);

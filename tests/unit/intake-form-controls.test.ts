@@ -101,6 +101,20 @@ describe("SelectField", () => {
 });
 
 describe("Intake profile choices", () => {
+  it("is one row that opens, saying how many questions guests are asked, and marks a change not saved", async () => {
+    mockConvex.query.mockReturnValue({
+      revision: "rev-1", services: [], moreServices: false, preferences: {},
+      catalog: [{ key: "allergies", label: "Allergies", purpose: "Safety note", type: "text", stage: "booking", audience: ["guest"], required: false }],
+      baseline: { allergies: "off" },
+    });
+    await act(async () => root.render(createElement(AppointmentDefaultsEditor, { onDirtyChange: vi.fn() })));
+    const row = document.querySelector<HTMLDetailsElement>('details[data-testid="guest-details"]')!;
+    expect(row.open).toBe(false);
+    expect(row.querySelector("summary")!.textContent).toBe("Guest details: no extra questions");
+    await chooseOption(document.querySelector<HTMLButtonElement>('[aria-label="Allergies requirement"]')!, "Required");
+    expect(row.querySelector("summary")!.textContent).toBe("Guest details: no extra questions · not saved");
+  });
+
   it("renders accessible combobox triggers, maps inherited/default values explicitly, and disables when stale", async () => {
     const profile = {
       revision: "rev-1",

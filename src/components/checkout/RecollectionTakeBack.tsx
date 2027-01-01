@@ -26,7 +26,7 @@ export function RecollectionTakeBack({ handover, line, disabled }: { handover: H
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={disabled}>Take back items</Button>
+        <Button type="button" size="sm" variant="ghost" className="-mx-2 justify-self-start px-2" disabled={disabled}>Take back items</Button>
       </DialogTrigger>
       {open ? <TakeBackForm handover={handover} line={line} disabled={disabled} saving={saving} onSaving={setSaving} onClose={() => setOpen(false)} /> : null}
     </Dialog>
@@ -117,7 +117,7 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
         </div>
         <div role="group" aria-label="Condition of returned items" className="flex flex-wrap gap-2">
           {([["sellable", "Back to stock"], ["damaged", "Damaged"]] as const).map(([condition, label]) => (
-            <Button key={condition} type="button" size="sm" variant={choice.condition === condition ? "default" : "outline"}
+            <Button key={condition} type="button" size="sm" variant="secondary" className="aria-pressed:bg-foreground/5 aria-pressed:ring-2 aria-pressed:ring-foreground"
               aria-pressed={choice.condition === condition} disabled={frozen} onClick={() => setChoice({ units: choice.units, condition })}>{label}</Button>
           ))}
         </div>
@@ -133,7 +133,7 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
         {stale && !uncertain ? <p role="status" className="text-sm text-muted-foreground">This charge changed. Reopen take-back to see the current quantities.</p> : null}
         {disabled ? <p role="status" className="text-sm text-muted-foreground">Finish the active payment or order change before taking back items.</p> : null}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button type="submit" disabled={saving || disabled || (!ready && !uncertain)}>
             {saving ? "Saving…" : uncertain ? "Retry take-back" : "Record take-back"}
           </Button>

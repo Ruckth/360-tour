@@ -160,8 +160,8 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      className="h-8 px-2 text-xs"
+                      variant="ghost"
+                      className="min-h-11 px-2 text-xs sm:min-h-8"
                       disabled={save.saving}
                       onClick={() => makeCover(index)}
                       aria-label={`Make photo ${index + 1} cover`}
@@ -185,7 +185,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
         ) : (
           <div className="grid justify-items-start gap-3">
             <p className="text-sm text-muted-foreground">No photos yet. Upload some or add one by URL below.</p>
-            <Button size="sm" variant="outline" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
+            <Button size="sm" variant="ghost" className="min-h-11" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
               <Upload aria-hidden className="size-4" />
               Upload photos
             </Button>
@@ -200,7 +200,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
             className="min-w-60 flex-1"
             required
           />
-          <Button type="submit" variant="outline" disabled={save.saving}>
+          <Button type="submit" variant="ghost" className="min-h-11 sm:min-h-9" disabled={save.saving}>
             Add by URL
           </Button>
         </form>

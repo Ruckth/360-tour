@@ -83,10 +83,10 @@ export default function SharePanel({ customerId, data, onClose }: { customerId: 
         </div>
         <Button disabled={busy || !language || !items.some((item) => chosen.includes(item.id))} onClick={() => void make()}>Make link</Button>
         {link ? (
-          <div className="grid gap-2 rounded-lg border border-border p-3">
+          <div className="grid gap-2">
             <p className="text-sm">Anyone with this link can read these results. Give it only to the customer. It is shown once.</p>
             <Input readOnly aria-label="Results link" value={link} onFocus={(event) => event.target.select()} />
-            <Button variant="outline" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true), () => setError("Couldn’t copy. Select the address and copy it."))}>{copied ? "Copied" : "Copy link"}</Button>
+            <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true), () => setError("Couldn’t copy. Select the address and copy it."))}>{copied ? "Copied" : "Copy link"}</Button>
           </div>
         ) : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -97,7 +97,7 @@ export default function SharePanel({ customerId, data, onClose }: { customerId: 
               {data.links.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                   <span>Made by {item.by}, until {formatDate(item.expiresAt, { style: "short" })}. {item.openedAt ? "Opened." : "Not opened yet."}</span>
-                  <Button size="sm" variant="outline" onClick={() => void stop({ linkId: item.id }).then(() => setLink(""), (failure) => setError(errorText(failure)))}>Stop link</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void stop({ linkId: item.id }).then(() => setLink(""), (failure) => setError(errorText(failure)))}>Stop link</Button>
                 </li>
               ))}
             </ul>

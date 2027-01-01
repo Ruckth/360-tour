@@ -17,6 +17,8 @@ import { v } from 'convex/values';
 import { bookingPriceOverride, gatewayTender, paymentProvider, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { heardFromValidator } from '../shared/heardFrom';
+import { bookedThroughValidator } from '../shared/bookedThrough';
+import { siteStayValidator } from '../shared/siteGuest';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
@@ -64,7 +66,9 @@ export const bookingsTables = {
     propertyId: v.id('properties'),
     occupantId: v.id('stayingGuests'),
     actor: v.optional(v.string()),
-    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged'), v.literal('moved')),
+    /** `moved`: the villa the guest was registered in before; `propertyId` is the new one. */
+    fromPropertyId: v.optional(v.id('properties')),
     purpose: v.optional(registrationRevealPurpose),
     reason: v.optional(v.union(v.literal('duplicate'), v.literal('did_not_stay'), v.literal('wrong_villa'), v.literal('headcount_changed'))),
     revision: v.number(),
@@ -151,6 +155,33 @@ export const bookingsTables = {
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),
 
+	/**
+	 * What somebody saved from the hotel calendar in one go, for an hour (cleaned by bookings/maintenance): asked again
+	 * after a lost answer it is not saved twice, and Undo finds what was there. Ids, days and amounts only; `fingerprint` is a hash.
+	 */
+	staySaves: defineTable({
+		key: v.string(), actor: v.string(), fingerprint: v.string(), savedAt: v.number(), bookingId: v.id('bookings'),
+		kind: v.union(v.literal('new'), v.literal('changed'), v.literal('cancelled')),
+		/** Its revision after the save: a higher one means somebody changed it since. */
+		revision: v.number(),
+		/** The history row with what the save changed, as it was before. */
+		changeId: v.optional(v.id('recordChanges')),
+		/** The stay's `nightPrices` before, which its history doesn't keep. */
+		nightPrices: v.optional(v.array(v.object({ nights: v.number(), subtotal: v.number(), discount: v.number() }))),
+		/** Nights another site's calendar closed there though the stay had them. */
+		feedNights: v.optional(v.array(v.string())),
+		/** The villa its registered guests came from, and their rows after the move. */
+		movedFrom: v.optional(v.id('properties')),
+		guests: v.optional(v.array(v.object({ guestId: v.id('stayingGuests'), revision: v.number() }))),
+		/** The bill made for the extras of a new stay, and its revision then. */
+		extras: v.optional(v.object({ orderId: v.id('orders'), revision: v.number() })),
+		/** Spa visits were cancelled with it (`appointmentSaves`). */
+		visits: v.optional(v.literal(true)),
+		undoneAt: v.optional(v.number()),
+		/** Undo: the massages that could not go back on the unpaid bill they were on. */
+		offBill: v.optional(v.array(v.string())),
+	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
+
 
 	bookings: defineTable({
 		propertyId: v.id('properties'),
@@ -227,6 +258,11 @@ export const bookingsTables = {
 		marketingAttribution: v.optional(marketingAttributionValidator),
 		/** What the guest told staff about how they found us (shared/heardFrom). Staff-set; never on a stay with a tracked link. */
 		heardFrom: v.optional(heardFromValidator),
+		/** Where the booking itself was made (shared/bookedThrough), and which agent. Absent: not noted. */
+		bookedThrough: v.optional(bookedThroughValidator),
+		agentName: v.optional(v.string()),
+		/** Made for a guest of another site: its stay there, which stays in that site's calendar. The villa is paid on that site. */
+		siteStay: v.optional(siteStayValidator),
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
@@ -240,7 +276,12 @@ export const bookingsTables = {
 		activeTransferCheckId: v.optional(v.id('guestTransferChecks')),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
-		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
+		/** `from` and `prior`: what the last check-in or check-out found, for its short Undo. */
+		stayStatusTransition: v.optional(v.object({
+			revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()),
+			from: v.optional(v.union(v.literal('checked_in'), v.literal('checked_out'), v.literal('none'))),
+			prior: v.optional(v.object({ actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
+		})),
 		stayStatus: v.optional(v.union(v.literal("checked_in"), v.literal("checked_out"))),
 
 		createdBy: v.optional(v.string()),
@@ -353,6 +394,9 @@ export const bookingsTables = {
 		.index('by_confirmationCode', ['confirmationCode'])
 		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
 		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])
+		.index('by_agentName', ['agentName'])
+		.index('by_siteStay_and_checkOut', ['siteStay.sourceId', 'checkOut'])
+		.index('by_siteAsk_and_checkOut', ['siteStay.ask', 'checkOut'])
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
 

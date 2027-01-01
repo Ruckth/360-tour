@@ -112,10 +112,11 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   useSearchParams: () => mockNav.searchParams,
   usePageSearchParams: () => mockNav.searchParams,
+  usePagePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   // One history entry: the page writes its own URL with replace.
   useSettledEntry: () => 0,
   // Staff are on Stock balances, so its URL writes go ahead.
-  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: "/admin/stock/balances", search: "" }) }),
+  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: `/admin/stock/${mockNav.segment ?? "balances"}`, search: `?${mockNav.searchParams}` }) }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({
@@ -322,8 +323,9 @@ describe("Stock UI components and workflow regressions", () => {
 
     await act(async () => root.render(createElement(SuppliersManagementPanel, { branchId, canEdit: false })));
     expect(mockConvex.query).not.toHaveBeenCalledWith(queryName, expect.anything());
-    const open = [...document.querySelectorAll("button")].find(button => button.textContent === "Rejection reasons")!;
-    await act(async () => open.click());
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More about Coastal Supply"]')!;
+    await act(async () => { more.focus(); more.click(); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === "Rejection reasons")!.click());
     expect(mockConvex.query).toHaveBeenCalledWith(queryName, { branchId, supplierId });
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("4 most recent receipts");
@@ -442,17 +444,17 @@ describe("Stock UI components and workflow regressions", () => {
     const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label);
     await render();
     const productRow = () => document.querySelector('button[aria-label="Actions for Massage Oil"]')?.closest("tr");
-    expect(productRow()?.querySelectorAll("button, summary")).toHaveLength(2);
+    expect(productRow()?.querySelectorAll("button, summary, a")).toHaveLength(2);
     product.status = "archived";
     await render();
-    expect(productRow()?.querySelectorAll("button, summary")).toHaveLength(2);
+    expect(productRow()?.querySelectorAll("button, summary, a")).toHaveLength(2);
     expect(button("Restore")).toBeDefined();
     product.status = "active";
     await render();
     expect(document.querySelector('button[aria-label="Actions for Massage Oil"]')).not.toBeNull();
     expect(button("Archive")).toBeUndefined();
     expect(button("History")).toBeUndefined();
-    await act(async () => button("Massage Oil")?.click());
+    await act(async () => [...document.querySelectorAll("a")].find(link => link.textContent === "Massage Oil")!.click());
     expect(document.querySelector('[aria-label="Status for 250 ml · OIL-250, row 1"]')).not.toBeNull();
     expect(document.querySelectorAll('button[aria-expanded="false"]')).not.toHaveLength(0);
     expect(document.body.textContent).toContain("Archive old variants to keep their history.");
@@ -516,7 +518,9 @@ describe("Stock UI components and workflow regressions", () => {
     const quantities = [...document.querySelectorAll<HTMLInputElement>('input[id^="pr-line-qty-"]')];
     expect(quantities.map((input) => input.value)).toEqual(["8", "1", "1"]);
     const hint = document.getElementById(quantities[0].getAttribute("aria-describedby")!);
-    expect(hint?.textContent).toContain("Suggested 8, to get above the reorder point of 12 (on hand 2, on order 3).");
+    expect(hint?.textContent).toContain("Suggested 8");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("2 on hand3 on order8 this orderReorder at 12");
 
     const onSelect = vi.fn();
     const onOpenChange = vi.fn();
@@ -928,6 +932,7 @@ describe("Stock UI components and workflow regressions", () => {
   });
 
   it("resets a linked activity item in one action and removes the old filter on reload", async () => {
+    mockNav.segment = "activity";
     mockNav.searchParams = new URLSearchParams("variantId=var_blue&returnTo=%2Fadmin%2Fstock%2Fbalances");
     mockConvex.query.mockImplementation(name => name === "commerce/stock:access" ? { read: true } : undefined);
     await act(async () => root.render(wrap(createElement(StockActivityView))));
@@ -935,7 +940,7 @@ describe("Stock UI components and workflow regressions", () => {
     expect(reset.disabled).toBe(false);
     await act(async () => reset.click());
     expect(reset.isConnected).toBe(false);
-    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/activity?returnTo=%2Fadmin%2Fstock%2Fbalances");
+    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/activity?returnTo=%2Fadmin%2Fstock%2Fbalances", expect.objectContaining({ onlyWhileOn: "/admin/stock/activity" }));
   });
 
   describe("receiving a transfer", () => {
@@ -1786,7 +1791,9 @@ describe("Stock UI components and workflow regressions", () => {
     const quantity = document.querySelector<HTMLInputElement>("#pr-line-qty-var_1");
     expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Suggested 5, to get above the reorder point of 12 (on hand 6, on order 2).");
+      .toContain("Suggested 5");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("6 on hand2 on order5 this orderReorder at 12");
 
     const setPoint = getMutationSpy(api.commerce.stock.setReorderPoint).mockResolvedValue(null);
     const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -1800,7 +1807,9 @@ describe("Stock UI components and workflow regressions", () => {
     });
     expect(quantity?.value).toBe("5");
     expect(document.getElementById(quantity!.getAttribute("aria-describedby")!)?.textContent)
-      .toContain("Suggested 8, to get above the reorder point of 15 (on hand 6, on order 2).");
+      .toContain("Suggested 8");
+    expect(document.querySelector('[data-slot="shelf"]')?.textContent)
+      .toBe("6 on hand2 on order5 this orderReorder at 15");
   });
 
   describe("a purchase request link opened without Requester access", () => {

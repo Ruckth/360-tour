@@ -121,7 +121,7 @@ test("F03 F04 retry keeps only the villas skipped in preview and during save", a
   await expect.poll(() => dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
 });
 
-test("F12 repeated time-off conflict opens the same appointment and F13 focuses the linked roster day", async ({ page }) => {
+test("F12 time off is saved over a booking and leads to it in the calendar's bar, Undo takes it back, and F13 focuses the linked roster day", async ({ page }) => {
   const owner = await signedInBackend(page);
   await page.setViewportSize({ width: 900, height: 720 });
   const services = await owner.query(api.services.admin.listServices, {});
@@ -142,28 +142,32 @@ test("F12 repeated time-off conflict opens the same appointment and F13 focuses 
   const addTimeOff = page.getByRole("button", { name: "Add time off", exact: true });
   await page.goto("/admin/staff/staff");
   await chooseBranchIfPrompted(page, addTimeOff);
-  const conflictHrefs: (string | null)[] = [];
-  for (let visit = 0; visit < 2; visit++) {
+  const form = page.getByRole("dialog", { name: "Add time off" }), booked = form.getByRole("link", { name: new RegExp(guestName) });
+  const needsCover = async () => (await owner.query(api.services.cover.needsCover, { today: resortTodayIso() })).rows.map(row => row.appointmentId);
+  const add = async () => {
     await addTimeOff.click();
-    const form = page.getByRole("dialog", { name: "Add time off" });
     await form.getByRole("checkbox", { name: person.name }).check();
     await form.getByRole("button", { name: "From", exact: true }).click();
     await pickDay(page, date);
     await form.getByRole("button", { name: "Add time off", exact: true }).click();
-    const conflict = form.getByRole("link");
-    await expect(conflict).toBeVisible();
-    conflictHrefs.push(await conflict.getAttribute("href"));
-    await conflict.press("Enter");
-    await expect(form).toBeHidden();
-    const sheet = page.getByRole("dialog", { name: `Appointment · ${guestName}` });
-    await expect(sheet).toBeVisible();
-    await sheet.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(sheet).toBeHidden();
-    await expect(page).not.toHaveURL(/[?&]appointment=/);
-    if (visit === 0) await page.getByRole("tab", { name: "Therapists", exact: true }).click();
-  }
-  expect(conflictHrefs[1]).toBe(conflictHrefs[0]);
-  expect(conflictHrefs[0]).toContain(`appointment=${appointment.appointmentId}`);
+    await expect(booked).toHaveAttribute("href", new RegExp(`cover=${appointment.appointmentId}`));
+    expect(await needsCover()).toContain(appointment.appointmentId);
+  };
+  await add();
+  await form.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(form).toBeHidden();
+  expect(await needsCover()).not.toContain(appointment.appointmentId);
+  await add();
+  await booked.press("Enter");
+  await expect(form).toBeHidden();
+  // The booking is in the bar, ready for somebody else; closed, the list of who still needs cover is there.
+  const move = page.getByTestId("move-hand"), list = page.getByTestId("cover-hand");
+  await expect(move).toBeVisible();
+  await move.getByRole("button", { name: "Close without moving" }).click();
+  await expect(list).toContainText(guestName);
+  await list.getByRole("button", { name: "Close, they still need cover" }).click();
+  await expect(list).toBeHidden();
+  await expect(page).not.toHaveURL(/[?&]cover=/);
 
   await page.getByRole("button", { name: new RegExp(`^Not working · ${person.name}`) }).first().press("Enter");
   const rosterLink = page.getByRole("link", { name: "Open roster week" });
@@ -173,4 +177,7 @@ test("F12 repeated time-off conflict opens the same appointment and F13 focuses 
   await expect(target).toHaveAccessibleName(new RegExp(person.name));
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
+  // The week is as the other tests know it again.
+  const { blocks } = await owner.query(api.services.admin.listSchedule, { from: slot.start, to: slot.start + 60_000, staffIds: [person._id] });
+  for (const block of blocks) if (block.kind === "time_off") await owner.mutation(api.services.commands.removeTimeOff.removeTimeOff, { timeOffId: block.timeOff._id });
 });

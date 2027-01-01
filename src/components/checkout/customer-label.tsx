@@ -29,7 +29,7 @@ export function ArchivedMatches({ query, disabled, onOpen }: { query: string; di
         </li>
       ))}
     </ul>
-    {more ? <Button type="button" variant="outline" disabled={disabled || status === "LoadingMore"} onClick={() => loadMore(20)}>Search more archived</Button> : null}
+    {more ? <Button type="button" variant="ghost" disabled={disabled || status === "LoadingMore"} onClick={() => loadMore(20)}>Search more archived</Button> : null}
     </>
   );
 }

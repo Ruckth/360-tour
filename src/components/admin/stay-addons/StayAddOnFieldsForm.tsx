@@ -348,7 +348,7 @@ export function StayAddOnFieldsForm({
             eligiblePropertiesForMax.length === 0 ? (
               <p className="text-xs text-muted-foreground">Select at least one villa below to set limits.</p>
             ) : (
-              <div className="mt-1 grid min-w-0 gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
+              <div className="mt-1 grid min-w-0 gap-2 border-t border-border pt-2">
                 {eligiblePropertiesForMax.map((property) => {
                   const label = formatPropertyLabel(property);
                   return (
@@ -416,7 +416,7 @@ export function StayAddOnFieldsForm({
             <p className="text-xs text-muted-foreground">No active villas found.</p>
           ) : (
             <div
-              className="grid min-w-0 gap-1.5 rounded-lg border border-border p-2.5 sm:grid-cols-2"
+              className="grid min-w-0 gap-1 border-t border-border pt-2 sm:grid-cols-2"
               aria-describedby={fieldErrors.propertyIds ? villasErrorId : undefined}
             >
               {villaOptions.map((property) => {
@@ -449,7 +449,7 @@ export function StayAddOnFieldsForm({
         ) : null}
       </PillRadioGroup>
 
-      <div className="flex min-w-0 items-start justify-between gap-4 rounded-lg border border-border bg-muted/20 p-3">
+      <div className="flex min-w-0 items-start justify-between gap-4 border-t border-border pt-4">
         <label htmlFor={`${fieldPrefix}-confirm`} className="grid min-w-0 cursor-pointer gap-0.5">
           <span className="text-sm font-medium text-foreground">Needs staff to confirm</span>
           <span className="text-xs text-muted-foreground">
@@ -469,14 +469,14 @@ export function StayAddOnFieldsForm({
         <p className="text-xs text-muted-foreground">
           Picked from the questions catalogue, which keeps answers private and deletes them on schedule. No custom questions.
         </p>
-        <div className="divide-y divide-border rounded-lg border border-border">
+        <div className="divide-y divide-border border-y border-border">
           {stayAddOnQuestionCatalog.map((field) => {
             const pref: IntakePreference = draft.questionPreferences[field.key] ?? "off";
             const enabled = pref !== "off";
             return (
               <div
                 key={field.key}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2.5"
               >
                 <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
                   <input

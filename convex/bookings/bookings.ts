@@ -1,3 +1,5 @@
+import { bookedThroughName } from '../shared/bookedThrough';
+import { paidOnSite } from '../shared/siteGuest';
 import { acceptedTermsInput, bookingsCreateResult, bookingsGetBookingTermsResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
 import { acceptedTermsSnapshot, bookingTermsForPolicy, currentBookingTerms, recordFirstTermsAcceptance, stayBookingTerms, stayPolicyText, type TermsAcceptance } from './private/bookingTerms';
 import { ConvexError, v } from 'convex/values';
@@ -21,7 +23,8 @@ import { randomSecret, sha256 } from '../shared/displayTokens';
 import { cleanCapture, marketingCaptureValidator, type MarketingCapture } from '../shared/marketingAttribution';
 import { normalizeCouponCode } from '../shared/offers';
 import { enforceRateLimit } from '../messaging/model';
-import { bookingHoldExpiresAt, checkoutExpiresAt } from '../shared/siteSettings';
+import { checkoutExpiresAt } from '../shared/siteSettings';
+import { holdLapsed, holdsMoney, ownHoldUntil } from '../shared/stayHold';
 import { getEffectiveSettings, getGuestPolicy } from '../settings/model';
 import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
@@ -197,8 +200,8 @@ export const getById = publicQuery({
 		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
 		// An open bank transfer check keeps the dates; a sent one until staff answer, so there is no time to name (bookings/transferChecks.ts).
 		const transfer = await activeCheck(ctx, booking);
-		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && transfer?.state !== 'submitted'
-			? Math.max(bookingHoldExpiresAt(booking), transfer?.dueAt ?? 0) : undefined;
+		const heldUntil = ownHoldUntil(booking);
+		const holdExpiresAt = payState === 'payable' && heldUntil !== null && transfer?.state !== 'submitted' ? Math.max(heldUntil, transfer?.dueAt ?? 0) : undefined;
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
@@ -537,7 +540,7 @@ async function loadConfirmProposal(ctx: QueryCtx | MutationCtx, token: string) {
 	if (pending.bookingId && (!booking
 		|| (booking.status !== 'pending' && booking.status !== 'confirmed')
 		|| stayMoney(booking).net >= booking.total
-		|| (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
+		|| holdLapsed(booking, Date.now()))) return null;
 	return { session, pending, booking };
 }
 
@@ -570,7 +573,7 @@ export const getConfirmProposal = publicQuery({
 			termsVersion: terms.version,
 			termsAlreadyAccepted: Boolean(booking?.termsAcceptance),
 			unpaidHoldMinutes: settings.bookingRules.unpaidHoldMinutes,
-			holdExpiresAt: booking?.status === 'pending' && booking.source !== 'admin' ? bookingHoldExpiresAt(booking) : null
+			holdExpiresAt: booking && !(booking.source === 'admin' && booking.rangeOffer) ? ownHoldUntil(booking) : null
 		};
 	}
 });
@@ -666,7 +669,8 @@ export const listChatGuestBookings = internalQuery({
 					checkIn: b.checkIn,
 					checkOut: b.checkOut,
 					guests: b.guests,
-					...(priceNotFinal ? { priceNotFinal } : { total: b.total }),
+					...(paidOnSite(b) ? { villaPaidOn: bookedThroughName(paidOnSite(b)!) } : {}),
+					...(priceNotFinal ? { priceNotFinal } : paidOnSite(b) && !b.total ? {} : { total: b.total }),
 					amountPaid: money.net,
 					// eslint-disable-next-line convex-queries/no-clock -- money: what is owed ends with the hold; read once for each answer in the chat
 					amountOwed: await guestAmountOwed(ctx, b, property, Date.now()),
@@ -705,7 +709,7 @@ export const cancelChatBooking = internalMutation({
 		if (booking.status === 'cancelled') {
 			return { state: 'already_cancelled' as const, reference: bookingReference(booking) };
 		}
-		if (booking.paymentStatus === 'paid' || booking.status !== 'pending') {
+		if (booking.paymentStatus === 'paid' || booking.status !== 'pending' || holdsMoney(booking)) {
 			refuse('refused', 'Paid bookings are cancelled by the host (refunds are handled manually). Offer to connect the guest with the host.');
 		}
 		if (checkoutExpiresAt(booking) > Date.now()) {

@@ -61,7 +61,7 @@ export function EditFrame({ target, revision: current, kind, route, input, title
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} className="grid gap-3 rounded-xl border border-border p-4" aria-label={title} data-testid={testId}>
+    <form onSubmit={(event) => void save(event)} className="grid gap-3 border-y border-border py-4" aria-label={title} data-testid={testId}>
       <h3 className="font-semibold">{title}</h3>
       {help ? <p className="text-sm text-muted-foreground">{help}</p> : null}
       {children(saving)}
@@ -78,7 +78,7 @@ export function EditFrame({ target, revision: current, kind, route, input, title
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>{t("edits.back")}</Button>
+        <Button type="button" variant="ghost" className="h-11" disabled={saving} onClick={onClose}>{t("edits.back")}</Button>
         <Button type="submit" variant={destructive ? "destructive" : "default"} className="h-11" disabled={saving || !ready}>
           {saving ? <Spinner label={t("edits.save")} className="text-current" /> : null}{t(route === "approval" ? "buttons.askManager" : "edits.save")}
         </Button>

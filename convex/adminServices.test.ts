@@ -430,8 +430,8 @@ describe('admin services', () => {
 		expect(appointment).toMatchObject({ start: at('10:00'), end: at('11:00'), blockedUntil: at('11:15') });
 		await expect(admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, { appointmentId, expectedRevision: 1, staffId, start: at('11:30') })).rejects.toThrow('That time was just taken'); // lunch
 		await expect(admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId })).rejects.toThrow("Reassign or cancel Mali's 1 upcoming appointment first");
-		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: at('10:00'), end: at('11:00'), label: 'Leave' }))
-			.toEqual([{ staffId, name: 'Mali', conflicts: [{ appointmentId, start: at('10:00') }] }]);
+		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { key: 'time-off-save-1', staffId, start: at('10:00'), end: at('11:00'), label: 'Leave' }))
+			.toEqual([{ staffId, name: 'Mali', timeOffId: expect.any(String), conflicts: [{ appointmentId, start: at('10:00') }] }]);
 		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId, status: 'no_show' })).rejects.toThrow('after the start time');
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId, expectedRevision: 1 });
 		await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
@@ -446,27 +446,27 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, workingHours: weekdays.map((weekday) => ({ weekday, start: '10:00', end: '18:00' })) });
 	});
 
-	it.each(['arrived', 'in_service'] as const)('protects %s appointments from time off and shorter hours', async (status) => {
+	it.each(['arrived', 'in_service'] as const)('protects %s appointments from shorter hours; under time off one that has not begun needs cover', async (status) => {
 		const { t, admin, booking, staffId } = await setup();
 		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('16:00') });
 		await t.run((ctx) => ctx.db.patch(appointmentId, { status }));
 		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, {
-			staffId, start: at('16:00'), end: at('17:00'), label: 'Leave'
-		})).toMatchObject([{ conflicts: [{ appointmentId }] }]);
+			key: 'time-off-save-1', staffId, start: at('16:00'), end: at('17:00'), label: 'Leave'
+		})).toMatchObject([{ timeOffId: expect.any(String), conflicts: status === 'arrived' ? [{ appointmentId }] : [] }]);
 		await expect(admin.mutation(api.services.commands.updateStaff.updateStaff, {
 			staffId, workingHours: weekdays.map((weekday) => ({ weekday, start: '09:00', end: '15:00' }))
 		})).rejects.toThrow('outside the new hours');
 	});
 
-	it('checks ongoing appointments when backdating long leave', async () => {
+	it('finds ongoing appointments when backdating long leave', async () => {
 		const { admin, booking, staffId } = await setup();
 		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
 		const end = at('09:30');
 		const leave = { staffId, start: end - maxTimeOff, end, label: 'Leave' };
-		vi.setSystemTime(at('10:00'));
+		vi.setSystemTime(at('09:45'));
 		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, leave)).toMatchObject([{ conflicts: [{ appointmentId }] }]);
-		vi.setSystemTime(at('10:15'));
-		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, leave)).toMatchObject([{ timeOffId: expect.any(String), conflicts: [] }]);
+		vi.setSystemTime(at('10:00'));
+		expect(await admin.mutation(api.services.commands.addTimeOff.addTimeOff, leave)).toMatchObject([{ conflicts: [] }]);
 	});
 
 	it('archives staff out of services, rejects them on services and restores', async () => {
@@ -654,18 +654,22 @@ describe('admin services', () => {
 		expect((await admin.query(api.services.admin.listSchedule, { from: nextDay, to: nextDay + 86_400_000 })).staff).toEqual([]);
 	});
 
-	it('edits time off with the same checks as adding it', async () => {
+	it('edits time off with the same checks as adding it, over a booking too', async () => {
 		const { admin, booking, staffId } = await setup();
 		const timeOffId = (await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: at('09:00'), end: at('11:00'), label: 'Doctor' }))[0].timeOffId!;
 		await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('14:00') });
 		await admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('12:00'), label: ' Dentist ' });
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toMatchObject([{ _id: timeOffId, start: at('10:00'), end: at('12:00'), label: 'Dentist' }]);
-		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('13:00'), end: at('15:00'), label: 'Dentist' })).rejects.toThrow('during this time off');
+		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { key: 'time-off-save-1', timeOffId, start: at('13:00'), end: at('15:00'), label: 'Dentist' })).resolves.toMatchObject([{ timeOffId, staffId, conflicts: [{ start: at('14:00') }] }]);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('10:00') + maxTimeOff + 1, label: 'Leave' })).rejects.toThrow(`${MAX_TIME_OFF_DAYS} days`);
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('09:00'), label: 'Leave' })).rejects.toThrow('must be positive');
 		await expect(admin.mutation(api.services.commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('11:00'), label: ' ' })).rejects.toThrow('Label is required');
-		vi.setSystemTime(at('12:30'));
+		// Removing it from a screen that still shows the older hours: its Undo would put those back.
+		const seen = { start: at('13:00'), end: at('15:00'), label: 'Dentist' };
+		await expect(admin.mutation(api.services.commands.removeTimeOff.removeTimeOff, { timeOffId, expected: { ...seen, end: at('14:00') } })).rejects.toThrow('changed since you opened it');
+		vi.setSystemTime(at('15:30'));
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toEqual([]); // ended
+		await admin.mutation(api.services.commands.removeTimeOff.removeTimeOff, { timeOffId, expected: seen });
 	});
 
 	it('edits appointment details, changes service and records refunds', async () => {
@@ -726,7 +730,7 @@ describe('admin services', () => {
 		await expect(t.query(api.services.admin.nextAppointment, { from: at('00:00') })).rejects.toThrow('Not authenticated');
 	});
 
-	it('adds time off for several staff, skipping those with booked appointments in the way', async () => {
+	it('adds time off for several staff at once, also for one with booked appointments, and says whose', async () => {
 		const { t, admin, booking, staffId } = await setup();
 		const hours = weekdays.map((weekday) => ({ weekday, start: '09:00', end: '18:00' }));
 		const nokId = await admin.mutation(api.services.commands.createStaff.createStaff, { name: 'Nok', role: 'Therapist', color: '#def', workingHours: hours, breaks: [] });
@@ -734,14 +738,13 @@ describe('admin services', () => {
 		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('10:00') });
 		const range = { start: at('00:00'), end: at('00:00') + 86_400_000, label: ' Training ' };
 
-		const results = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { ...range, staffIds: [staffId, nokId, pimId, nokId] });
+		const results = await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { key: 'time-off-save-1', ...range, staffIds: [staffId, nokId, pimId, nokId] });
 		expect(results).toMatchObject([
-			{ staffId, name: 'Mali', conflicts: [{ appointmentId, start: at('10:00') }] },
+			{ staffId, name: 'Mali', timeOffId: expect.any(String), conflicts: [{ appointmentId, start: at('10:00') }] },
 			{ staffId: nokId, name: 'Nok', timeOffId: expect.any(String), conflicts: [] },
 			{ staffId: pimId, name: 'Pim', timeOffId: expect.any(String), conflicts: [] }
 		]);
-		expect(results[0].timeOffId).toBeUndefined();
-		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toEqual([]);
+		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toHaveLength(1);
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId: nokId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toMatchObject([{ label: 'Training', start: range.start, end: range.end }]);
 		expect((await admin.query(api.services.admin.listTimeOffPage, { staffId: pimId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).page).toHaveLength(1);
 

@@ -18,6 +18,7 @@ export function BranchMultiSelect({
   label = "Branches",
   hint = "A desk role needs at least one branch.",
   error,
+  plain = false,
   onToggle,
 }: {
   branches: readonly SelectableBranch[];
@@ -26,6 +27,8 @@ export function BranchMultiSelect({
   label?: string;
   hint?: string;
   error?: string;
+  /** Each branch as its tick and its name, without a box around it. */
+  plain?: boolean;
   onToggle: (branchId: Id<"branches">) => void;
 }) {
   const labelId = useId();
@@ -59,6 +62,7 @@ export function BranchMultiSelect({
                   checked
                     ? "border-foreground/60 bg-background font-medium text-foreground"
                     : "border-border bg-background text-muted-foreground hover:bg-muted",
+                  plain && "-ms-2 border-transparent bg-transparent px-2 hover:bg-muted",
                 )}
               >
                 <span

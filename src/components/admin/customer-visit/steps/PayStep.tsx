@@ -14,7 +14,7 @@ import StepActions from "./StepActions";
 /** The visit's Checkout step: the app's real Checkout with this visit's bill ready. */
 export default function PayStep({ step, visit, customerId }: StepBodyProps) {
   if (!customerId) return <p className="text-sm text-muted-foreground">Link a customer to this visit first.</p>;
-  const money = <ButtonLink href={customerVisitPath(customerId, { tab: "money", visit: visit.key })} variant="outline" className="min-h-11">Open Money</ButtonLink>;
+  const money = <ButtonLink href={customerVisitPath(customerId, { tab: "money", visit: visit.key })} variant="ghost" className="min-h-11">Open Money</ButtonLink>;
   return (
     <InlineErrorBoundary resetKey={visit.key} message="" renderFallback={() => (
       <div className="grid justify-items-start gap-2 text-sm"><p role="alert">This bill couldn&apos;t be read here.</p>{money}</div>

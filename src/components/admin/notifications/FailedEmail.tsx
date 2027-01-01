@@ -55,7 +55,7 @@ export function ResendButton({ row }: { row: FailedEmail }) {
   if (!row.canResend) return <p className="text-muted-foreground">This email can no longer be sent again.</p>;
   return (
     <>
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void sendAgain()}>Send again</Button>
+      <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void sendAgain()}>Send again</Button>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </>
   );
@@ -64,7 +64,7 @@ export function ResendButton({ row }: { row: FailedEmail }) {
 export function FailedEmailRow({ row }: { row: FailedEmail }) {
   const linked = useLinkedRow("message", row.id);
   return (
-    <li ref={linked} tabIndex={-1} className="space-y-2 rounded-md border border-border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-2 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{kindOf(row)}</Badge>
         <span className="min-w-0 break-words font-medium">{row.guestName ?? (row.kind === "notification" ? "Guest no longer on record" : "Deleted booking")}</span>

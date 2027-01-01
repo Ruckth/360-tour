@@ -194,7 +194,7 @@ export function PurchaseOrderPrintDialog({
         </article>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Close
           </Button>
           <Button type="button" onClick={() => window.print()}>

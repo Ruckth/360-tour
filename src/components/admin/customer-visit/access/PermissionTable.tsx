@@ -16,7 +16,7 @@ export default function PermissionTable({ people, onOpen, onSwitch }: {
 }) {
   const noteOf = useGroupNote();
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div className="overflow-hidden border-y border-border">
       <table className="w-full table-fixed border-collapse text-sm">
         <thead>
           <tr className="border-b border-border align-bottom">

@@ -12,8 +12,8 @@ export function RequestStockContext({ line: { context, item } }: { line: Request
   return (
     <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
       <div className="flex gap-1"><dt>On hand</dt><dd>{formatUnits(context.onHand, { item })}</dd></div>
-      <div className="flex gap-1"><dt>On order</dt><dd>{formatUnits(context.onOrder, { item })}</dd></div>
-      <div className="flex gap-1"><dt>Other open demand</dt><dd>{formatUnits(context.otherDemand, { item })}</dd></div>
+      {context.onOrder ? <div className="flex gap-1"><dt>On order</dt><dd>{formatUnits(context.onOrder, { item })}</dd></div> : null}
+      {context.otherDemand ? <div className="flex gap-1"><dt>Other open demand</dt><dd>{formatUnits(context.otherDemand, { item })}</dd></div> : null}
       {context.lastUnitCost !== undefined ? (
         <div className="flex gap-1">
           <dt>Last unit cost</dt>

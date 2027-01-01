@@ -1,4 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { askHandOver, useHandOverAsked } from "./pay-desk";
 import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -29,10 +30,10 @@ export { payProblem, type Problem };
 
 /** A full-width money action, the panel's main control. */
 export function DeskButton({ busy, disabled, onClick, children, variant = "default", className, ...rest }: {
-  busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode; variant?: "default" | "outline"; className?: string; "aria-label"?: string; "data-testid"?: string;
+  busy?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode; variant?: "default" | "secondary"; className?: string; "aria-label"?: string; "data-testid"?: string;
 }) {
   return (
-    <Button variant={variant} className={cn("h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums", variant === "outline" && "min-h-12! bg-transparent", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
+    <Button variant={variant} className={cn("h-auto min-h-14! w-full whitespace-normal text-base font-sans tabular-nums", variant === "secondary" && "min-h-12!", className)} disabled={busy || disabled} onClick={onClick} {...rest}>
       {busy ? <Spinner className="text-current" /> : null}
       {children}
     </Button>
@@ -78,7 +79,7 @@ export function ProblemNotice({ problem }: { problem: Problem | null }) {
 export function CashChange({ received, due }: { received: number; due: number }) {
   if (received <= due) return null;
   return (
-    <div role="status" className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 p-4">
+    <div role="status" className="flex items-center justify-between gap-3 py-1">
       <span className="text-sm">{t("pay.change", { amount: "" }).trim()}</span>
       <output data-testid="cash-change" className="text-[32px] leading-none font-semibold text-emerald-700 font-sans tabular-nums dark:text-emerald-400">{money(received - due)}</output>
     </div>
@@ -142,8 +143,8 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
           {giveBack ? t("pay.givenBack") : cash && value < leg.amount ? t("pay.short", { amount: money(leg.amount - value) }) : t("pay.legTaken")}
         </DeskButton>
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("notTaken", {})}>{giveBack ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
-          <Button variant="outline" className="h-12 bg-transparent" disabled={busy} onClick={() => onRecord("unknown", {})}>{t("pay.legUnknown")}</Button>
+          <Button variant="secondary" className="h-12" disabled={busy} onClick={() => onRecord("notTaken", {})}>{giveBack ? t("pay.notGivenBack") : t("pay.notTaken")}</Button>
+          <Button variant="secondary" className="h-12" disabled={busy} onClick={() => onRecord("unknown", {})}>{t("pay.legUnknown")}</Button>
         </div>
       </div>
     </section>
@@ -156,7 +157,9 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
  */
 export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; disabled?: boolean }) {
   const actions = usePayActions();
-  const [open, setOpen] = useState(false);
+  const [chosen, setOpen] = useState(false);
+  const asked = useHandOverAsked() === attempt.attemptId;
+  const open = chosen || asked;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const tills = useHandoverTills(open);
@@ -179,19 +182,19 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
     );
   }
   return (
-    <section className="grid gap-2 rounded-xl border border-border p-3 text-sm" aria-label={t("pay.handOver")} data-testid="pay-hand-over-picker">
+    <section className="grid gap-2 border-t border-border pt-3 text-sm" aria-label={t("pay.handOver")} data-testid="pay-hand-over-picker">
       <p className="text-muted-foreground">{t("pay.handOverHint")}</p>
       {tills?.thisTill ? <p className="text-xs text-muted-foreground">{t("pay.thisTill", { till: tills.thisTill })}</p> : null}
       {tills === undefined ? <Spinner /> : tills.tills.length ? (
         <div className="grid gap-2">
-          {tills.tills.map((till) => (
-            <Button key={till.tillId} variant="outline" className="h-12 bg-transparent" disabled={busy || disabled} onClick={() => void handOver(till.tillId)}>
-              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} · ${till.tillId.slice(-8)}` : till.label })}
+          {tills.tills.map((till, index) => (
+            <Button key={till.tillId} variant="secondary" className="h-12" disabled={busy || disabled} onClick={() => void handOver(till.tillId)}>
+              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} (${index + 1})` : till.label })}
             </Button>
           ))}
         </div>
       ) : <p>{t("pay.noOtherTill")}</p>}
-      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => setOpen(false)}>{t("pay.keepPayment")}</Button>
+      <Button variant="ghost" className="h-11 justify-self-start px-3" disabled={busy} onClick={() => { setOpen(false); askHandOver(null); }}>{t("pay.keepPayment")}</Button>
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} />
       <ProblemNotice problem={problem} />
     </section>
@@ -244,7 +247,7 @@ export function InProgressElsewhere({ attempt, compact, onTakenOver }: { attempt
             <input id={`${id}-stopped`} type="checkbox" className="size-5" checked={stopped} onChange={(e) => setStopped(e.target.checked)} />
             {t("pay.operatorStopped", { staff })}
           </label>
-          <Button variant="outline" className="h-12 bg-transparent" disabled={busy || !stopped} onClick={() => void takeOver()}>{busy ? <Spinner className="text-current" /> : null}{t("pay.takeOver")}</Button>
+          <Button variant="secondary" className="h-12" disabled={busy || !stopped} onClick={() => void takeOver()}>{busy ? <Spinner className="text-current" /> : null}{t("pay.takeOver")}</Button>
         </>
       ) : null}
       <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} onRetry={() => void takeOver()} />

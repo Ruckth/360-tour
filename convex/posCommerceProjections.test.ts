@@ -463,6 +463,116 @@ it('blocks receipt correction, link candidates and direct amendments on a mixed 
   expect((await view(orderId)).paymentRecord.correctionRevision).toBe(0);
 });
 
+it('says what is left on the vouchers and packages a receipt was paid with, not on an open or void bill', async () => {
+  const { t, view } = await setup();
+  const { orderId, voucherId, voucherExpiry, grantId } = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const soldLine = await line(ctx, sold, 'voucher', 50000);
+    const { voucherId, issuedExpiresAt: voucherExpiry } = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: soldLine }, branchId);
+    await ctx.db.patch(voucherId, { paidBalance: 30000 });
+    const ownerId = await ctx.db.insert('customers', { name: 'Holder', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    const grantId = await ctx.db.insert('sessionGrants', {
+      ownerId, orderId: sold, lineId: soldLine, contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    const orderId = await order(ctx, 20000);
+    await line(ctx, orderId, 'appointment', 0, { coverage: { grantId, attendeeId: ownerId, priceBefore: 100000 } });
+    await line(ctx, orderId, 'service', 20000);
+    await ctx.db.insert('orderPayments', { orderId, createdAt: now, createdBy: 'owner', idempotencyKey: 'part', method: 'voucher', voucherId, amount: 20000 });
+    return { orderId, voucherId, voucherExpiry, grantId };
+  });
+  const paid = await view(orderId);
+  expect(paid.voucherPayments).toMatchObject([{ voucherId, amount: 20000, left: { amount: 30000, of: 50000, expiresAt: voucherExpiry } }]);
+  expect(paid.packagesLeft).toEqual([{ name: 'Five massages', left: 3, total: 5, expiresAt: now + 86400000 }]);
+  // Printed again later: what is paused, or whose last day has passed, is no longer offered.
+  await t.run(ctx => ctx.db.patch(grantId, { pause: { startedAt: now } }));
+  expect(await view(orderId)).not.toHaveProperty('packagesLeft');
+  await t.run(async ctx => {
+    await ctx.db.patch(grantId, { pause: undefined, expiresAt: now - 1 });
+    await ctx.db.patch(voucherId, { effectiveExpiresAt: now - 1 });
+  });
+  const later = await view(orderId);
+  expect(later).not.toHaveProperty('packagesLeft');
+  expect(later.voucherPayments![0]).not.toHaveProperty('left');
+  await t.run(ctx => ctx.db.patch(orderId, { status: 'void' }));
+  const voided = await view(orderId);
+  expect(voided.voucherPayments![0]).not.toHaveProperty('left');
+  expect(voided).not.toHaveProperty('packagesLeft');
+});
+
+it('says on an open bill what its guest already holds, with a visit of today a package could pay for', async () => {
+  const { t, owner } = await setup();
+  const { orderId, visitId, bare } = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const ownerId = await ctx.db.insert('customers', { name: 'Holder', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const soldLine = await line(ctx, sold, 'voucher', 50000);
+    const { voucherId } = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: soldLine }, branchId);
+    await ctx.db.patch(voucherId, { customerId: ownerId, paidBalance: 30000 });
+    const serviceId = await ctx.db.insert('services', {
+      slug: 'thai', name: 'Thai massage', description: '', category: 'Spa', durationMin: 60, bufferMin: 0, price: 100000,
+      currency: 'THB', staffIds: [], status: 'active', createdAt: now, updatedAt: now,
+    });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    await ctx.db.insert('sessionGrants', {
+      ownerId, orderId: sold, lineId: soldLine, contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 0, paidUnits: 5, goodwillUnits: 0, returnedUnits: 0, paidShare: 500000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [serviceId], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    const staffId = await ctx.db.insert('staff', { name: 'Nok', role: 'Therapist', color: '#000000', status: 'active', workingHours: [], breaks: [], createdAt: now, updatedAt: now });
+    const visitId = await insertFixture(ctx, 'appointments', { source: 'admin', serviceId, staffId, attendeeId: ownerId, guestName: 'Holder', guestPhone: '', price: 100000, currency: 'THB', confirmationCode: 'V-1', start: now + 3600000, end: now + 7200000, blockedUntil: now + 7200000, accessToken: 'holder-visit', status: 'booked', paymentStatus: 'unpaid', createdAt: now } as never);
+    const orderId = await order(ctx, 20000, { status: 'draft', due: 20000, customerId: ownerId, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, orderId, 'service', 20000);
+    const bare = await order(ctx, 20000, { orderNumber: 3, status: 'draft', due: 20000, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, bare, 'service', 20000);
+    return { orderId, visitId, bare };
+  });
+  const onOrder = (id: Id<'orders'>) => owner.query(api.pos.vouchers.onOrder, { orderId: id });
+  expect((await onOrder(orderId))?.holds).toEqual({
+    packages: [{ name: 'Five massages', left: 5, visits: [{ appointmentId: visitId, time: '11:00' }] }],
+    vouchers: { count: 1, amount: 30000 },
+  });
+  expect(await onOrder(bare)).not.toHaveProperty('holds');
+});
+
+it('lists what was sold, newest first, and finds one by name, price or day without ever saying its code', async () => {
+  const { t, owner } = await setup();
+  const code = await t.run(async ctx => {
+    const branchId = await seedTestBranch(ctx);
+    const guest = await ctx.db.insert('customers', { name: 'Malee', createdBy: 'owner', createdAt: now, updatedAt: now });
+    const sold = await order(ctx, 50000, { orderNumber: 2 });
+    const first = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: await line(ctx, sold, 'voucher', 50000) }, branchId);
+    await ctx.db.patch(first.voucherId, { customerId: guest, paidBalance: 30000 });
+    const second = await issueVoucher(ctx, { kind: 'sale', orderId: sold, lineId: await line(ctx, sold, 'voucher', 50000) }, branchId);
+    await ctx.db.patch(second.voucherId, { name: 'Aunt Dao' });
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+    await ctx.db.insert('sessionGrants', {
+      ownerId: guest, orderId: sold, lineId: await line(ctx, sold, 'package', 500000), contentKey: 'massage', branchId, packageVersionId,
+      total: 5, used: 2, paidUnits: 3, goodwillUnits: 0, returnedUnits: 0, paidShare: 381000, expiresAt: now + 86400000,
+      issuedTerms: { expiresAt: now + 86400000, serviceIds: [], allowTransfer: true }, settingsRevision: revision, terms, grantServiceIds: [], revision: 1,
+    });
+    return (await ctx.db.query('voucherCodes').first())!.code;
+  });
+  // The package's price, though these sessions are only a part of what it holds (`paidShare`).
+  const list = async (search: { date?: string; amount?: number; name?: string }) => (await owner.query(api.pos.vouchers.sold, { ...search, paginationOpts: { cursor: null, numItems: 20 } })).page;
+  const all = await list({});
+  expect(all.map(row => [row.kind, row.who, row.amount, row.left])).toEqual([['package', 'Malee', 500000, 3], ['voucher', 'Aunt Dao', 50000, 50000], ['voucher', 'Malee', 50000, 30000]]);
+  expect(JSON.stringify(all)).not.toContain(code);
+  expect(JSON.stringify(all)).not.toContain(code.slice(-4));
+  expect((await list({ name: 'dao' })).map(row => row.who)).toEqual(['Aunt Dao']);
+  expect((await list({ name: 'five' })).map(row => row.kind)).toEqual(['package']);
+  expect((await list({ amount: 500000 })).map(row => row.kind)).toEqual(['package']);
+  const day = new Date(all[0].soldAt + 7 * 3600000).toISOString().slice(0, 10);
+  expect(await list({ date: day })).toHaveLength(3);
+  expect(await list({ date: '2001-01-01' })).toEqual([]);
+});
+
 it('shows an open bill with a package on the customer display, though its VAT is not known yet', async () => {
   const { t, display } = await setup();
   const id = await t.run(async ctx => {

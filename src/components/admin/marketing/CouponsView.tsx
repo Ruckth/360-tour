@@ -120,13 +120,13 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6">
+    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-4 sm:px-6 max-sm:px-0">
       <Toast {...quick.toast} />
-      <section className="min-w-0 border border-border bg-card">
+      <section className="min-w-0 border border-border bg-card max-sm:border-x-0 max-sm:bg-transparent">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <p className="min-w-60 flex-1 text-sm text-muted-foreground">Codes guests use at checkout or reception.</p>
+          <p className="min-w-0 flex-[1_1_12rem] text-sm text-muted-foreground">Codes guests use at checkout or reception.</p>
           {all.length ? (
-            <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+            <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
               <SearchBox value={query} onChange={setQuery} label="Search codes" />
               <Select value={campaign} onValueChange={setCampaign}>
                 <SelectTrigger className="h-9 w-full rounded-lg sm:w-52" aria-label="Campaign">
@@ -184,7 +184,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
               {shown.length === 0 ? (
                 <EmptyState
                   action={
-                    <Button type="button" size="sm" variant="outline" onClick={() => changeFilters(DEFAULT_COUPON_FILTERS)}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => changeFilters(DEFAULT_COUPON_FILTERS)}>
                       Show all coupons
                     </Button>
                   }
@@ -295,8 +295,9 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                             href={couponHref(coupon._id)}
                             className="grid min-w-0 flex-1 gap-2 py-3 ps-4 pe-2 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
-                            <span className="flex items-start gap-2">
-                              <span className="min-w-0 flex-1">
+                            {/* With very large text the state goes under the code instead of breaking it. */}
+                            <span className="flex flex-wrap items-start gap-2">
+                              <span className="min-w-0 flex-[1_1_9rem]">
                                 <span className="block break-all font-mono text-sm font-semibold text-foreground">{coupon.code}</span>
                                 <span className="block text-xs text-muted-foreground">
                                   {benefitLabel(coupon.rules.benefit)} · {scopeLabel(coupon.rules.scope, coupon.rules.propertySlugs, villaName, coupon.rules.eligibleKinds)}
@@ -307,7 +308,7 @@ export function CouponsView({ coupons, links, campaigns, properties, today, orig
                               </SwapIn>
                             </span>
                             <span className="grid gap-1.5">
-                              <span className="flex justify-between gap-2 text-xs">
+                              <span className="flex flex-wrap justify-between gap-x-2 text-xs">
                                 <span className="text-muted-foreground">{formatDateRange(coupon.rules.bookFrom, coupon.rules.bookTo)}</span>
                                 <span className="tabular-nums text-foreground">{usageLabel(coupon.used, coupon.rules.usageLimit)}</span>
                               </span>

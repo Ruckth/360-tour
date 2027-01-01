@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /** One payment, or one way of paying: what came in, how much of it goes back, and how. */
 export type PaidPart = { key: string; label: string; amount: number; back: number; to?: string };
 
-const HATCH = "bg-[repeating-linear-gradient(135deg,var(--muted-foreground)_0_1.5px,transparent_1.5px_6px)]";
+export const HATCH = "bg-[repeating-linear-gradient(135deg,var(--muted-foreground)_0_1.5px,transparent_1.5px_6px)]";
 
 /** The same way named once with its sum: "Cash ฿3,000 · Card ฿2,400". */
 function sumByLabel(rows: readonly { label: string; amount: number }[], currency: string) {

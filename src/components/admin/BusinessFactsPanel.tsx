@@ -82,7 +82,7 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
     return (
       <EmptyState
         action={
-          <Button type="button" size="sm" variant="outline" onClick={() => setStatusFilter("approved")}>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11 underline underline-offset-4" onClick={() => setStatusFilter("approved")}>
             Show approved facts
           </Button>
         }
@@ -168,7 +168,7 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
                     </td>
                     <td className={STACKED_TABLE.cell}>
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => setTarget({ fact })}>
+                        <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setTarget({ fact })}>
                           <Edit3 aria-hidden="true" className="h-4 w-4" />
                           Edit
                         </Button>
@@ -191,8 +191,9 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
                         {!archived ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
+                            className="min-h-11 sm:min-h-9"
                             disabled={pendingAction === `archived:${fact._id}`}
                             onClick={() => void runSetStatus(fact, "archived", true)}
                           >
@@ -214,7 +215,8 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
         <div className="border-t border-border p-3 text-center">
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="min-h-11 underline underline-offset-4"
             disabled={facts.status === "LoadingMore"}
             onClick={() => facts.loadMore(PAGE_SIZE)}
           >

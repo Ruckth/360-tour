@@ -465,6 +465,75 @@ it('totals whole months past its read limit, or part of the first month when eve
   expect(await fx.started({ from: last, to: last })).toMatchObject({ partial: false, covered: null });
 });
 
+describe('used in treatments', () => {
+  const usedIn = (fx: Awaited<ReturnType<typeof setup>>, branchId: Id<'branches'>, more: { month?: string; allBranches?: boolean } = {}) => fx.owner.query(sm.used, { branchId, month: fx.month(), ...more });
+
+  it.each(methods)('totals each item by the cost rows Losses reads, less what a corrected visit gave back (%s)', async method => {
+    const fx = await setup();
+    await fx.start(method);
+    await fx.receive(fx.beach, fx.shampoo, 10, 10_000);
+    await fx.receive(fx.beach, fx.shampoo, 10, 16_000);
+    await fx.receive(fx.beach, fx.mask, 10, 5_000);
+    const uses = [await fx.move(fx.beach, fx.shampoo, -12, 'service_use'), await fx.move(fx.beach, fx.mask, -3, 'service_use')];
+    const wrong = await fx.move(fx.beach, fx.mask, -2, 'service_use');
+    uses.push(wrong, await fx.move(fx.beach, fx.mask, 2, 'correction', { reasonCode: 'service_use', originalMovementId: wrong }));
+    // Not use: a loss, a sale, and the corrections of both.
+    const lost = await fx.move(fx.beach, fx.mask, -1, 'write_off', { reasonCode: 'damaged' }), sold = await fx.move(fx.beach, fx.shampoo, -1, 'sale');
+    for (const [variantId, originalMovementId] of [[fx.mask, lost], [fx.shampoo, sold]] as const) await fx.move(fx.beach, variantId, 1, 'correction', { reasonCode: 'correction', originalMovementId });
+    const losses = await fx.losses(fx.beach);
+    await fx.settle();
+
+    const report = await usedIn(fx, fx.beach);
+    if (!report.started) throw new Error('started');
+    expect(report.rows.map(row => [row.itemLabel, row.units])).toEqual([[expect.stringContaining('Shampoo'), 12], [expect.stringContaining('Face mask'), 3]]);
+    expect(report.rows[1]!.value).toBe(15_000);
+    const costs = await Promise.all(uses.map(movementId => fx.owner.query(sv.movementCost, { branchId: fx.beach, movementId })));
+    expect(report.total).toBe(0 - costs.reduce((sum, cost) => sum + (cost?.value ?? 0), 0));
+    // First in, first out: ten at 100 and two at 160. Averaged: 130 each.
+    expect(report.rows[0]!.value).toBe(method === 'fifo' ? 132_000 : 156_000);
+    expect(report).toMatchObject({ noCost: [], estimated: false, hidden: 0, partial: false });
+    // What was used is still no loss.
+    expect((await fx.losses(fx.beach)).totals).toEqual(losses.totals);
+    expect(await usedIn(fx, fx.beach, { month: shiftMonth(fx.month(), -1) })).toMatchObject({ rows: [], total: 0 });
+  });
+
+  it('names an item without a cost, and keeps it out of the total', async () => {
+    const fx = await setup();
+    await fx.start('fifo');
+    await fx.receive(fx.beach, fx.shampoo, 10, 10_000);
+    await fx.receive(fx.beach, fx.mask, 10);
+    await fx.move(fx.beach, fx.shampoo, -1, 'service_use');
+    await fx.move(fx.beach, fx.mask, -4, 'service_use');
+    expect(await usedIn(fx, fx.beach)).toMatchObject({
+      total: 10_000, noCost: [expect.stringContaining('Face mask')], rows: [expect.objectContaining({ units: 1, missing: 0 }), expect.objectContaining({ units: 4, value: 0, missing: 1 })],
+    });
+  });
+
+  it('is for those who read costs there: the owner, and one branch at a time for its lead', async () => {
+    const fx = await setup();
+    const { beach, town } = fx, [cashier, lead] = ['cashier', 'lead'].map(fx.as);
+    expect(await usedIn(fx, beach)).toEqual({ started: false });
+    const ask = (who: typeof fx.owner, branchId: Id<'branches'>, allBranches?: boolean) => who.query(sm.used, { branchId, month: fx.month(), ...(allBranches ? { allBranches } : {}) });
+    expect(await code(ask(cashier!, beach))).toBe('STOCK_FORBIDDEN');
+    expect(await code(ask(lead!, beach))).toBe('STOCK_FORBIDDEN');
+    expect(await ask(lead!, town)).toEqual({ started: false });
+    expect(await code(ask(lead!, town, true))).toBe('STOCK_FORBIDDEN');
+    expect(await code(usedIn(fx, beach, { month: '2026-13' }))).toBe('INVALID_PERIOD');
+    await expect(fx.t.query(sm.used, { branchId: beach, month: fx.month() })).rejects.toThrow();
+  });
+
+  it('adds branches together for the owner', async () => {
+    const fx = await setup();
+    await fx.start('fifo');
+    for (const [branchId, units] of [[fx.beach, 2], [fx.town, 3]] as const) {
+      await fx.receive(branchId, fx.mask, 10, 5_000);
+      await fx.move(branchId, fx.mask, 0 - units, 'service_use');
+    }
+    expect(await usedIn(fx, fx.beach, { allBranches: true })).toMatchObject({ total: 25_000, rows: [expect.objectContaining({ units: 5 })] });
+    expect(await usedIn(fx, fx.beach)).toMatchObject({ total: 10_000 });
+  });
+});
+
 describe('losses', () => {
   it('totals each branch, type and reason exactly as the movement log lists it for the same month, apart from what was found', async () => {
     const fx = await setup();

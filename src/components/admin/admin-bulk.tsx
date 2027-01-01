@@ -1,8 +1,9 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 /** Checkbox selection over the rows currently on screen. Keys that scroll out of view are dropped. */
 export function useSelection(visibleKeys: string[]) {
@@ -65,18 +66,21 @@ export function BulkActionBar({
   noun,
   onClear,
   children,
+  className,
 }: {
   count: number;
   noun: string;
   onClear: () => void;
   children: ReactNode;
+  /** Where the bar stands, when not under the top strip. */
+  className?: string;
 }) {
   if (count === 0) return null;
   return (
     <div
       role="toolbar"
       aria-label={`Actions for selected ${noun}`}
-      className="sticky top-(--strip) z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur"
+      className={cn("sticky top-(--strip) z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur", className)}
     >
       <span className="text-sm font-medium text-foreground">
         {count} {noun} selected
@@ -146,7 +150,7 @@ export function EmptyState({ children, action, compact = false }: { children: Re
 }
 
 /** Search field for list toolbars; grows to fill the space left of the filters. */
-export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string }) {
+export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy, inputRef }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string; inputRef?: Ref<HTMLInputElement> }) {
   return (
     <div className={`relative min-w-[min(100%,14rem)] flex-1 ${className}`}>
       <Search
@@ -154,6 +158,7 @@ export function SearchBox({ value, onChange, label, placeholder = label, classNa
         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
+        ref={inputRef}
         type="search"
         value={value}
         maxLength={maxLength}

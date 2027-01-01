@@ -18,3 +18,4 @@ export {
   pushStaffLine, sendStaffEmail, STAFF_EMAIL_MAX_RECIPIENTS, staffEmailConfigured, staffLineConfigured, staffLink, type StaffDelivery,
 } from './staffNotify';
 export { fetchLinePushQuota } from './channels/lineQuota';
+export { signedMessagingImage, usableMessagingImage } from './channels/images';

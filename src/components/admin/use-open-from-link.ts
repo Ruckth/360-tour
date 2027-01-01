@@ -23,6 +23,8 @@ export function useOpenNewFromLink(ready: boolean, open: () => void) {
     if (!asked || !opened) return;
     const rest = new URLSearchParams(params.toString());
     rest.delete("new");
+    // Read by the new form as it opens, and only then.
+    for (const read of ["at", "service", "minutes", "people", "chat", "customer"]) rest.delete(read);
     // Only the parameter goes; the form that just opened has nothing to lose yet.
     router.replace(withSearch(pathname as AppHref, rest), { scroll: false, ignoreBlocker: true, onlyWhileOn: pathname as AppHref });
   }, [asked, opened, params, pathname, router]);

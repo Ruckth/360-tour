@@ -121,7 +121,7 @@ export function RuleEditor({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           ref={trigger}
           aria-expanded={open}
           onClick={() => setOpen(!open)}

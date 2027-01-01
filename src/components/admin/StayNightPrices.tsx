@@ -1,10 +1,10 @@
 import { satangToBaht } from "convex/shared/money";
 import { Input } from "@/components/ui/input";
+import { nightsText } from "@/lib/admin/in-hand/nights";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import type { BookingEditQuote } from "./booking-edit-price";
 
-const nightWord = (count: number) => `${count} ${count === 1 ? "night" : "nights"}`;
 /** One block a night up to two weeks; a longer stay shows each run of nights as one bar of its length. */
 const MAX_BLOCKS = 14;
 
@@ -61,10 +61,10 @@ export function CustomNightsChoice({ changed, base, currency, choice, onChoice, 
   disabled?: boolean;
 }) {
   const added = changed > 0, count = Math.abs(changed);
-  const label = added ? `Add ${nightWord(count)} (${currency})` : `Take off ${nightWord(count)} (${currency})`;
+  const label = added ? `Add ${nightsText(count)} (${currency})` : `Take off ${nightsText(count)} (${currency})`;
   return (
-    <fieldset disabled={disabled} className="grid min-w-0 gap-1 rounded-lg border border-border p-3">
-      <legend className="px-1 text-sm font-medium">{added ? `What ${count === 1 ? "does the extra night" : `do the ${count} extra nights`} cost?` : `The stay is ${nightWord(count)} shorter. The price?`}</legend>
+    <fieldset disabled={disabled} className="grid min-w-0 gap-1">
+      <legend className="text-sm font-medium">{added ? `What ${count === 1 ? "does the extra night" : `do the ${count} extra nights`} cost?` : `The stay is ${nightsText(count)} shorter. The price?`}</legend>
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
         <label className="flex min-h-11 flex-1 items-center gap-3 text-sm whitespace-nowrap">
           <input type="radio" name="custom-nights" checked={choice === "change"} onChange={() => onChoice("change")} className="size-4 shrink-0" />

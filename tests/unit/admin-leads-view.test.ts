@@ -24,6 +24,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => mocks.confirm }));
 import { AdminLeadsView } from "@/components/admin/AdminLeadsView";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 const lead = { _id: "lead_1", _creationTime: 1, email: "guest@example.com", source: "chat", propertyId: "villa_1", createdAt: Date.UTC(2026, 10, 23, 3, 2) };
 let root: Root;
 let host: HTMLDivElement;

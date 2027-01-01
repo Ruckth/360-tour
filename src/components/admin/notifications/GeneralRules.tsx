@@ -1,7 +1,6 @@
 import { api } from "convex/_generated/api";
 import { APPS, type NotificationConfig } from "convex/shared/notifications/types";
 import { useQuery } from "convex/react";
-import { Card } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -40,7 +39,7 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
   const saved = useQuery(api.notifications.settings.get, {})?.config.allowed, notReady = useNotReady();
   const waits = [...new Set([...WAITS, config.waitMinutes])].sort((a, b) => a - b);
   return (
-    <Card className="min-w-0 px-4 py-1 sm:px-5 lg:px-6">
+    <section className="min-w-0 border-t border-border py-1">
       <Disclosure label="General rules" hint="Quiet hours, language and the usual app order" lazy="first-open" contentClassName="pb-4">
         <fieldset disabled={readOnly} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 pt-2">
           <Row label="Quiet hours" hint={config.clock === "guest" ? "Timed messages wait for daytime, here and at the guest's home." : "Timed messages wait for daytime at the resort."}>
@@ -92,6 +91,6 @@ export function GeneralRules({ config, ready, tells, readOnly, onChange }: { con
           </div>
         </fieldset>
       </Disclosure>
-    </Card>
+    </section>
   );
 }

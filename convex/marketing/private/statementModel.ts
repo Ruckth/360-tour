@@ -103,6 +103,10 @@ export const periodStatements = (ctx: QueryCtx, periodTo: string, status?: State
     .withIndex('by_periodTo_and_status', q => (status ? q.eq('periodTo', periodTo).eq('status', status) : q.eq('periodTo', periodTo)))
     .take(RUN_LIMIT + 1);
 
+/** Whether the payout run that ended on this day closed with something to pay; one that only carried balances over has nothing. */
+export const runToPay = async (ctx: QueryCtx, periodTo: string) => flags.affiliateProgramme()
+  && (await ctx.db.query('affiliateStatements').withIndex('by_periodTo_and_status', q => q.eq('periodTo', periodTo).eq('status', 'closed')).first()) !== null;
+
 /** Where the money goes, masked: “PromptPay ···1234”, “KBANK ···4410”, “Wise s•••@gmail.com”. */
 export function payToOf(method: PartnerPayoutMethod | undefined): PayTo | undefined {
   if (!method) return undefined;

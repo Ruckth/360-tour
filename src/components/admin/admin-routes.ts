@@ -69,6 +69,11 @@ export function adminStaffPayPath(section: PaySection): AdminHref {
   return section === "month" ? "/admin/staff/pay" : `/admin/staff/pay?section=${section}`;
 }
 
+/** Staff pay › Month on one month ("2026-12"). */
+export function adminPayMonthPath(month: string): AdminHref {
+  return `/admin/staff/pay?month=${month}`;
+}
+
 /** A therapist's profile (pay, level and history). Owner only, while staff pay is switched on. */
 export function adminStaffProfilePath(staffId: string): AppHref {
   return `/admin/staff/profile/${staffId}`;
@@ -253,8 +258,8 @@ function adminSection(pathname: string) {
 }
 
 export function adminNavItem(pathname: string): AdminNavItem | undefined {
-  // Receipts belong to checkout.
-  const section = adminSection(pathname.replace(/^\/admin\/receipt(?=\/|$)/, "/admin/checkout"));
+  // Receipts and the end-of-day count belong to checkout.
+  const section = adminSection(pathname.replace(/^\/admin\/(receipt|cash-count)(?=\/|$)/, "/admin/checkout"));
   return ADMIN_NAV.find((item) => adminSection(item.href) === section);
 }
 

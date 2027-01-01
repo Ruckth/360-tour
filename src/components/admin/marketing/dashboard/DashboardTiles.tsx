@@ -23,10 +23,19 @@ const HINTS: Record<string, string> = {
   Collected: "Payments in this period",
   Refunds: "Refunds in this period",
   "First-payment sales": "First paid in this period",
-  "Discounts granted": "Coupon savings",
+  "Coupon savings": "Taken off by coupons",
   "Tracked visits": "With tracking consent",
   "Paid bookings": "From tracked links",
   "Booked rate": "Distinct converted sessions ÷ tracked visits",
+};
+
+// One short line per tracking source, shown when its segment or legend row is pressed (335).
+const TRACKING_ABOUT: Record<string, string> = {
+  tracked: "Bookings from a campaign link or a QR code scanned at checkout.",
+  unknown: "Website bookings with no tracked link (typed address, declined consent or another device).",
+  staff: "Admin bookings, checkout orders and desk payments.",
+  messaging: "Stays booked through LINE, WhatsApp, Messenger or Instagram.",
+  told: "Untracked stays where staff recorded Heard from (never in tracked figures or ROAS).",
 };
 
 /** A figure with its change against the previous period beside it (wrapping under it when narrow). */
@@ -59,7 +68,7 @@ function SecondaryMetric({
         value={value}
         info={info}
         hint={hint}
-        className="gap-1 px-4 py-3 sm:p-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none"
+        className="gap-1 rounded-none border-0 bg-transparent px-0 py-2 shadow-none sm:px-0 sm:py-2"
       >
         {children}
       </Stat>
@@ -112,7 +121,7 @@ function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; l
   const { capabilities } = useMarketingAccess();
   if (!capabilities.spend) return null;
   return (
-    <Button type="button" size="sm" variant="outline" onClick={onClick}>
+    <Button type="button" size="sm" variant="ghost" onClick={onClick} className="-ms-2 text-foreground underline underline-offset-4 hover:bg-muted">
       {label}
     </Button>
   );
@@ -122,7 +131,7 @@ function RoasTile({ roas, change, eligible, campaignsHref, onAddSpend, inlineDef
   const { capabilities } = useMarketingAccess();
   const info = roas.kind === "all_properties_only" ? "All properties only: spend isn’t split by property."
     : roas.kind === "missing" ? `No spend entered for these dates.${capabilities.spend ? " Record it from Campaigns → Spend." : ""}`
-      : `${formatMoney(Math.round(roas.net))} net ÷ ${formatMoney(Math.round(roas.spend))} spend · ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${pluralize(roas.missing.length, "more campaign")} with sales have no spend` : ""}`;
+      : `${formatMoney(Math.round(roas.net))} net ÷ ${formatMoney(Math.round(roas.spend))} spend · ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${pluralize(roas.missing.length, "more campaign")} with sales have no spend` : ""}. Shows what came back, not that the ads caused it.`;
   const missing = roas.kind === "missing" ? roas.campaignIds : roas.kind === "value" ? roas.missing : [];
   const addable = missing.filter((id) => eligible.includes(id));
   return (
@@ -196,7 +205,7 @@ function comparedLine(compared: ComparedWith) {
   return compared.throughYesterday ? `Change to yesterday: ${formatDateRange(compared.latest.from, compared.latest.to)} vs ${previous}` : `Change vs ${previous}`;
 }
 
-export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, definitionsAction, campaignsHref }: {
+export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, campaignsHref, afterTotal }: {
   p: Prepared;
   totals: BusinessTotals;
   /** Each figure's change against the previous period, once that read is in. */
@@ -204,33 +213,35 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
   /** The previous period; `incomplete` when its read was cut short, so nothing is compared. */
   comparedWith?: ComparedWith;
   onAddSpend: (campaignIds: string[]) => void;
-  definitionsAction: ReactNode;
   campaignsHref: Href;
+  /** On a phone: what stands between the total and the other figures. */
+  afterTotal?: ReactNode;
 }) {
   const { tracked, unknown, staff, messaging, all } = totals;
   const isPhone = useIsMobile(640);
+  const [selectedPart, setSelectedPart] = useState<string | null>(null);
+  const partTipId = useId();
   const eligible = p.report.campaigns.filter((campaign) => campaign.status === "active").map((campaign) => campaign.id);
   const tiles = p.cash ? (
     <>
       <Tile key="cash-collected" label="Collected" value={formatMoney(all.collected)} change={changes?.collected} inlineDefinitions={isPhone}>
-        Payments dated in range · tracked <Strong>{formatMoney(tracked.collected)}</Strong>
+        Payments received in range, Bangkok time (THB) · tracked <Strong>{formatMoney(tracked.collected)}</Strong>
       </Tile>
       <Tile key="cash-refunds" label="Refunds" value={formatMoney(all.refunded)} change={changes?.refunds} inlineDefinitions={isPhone}>
-        Refunds dated in range · tracked <Strong>{formatMoney(tracked.refunded)}</Strong>
+        Refunds dated in range (lowers net, keeps sale counted) · tracked <Strong>{formatMoney(tracked.refunded)}</Strong>
       </Tile>
       <Tile key="cash-first-payment" label="First-payment sales" value={all.paid.toLocaleString("en-US")} change={changes?.firstPaid} inlineDefinitions={isPhone}>
-        Sales receiving their first payment in range · tracked <Strong>{tracked.paid.toLocaleString("en-US")}</Strong>
-        <span className="block">{pluralize(all.couponOnlySettlements, "coupon-only checkout settlement")}</span>
+        Sales first paid in range (partial payments count) · tracked <Strong>{tracked.paid.toLocaleString("en-US")}</Strong> · {pluralize(all.couponOnlySettlements, "coupon-only checkout settlement")}
       </Tile>
-      <Tile key="cash-discounts" label="Discounts granted" value={formatMoney(all.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
-        Coupons at first payment or checkout settlement in range · tracked <Strong>{formatMoney(tracked.discount)}</Strong>
+      <Tile key="cash-discounts" label="Coupon savings" value={formatMoney(all.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
+        Coupon discounts at first payment or settlement (excludes direct offer and custom prices) · tracked <Strong>{formatMoney(tracked.discount)}</Strong>
       </Tile>
       <RoasTile key="cash-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
   ) : (
     <>
       <Tile key="cohort-visits" label="Tracked visits" value={totals.trackedSessions === null ? "—" : totals.trackedSessions.toLocaleString("en-US")} change={changes?.visits} inlineDefinitions={isPhone}>
-        {totals.trackedSessions === null ? ALL_ONLY : "Visits with tracking consent include direct arrivals."}
+        {totals.trackedSessions === null ? ALL_ONLY : "Consented visits started in range, direct arrivals included (visits, not people)."}
       </Tile>
       <Tile key="cohort-paid" label="Paid bookings" value={tracked.paid.toLocaleString("en-US")} change={changes?.paid} inlineDefinitions={isPhone}>
         {tracked.paid.toLocaleString("en-US")} of {all.paid.toLocaleString("en-US")} paid stays came from tracked links. {pluralize(all.paidOther, "checkout order")}: money only.
@@ -238,8 +249,8 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
       <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} change={changes?.rate} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Visits that led to a paid web stay ÷ all tracked visits, direct ones included. Each visit counts once."}
       </Tile>
-      <Tile key="cohort-discounts" label="Discounts granted" value={formatMoney(tracked.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
-        Coupons on tracked sales · <Strong>{formatMoney(all.discount)}</Strong> business total
+      <Tile key="cohort-discounts" label="Coupon savings" value={formatMoney(tracked.discount)} change={changes?.discounts} inlineDefinitions={isPhone}>
+        Coupon discounts on tracked sales (direct offer excluded) · <Strong>{formatMoney(all.discount)}</Strong> business total
       </Tile>
       <RoasTile key="cohort-roas" roas={totals.roas} change={changes?.roas} eligible={eligible} campaignsHref={campaignsHref} onAddSpend={onAddSpend} inlineDefinitions={isPhone} />
     </>
@@ -254,18 +265,63 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
     { key: "told", label: "Told staff", money: totals.told, color: "var(--muted-foreground)" },
   ].filter((part) => part.key === "tracked" || part.money.sales > 0 || part.money.net < 0);
   const hasNegativeNet = parts.some((part) => part.money.net < 0);
+  const activePart = parts.find((part) => part.key === selectedPart) ?? null;
+  const togglePart = (key: string) => setSelectedPart((current) => (current === key ? null : key));
   const split = heldForLater(p, all.net);
   const later = refundedAfter(p);
 
   const trackingBreakdown = <>
     {hasNegativeNet ? <p className="text-[13px] text-muted-foreground">Refunds exceed income for some sources.</p> : (
-      <div role="img" aria-label={`Net collected by tracking: ${parts.map((part) => `${part.label} ${formatMoney(part.money.net)}`).join(", ")}`} className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
-        {parts.filter((part) => part.money.net > 0).map((part) => <span key={part.key} className="block h-2 rounded-full" style={{ flex: `${part.money.net} 1 0`, background: part.color }} />)}
+      /* The same choice as the list under it, for a mouse or a finger; the keyboard and a screen reader use the list. */
+      <div aria-hidden data-slot="tracking-bar" className="flex h-2.5 w-full gap-0.5">
+        {parts.filter((part) => part.money.net > 0).map((part) => {
+          const on = selectedPart === part.key;
+          return (
+            <button
+              key={part.key}
+              type="button"
+              tabIndex={-1}
+              onClick={() => togglePart(part.key)}
+              className={cn(
+                "relative block h-2.5 min-w-2 cursor-pointer rounded-full transition-opacity focus:outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-y-4 pointer-coarse:after:inset-x-0 pointer-coarse:after:content-['']",
+                selectedPart && !on ? "opacity-35" : "opacity-100",
+              )}
+              style={{ flex: `${Math.abs(part.money.net)} 1 0`, background: part.color }}
+            />
+          );
+        })}
       </div>
     )}
-    <ul aria-label="Net collected by tracking" className="grid gap-2 text-[13px] text-muted-foreground">
-      {parts.map((part) => <li key={part.key} className="flex items-center gap-2"><span aria-hidden className="size-2 rounded-full" style={{ background: part.color }} /><span className="flex-1">{part.label}</span><span className="money font-medium text-foreground">{formatMoney(part.money.net)}</span></li>)}
+    <ul aria-label="Net collected by tracking" className="grid gap-0.5 text-[13px] text-muted-foreground">
+      {parts.map((part) => {
+        const on = selectedPart === part.key;
+        return (
+          <li key={part.key}>
+            <button
+              type="button"
+              aria-pressed={on}
+              aria-controls={partTipId}
+              onClick={() => togglePart(part.key)}
+              className={cn(
+                "flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
+                on && "bg-muted text-foreground",
+              )}
+            >
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", on && "ring-2 ring-foreground/40 ring-offset-1 ring-offset-background")} style={{ background: part.color }} />
+              <span className="flex-1">{part.label}</span>
+              <span className="money font-medium text-foreground">{formatMoney(part.money.net)}</span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
+    <p id={partTipId} role="status" hidden={!activePart} className="rounded-md bg-secondary px-2.5 py-2 text-xs leading-5 text-secondary-foreground">
+      {activePart ? (
+        <>
+          <span className="font-semibold text-foreground">{activePart.label}:</span> {TRACKING_ABOUT[activePart.key]}
+        </>
+      ) : null}
+    </p>
   </>;
 
   return (
@@ -285,14 +341,12 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
             </p>
           ) : null}
         </div>
-        {definitionsAction}
       </header>
-      {/* Tablets put the hero beside a two-column tile grid instead of stacking a full-width hero
-          over the tiles, so the chart starts about one tile row sooner; desktop gets three columns. */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+      {/* Calm layout: hero figure separated by thin lines, secondary metrics sit directly on the page without boxes. */}
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-b border-border pb-4 md:grid-cols-5">
         <Stat hero label={p.cash ? "Business net" : "Tracked net"} value={withChange(formatMoney(p.cash ? all.net : tracked.net), changes?.hero)} hint={p.cash ? "Collected minus refunds" : undefined}
-          info="Collected minus refunds (not profit); business total includes untracked and staff-entered sales."
-          className="@container col-span-2 flex flex-col gap-2 p-4 [&>p:first-of-type]:wrap-anywhere [&>p:first-of-type]:text-[clamp(1.75rem,12cqi,2.5rem)]">
+          info="Collected minus refunds (not profit: costs, commissions and taxes stay in). Business total includes untracked, staff and messaging sales."
+          className="@container col-span-2 flex flex-col gap-2 rounded-none border-0 bg-transparent p-0 shadow-none sm:p-0 md:border-e md:border-border md:pe-6 [&>p:first-of-type]:wrap-anywhere [&>p:first-of-type]:text-[clamp(1.75rem,12cqi,2.5rem)]">
           <div className="mt-1 grid gap-2 border-t border-border pt-2">
             {!p.cash ? <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-[13px] text-muted-foreground">Business total</span>
@@ -306,13 +360,14 @@ export function DashboardTiles({ p, totals, changes, comparedWith, onAddSpend, d
             {p.cash && !p.report.heldRead ? <p role="status" className="text-[13px] text-muted-foreground">Couldn’t work out how much is held for later months. Try fewer days.</p> : null}
             {hasNegativeNet ? <div className="grid gap-3">{trackingBreakdown}</div> : <>
               <Disclosure label="Tracking breakdown" className="sm:hidden" contentClassName="grid gap-3">{trackingBreakdown}</Disclosure>
-              <div className="hidden gap-3 sm:grid">{trackingBreakdown}</div>
+              <div className="hidden gap-2 sm:grid">{trackingBreakdown}</div>
             </>}
           </div>
         </Stat>
+        {afterTotal ? <div className="col-span-2 grid min-w-0 gap-4">{afterTotal}</div> : null}
         <div
           data-slot="secondary-metrics"
-          className="col-span-2 grid grid-cols-1 max-sm:divide-y max-sm:divide-border max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:py-0.5 max-sm:text-card-foreground max-sm:shadow-sm sm:grid-cols-2 sm:gap-4 md:col-span-3 lg:grid-cols-3 sm:[&>*:last-child:nth-child(odd)]:col-span-2"
+          className="col-span-2 grid grid-cols-1 max-sm:divide-y max-sm:divide-border sm:grid-cols-2 sm:gap-x-6 sm:gap-y-2 md:col-span-3 lg:grid-cols-3 sm:[&>*:last-child:nth-child(odd)]:col-span-2"
         >
           {tiles}
         </div>

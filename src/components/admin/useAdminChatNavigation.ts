@@ -12,7 +12,7 @@ export function useAdminChatNavigation(compact: boolean) {
   const searchParams = usePageSearchParams();
   const navigationQueryRef = useRef(searchParams.toString());
   const queueHistory = useRef<string | null>(null);
-  const queueTrigger = useRef<HTMLButtonElement>(null);
+  const queueTrigger = useRef<HTMLElement>(null);
   const closingQueue = useRef(false);
   useEffect(() => {
     navigationQueryRef.current = searchParams.toString();
@@ -61,7 +61,7 @@ export function useAdminChatNavigation(compact: boolean) {
     if (sessionId === selectedSessionId) return;
     updateChatParams({ session: sessionId });
   }
-  function openQueueSession(sessionId: Id<"conversations">, trigger: HTMLButtonElement) {
+  function openQueueSession(sessionId: Id<"conversations">, trigger: HTMLElement) {
     if (!compact || selectedSessionId) {
       selectSession(sessionId);
       return;
@@ -92,5 +92,11 @@ export function useAdminChatNavigation(compact: boolean) {
     event.preventDefault();
     queueTrigger.current.focus({ preventScroll: true });
   }
-  return { searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
+  /** The queue row's own address: this view's filters with that chat open. */
+  const sessionHref = (sessionId: Id<"conversations">) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("session", sessionId);
+    return withSearch("/admin/chats", params);
+  };
+  return { sessionHref, searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
 }

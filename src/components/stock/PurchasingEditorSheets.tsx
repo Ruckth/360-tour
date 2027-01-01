@@ -276,7 +276,7 @@ export function RequestEditorSheet({
               tone="info"
               title={`Draft ${savedDraft.reference ?? ""} saved (rev ${savedDraft.revision})`}
               action={
-                <Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.requestId, { submitted: false }, savedDraft.variantIds)}>
+                <Button type="button" size="sm" variant="ghost" onClick={() => onSaved(savedDraft.requestId, { submitted: false }, savedDraft.variantIds)}>
                   Open saved draft
                 </Button>
               }
@@ -339,13 +339,14 @@ export function RequestEditorSheet({
             onAddClick={() => setPickerOpen(true)}
             addLabel="Add item"
             idPrefix="pr-line"
+            shelf
             renderLineExtra={canSetReorderPoint ? (line) => {
               const row = reorderRows.find((item) => item.variantId === line.variantId);
               return row ? (
                 <RequestReorderPoint branchId={branchId} row={row} disabled={saving}
                   onSaved={(reorderPoint) => {
                     const { quantityHint } = newRequestLine({ ...row, reorderPoint });
-                    setLines((current) => current.map((item) => item.variantId === row.variantId ? { ...item, quantityHint } : item));
+                    setLines((current) => current.map((item) => item.variantId === row.variantId ? { ...item, reorderPoint, quantityHint } : item));
                   }} />
               ) : null;
             } : undefined}
@@ -683,7 +684,7 @@ export function OrderEditorSheet({
             <Callout
               tone="info"
               title={t("savedTitle", { reference: savedDraft.reference ?? "" })}
-              action={<Button type="button" size="sm" variant="outline" onClick={() => onSaved(savedDraft.orderId, "draft")}>{t("openDraft")}</Button>}
+              action={<Button type="button" size="sm" variant="ghost" onClick={() => onSaved(savedDraft.orderId, "draft")}>{t("openDraft")}</Button>}
             >
               {t("savedBody")}
             </Callout>
@@ -750,6 +751,7 @@ export function OrderEditorSheet({
             onAddClick={requestId ? undefined : () => setPickerOpen(true)}
             addLabel="Add order item"
             idPrefix="po-line"
+            shelf
             renderLineExtra={(line, index) => {
               const price = last?.find((item) => item.variantId === line.variantId)?.price;
               return price ? (
@@ -764,8 +766,8 @@ export function OrderEditorSheet({
           />
 
           {unpricedLines.length > 0 ? (
-            <fieldset className="grid gap-2 rounded-lg border border-border p-3 text-sm">
-              <legend className="px-1 text-xs font-medium text-muted-foreground">
+            <fieldset className="grid gap-2 text-sm">
+              <legend className="mb-2 text-xs font-medium text-muted-foreground">
                 {pricesRequired ? "Lines without a unit cost need one, or Price to be confirmed, before issue" : "Lines without a unit cost"}
               </legend>
               {unpricedLines.length > 1 ? (
@@ -838,6 +840,7 @@ export function OrderEditorSheet({
           onOpenChange={setPickerOpen}
           branchId={branchId}
           selectedIds={lines.map((line) => line.variantId)}
+          includeReorderPoint
           title="Add items to purchase order"
           onSelectMany={(items) => {
             setLines((curr) => [
@@ -848,7 +851,9 @@ export function OrderEditorSheet({
                 variantLabel: item.label,
                 sku: item.sku,
                 onHand: item.onHand,
-                onOrder: item.onOrder, pack: item.purchasePack, stockUnit: item.stockUnit,
+                onOrder: item.onOrder,
+                reorderPoint: item.reorderPoint,
+                pack: item.purchasePack, stockUnit: item.stockUnit,
                 quantityText: "1",
                 unitCostText: "",
               })),
@@ -971,8 +976,8 @@ export function DeclineHoldSheet({
             placeholder="e.g. Returned excess shipment to supplier driver"
           />
         </div>
-        <fieldset className="grid gap-3 rounded-lg border border-border p-3">
-          <legend className="px-1 text-sm font-medium text-foreground">Handoff evidence (optional)</legend>
+        <fieldset className="grid gap-3">
+          <legend className="mb-2 text-sm font-medium text-foreground">Handoff evidence (optional)</legend>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="decline-hold-carrier">Carrier or driver</Label>

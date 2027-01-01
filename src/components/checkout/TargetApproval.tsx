@@ -1,6 +1,5 @@
 import { ApprovalDecisionButtons, useDecision } from "./ApprovalRequest";
 import { ApprovalRow } from "./ApprovalRow";
-import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { Spinner } from "@/components/ui/spinner";
 import { orderTitle } from "convex/shared/orderMath";
@@ -50,7 +49,7 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
   const copy = useCommerceCopy();
   const now = useNow(10_000);
   const request = targetApproval(row, detail ?? undefined);
-  if (!request) return <li data-testid="approval-request" data-approval-scope="target"><Card className="p-4 text-sm text-muted-foreground">No longer waiting.</Card></li>;
+  if (!request) return <li data-testid="approval-request" data-approval-scope="target"><p className="py-4 text-sm text-muted-foreground">No longer waiting.</p></li>;
   const stale = isStale(request);
   const changed = request.revisions.find((revision) => revision.current !== revision.expected);
   const targetName = request.target ? copy.t(`approvals.targets.${request.target.targetType}`) : null;
@@ -78,7 +77,7 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
   const orderNumber = detail && detail.kind === "returnItems" ? detail.target?.orderNumber : undefined;
   return (
     <li data-testid="approval-request" data-approval-scope="target" data-approval-selected="true">
-      <Card className="grid gap-2 p-4">
+      <div className="grid gap-2 py-4">
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {[request.kind === "returnItems" ? copy.t("buttons.returnItems") : targetName, orderNumber === undefined ? null : orderTitle(orderNumber)].filter(Boolean).join(" · ")}
         </p>
@@ -95,7 +94,7 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
         <p className={soon ? "text-xs text-amber-800 dark:text-amber-300" : "text-xs text-muted-foreground"}>{expiry}</p>
         {(request.target?.targetType !== "voucher" && request.target?.targetType !== "grant") || !onResult ? <p className="text-xs text-muted-foreground">{copy.t("approvals.notYet")}</p>
           : detail && !stale && now < request.expiresAt ? <Decide requestId={request._id} what={what} stale={copy.t("approvals.staleHelp")} onResult={onResult} /> : null}
-      </Card>
+      </div>
     </li>
   );
 }

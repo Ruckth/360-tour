@@ -212,8 +212,9 @@ export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0],
   useWatched(!backend || args === "skip" ? [] : asked.map(({ cursor, numItems }) => [name, { ...(args as object), paginationOpts: { numItems, cursor } }]));
   if (!backend) {
     const handler = query && args !== "skip" ? queryHandlers.get(name) : undefined;
-    const results = handler ? (handler(args as never) as unknown[]) : [];
-    return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
+    const results = handler ? (handler(args as never) as unknown[] | undefined) : [];
+    // `?late=`: not there yet.
+    return results ? { results, status: "Exhausted", isLoading: false, loadMore: () => undefined } : { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
   }
   if (args === "skip") return { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
   const requested = asked;
@@ -297,6 +298,9 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     hasStripePayment: false, complete: true,
   };
   if (name === "bookings/admin:quoteStayFinal" || name === "bookings/admin:datesHeldUntil") return null;
+  // ?saved-guest: one guest with a profile, phone and email, who has been here before.
+  if (name === "services/guests:guestsToBook") return { stays: [], more: false, before: params.has("saved-guest") ? [{ customerId: "maya", name: "Maya Sample", contact: { kind: "phone", last4: "4821" }, last: null, sessions: [] }] : [] };
+  if (name === "services/guests:guestContact") return { phone: "+66810004821", email: "maya@example.com" };
   if (name === "bookings/admin:findGuests" && params.has("returning")) return [{
     guestName: "Returning Guest", guestPhone: params.get("phone") ?? "0812345678",
     guestEmail: "returning@example.com", stays: 2, lastCheckIn: "2025-01-30",
@@ -338,8 +342,11 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
   // Nothing booked on the stay, no visit left open, no money to show.
   if (name === "services/admin:stayVisits") return { more: false, visits: [] };
+  if (name === "services/cover:needsCover") return { rows: [], more: false };
   if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
   if (name === "marketing/report:dayMoney") return null;
+  // Nothing left of the month before.
+  if (name === "marketing/monthEnd:left") return [];
   if (name === "pos/customerValue:notBackCounts") return { 3: { count: 0, more: false }, 6: { count: 0, more: false }, 12: { count: 0, more: false } };
   if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;

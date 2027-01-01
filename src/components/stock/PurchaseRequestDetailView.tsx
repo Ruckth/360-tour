@@ -7,6 +7,7 @@ import { flushSync } from "react-dom";
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { PHONE_LIST } from "./phone-list";
 import { PurchasingForm } from "./PurchasingForm";
 import { STOCK_TABLE } from "./stock-table";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -44,6 +45,7 @@ import { formatPackQuantity, packDraft } from "./purchase-pack";
 import { orderLinesFromRequest } from "./purchase-request-lines";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
 import { ApproveRequestSheet, BranchStockAccessSheet, nearby, OrderEditorSheet, RequestEditorSheet } from "./lazy-sheets";
+import { TabTitle } from "@/lib/react/use-tab-title";
 
 export function PurchaseRequestDetailView({ requestId }: { requestId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -109,7 +111,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                 Switch to {targetBranch.name}
               </Button>
             ) : null}
-            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=requests"} variant={targetBranch ? "outline" : "default"} size="sm">
+            <ButtonLink href={returnTo ?? "/admin/stock/purchasing?tab=requests"} variant={targetBranch ? "ghost" : "default"} size="sm">
               Back to {stockReturnLabel(returnTo, "Requests")}
             </ButtonLink>
           </div>
@@ -222,6 +224,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-mono text-xl font-semibold text-foreground">{request.reference}</h2>
+            <TabTitle record={request.reference} />
             <StatusBadge {...(fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[request.status])} />
           </div>
           <p className="text-xs text-muted-foreground">
@@ -246,18 +249,18 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
             </Button>
           ) : null}
           {canEdit ? (
-            <Button type="button" variant="outline" disabled={busy} {...nearby(RequestEditorSheet)} onClick={() => setEditOpen(true)}>
+            <Button type="button" variant="ghost" disabled={busy} {...nearby(RequestEditorSheet)} onClick={() => setEditOpen(true)}>
               <Pencil aria-hidden className="size-4" />
               Edit
             </Button>
           ) : null}
           {canCopy ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void handleCopy()}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleCopy()}>
               Copy to new request
             </Button>
           ) : null}
           {canWithdraw ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void handleWithdraw()}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleWithdraw()}>
               <Undo2 aria-hidden className="size-4" />
               Withdraw to draft
             </Button>
@@ -270,7 +273,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={busy}
                 onClick={() => setReasonAction({ action: "send_back", revision: request.revision })}
               >
@@ -319,7 +322,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
 
       {coverage?.otherApprovers === 0 ? (
         <Callout tone="warning" action={coverage.canManageAccess ? (
-          <Button type="button" size="sm" variant="outline" {...nearby(BranchStockAccessSheet)} onClick={() => setAccessOpen(true)}>Branch stock access</Button>
+          <Button type="button" size="sm" variant="ghost" {...nearby(BranchStockAccessSheet)} onClick={() => setAccessOpen(true)}>Branch stock access</Button>
         ) : undefined}>
           No other stock approver at {coverage.branchName}. Ask the owner to assign one in Branch stock access.
         </Callout>
@@ -357,7 +360,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
 
       {tab === "overview" ? (
         <div {...tabPanelProps("pr-detail", "overview")} className="grid gap-5">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             <table className={STOCK_TABLE.table}>
               <thead className={STOCK_TABLE.head}>
                 <tr>
@@ -385,7 +388,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
                     <td data-label="Approved" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
                       {formatPackQuantity(line.approvedQuantity, line)}
                     </td>
-                    <td data-label="Committed" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
+                    <td data-label="Committed" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right", line.committedQuantity === 0 && "max-lg:hidden")}>
                       {formatPackQuantity(line.committedQuantity, line)}
                     </td>
                     <td data-label="Available" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
@@ -399,7 +402,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
 
           <section aria-label="Linked purchase orders" className="grid gap-3">
             <h3 className="text-sm font-semibold text-foreground">Linked orders ({orders.length})</h3>
-            <Card className="overflow-hidden">
+            <Card className={cn("overflow-hidden", PHONE_LIST)}>
               {orders.length === 0 ? (
                 <EmptyState compact>No purchase orders have been created from this request yet.</EmptyState>
               ) : (
@@ -427,7 +430,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
         </div>
       ) : (
         <div {...tabPanelProps("pr-detail", "history")}>
-          <Card className="p-5">
+          <div>
             <PurchaseEventHistory
               events={events}
               loading={historyStatus === "LoadingFirstPage"}
@@ -435,7 +438,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               loadingMore={historyStatus === "LoadingMore"}
               onLoadMore={() => loadMoreHistory(20)}
             />
-          </Card>
+          </div>
         </div>
       )}
 

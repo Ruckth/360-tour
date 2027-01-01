@@ -3,9 +3,9 @@ import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import { type QueryCtx, adminQuery, internalQuery, publicQuery } from '../../auth/model';
 import { assertStayDates } from '../private/bookingWrites';
-import { MAX_STAY_NIGHTS, nightsBetween, stayDates } from '../../shared/dates';
+import { addDays, MAX_STAY_NIGHTS, nightsBetween } from '../../shared/dates';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
-import { findBlockingNight, findOverlappingBookings, isOurs, MAX_ROWS_PER_NIGHT, toldFor } from '../private/stayOverlap';
+import { findBlockingNight, findOverlappingBookings, MAX_ROWS_PER_NIGHT, takenDates } from '../private/stayOverlap';
 import { blocksNewBookings } from '../../shared/overlap';
 import { assertValidIsoDate } from '../../shared/validation';
 import { refuse } from '../../shared/refuse';
@@ -97,27 +97,8 @@ export const getAdminBlockedDates = adminQuery({
 		excludeBookingId: v.optional(v.id('bookings'))
 	},
 	handler: async (ctx, args) => {
-		const days = rangeDays(args.startDate, args.endDate);
-		const dates = new Set<string>();
-		const told = toldFor(args.excludeBookingId ? await ctx.db.get(args.excludeBookingId) : null);
-		for await (const row of availabilityRows(ctx, args.propertyId, args.startDate, args.endDate, days)) {
-			// The stay being edited keeps its own nights, also where another site closed them because of it.
-			if (row.status !== 'available' && (!args.excludeBookingId || row.bookingId !== args.excludeBookingId) && !(isOurs(row) && told.has(row.date))) {
-				dates.add(row.date);
-			}
-		}
-		const end = new Date(`${args.endDate}T00:00:00Z`);
-		end.setUTCDate(end.getUTCDate() + 1);
-		const exclusiveEnd = end.toISOString().slice(0, 10);
-		const bookings = await findOverlappingBookings(ctx, args.propertyId, args.startDate, exclusiveEnd);
-		for (const booking of bookings) {
-			if (booking._id === args.excludeBookingId || !blocksNewBookings(booking)) continue;
-
-			const start = booking.checkIn > args.startDate ? booking.checkIn : args.startDate;
-			const stop = booking.checkOut < exclusiveEnd ? booking.checkOut : exclusiveEnd;
-			for (const date of stayDates(start, stop)) dates.add(date);
-		}
-		return [...dates].sort();
+		rangeDays(args.startDate, args.endDate);
+		return (await takenDates(ctx, args.propertyId, args.startDate, addDays(args.endDate, 1), args.excludeBookingId ? await ctx.db.get(args.excludeBookingId) : null)).taken;
 	}
 });
 

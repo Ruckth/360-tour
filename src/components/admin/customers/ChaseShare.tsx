@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { Copy, Star, TicketPercent } from "lucide-react";
+import { ChevronDown, Copy, Star, TicketPercent } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useDialogContainer } from "@/components/ui/use-dialog-container";
@@ -32,15 +32,18 @@ async function copyText(text: string) {
  * paste it into their own message, then log the outcome as before. Renders nothing for other items
  * or when there is nothing to copy.
  */
-export function ChaseShareAction({ item, name, onCopied }: {
+export function ChaseShareAction({ item, name, onCopied, offer, onOffer }: {
   item: Pick<ChaseItem, "kind" | "trigger">;
   name: string;
   /** The toast: what was copied, or that copying failed. */
   onCopied: (message: string) => void;
+  /** The coupon copied last in this list, offered again on the next row, and where to remember it. */
+  offer?: string;
+  onOffer?: (couponId: string) => void;
 }) {
   if (item.kind !== "outreach" || !item.trigger) return null;
   if (REVIEW.has(item.trigger)) return <CopyReviewLink name={name} onCopied={onCopied} />;
-  if (OFFER.has(item.trigger)) return <CopyOfferLink name={name} onCopied={onCopied} />;
+  if (OFFER.has(item.trigger)) return <CopyOfferLink name={name} onCopied={onCopied} offer={offer} onOffer={onOffer} />;
   return null;
 }
 
@@ -50,7 +53,7 @@ function CopyReviewLink({ name, onCopied }: { name: string; onCopied: (message: 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       aria-label={`Copy review link for ${name}`}
       data-testid="chase-copy-review"
       onClick={async () => onCopied(await copyText(link) ? "Review link copied. Paste it in your message." : "Couldn’t copy. Find the link in Settings › Website.")}
@@ -60,18 +63,27 @@ function CopyReviewLink({ name, onCopied }: { name: string; onCopied: (message: 
   );
 }
 
-function CopyOfferLink({ name, onCopied }: { name: string; onCopied: (message: string) => void }) {
+function CopyOfferLink({ name, onCopied, offer, onOffer }: { name: string; onCopied: (message: string) => void; offer?: string; onOffer?: (couponId: string) => void }) {
   const [wanted, setWanted] = useState(false);
-  const shareables = useShareables(wanted);
+  // A remembered coupon is looked up again: the list the first pick read is still open, so this asks nothing new.
+  const shareables = useShareables(wanted || Boolean(offer));
   const origin = useSiteOrigin();
   // In the customer quick view (a modal dialog) the menu mounts inside it, or it takes no taps.
   const { container, ref } = useDialogContainer<HTMLButtonElement>();
   if (shareables === null) return null;
   const linked = shareables?.coupons.flatMap((coupon) => (coupon.linkSlug ? [{ ...coupon, linkSlug: coupon.linkSlug }] : []));
-  return (
+  // Only one that still works: a guest can use it today and its link is live.
+  const last = linked?.find((coupon) => coupon._id === offer);
+  const copy = async (coupon: { _id: string; code: string; linkSlug: string }) => {
+    const copied = await copyText(shareUrl(origin, coupon.linkSlug));
+    if (copied) onOffer?.(coupon._id);
+    onCopied(copied ? `${coupon.code} link copied. Paste it in your message.` : "Couldn’t copy. Open the coupon in Marketing to copy its link.");
+  };
+  const picker = (
     <Menu.Root onOpenChange={(open) => { if (open) setWanted(true); }}>
-      <Menu.Trigger ref={ref} data-testid="chase-copy-offer" aria-label={`Copy offer link for ${name}`} className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}>
-        <TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy offer link
+      <Menu.Trigger ref={ref} data-testid="chase-copy-offer" aria-label={last ? `Another offer for ${name}` : `Copy offer link for ${name}`}
+        className={cn(buttonVariants({ variant: "ghost", size: last ? "icon" : "default" }), last ? "size-11" : "min-h-11")}>
+        {last ? <ChevronDown aria-hidden className="size-4" /> : <><TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy offer link</>}
       </Menu.Trigger>
       <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6} collisionPadding={8}>
@@ -84,7 +96,7 @@ function CopyOfferLink({ name, onCopied }: { name: string; onCopied: (message: s
                   <Menu.Item
                     key={coupon._id}
                     className={ITEM}
-                    onClick={async () => onCopied(await copyText(shareUrl(origin, coupon.linkSlug)) ? `${coupon.code} link copied. Paste it in your message.` : "Couldn’t copy. Open the coupon in Marketing to copy its link.")}
+                    onClick={() => void copy(coupon)}
                   >
                     <span className="grid min-w-0 flex-1 justify-items-start gap-0.5">
                       <CouponChip code={coupon.code} />
@@ -99,4 +111,12 @@ function CopyOfferLink({ name, onCopied }: { name: string; onCopied: (message: s
       </Menu.Portal>
     </Menu.Root>
   );
+  return last ? (
+    <span className="inline-flex items-center">
+      <Button type="button" variant="ghost" className="min-h-11" data-testid="chase-copy-last" aria-label={`Copy ${last.code} link for ${name}`} onClick={() => void copy(last)}>
+        <TicketPercent aria-hidden className="size-4 text-gold-text" /> Copy {last.code} link
+      </Button>
+      {picker}
+    </span>
+  ) : picker;
 }

@@ -17,7 +17,7 @@ vi.mock("convex/react", () => ({
     return { archivedAt: 5 };
   },
   useAction: () => vi.fn(),
-  useConvex: () => ({ query: async (ref: FunctionReference<"query">) => answer(ref) ?? [] }),
+  useConvex: () => ({ query: async (ref: FunctionReference<"query">) => { const found = answer(ref); return found === undefined ? [] : found; } }),
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
 }));
@@ -26,7 +26,8 @@ vi.mock("@/components/admin/RecordHistoryPanel", () => ({
 }));
 vi.mock("@/platform/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/navigation")>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePageSearchParams: () => new URLSearchParams(), usePathname: () => "/admin/staff/staff",
+  ...(await import("../browser/navigation-mock")),
+  useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), usePageSearchParams: () => new URLSearchParams(), usePathname: () => "/admin/staff/staff",
 }));
 
 import commerce from "../../messages/commerce/en.json";
@@ -48,6 +49,7 @@ beforeEach(() => {
   Object.assign(state, { calls: [], fail: "", answers: {
     "services/admin:listStaff": [therapist], "services/admin:listServices": [],
     "services/admin:countUpcomingAppointments": 0, "services/intake:linkedAccounts": [{ staffId: "staff1", email: EMAIL }], "auth/staffAccess:listPeople": [person("cashier")],
+    "services/pay/months:unpaid": null,
   } });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -104,6 +106,16 @@ describe("archiving a therapist who signs in", () => {
     expect(document.body.textContent).toContain("second@example.com still signs in: Marketing");
     await agree();
     expect(removed()).toHaveLength(1);
+  });
+
+  it("says that My pay goes with the sign-in while a month of theirs isn't paid", async () => {
+    await ask("owner");
+    expect(document.body.textContent).not.toContain("My pay");
+    await act(async () => button("Cancel")!.click());
+    state.answers["services/pay/months:unpaid"] = "2026-12";
+    await ask("owner");
+    expect(document.body.textContent).toContain("Then they can’t see My pay either, and December isn’t marked paid yet.");
+    expect(tick()?.checked).toBe(true);
   });
 
   it("leaves the access when it is unticked", async () => {

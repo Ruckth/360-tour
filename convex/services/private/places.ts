@@ -1,7 +1,7 @@
 import { type Infer, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { blockMinutes, canCorrectAppointmentTime } from '../../shared/appointmentWindow';
+import { blockMinutes, canCorrectAppointmentTime, serviceMinutes } from '../../shared/appointmentWindow';
 import { bedsClosed, bedsShort, usesBed, type BedRule, type BedsShort } from '../../shared/beds';
 import { MAX_TOGETHER, openRanges, startsIn, teamAt, type Choosing, type OpenRange, type Person, type Therapist } from '../../shared/places';
 import { refuse } from '../../shared/refuse';
@@ -27,11 +27,11 @@ type StaffId = Id<'staff'>;
 
 const MINUTE = 60_000;
 
-/** Somebody to book, a booking to move with its own length, or a break by itself. `staffId`: the therapist asked for; anybody who does it otherwise. */
+/** Somebody to book, a booking to move with its own length or a shorter one, or a break by itself. `staffId`: the therapist asked for; anybody who does it otherwise. */
 export const placePersonValidator = v.union(
 	v.object({ breakMin: v.number(), staffId: v.optional(v.id('staff')) }),
 	v.object({ serviceId: v.id('services'), durationMin: v.optional(v.number()), addOnIds: v.optional(v.array(v.id('serviceAddOns'))), staffId: v.optional(v.id('staff')) }),
-	v.object({ appointmentId: v.id('appointments'), staffId: v.optional(v.id('staff')) }),
+	v.object({ appointmentId: v.id('appointments'), durationMin: v.optional(v.number()), staffId: v.optional(v.id('staff')) }),
 );
 export type PlacePerson = Infer<typeof placePersonValidator>;
 
@@ -70,7 +70,8 @@ export async function placeAsk(ctx: ReadCtx, wanted: readonly PlacePerson[]): Pr
 			const service = await ctx.db.get(appointment.serviceId);
 			// Whoever has it keeps it, also when they no longer do this service.
 			const ids = [...new Set([...(service?.status === 'active' ? service.staffIds : []), appointment.staffId])];
-			found.push({ occupyMs: appointment.blockedUntil - appointment.start, service, ids });
+			const less = service && one.durationMin !== undefined && one.durationMin < serviceMinutes(appointment) ? findServiceOption(service, one.durationMin) : null;
+			found.push({ occupyMs: less ? blockMinutes(less.durationMin + appointmentAddOnsMinutes(appointment), service!.bufferMin) * MINUTE : appointment.blockedUntil - appointment.start, service, ids });
 			continue;
 		}
 		const service = await ctx.db.get(one.serviceId);
@@ -112,8 +113,8 @@ export type PlaceDay = {
 	short: Array<BedsShort & { start: number }>;
 };
 
-/** Each day's open places from `since` on: every start all of them can be saved at. */
-export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing, rest }: PlaceAsk, days: readonly Range[], since: number): Promise<PlaceDay[]> {
+/** Each day's open places from `since` on: every start all of them can be saved at. `guest`: with the beds as for somebody who books online. */
+export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds, choosing, rest }: PlaceAsk, days: readonly Range[], since: number, { guest = false } = {}): Promise<PlaceDay[]> {
 	const occupyMs = Math.max(...people.map(person => person.occupyMs));
 	const read = await readDays(ctx, staff, days, { occupyMs, moving, around: choosing.shortestMs, everybody: beds !== null });
 	return read.map(({ date, starts, therapists: all, plans, rostered, inUse, held }) => {
@@ -124,7 +125,7 @@ export async function placeDays(ctx: ReadCtx, { people, bed, staff, moving, beds
 			const short = bedsShort(beds.have, inUse, wanted(start), held);
 			return short ? [[start, short] as const] : [];
 		}));
-		const never = beds !== null && bedsClosed(beds, false);
+		const never = beds !== null && bedsClosed(beds, guest);
 		const open = openRanges(people, therapists, never ? later.filter(start => !missing.has(start)) : later);
 		// Only where a bed is all that is missing: elsewhere nobody is free either.
 		const free = startsIn([...(never ? openRanges(people, therapists, [...missing.keys()]) : open).values()].flat());

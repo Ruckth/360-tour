@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { CLAWBACK_MS, REVENUE_CAP, TIER_FROM, type Lifecycle, type Tier } from "convex/shared/customerValue";
+import { CLAWBACK_MS, REVENUE_CAP, SCORE_WEIGHTS, TIER_FROM, type Lifecycle, type Tier } from "convex/shared/customerValue";
 import { resortMidnight } from "convex/shared/time";
 import { TriangleAlert } from "lucide-react";
 import { useId, type ReactNode } from "react";
@@ -11,6 +11,9 @@ import { displayDate } from "@/components/admin/admin-bookings-shared";
 import { formatMoney } from "@/shared/format";
 import { Badge } from "@/components/ui/badge";
 import { TierBadge } from "./TierBadge";
+import { InfoTip } from "@/components/ui/info-tip";
+import { HATCH } from "@/components/admin/PaidBar";
+import { cn } from "@/lib/utils";
 import { useResortBusinessDate, staffDate } from "@/shared/format/dates";
 
 /** What everyone with Customers access gets about a customer's value (no score, margin or VIP flag). */
@@ -50,13 +53,13 @@ export function stayStatusLabel(value: Pick<ValueSummary, "stayStatus" | "stayDa
   return value.stayDate > today ? `Arriving ${displayDate(value.stayDate)}` : null;
 }
 
-function Fact({ label, value, hint, children }: { label: string; value: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+/** A figure with its name; `about` is the explanation behind ⓘ, `note` a second figure that stays in sight. */
+function Fact({ label, value, about, note }: { label: string; value: ReactNode; about: ReactNode; note?: ReactNode }) {
   return (
-    <div className="grid min-w-0 content-start gap-1 rounded-lg border border-border p-3">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
+    <div className="grid min-w-0 content-start gap-0.5">
+      <dt className="flex items-center gap-1.5 text-sm text-muted-foreground">{label}<InfoTip label={`About ${label.toLowerCase()}`}>{about}</InfoTip></dt>
       <dd className="text-lg font-semibold [overflow-wrap:anywhere]">{value}</dd>
-      {hint ? <dd className="text-xs text-muted-foreground">{hint}</dd> : null}
-      {children}
+      {note ? <dd className="text-xs text-muted-foreground tabular-nums">{note}</dd> : null}
     </div>
   );
 }
@@ -104,17 +107,20 @@ function ValueFacts({ value }: { value: Value }) {
   const next = NEXT_TIER[value.tier];
   const notes = valueNotes(value);
   return <>
-    <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+    {/* Two beside each other on a phone; one under the other when very large text leaves no room. */}
+    <dl className="grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc(50%_-_1rem)),1fr))] gap-x-4 gap-y-3 lg:grid-cols-4">
       <Fact label="Tier" value={value.tier === "none" ? "No tier yet" : <TierBadge tier={value.tier} className="text-sm" />}
-        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. {TIER_CLAWBACK_NOTE}{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
-      <Fact label="Lifecycle" value={LIFECYCLE[value.lifecycle].label}
-        hint={value.lastVisit ? `${LIFECYCLE[value.lifecycle].hint} Last visit ${resortDateLabel(value.lastVisit)}.` : LIFECYCLE[value.lifecycle].hint} />
+        about={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. {TIER_CLAWBACK_NOTE}</>}
+        note={next ? `${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}` : null} />
+      <Fact label="Lifecycle" value={LIFECYCLE[value.lifecycle].label} about={LIFECYCLE[value.lifecycle].hint}
+        note={value.lastVisit ? `Last visit ${resortDateLabel(value.lastVisit)}` : null} />
       <Fact label="Last stay" value={value.lastStay ? resortDateLabel(value.lastStay) : "No completed stay"}
-        hint={value.stays ? `${pluralize(value.stays, "completed stay")}${value.autoStays ? `, ${value.autoStays} linked automatically by exact phone or email` : ""}.` : "Stays count once they're linked to this customer."} />
+        about={value.autoStays ? `${pluralize(value.autoStays, "stay")} linked automatically by exact phone or email.` : "Stays count once they're linked to this customer."}
+        note={value.stays ? pluralize(value.stays, "completed stay") : null} />
       <Fact label="Lifetime spend" value={<>{formatMoney(value.spend)}{spendQualifiers(value).map((mark) => (
         <Badge key={mark.label} variant="muted" title={mark.why} className="ml-2 align-middle text-xs font-normal">{mark.label}<span className="sr-only">: {mark.why}</span></Badge>
       ))}</>}
-        hint="Receipts this customer paid, plus their stays and services nobody else paid for. Refunds are taken off." />
+        about="Receipts this customer paid, plus their stays and services nobody else paid for. Refunds are taken off." />
     </dl>
     {notes.length ? (
       <ul aria-label="About this value" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
@@ -125,54 +131,73 @@ function ValueFacts({ value }: { value: Value }) {
   </>;
 }
 
-/** 0–100 with a bar; the number is the accessible value, the bar is decoration. */
-function Part({ label, score, weight, children }: { label: string; score: number | null; weight: string; children: ReactNode }) {
-  return (
-    <li className="grid gap-1">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="font-medium">{label} <span className="text-xs font-normal text-muted-foreground">{weight}</span></span>
-        <span className="tabular-nums">{score === null ? "Doesn't count" : `${score} / 100`}</span>
-      </div>
-      <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${score ?? 0}%` }} />
-      </div>
-      <p className="text-xs text-muted-foreground">{children}</p>
-    </li>
-  );
-}
+/** One slice of the score: `weight` is its width, `coverage` (0–1) the share of it there is data for. */
+type Slice = { label: string; weight: number; weighs: string; score: number | null; coverage: number; about: ReactNode };
 
 const percent = (bps: number) => `${Math.round(bps / 100)}%`;
+
+/** The score as one bar: each part as wide as its weight and filled by its score, hatched where there is no data. */
+function ScoreBar({ slices }: { slices: Slice[] }) {
+  return (
+    <div aria-hidden data-score-bar="" className="flex h-3 gap-0.5 overflow-hidden rounded-full">
+      {slices.map((slice) => (
+        <div key={slice.label} data-slice={slice.label} className="flex basis-0 bg-muted" style={{ flexGrow: slice.weight }}>
+          <div className="h-full" style={{ width: `${slice.coverage * 100}%` }}>
+            <div className="h-full bg-primary" style={{ width: `${slice.score ?? 0}%` }} />
+          </div>
+          <div className={cn("h-full flex-1", slice.coverage < 1 && HATCH)} />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Finance only: the score, what each part means for this customer, and VIP. */
 function ScorePanel({ value, finance }: { value: Value; finance: Finance }) {
   const titleId = useId();
-  const margin = finance.marginBps === null
-    ? "Margin covers services only, and no service with a recorded cost was paid, so it doesn't count."
-    : `Margin covers services only: ${percent(finance.marginBps)} on ${formatMoney(finance.coveredRevenue)} of services before VAT. It counts in proportion to the share of spend it covers (${percent(finance.marginCoverageBps)}).`;
   const last = value.lastVisit ? `last visit ${resortDateLabel(value.lastVisit)}` : "no visit yet";
+  const known = (score: number | null) => (score === null ? 0 : 1);
+  const slices: Slice[] = [
+    { label: "Revenue", weight: SCORE_WEIGHTS.revenue, weighs: `${SCORE_WEIGHTS.revenue}%`, score: finance.revenueScore, coverage: known(finance.revenueScore),
+      about: <>{formatMoney(value.spend)} lifetime spend. Full marks at {formatMoney(REVENUE_CAP)}.</> },
+    { label: "Retention", weight: SCORE_WEIGHTS.retention, weighs: `${SCORE_WEIGHTS.retention}%`, score: finance.retentionScore, coverage: known(finance.retentionScore),
+      about: <>{pluralize(value.stays, "completed stay")}, {last}{value.stayStatus === "none" ? ", nothing booked" : ", a stay booked"}. Reviews aren&apos;t linked yet.</> },
+    { label: "Margin", weight: SCORE_WEIGHTS.margin, weighs: `up to ${SCORE_WEIGHTS.margin}%`, score: finance.marginScore,
+      coverage: finance.marginScore === null ? 0 : Math.min(1, finance.marginCoverageBps / 10_000),
+      about: finance.marginBps === null
+        ? "Margin covers services only, and no service with a recorded cost was paid, so it doesn't count."
+        : `Margin covers services only: ${percent(finance.marginBps)} on ${formatMoney(finance.coveredRevenue)} of services before VAT. It counts in proportion to the share of spend it covers (${percent(finance.marginCoverageBps)}).` },
+  ];
   return (
-    <section aria-labelledby={titleId} className="grid gap-3 rounded-lg border border-border p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={titleId} className="font-semibold">Value score</h3>
+    <section aria-labelledby={titleId} className="grid gap-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5">
+          <h3 id={titleId} className="font-semibold">Value score</h3>
+          <InfoTip label="About value score">
+            {finance.score === null
+              ? "Not scored yet: no money paid and no stay."
+              : "How much this customer is worth now. Unlike the tier, it falls when they stop visiting. Parts without data don't count, and the rest are weighted up."}
+            {value.autoStays ? ` Includes ${pluralize(value.autoStays, "stay")} linked automatically by exact phone or email.` : ""}
+            {" "}Referrals aren&apos;t recorded yet, so they don&apos;t count. VIP is Gold tier and above.
+          </InfoTip>
+        </span>
         <span className="flex items-center gap-2">
           {finance.vip ? <Badge variant="gold">VIP</Badge> : null}
           <span className="text-2xl font-semibold tabular-nums">{finance.score === null ? "Not scored" : `${finance.score} / 100`}</span>
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {finance.score === null
-          ? "Not scored yet: no money paid and no stay."
-          : "How much this customer is worth now. Unlike the tier, it falls when they stop visiting. Parts without data don't count, and the rest are weighted up."}
-        {value.autoStays ? ` Includes ${pluralize(value.autoStays, "stay")} linked automatically by exact phone or email.` : ""}
-        {" "}VIP is Gold tier and above.
-      </p>
-      <ul className="grid gap-3 text-sm">
-        <Part label="Revenue" score={finance.revenueScore} weight="35%">{formatMoney(value.spend)} lifetime spend. Full marks at {formatMoney(REVENUE_CAP)}.</Part>
-        <Part label="Retention" score={finance.retentionScore} weight="30%">
-          {pluralize(value.stays, "completed stay")}, {last}{value.stayStatus === "none" ? ", nothing booked" : ", a stay booked"}. Reviews aren&apos;t linked yet.
-        </Part>
-        <Part label="Margin" score={finance.marginScore} weight="up to 20%">{margin}</Part>
-        <Part label="Referrals" score={null} weight="15%">Referrals aren&apos;t recorded yet, so they don&apos;t count.</Part>
+      <ScoreBar slices={slices} />
+      {/* The same as the bar, in words. */}
+      <ul className="grid gap-1 text-sm">
+        {slices.map((slice) => (
+          <li key={slice.label} className="flex flex-wrap items-center gap-x-2">
+            <span className="font-medium">{slice.label}</span>
+            <span className="text-xs text-muted-foreground">weighs {slice.weighs}</span>
+            <InfoTip label={`About ${slice.label.toLowerCase()}`}>{slice.about}</InfoTip>
+            <span className="ml-auto tabular-nums">{slice.score === null ? "No data" : `${slice.score} / 100`}</span>
+            {slice.score !== null && slice.coverage < 1 ? <span className="w-full text-right text-xs text-muted-foreground">No data for {Math.round((1 - slice.coverage) * 100)}% of its share</span> : null}
+          </li>
+        ))}
       </ul>
     </section>
   );

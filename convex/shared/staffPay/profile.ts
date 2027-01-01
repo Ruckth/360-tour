@@ -1,7 +1,7 @@
 import { monthBounds, monthOf, shiftMonth } from '../calendar';
 import { addDays } from '../dates';
 import { bahtText } from '../referralProgram';
-import { resortTodayIso } from '../time';
+import { resortMidnight, resortTodayIso } from '../time';
 import { foldPlan, type PlanChange, type Salary } from './plans';
 import { SALE_TYPES, SYSTEM_GROUP_ID, rateText, type Group, type PayProgramme, type Rate, type SaleType } from './programme';
 import { groupIdFor } from './rates';
@@ -57,26 +57,25 @@ export function byType(entries: readonly Pick<EntryAmounts, 'saleType' | 'amount
   return totals;
 }
 
-/** Days shown by the profile chart: twice its longest period (30 days), oldest first. */
-export const DAILY_DAYS = 60;
+/**
+ * An entry dated inside the month it counts in, so a month's days add up to the month: the day it happened, else the day
+ * it was paid (a seller put right later), else the day it was written (its own month was closed by then).
+ */
+export function datedInMonth<T extends { month: string; eventAt: number; paidAt: number; createdAt: number }>(entry: T): T {
+  const inside = [entry.eventAt, entry.paidAt, entry.createdAt].find(time => monthOf(resortTodayIso(time)) === entry.month);
+  return { ...entry, eventAt: inside ?? resortMidnight(`${entry.month}-01`) };
+}
 
-/** Commission per resort day of `eventAt`, one part per sale type in SALE_TYPES order, for the `days` ending today. */
-export function dailySeries(entries: readonly Pick<EntryAmounts, 'saleType' | 'amount' | 'eventAt'>[], today: string, days = DAILY_DAYS) {
-  const first = addDays(today, -(days - 1));
-  const series = Array.from({ length: days }, (_, i) => ({ date: addDays(first, i), parts: SALE_TYPES.map(() => 0) }));
+/** Commission per resort day of `eventAt`, one part per sale type in SALE_TYPES order, from the 1st of last month to today, oldest first. */
+export function dailySeries(entries: readonly Pick<EntryAmounts, 'saleType' | 'amount' | 'eventAt'>[], today: string) {
+  const series: { date: string; parts: number[] }[] = [];
+  for (let date = `${shiftMonth(monthOf(today), -1)}-01`; date <= today; date = addDays(date, 1)) series.push({ date, parts: SALE_TYPES.map(() => 0) });
   const index = new Map(series.map((point, i) => [point.date, i]));
   for (const entry of entries) {
     const at = index.get(resortTodayIso(entry.eventAt));
     if (at !== undefined) series[at]!.parts[SALE_TYPES.indexOf(entry.saleType)]! += entry.amount;
   }
   return series;
-}
-
-/** The months the 60-day chart touches, newest first. */
-export function chartMonths(today: string, days = DAILY_DAYS): string[] {
-  const months = [monthOf(today)];
-  for (let month = shiftMonth(months[0]!, -1); month >= monthOf(addDays(today, -(days - 1))); month = shiftMonth(month, -1)) months.push(month);
-  return months;
 }
 
 /** Last month's same day as `today`, clamped to its last day (31 Mar → 28 Feb). */

@@ -351,6 +351,8 @@ async function deleteOldPhotoIfPresent(ctx: MutationCtx, storageId: Id<'_storage
 }
 
 export const listStayAddOns = adminQuery({
+  // Front desk sells them with a stay.
+  right: ['operations', 'bookings'],
   args: { includeArchived: v.optional(v.boolean()) },
   returns: v.object({
     items: v.array(stayAddOnViewValidator),

@@ -74,7 +74,7 @@ export function AppointmentFeeControls({ appointment, onPendingChange }: { appoi
       {changed ? <p role="alert">Appointment changed. Review current details before adding a fee.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error} If the response was lost, use the existing order above. No second fee will be created.</p> : null}
       <Button disabled={pending || checking || (!attempt && (!valid || changed))} onClick={() => void add()}>{pending ? "Adding fee…" : attempt ? "Retry fee" : "Add fee to checkout"}</Button>
-      {(changed || error) && !pending ? <Button variant="outline" onClick={() => { setAttempt(null); setReviewed(appointment); setError(""); }}>Review current appointment</Button> : null}
+      {(changed || error) && !pending ? <Button variant="ghost" onClick={() => { setAttempt(null); setReviewed(appointment); setError(""); }}>Review current appointment</Button> : null}
     </> : null}
   </section>;
 }

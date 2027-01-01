@@ -128,7 +128,7 @@ test("D14/D21: on a phone, the calendar finds an appointment beyond the loaded d
   await status.getByRole("button", { name: "Search all dates" }).click();
   const results = page.getByRole("region", { name: "Appointments on all dates" });
   await expect(results).toContainText(`1 match for “${farWord}”`);
-  await results.getByRole("button", { name: new RegExp(farGuest) }).click();
+  await results.getByRole("link", { name: new RegExp(farGuest) }).click();
   // It opens on the calendar's bottom edge.
   const opened = page.getByRole("region", { name: `Booking of ${farGuest}` });
   await expect(opened).toBeVisible();
@@ -140,7 +140,9 @@ test("D14/D21: on a phone, the calendar finds an appointment beyond the loaded d
   // D21: clear the status filter, hide one therapist, and open an empty week.
   await page.evaluate(() => window.localStorage.setItem("admin.staff.hiddenStatuses", "[]"));
   await page.goto(`/admin/staff/calendar?date=${empty}`);
-  await search.first().waitFor();
+  // The tab remembers the typed search, also over a new address: take it out.
+  await expect(search.first()).toHaveValue(farWord);
+  await search.first().fill("");
   await page.getByRole("button", { name: /of \d+ staff/ }).click();
   await page.getByRole("checkbox", { name: new RegExp(`^${hiddenName}`) }).uncheck();
   await page.keyboard.press("Escape");

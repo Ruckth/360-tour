@@ -1,18 +1,21 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { appointmentRevision, movedWindow } from "convex/shared/appointmentWindow";
+import { appointmentRevision, movedWindow, serviceMinutes, turnaroundMinutes } from "convex/shared/appointmentWindow";
+import { appointmentAddOnsMinutes } from "convex/shared/serviceAddOns";
 import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
-import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { railTime, ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { useFreedTime } from "@/components/admin/waiting/freed";
 import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { VisitNews } from "@/components/admin/guest-news";
+import { DayRail } from "@/components/ui/day-rail";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { ChoiceButton } from "./ChoiceButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
@@ -20,7 +23,7 @@ import {
   appointmentGuestLabel,
   useNow,
 } from "@/lib/staff-bookings";
-import { resortDateTime, resortTodayIso, resortTime24 } from "convex/shared/time";
+import { resortDateTime, resortMidnight, resortTodayIso, resortTime24 } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
 import { staffTime } from "@/shared/format/dates";
 
@@ -47,7 +50,7 @@ export function RescheduleDialog({
   onClose: () => void;
   onFailed?: (message: string) => void;
 }) {
-  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment);
+  const reschedule = useMutation(api.services.commands.rescheduleAppointment.rescheduleAppointment), freed = useFreedTime();
   // The comparison and the stale check use the appointment as it was when this opened.
   const [original] = useState(appointment);
   const [staffId, setStaffId] = useState<Id<"staff">>(initial?.staffId ?? original.staffId);
@@ -60,6 +63,7 @@ export function RescheduleDialog({
   const [recordPast, setRecordPast] = useState(() => (initial?.start ?? original.start) + length <= Date.now());
   const past = date < today || recordPast;
   const options = useQuery(api.services.admin.rescheduleOptions, { appointmentId: original._id, date, ...(past && date === today ? { past: true } : {}) });
+  const day = useQuery(api.services.admin.dayForMove, { appointmentId: original._id, staffId, date }), minute = (at: number) => Math.round((at - resortMidnight(date)) / 60_000);
 
   const staffName = (id: Id<"staff">) => staffById.get(id)?.name ?? options?.staff.find((s) => s._id === id)?.name ?? "Staff";
   const staffChoices = options?.staff ?? [];
@@ -110,6 +114,7 @@ export function RescheduleDialog({
     if (!proposal) return false;
     try {
       await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }) });
+      freed([{ staffId: original.staffId, from: original.start, to: original.blockedUntil }]);
     } catch (err) {
       if (!onFailed) throw err;
       onFailed(errorText(err, "Could not reschedule the appointment."));
@@ -148,6 +153,21 @@ export function RescheduleDialog({
           />
         </div>
       </div>
+      {day === undefined ? <Skeleton className="h-28" /> : day && (
+        <DayRail
+          headerLabel={`${staffName(staffId)}’s day`}
+          workHoursLabel={`Works ${railTime(date, day.workStartMin)}–${railTime(date, day.workEndMin)}`}
+          {...day}
+          selectedStartMin={minute(start)}
+          movedFrom={proposal && booked.length ? { startMin: minute(original.start), endMin: minute(original.blockedUntil) } : null}
+          serviceDurationMin={serviceMinutes(original)}
+          addOnsDurationMin={appointmentAddOnsMinutes(original)}
+          turnaroundMin={turnaroundMinutes(original)}
+          hasClash={problem !== null && proposal !== null}
+          clashReason={problem ?? undefined}
+          serviceLabel={serviceName}
+        />
+      )}
       {historical ? (
         <div className="grid gap-2">
           <Label htmlFor="rs-time">Time</Label>
@@ -158,31 +178,29 @@ export function RescheduleDialog({
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">Time</legend>
           {options === undefined ? (
-            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+            <div role="status" aria-label="Finding open times" className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">
               {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9" />)}
             </div>
           ) : chips.length === 0 ? (
             full ? null : <p className="text-sm text-muted-foreground">No open times on this day.</p>
           ) : (
-            <div ref={revealSelected} className="relative grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto p-0.5 sm:grid-cols-6">
+            <div ref={revealSelected} className="relative grid max-h-48 grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5 overflow-y-auto p-0.5">
               {chips.map((time) => {
                 const active = time === start;
                 // The booked time itself is never flagged; a moved time that isn't open is.
                 const closed = active && !open && proposal !== null;
                 return (
-                  <Button
+                  <ChoiceButton
                     key={time}
-                    type="button"
                     size="sm"
-                    variant={active ? "default" : "outline"}
-                    aria-pressed={active}
+                    chosen={active}
                     data-selected={active || undefined}
-                    className={cn("px-0 tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
+                    className={cn("px-0 whitespace-nowrap tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
                     onClick={() => setStart(time)}
                   >
                     {staffTime(time)}
                     {closed ? <span className="sr-only"> (not open)</span> : null}
-                  </Button>
+                  </ChoiceButton>
                 );
               })}
             </div>
@@ -199,9 +217,9 @@ export function RescheduleDialog({
         </fieldset>
       )}
       {date === today ? (
-        <Button type="button" variant={recordPast ? "secondary" : "ghost"} size="sm" className="h-11 justify-self-start" aria-pressed={recordPast} onClick={() => setRecordPast(!recordPast)}>
+        <ChoiceButton chosen={recordPast} size="sm" className="-ms-2 h-11 justify-self-start px-2" onClick={() => setRecordPast(!recordPast)}>
           Record past work
-        </Button>
+        </ChoiceButton>
       ) : null}
       <CommissionMove appointment={original} staffId={staffId} nameOf={staffName} />
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}

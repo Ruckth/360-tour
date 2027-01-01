@@ -4,7 +4,6 @@ import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, Gift, Info, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { NewStayAddOnPanel } from "./stay-addons/NewStayAddOnPanel";
@@ -100,14 +99,14 @@ export function StayAddOnsCatalogueView() {
       </div>
 
       {data === undefined ? (
-        <Card className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+        <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
           <Spinner label="Loading stay add-ons" />
           <span>Loading stay add-ons…</span>
-        </Card>
+        </div>
       ) : items.length === 0 && !creating ? (
-        <div className="grid gap-4">
-          <Card className="mx-auto flex w-full max-w-lg flex-col items-center gap-3 p-8 text-center">
-            <span className="inline-flex size-12 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
+        <div className="grid gap-4 border-t border-border py-8">
+          <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-3 text-center">
+            <span className="inline-flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
               <Gift aria-hidden className="size-5" />
             </span>
             <h3 className="text-base font-semibold text-foreground">No stay add-ons yet</h3>
@@ -118,9 +117,9 @@ export function StayAddOnsCatalogueView() {
               <Plus aria-hidden className="size-4" />
               New add-on
             </Button>
-          </Card>
+          </div>
 
-          <div className="mx-auto flex w-full max-w-lg items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3.5 text-xs text-muted-foreground">
+          <div className="mx-auto flex w-full max-w-lg items-start gap-2.5 border-t border-border pt-4 text-xs text-muted-foreground">
             <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <p className="min-w-0">{D1_PERK_NOTE}</p>
           </div>
@@ -171,9 +170,9 @@ export function StayAddOnsCatalogueView() {
                 focusSignal={focusRequest?.target === selectedItem._id ? focusRequest.seq : 0}
               />
             ) : (
-              <Card className="p-6 text-sm text-muted-foreground">
+              <p className="border-t border-border py-6 text-sm text-muted-foreground">
                 Select a stay add-on to edit its details, or click New add-on to create one.
-              </Card>
+              </p>
             )}
           </div>
         </div>

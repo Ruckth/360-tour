@@ -76,6 +76,8 @@ for (const width of [390, 768, 1280]) {
     });
 
     test("the front desk calls, books in a month with the same therapist, moves and cancels", async ({ page }) => {
+      // Opens the whole page twice: on a busy machine one of them can take half of the usual time.
+      test.slow();
       const errors = watch(page);
       await page.goto(open("as=frontdesk&path=/admin/visit-panel?who=Nicha"));
       await expect(page.getByRole("link", { name: "Call, ending 4821" })).toBeVisible({ timeout: 30_000 });
@@ -203,12 +205,24 @@ for (const width of [390, 1280]) {
       await expect(times.first()).toContainText("Mali", { timeout: 30_000 });
       await fits(page);
       await shot(page, `again-${width}`);
+      // The front desk has no calendar: this window does it all, and names nothing they can't open.
+      await expect(page.getByRole("link", { name: /on the calendar/ })).toHaveCount(0);
       await times.first().click();
       await expect(page.getByRole("status").filter({ hasText: /^Booked .* with Mali\./ })).toBeVisible();
       expect(errors).toEqual([]);
     });
   });
 }
+
+test("who has the calendar too takes the customer there, for several people or the waiting list: the bar there has them in it", async ({ page }) => {
+  const errors = watch(page);
+  await page.goto(open("as=owner&path=/admin/visit-panel?who=Nicha%26panel=again"));
+  await page.getByRole("button", { name: "Book again" }).click({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Several people or the waiting list: on the calendar" }).click();
+  await expect(page.getByTestId("in-hand")).toContainText("Nicha Sutham", { timeout: 30_000 });
+  await expect(page.getByTestId("in-hand-main")).toContainText(/\d\d:\d\d with/);
+  expect(errors).toEqual([]);
+});
 
 test("the list and a booking work from the keyboard", async ({ page }) => {
   await page.goto(open(`as=therapist&${LIST}`));

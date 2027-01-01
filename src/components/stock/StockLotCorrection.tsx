@@ -155,7 +155,7 @@ function StaleNotice({ refusal, shown, onReload, canReload }: {
   return (
     <Callout tone="warning" role="alert"
       title={refusal.by && refusal.at !== undefined ? t("errors.staleTitle", { name: refusal.by, time: staffDateTime(refusal.at) }) : t("errors.staleTitleUnknown")}
-      action={<Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9" disabled={!canReload} onClick={onReload}>{t("errors.reload")}</Button>}>
+      action={<Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={!canReload} onClick={onReload}>{t("errors.reload")}</Button>}>
       {changes.map((line) => <span key={line} className="block font-medium">{line}</span>)}
       {t("errors.staleBody")}
     </Callout>

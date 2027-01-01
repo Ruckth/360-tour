@@ -52,3 +52,23 @@ export function rememberSpendChip(chip: SpendChip) {
     // Ignore: the next spend just starts on This month.
   }
 }
+
+const CAMPAIGN_KEY = "marketing.spend.campaign";
+
+/** The campaign this device last entered spend for, or null. */
+export function rememberedSpendCampaign(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CAMPAIGN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberSpendCampaign(campaignId: string) {
+  try {
+    window.localStorage.setItem(CAMPAIGN_KEY, campaignId);
+  } catch {
+    // Ignore: the next spend just starts on the first campaign.
+  }
+}

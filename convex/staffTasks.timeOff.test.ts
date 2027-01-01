@@ -91,16 +91,18 @@ describe('Ask AI: record time off', () => {
     await expect(prepare(fx, { start_time: '9am' })).rejects.toEqual(refusal('invalid_args'));
   });
 
-  it('refuses over booked appointments, saying how many, at prepare and at Confirm', async () => {
+  it('saves over booked appointments and says how many need cover; one more since the card was made is another card', async () => {
     const fx = await setup();
     const card = await prepare(fx);
     await addAppointment(fx, '2027-01-04');
-    expect(await fx.owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'stale', refusal: 'staff_has_appointments' });
-    await expect(prepare(fx)).rejects.toEqual(expect.objectContaining({ data: expect.objectContaining({ code: 'staff_has_appointments', count: 1 }) }));
-    expect(await timeOff(fx)).toEqual([]);
+    expect(await fx.owner.mutation(changes.confirm, { changeId: card.changeId })).toEqual({ status: 'stale', refusal: 'changed_since' });
+    const again = await prepare(fx);
+    expect(again.card.rows).toContainEqual({ label: 'appointmentsInWay', value: { type: 'count', count: 1 } });
+    await confirmed(fx, again.changeId);
+    expect(await timeOff(fx)).toHaveLength(1);
   });
 
-  it('refuses Undo once the time off was edited, and redo once an appointment took the time', async () => {
+  it('refuses Undo once the time off was edited; redo saves it also when an appointment took the time', async () => {
     const fx = await setup();
     const card = await prepare(fx);
     await confirmed(fx, card.changeId);
@@ -113,7 +115,9 @@ describe('Ask AI: record time off', () => {
     await fx.t.run(ctx => ctx.db.patch(row._id, { label: 'Annual leave' }));
     const undone = await undo(fx, card.changeId);
     await addAppointment(fx, '2027-01-04');
-    await expect(fx.owner.mutation(changes.prepareUndo, { changeId: undone.changeId })).rejects.toEqual(refusal('staff_has_appointments'));
+    const redo = await undo(fx, undone.changeId);
+    expect(redo.card.rows).toContainEqual({ label: 'appointmentsInWay', value: { type: 'count', count: 1 } });
+    expect(await timeOff(fx)).toHaveLength(1);
   });
 
   it('is for owners only', async () => {

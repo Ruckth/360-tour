@@ -15,6 +15,7 @@ import { ChatThreads } from "./ChatThreads";
 import { TASK_FORMS } from "./forms/task-forms";
 import { RecentChanges } from "./RecentChanges";
 import { TasksMenu } from "./TasksMenu";
+import { useRecordInAddress } from "@/platform/address-state";
 import { useAskAiActions, useAskAiChange, useAskAiChanges, useAskAiTasks } from "./use-ask-ai";
 import { useAskAiChatActions, useAskAiChatEnabled, useAskAiThread, useAskAiThreads, type ChatThreadSummary } from "./use-ask-ai-chat";
 
@@ -114,11 +115,24 @@ function AskAiPage() {
   const threadList = useAskAiThreads(chatOn);
   const { threads } = threadList;
   // null: a new chat. Until the person picks one, the latest recent chat (undefined while the list loads).
+  // A past chat picked from the list stays in the address (`?thread=`).
+  const record = useRecordInAddress("thread");
   const [threadChoice, setThreadChoice] = useState<{ id: string | null } | null>(null);
+  // Back took the chat out of the address.
+  const [recorded, setRecorded] = useState(record.id);
+  if (recorded !== record.id) {
+    setRecorded(record.id);
+    if (!record.id && threadChoice?.id === recorded) setThreadChoice(null);
+  }
   // Bumped to move the keyboard to the message box (after New chat, whose button is then disabled).
   const [boxFocus, setBoxFocus] = useState(0);
-  const threadId = !chatOn ? null : threadChoice ? threadChoice.id : threads && recentThreadId(threads, now);
-  const thread = useAskAiThread(threadId ?? null, now);
+  const chosen = record.id ? { id: record.id } : threadChoice;
+  const opened = !chatOn ? null : chosen ? chosen.id : threads && recentThreadId(threads, now);
+  const asked = useAskAiThread(opened ?? null, now);
+  // A linked chat that is gone or somebody else's: one sentence, over a new chat.
+  const linkRefused = chatOn && Boolean(record.id) && asked === null;
+  const threadId = linkRefused ? null : opened;
+  const thread = linkRefused ? null : asked;
   useTick(now, setNow, soonestExpiry([...(changes ?? []), ...(thread?.changes ?? [])], now));
   const tasks = useAskAiTasks();
   const actions = useAskAiActions();
@@ -190,6 +204,8 @@ function AskAiPage() {
   }
   function openThread(id: string | null) {
     setThreadChoice({ id });
+    if (id) record.open(id);
+    else record.close();
     setViewingId(null);
     setPane("cards");
     // New chat disables its own button, which would drop focus to the page: start typing instead.
@@ -260,15 +276,18 @@ function AskAiPage() {
             loadingMore={threadList.loadingMore}
             onLoadMore={threadList.loadMore}
             onOpen={openThread}
+            threadHref={record.href}
             onNew={() => openThread(null)}
           />
         ) : chatStatus === false ? (
-          <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={() => openMenu(null)}>
+          <Button type="button" variant="ghost" size="sm" className="max-sm:-ml-3 max-sm:h-11 sm:-mr-3" onClick={() => openMenu(null)}>
             <ListChecks aria-hidden className="size-4" />
             {t("page.tasks")}
           </Button>
         ) : null}
       </div>
+
+      {linkRefused ? <p role="status" className="text-sm text-muted-foreground">{t("chat.gone")}</p> : null}
 
       {pageError ? (
         <p role="alert" className="flex items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive">
@@ -286,7 +305,7 @@ function AskAiPage() {
             size="sm"
             aria-pressed={pane === value}
             onClick={() => setPane(value)}
-            className={cn("h-auto min-h-9 min-w-0 whitespace-normal py-1.5 leading-snug text-muted-foreground [overflow-wrap:anywhere] max-sm:min-h-10", pane === value && "bg-background text-foreground shadow-sm hover:bg-background")}
+            className={cn("h-auto min-h-9 min-w-0 whitespace-normal px-1 py-1.5 leading-snug text-muted-foreground [overflow-wrap:anywhere] max-sm:min-h-10", pane === value && "bg-background text-foreground hover:bg-background")}
           >
             {t(value === "cards" && chatOn ? "page.pane.chat" : `page.pane.${value}`)}
           </Button>

@@ -1,4 +1,5 @@
 import { AnswerEvidenceReview } from "./ChatQualityPanel";
+import { CHAT_TOOL } from "./chat-tool";
 import { ClosedWindowReply } from "./ClosedWindowReply";
 import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
 import { InsertedNote, InsertFlash, ReplyInsertMenu, useReplyInsert } from "./share/ReplyInsertMenu";
@@ -35,6 +36,7 @@ import {
   formatDateTime,
   latestColleagueReply,
   relativeTime,
+  replyWindowOver,
   truncate,
   visitorLabel,
 } from "@/components/admin/admin-chat-format";
@@ -243,6 +245,7 @@ export function AdminSessionDetail({
   actions,
   replyAction,
   onBook,
+  onFreeTimes,
   actionError,
   followUp,
   composerNotice,
@@ -283,6 +286,8 @@ export function AdminSessionDetail({
   replyAction?: ReactNode;
   /** Set for staff who may book a stay. */
   onBook?: () => void;
+  /** Set for staff who may book a massage. */
+  onFreeTimes?: () => void;
   actionError?: ReactNode;
   /** Set when the list beside this pane is empty: the pane says so instead of "choose one". */
   emptyList?: boolean;
@@ -410,8 +415,7 @@ export function AdminSessionDetail({
     colleague && now - colleague.at < COLLEAGUE_NOTE_MS ? `${colleague.name} replied ${relativeTime(colleague.at, now)}` : null,
   ].filter(Boolean).join(" · ");
   const windowClosesAt = replyWindow?.applies ? replyWindow.closesAt : undefined;
-  const replyWindowClosed =
-    replyWindow?.applies === true && (typeof windowClosesAt !== "number" || now > windowClosesAt);
+  const replyWindowClosed = replyWindowOver(replyWindow, now);
   const replyWindowClosingSoon =
     !replyWindowClosed && typeof windowClosesAt === "number" && windowClosesAt - now < WINDOW_WARNING_MS;
 
@@ -441,20 +445,28 @@ export function AdminSessionDetail({
   const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? latestGuestMessageId : undefined;
   const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiOff ? "Staff only" : session.aiPaused ? "AI paused" : "AI on";
 
-
+  // What can be done with the chat stands flat under the reply box, so the words of the guest and the answer come first.
+  const tools = (insert?: ReactNode) => insert || onBook || onFreeTimes || replyAction || handoff ? (
+    <div role="group" aria-label="Chat tools" className="-mx-2 mt-1 flex flex-wrap gap-1">
+      {insert}
+      {onBook ? <Button type="button" variant="ghost" size="sm" className={CHAT_TOOL} aria-label="Book a stay" onClick={onBook}><CalendarPlus className="size-4" aria-hidden="true" />Book</Button> : null}
+      {onFreeTimes ? <Button type="button" variant="ghost" size="sm" className={CHAT_TOOL} aria-label="Send free times" onClick={onFreeTimes}><Clock3 className="size-4" aria-hidden="true" />Free times</Button> : null}
+      {replyAction}
+      {handoff}
+    </div>
+  ) : null;
 
   return (
     <Sheet>
-      <div className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
+      {/* The messages keep room for themselves: with very large text the whole chat scrolls instead of squeezing them out. */}
+      <div className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(8rem,1fr)_auto] overflow-y-auto overscroll-contain">
         <div className="border-b border-border/60">
           <div data-testid="chat-header" className="grid gap-2 p-3 sm:px-6 sm:py-4">
             <div data-testid="chat-header-name" className="flex min-w-0 items-center gap-1 sm:gap-3">
               {compact && onBack ? <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 -ml-1" aria-label="Back to chats" onClick={onBack}><ArrowLeft className="size-4" aria-hidden="true" /></Button> : null}
               <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-foreground">{guestName}</h2></div>
               <div className="ml-auto flex shrink-0 items-center gap-0 sm:gap-1">
-                {onBook ? <Button type="button" variant="outline" size="sm" className="h-9 pointer-coarse:h-11" aria-label="Book a stay" onClick={onBook}><CalendarPlus className="size-4" aria-hidden="true" />Book</Button> : null}
                 <SheetTrigger asChild><Button type="button" variant="ghost" size="icon" className="size-9 text-muted-foreground" aria-label="Chat details"><Info className="size-4" aria-hidden="true" /></Button></SheetTrigger>
-                <div className="hidden sm:block">{replyAction}</div>
                 {actions}
               </div>
             </div>
@@ -464,7 +476,6 @@ export function AdminSessionDetail({
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{automationLabel}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">{sourceLabel(session.channel)}</span>
               </div>
-              {replyAction}
             </div>
             <div className="hidden min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground sm:flex">
               <ChannelIcon channel={session.channel} className="size-3 shrink-0" />
@@ -475,7 +486,6 @@ export function AdminSessionDetail({
               {status.reason ? <span className="shrink-0 text-xs">{status.reason}</span> : null}
               <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs">{automationLabel}</span>
             </div>
-            {handoff ? <div>{handoff}</div> : null}
           </div>
           {actionError}
           {followUp ?? (session.staffTask ? <div className="border-t border-border/40 bg-muted/40 px-4 py-2 text-xs sm:px-6"><span className="font-medium">Follow-up:</span> {session.staffTask}</div> : null)}
@@ -532,7 +542,7 @@ export function AdminSessionDetail({
                     <ChatBubbleMessage
                       // What the guest and replies said is content, not explanation (sentence budget).
                       data-sentence-budget="ignore"
-                      className={cn("whitespace-pre-wrap text-left shadow-sm", BUBBLE_SURFACE[author])}
+                      className={cn("whitespace-pre-wrap text-left", BUBBLE_SURFACE[author])}
                       variant={variant}
                     >
                       {message.content}
@@ -562,7 +572,7 @@ export function AdminSessionDetail({
             {outgoing ? (
               <ChatBubble data-author="staff" data-testid="sending-reply" className={compact ? "max-w-[92%]" : "max-w-[78%]"} variant="sent">
                 <div className="min-w-0 text-right">
-                  <ChatBubbleMessage data-sentence-budget="ignore" className={cn("whitespace-pre-wrap text-left opacity-60 shadow-sm", BUBBLE_SURFACE.staff)} variant="sent">
+                  <ChatBubbleMessage data-sentence-budget="ignore" className={cn("whitespace-pre-wrap text-left opacity-60", BUBBLE_SURFACE.staff)} variant="sent">
                     {outgoing.content}
                   </ChatBubbleMessage>
                   <span className="mt-1 block text-xs text-muted-foreground">Sending…</span>
@@ -570,7 +580,7 @@ export function AdminSessionDetail({
               </ChatBubble>
             ) : null}
             {!loadingTranscript && messages.length === 0 && !outgoing ? (
-              <div className="rounded-lg border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
+              <div className="p-5 text-center text-sm text-muted-foreground">
                 {delivery
                   ? `No transcript message is stored yet. Latest ${sourceLabel(session.channel)} event: ${delivery.label}.`
                   : "This visitor opened chat but has not sent a message yet."}
@@ -603,6 +613,7 @@ export function AdminSessionDetail({
             </div>
             {replyError ? <p role="alert" className="mt-2 text-xs text-destructive">{replyError}</p> : null}
             {replyStatus ? <p role="status" className="mt-2 text-xs text-muted-foreground">{replyStatus}</p> : null}
+            {tools()}
           </div>
         ) : (
           <form
@@ -623,12 +634,6 @@ export function AdminSessionDetail({
             </label>
             {/* One row; with very large text the reply box takes its own line rather than squeeze. */}
             <div className="flex flex-wrap items-end gap-2">
-              <ReplyInsertMenu
-                channel={session.channel}
-                disabled={loadingTranscript || !replyWindow}
-                finalFocus={replyInputRef}
-                onInsert={replyInsert.insert}
-              />
               {/* The reply box, with a gold edge that fades once after Insert adds something. */}
               <div className="relative flex min-w-0 flex-[1_1_8rem]">
                 <ChatInput
@@ -668,6 +673,16 @@ export function AdminSessionDetail({
                 Send
               </Button>
             </div>
+            {tools(
+              <ReplyInsertMenu
+                sessionId={session._id}
+                channel={session.channel}
+                disabled={loadingTranscript || !replyWindow}
+                finalFocus={replyInputRef}
+                onInsert={replyInsert.insert}
+                className={CHAT_TOOL}
+              />,
+            )}
             <InsertedNote note={replyInsert.note} />
             <div id={replyHintId}>
               {session.channel === "email" && (
@@ -708,7 +723,7 @@ export function AdminSessionDetail({
             {guestName} · {sourceLabel(session.channel)}
           </SheetDescription>
         </SheetHeader>
-        <div className="grid gap-3 rounded-xl border border-border bg-card p-4">
+        <div className="grid gap-3">
           {latestAnsweredMessageId && <InlineErrorBoundary key={latestAnsweredMessageId} message="Couldn’t load what the answer used."><AnswerEvidenceReview messageId={latestAnsweredMessageId} /></InlineErrorBoundary>}
           <ContactLine session={session} allowEmailLink={!replyWindowClosed || !!emailDraftHref} />
           <InlineErrorBoundary resetKey={session._id} message="Couldn’t load the customer."><ChatCustomer conversationId={session._id} /></InlineErrorBoundary>

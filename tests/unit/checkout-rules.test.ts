@@ -119,6 +119,21 @@ describe("Settings › Checkout rules, owner", () => {
     expect(cards.indexOf("checkout-tills")).toBeLessThan(cards.indexOf("terms-form"));
   });
 
+  it("keeps each rule to one line, with the long text behind Why, and says nobody can sell once", async () => {
+    await render();
+    const rule = document.querySelector('[data-testid="rule-expiry"]')!;
+    const why = rule.querySelector<HTMLButtonElement>('button[aria-controls="rules-expiry-hint"]')!;
+    const hint = rule.querySelector<HTMLElement>("#rules-expiry-hint")!;
+    expect(why.textContent).toBe("Why");
+    expect(why.getAttribute("aria-label")).toBe("Why: Package expiry");
+    expect([why.getAttribute("aria-expanded"), hint.hidden]).toEqual(["false", true]);
+    expect(rule.textContent).toContain("Affects guests whose packages expire.");
+    await click(why);
+    expect([why.getAttribute("aria-expanded"), hint.hidden]).toEqual(["true", false]);
+    expect(document.body.textContent!.split(/nobody can sell these yet/i)).toHaveLength(2);
+    expect(document.querySelector('[data-testid="terms-form"]')!.textContent).not.toContain("keeps its terms");
+  });
+
   it("adds a membership plan with fixed prices and grants write controls only to the owner", async () => {
     await render();
     const plans = document.querySelector('[data-testid="membership-plans"]')!;

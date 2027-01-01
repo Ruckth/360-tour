@@ -1,3 +1,5 @@
+import { SetupRow } from "@/components/admin/notifications/SetupRow";
+import { TechnicalDetails } from "@/components/admin/TechnicalDetails";
 import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/shared/format/dates";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -10,12 +12,9 @@ import {
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty } from "@/components/ui/combobox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { FieldLabel as Label } from "@/components/ui/label";
@@ -25,6 +24,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
+import { BookingRulesCalendarPreview } from "./BookingRulesCalendarPreview";
+import { REPLY_CHANNEL_COLORS, ReplyLimitsBar, type ReplyChannelKey } from "./ReplyLimitsBar";
 import { AiModelsCard } from "./AiModelsCard";
 import { useConfirm } from "./ConfirmDialog";
 import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./RecordHistoryPanel";
@@ -39,7 +40,6 @@ import {
   SECTIONS,
   TODAYS_EMAIL_FIELDS,
   formatCompareValue,
-  formatTimerMinutes,
   toInput,
   type FieldDef,
   type Section,
@@ -49,7 +49,7 @@ import {
 function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   const id = "settings-ai-fastReplies";
   return (
-    <Card className="p-5 lg:p-6">
+    <section className="border-t border-border pt-5">
       <label htmlFor={id} className="flex min-h-11 items-center justify-between gap-4">
         <span className="grid gap-1">
           <span id={`${id}-label`} className="text-[15px] font-semibold">Fast replies</span>
@@ -57,7 +57,7 @@ function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; di
         </span>
         <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} />
       </label>
-    </Card>
+    </section>
   );
 }
 
@@ -97,7 +97,7 @@ function EmailPreview({ sender, footer, recipient, unavailable }: { sender: stri
         <p>Your villa stay is confirmed. We look forward to welcoming you.</p>
         {footer ? <p className="whitespace-pre-wrap text-muted-foreground">{footer}</p> : null}
         {recipient ? <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" className="min-h-11" disabled={unavailable || sending} onClick={() => void send()}>
+          <Button type="button" variant="ghost" className="min-h-11 underline underline-offset-4" disabled={unavailable || sending} onClick={() => void send()}>
             {sending ? <Spinner label="Sending" /> : null}Send test email
           </Button>
           <p className="text-xs text-muted-foreground">{unavailable ? "Save or review changes before sending." : `Test recipient: ${recipient}`}</p>
@@ -289,10 +289,10 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const emailFallbackContext =
     section === "email" && !values.ownerNotificationEmail.trim()
       ? !readOnly && settings.defaultOwnerNotificationEmail
-        ? `Effective default recipient: ${settings.defaultOwnerNotificationEmail} (from server configuration).`
+        ? `Sent to the default address: ${settings.defaultOwnerNotificationEmail}`
         : !readOnly && settings.defaultOwnerNotificationConfigured === false
-          ? "No default notification address is configured in server settings (OWNER_NOTIFICATION_EMAIL). Enter an address above or check Channels → Backend services."
-          : "Default recipient is managed in server configuration (OWNER_NOTIFICATION_EMAIL in Channels → Backend services)."
+          ? "Off: no default address is set up. Enter an address above."
+          : "Sent to the default address."
       : null;
 
   const setValue = (name: string, value: string) => {
@@ -316,6 +316,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       </div>
     );
     const error = errorFor(field.name);
+    const channelDot = field.name.startsWith("chatReplyLimits.") && field.name !== "chatReplyLimits.perChat"
+      ? REPLY_CHANNEL_COLORS[field.name.slice("chatReplyLimits.".length) as ReplyChannelKey]
+      : undefined;
     const showEmailFallback = section === "email" && field.name === "ownerNotificationEmail" && emailFallbackContext;
     const describedBy = [field.unit && `${id}-unit`, showEmailFallback && `${id}-fallback`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const common = {
@@ -335,6 +338,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
     return (
       <div key={field.name} className={cn("grid min-w-0 content-start gap-2", field.unit && "gap-3", field.wide && "sm:col-span-2")}>
         <span className="flex items-center gap-1.5">
+          {channelDot ? <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: channelDot }} /> : null}
           <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
             {field.label}
             {!field.required && section === "business" ? <span className="text-xs font-normal text-muted-foreground"> (optional)</span> : null}
@@ -343,16 +347,6 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         </span>
         {field.type === "textarea" ? (
           <Textarea {...common} className={cn("min-h-24", error && "border-destructive")} />
-        ) : field.name === "currency" ? (
-          <Select value={common.value} onValueChange={(value) => common.onChange({ target: { value } })} disabled={state.saving || readOnly}>
-            <SelectTrigger id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} className="w-full font-normal"><SelectValue /></SelectTrigger>
-            <SelectContent>{Array.from(new Set([common.value, "THB", "USD", "EUR"].filter(Boolean))).map((currency) => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
-          </Select>
-        ) : field.name === "timezone" ? (
-          <Combobox items={Array.from(new Set([common.value, ...Intl.supportedValuesOf("timeZone")].filter(Boolean)))} value={common.value} onValueChange={(value) => { if (value) common.onChange({ target: { value } }); }} disabled={state.saving || readOnly}>
-            <ComboboxInput containerClassName="m-0" id={id} aria-label={field.label} aria-invalid={Boolean(error)} aria-describedby={describedBy} onBlur={common.onBlur} />
-            <ComboboxContent><ComboboxEmpty className="p-3 text-sm text-muted-foreground">No time zones found.</ComboboxEmpty><ComboboxList>{(zone: string) => <ComboboxItem key={zone} value={zone} className="pointer-coarse:min-h-11">{zone}</ComboboxItem>}</ComboboxList></ComboboxContent>
-          </Combobox>
         ) : field.type === "time" ? (
           <TimePicker
             id={id}
@@ -388,6 +382,9 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             {emailFallbackContext}
           </p>
         ) : null}
+        {showEmailFallback && (readOnly || !settings.defaultOwnerNotificationEmail) ? (
+          <TechnicalDetails>OWNER_NOTIFICATION_EMAIL, under Channels → Backend services</TechnicalDetails>
+        ) : null}
         {error ? (
           <p id={`${id}-error`} className="text-xs text-destructive">
             {error}
@@ -399,13 +396,12 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
   const businessGroups = [
     { title: "Identity", description: "The name and welcome guests see", names: ["businessName", "tagline"] },
     { title: "Contact", description: "Where guests can reach your team", names: ["contactEmail", "contactPhone", "whatsapp", "lineId", "lineUrl"] },
-    { title: "Location & currency", description: "Your address, local currency and time", names: ["address", "currency", "timezone"] },
+    { title: "Location", description: "Your address. Prices are in ฿; dates and times are Bangkok time.", names: ["address"] },
     { title: "Check-in, check-out & policy", description: "Arrival times and cancellation terms", names: ["checkInTime", "checkOutTime", "cancellationPolicy"] },
   ];
   const bookingRuleGroups = [
     {
       title: "Reservation and chat timers",
-      description: `Awaiting payment: ${formatTimerMinutes(values.unpaidHoldMinutes)} · Chat quote confirmation: ${formatTimerMinutes(values.chatQuoteValidityMinutes)}`,
       names: ["unpaidHoldMinutes", "chatQuoteValidityMinutes"],
     },
     {
@@ -421,6 +417,15 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       title: "Massages",
       // Without a number they are never full; what was chosen comes back with one.
       names: Number(values.beds) > 0 ? ["beds", "whenBedsFull", "firstPlace"] : ["beds", "firstPlace"],
+    },
+  ];
+
+  const noDefault = !savedValues.ownerNotificationEmail?.trim() && settings.defaultOwnerNotificationConfigured === false;
+  const senderRows = section !== "email" ? [] : [
+    { title: "Sender identity", names: ["fromName", "footer"], need: Boolean(errorFor("fromName") || errorFor("footer")), state: values.fromName?.trim() || "Same as business name" },
+    {
+      title: "Alerts to you", names: ["ownerNotificationEmail"], need: noDefault || Boolean(errorFor("ownerNotificationEmail")),
+      state: values.ownerNotificationEmail?.trim() ? (readOnly ? "Sent to your address" : values.ownerNotificationEmail.trim()) : noDefault ? "Off: no address" : "Sent to the default address",
     },
   ];
 
@@ -451,7 +456,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 <p className="mt-2 text-muted-foreground">The newer save updated another settings tab.</p>
               ) : null}
               <div className="mt-3">
-                <Button type="button" variant="outline" size="sm" disabled={state.saving} onClick={() => void loadCurrentSettings()}>
+                <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4 sm:min-h-9" disabled={state.saving} onClick={() => void loadCurrentSettings()}>
                   {dirty ? "Replace my draft with current settings" : "Load current settings"}
                 </Button>
               </div>
@@ -462,49 +467,67 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
         {also?.before}
         {todaysEmails ? (
           <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
-            <Card role="region" aria-label="Emails guests get now" className="grid min-w-0 gap-3 p-4 sm:p-5 lg:p-6">
+            <section role="region" aria-label="Emails guests get now" className="grid min-w-0 gap-3 border-t border-border pt-5">
               <h3 className="text-lg font-semibold">Emails guests get now</h3>
               <div className="grid gap-4 sm:grid-cols-2">{TODAYS_EMAIL_FIELDS.map(renderField)}</div>
-            </Card>
+            </section>
           </fieldset>
         ) : null}
         {also ? <fieldset disabled={state.saving} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">{also.after}</fieldset> : null}
         {/* Read-only for managers: the fields show the settings, and nothing can be saved. */}
         <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className={READ_ONLY_FIELDS}>
           {section === "business" ? businessGroups.map((group) => (
-            <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
+            <section key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 lg:grid-cols-[1fr_2fr] lg:gap-8">
               <header className="min-w-0">
                 <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
                 <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p>
               </header>
               <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
-            </Card>
+            </section>
           )) : section === "bookingRules" ? bookingRuleGroups.map((group) => (
-            <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
+            <section key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 lg:grid-cols-[1fr_2fr] lg:gap-8">
               <header className="min-w-0">
                 <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
                 {group.description ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p> : null}
               </header>
-              <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
-            </Card>
+              <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">
+                {fields.filter((field) => group.names.includes(field.name)).map(renderField)}
+                {group.title === "Stay limits" ? (
+                  <BookingRulesCalendarPreview
+                    minNights={values.minNights}
+                    maxAdvanceDays={values.maxAdvanceDays}
+                    sameDayCutoff={values.sameDayCutoff}
+                    unpaidHoldMinutes={values.unpaidHoldMinutes}
+                    unsaved={
+                      values.minNights !== savedValues.minNights ||
+                      values.maxAdvanceDays !== savedValues.maxAdvanceDays ||
+                      values.sameDayCutoff !== savedValues.sameDayCutoff ||
+                      values.unpaidHoldMinutes !== savedValues.unpaidHoldMinutes
+                    }
+                  />
+                ) : null}
+              </div>
+            </section>
           )) : section === "email" ? (
-            <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
-              <section className="grid gap-3" aria-label="Sender identity">
-                <h3 className="text-[15px] font-semibold">Sender identity</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "fromName" || field.name === "footer").map(renderField)}</div>
-              </section>
-              <section className="grid gap-3 border-t border-border pt-4" aria-label="Alerts to you">
-                <h3 className="text-[15px] font-semibold">Alerts to you</h3>
-                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
-              </section>
+            <section className="grid min-w-0 gap-4 border-t border-border pt-5">
+              {/* Closed rows that say where they stand; one that needs something is open and first. */}
+              <div className="flex min-w-0 flex-col divide-y divide-border">
+                {senderRows.map((row) => (
+                  <section key={row.title} aria-label={row.title} className={cn("min-w-0", row.need && "order-first")}>
+                    <SetupRow title={row.title} state={row.state} need={row.need} unsaved={row.names.some((name) => values[name] !== savedValues[name])}>
+                      <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => row.names.includes(field.name)).map(renderField)}</div>
+                    </SetupRow>
+                  </section>
+                ))}
+              </div>
               <EmailPreview
                 sender={values.fromName.trim() || settings.businessName}
                 footer={values.footer}
                 recipient={readOnly ? "" : savedValues.ownerNotificationEmail.trim() || settings.defaultOwnerNotificationEmail || account.email || ""}
                 unavailable={dirty || isStale || state.saving}
               />
-            </Card>
-          ) : <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 sm:grid-cols-2 lg:p-6">
+            </section>
+          ) : <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5 first:border-t-0 first:pt-0 sm:grid-cols-2">
             {fields.map(renderField)}
             <Disclosure label="Example guest reply" className="border-t border-border sm:col-span-2">
               <div className="grid gap-1.5 text-sm">
@@ -513,29 +536,27 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
                 <p>Check-in starts at {settings.checkInTime} resort time. Let us know if you plan to arrive early.</p>
               </div>
             </Disclosure>
-          </Card>}
+          </section>}
           {section === "ai" ? <AiModelsCard models={aiModels} /> : null}
           {hasFastReplies ? <FastRepliesCard
             checked={values.fastReplies === "true"}
             disabled={state.saving || readOnly}
             onChange={(on) => { void toggleFastReplies(on); }}
           /> : null}
-          {section === "ai" ? <Card role="region" aria-label="Reply limits" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:p-6">
-            <header className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-[15px] font-semibold">Reply limits</h3>
-                <InfoTip label="About reply limits">The five channel allowances add together; each chat also has its own limit. Website messages count during staff replies; other channels pause counting while staff take over. Changes apply from the next message, and each limit value has its own hourly count. At the limit, website guests keep their unsent draft; messages from other channels still reach your inbox without an AI reply.</InfoTip>
-              </div>
-              <output className="mt-1 block text-[13px]">
-                Channel total: {Object.keys(CHAT_CHANNEL_LABELS).reduce((total, key) => total + (Number(values[`chatReplyLimits.${key}`]) || 0), 0).toLocaleString()} guest messages/hour
-              </output>
-              <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Default total: 2,500 guest messages/hour across five channels</p>
+          {section === "ai" ? <section role="region" aria-label="Reply limits" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border-t border-border pt-5">
+            <header className="grid min-w-0 gap-3">
+              <h3 className="text-[15px] font-semibold">Reply limits</h3>
+              <ReplyLimitsBar
+                values={values}
+                unsaved={replyFields.some((f) => values[f.name] !== savedValues[f.name])}
+              />
+              <p className="text-pretty text-[13px] leading-5 text-muted-foreground">At the limit the AI stops answering: messages from the apps still reach your inbox, and website guests keep theirs to send later.</p>
             </header>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">{replyFields.map(renderField)}</div>
-          </Card> : null}
+          </section> : null}
         </fieldset>
 
-      <Card className="min-w-0 px-5 py-3 lg:px-6 [&>details]:border-t-0">
+      <div className="min-w-0 border-t border-border pt-2 [&>details]:border-t-0">
         <HistoryDisclosure hint={settings.updatedAt ? `Last saved ${staffDateTime(settings.updatedAt)}${settings.updatedByEmail ? ` by ${personLabel(settings.updatedByEmail)}` : ""}` : usingDefaults ? "Using built-in defaults" : undefined}>
           {dirty && !readOnly ? <p className="text-xs text-muted-foreground">Save or discard your changes first.</p> : null}
           <RecordHistoryPanel
@@ -547,8 +568,8 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
             disabled={state.saving || dirty || settings.revision > revision}
           />
         </HistoryDisclosure>
-        {usingDefaults && !readOnly ? <Button type="submit" variant="outline" disabled={state.saving || dirty} className="mb-2">{state.saving ? <Spinner label="Saving defaults" /> : null}Save defaults</Button> : null}
-      </Card>
+        {usingDefaults && !readOnly ? <Button type="submit" variant="ghost" disabled={state.saving || dirty} className="mb-2 min-h-11 underline underline-offset-4">{state.saving ? <Spinner label="Saving defaults" /> : null}Save defaults</Button> : null}
+      </div>
 
         {showSaveBar ? <StickyActionBar data-testid="settings-save-bar">
           <div className="mr-auto min-w-0 text-sm">

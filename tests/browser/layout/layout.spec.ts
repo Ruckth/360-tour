@@ -246,7 +246,7 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
     // F-22: on touch No reply needed is always shown. It stays a 44px target, and a short guest name
     // (Somchai P.) still fits beside the waiting time instead of being cut to "Somc…".
     const row = await list.locator('[data-session-id="chat-somchai"]').evaluate((el) => {
-      const name = el.querySelector(":scope > button > span:first-child > span[title]")!;
+      const name = el.querySelector(":scope > a > span:first-child > span[title]")!;
       const timer = name.nextElementSibling!.getBoundingClientRect();
       const action = el.querySelector(':scope > button[aria-label^="No reply needed"]')!.getBoundingClientRect();
       return { nameCut: name.scrollWidth - name.clientWidth, gap: Math.round(timer.left - name.getBoundingClientRect().right), actionWidth: Math.round(action.width), actionHeight: Math.round(action.height) };
@@ -262,7 +262,7 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
-  await list.locator("[data-session-id] > button").first().click();
+  await list.locator("[data-session-id] > a").first().click();
   if (desktop) await expect(page.getByRole("region", { name: "Selected chat" }).getByRole("textbox").first()).toBeVisible();
   else await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
   await run.check("chat selected", { panes });
@@ -271,7 +271,8 @@ layoutCase("chats", (vp, open) => test("chats: a long queue, the tools menu, the
 
 layoutCase("checkout", (vp, open) => test("checkout: an order line with its stepper and editor", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/checkout.html?layout&lines=3");
-  const desktop = vp.viewport.width >= 1024;
+  // From a tablet held upright on, the order stands beside the products.
+  const desktop = vp.viewport.width >= 768;
   if (!desktop) await page.locator("[data-admin-bottom-bar]").getByRole("button", { name: /^View order/ }).click();
   const order = desktop ? page.getByRole("complementary", { name: "Order", exact: true }) : page.getByRole("dialog");
   const line = order.locator("li").filter({ has: page.getByRole("group", { name: /^Quantity for / }) }).first();
@@ -656,7 +657,7 @@ layoutCase("account-settings", (_vp, open) => test("account settings: a 254-char
 
 layoutCase("settings-team", (_vp, open) => test("settings team: the owner's subtitles", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roles.html?layout&view=settings&tab=team&path=/admin/settings");
-  const subtitles = page.locator("p").filter({ hasText: "Managed by the deployment admin" });
+  const subtitles = page.locator("p").filter({ hasText: "Managed outside this screen" });
   await expect(subtitles).toHaveCount(2);
   await run.check("team", { allow: [tabStrip("Settings sections")] });
   // F-26: the subtitle's words wrap whole; only the email in front of them may break where it must.
@@ -837,21 +838,25 @@ const pokingOut = (group: Locator, controls: string) => group.evaluate((el, sele
 }, controls);
 
 /** Services view options by label (app copy). */
-const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix" };
+const SERVICES_VIEW: Record<string, string> = { List: "list", "Who does what": "matrix", Prices: "prices" };
 
-layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what switch", async ({ page }, info) => {
+layoutCase("staff-services", (vp, open) => test("staff services: the List | Who does what | Prices switch", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/staff-roster.html?layout&tab=services");
   const group = page.locator('[aria-label="Services view"]');
   const options = group.locator("button");
-  await expect(options).toHaveCount(2);
+  await expect(options).toHaveCount(3);
   const allow = [
     tabStrip("Staff bookings sections"),
     { check: "pane-scroll-x" as const, selector: ".overflow-x-auto:has(> table)", reason: "the staff × services table scrolls in its own box, its service column sticky" },
   ];
-  for (const state of ["list", "who does what"] as const) {
+  for (const state of ["list", "who does what", "prices"] as const) {
     if (state === "who does what") {
       await options.nth(1).click();
       await expect(page.getByRole("checkbox", { name: / performs / }).first()).toBeVisible();
+    }
+    if (state === "prices") {
+      await options.nth(2).click();
+      await expect(page.getByRole("textbox", { name: /^New price for / }).first()).toBeVisible();
     }
     await run.check(state, { allow });
     // F-11: each option stays inside the switch's border, at 44px on touch.
@@ -888,11 +893,13 @@ layoutCase("property-editor", (_vp, open) => test("property editor: a long villa
   run.expectExact("details", "title-and-badge-visible", "villa header", title.cut <= 1 && title.badge, title);
 
   await page.goto(`${editor}&tab=tourScenes`);
+  // A room is one row until it is opened.
+  await page.getByRole("main").locator("button[aria-expanded]").filter({ hasText: /^1\. / }).click();
   const room = page.getByRole("main").locator("li").filter({ has: page.locator("form") }).first();
   await expect(room).toBeVisible();
   await run.check("360 rooms");
-  // F-09: the room's form keeps 14rem (or its whole row) beside the panorama, never a sliver.
-  const form = await room.locator(":scope > div > form").evaluate(widthInRow, "li > div");
+  // F-09: the opened room's form keeps 14rem (or its whole row), never a sliver.
+  const form = await room.locator("form").first().evaluate(widthInRow, "div");
   run.expectExact("360 rooms", "form-min-width", "360 room › form", form.width >= Math.min(224, form.row) - 1, form);
   // F-09: Move earlier, Move later and Delete wrap together: one line.
   const icons = await room.getByRole("button", { name: /^(Move .+ (earlier|later) in the tour|Delete .+)$/ }).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));

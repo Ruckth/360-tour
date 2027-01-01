@@ -77,11 +77,11 @@ function toPath(heights: number[]) {
   return d;
 }
 
-/** The period's days, the one before it to compare with, and both scaled to one range. */
-function buildPeriod(data: MetricPoint[], days: number) {
-  const current = data.slice(-days);
+/** The period's days, the one before it (or `against`) to compare with, and both scaled to one range. */
+function buildPeriod(data: MetricPoint[], days: number, against?: MetricPoint[]) {
+  const current = against ? data : data.slice(-days);
   // A short history has no full period before it: compare with nothing rather than with a stub.
-  const previous = data.length >= days * 2 ? data.slice(-days * 2, -days) : [];
+  const previous = against ?? (data.length >= days * 2 ? data.slice(-days * 2, -days) : []);
   const now = current.map((point) => sum(point.parts));
   const before = previous.map((point) => sum(point.parts));
   const all = [...now, ...before];
@@ -118,11 +118,15 @@ function RollingNumber({ value }: { value: string }) {
  * segment. Hover, drag or the arrow keys read one day (Home/End jump, Escape clears). `data` is oldest
  * first and needs twice the longest period so every period has one to compare with. Currency shows
  * whole baht from satang values. No surface of its own.
+ *
+ * With `against`, `data` is one fixed stretch (a month so far) drawn day for day over those days of another one. The
+ * heading, the switch and the breakdown are the caller's then, and amounts keep their satang to agree with its list.
  */
-export function MetricChart({ label, segments, data, events = [], periods = [7, 30], defaultPeriod, format = "currency", currency = "THB", copy = METRIC_CHART_COPY, className }: {
+export function MetricChart({ label, segments, data, against, events = [], periods = [7, 30], defaultPeriod, format = "currency", currency = "THB", copy = METRIC_CHART_COPY, className }: {
   label: string;
   segments: string[];
   data: MetricPoint[];
+  against?: MetricPoint[];
   events?: MetricEvent[];
   periods?: number[];
   defaultPeriod?: number;
@@ -132,23 +136,24 @@ export function MetricChart({ label, segments, data, events = [], periods = [7, 
   className?: string;
 }) {
   const clipId = `${useId().replace(/:/g, "")}-lit`;
-  const [period, setPeriod] = useState(defaultPeriod ?? periods.at(-1) ?? 30);
+  const [chosen, setPeriod] = useState(defaultPeriod ?? periods.at(-1) ?? 30);
+  const period = against ? data.length : chosen;
   const [cursor, setCursor] = useState<number | null>(null);
   const pressed = useRef(false);
   const chart = useRef<HTMLDivElement>(null);
-  const info = useMemo(() => buildPeriod(data, period), [data, period]);
+  const info = useMemo(() => buildPeriod(data, period, against), [data, period, against]);
   const last = info.current.length - 1;
   const day = cursor !== null && cursor <= last ? cursor : null;
 
-  const show = (value: number) => format === "currency" ? formatMoney(Math.round(value / 100) * 100, currency, { locale: copy.locale }) : formatNumber(value, { locale: copy.locale });
+  const show = (value: number) => format === "currency" ? formatMoney(against ? value : Math.round(value / 100) * 100, currency, { locale: copy.locale }) : formatNumber(value, { locale: copy.locale });
   const short = (date: string) => formatDate(date, { locale: copy.locale, style: "short" });
   const value = day === null ? sum(info.now) : info.now[day];
   const compare = day === null ? sum(info.before) : (info.before[day] ?? 0);
-  const delta = compare ? (value - compare) / compare : null;
+  const delta = (against ? compare > 0 : compare) ? (value - compare) / compare : null;
   const point = day === null ? undefined : info.current[day];
   const twin = day === null ? undefined : info.previous[day];
   const event = point ? events.find((e) => e.date === point.date) : undefined;
-  const caption = point ? `${formatDate(point.date, { locale: copy.locale, style: "short", weekday: true })} ${copy.vs} ${short(twin?.date ?? point.date)}` : copy.vsPrevious(period);
+  const caption = point ? [formatDate(point.date, { locale: copy.locale, style: "short", weekday: true }), ...(against && !twin ? [] : [copy.vs, short(twin?.date ?? point.date)])].join(" ") : copy.vsPrevious(period);
   const formatted = show(value);
   const valueText = point ? `${formatDate(point.date, { locale: copy.locale, style: "short", weekday: true })}: ${formatted}${event ? `, ${event.label}` : ""}` : `${formatted} ${copy.inTotal}`;
   const parts = segments.map((_, i) => sum((point ? [point] : info.current).map((p) => p.parts[i] ?? 0)));
@@ -177,18 +182,24 @@ export function MetricChart({ label, segments, data, events = [], periods = [7, 
 
   return (
     <div data-slot="metric-chart" className={cn("w-full select-none", className)}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-sm text-muted-foreground">{label}</p>
-        <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label={copy.periods} value={String(period)} onValueChange={(next) => { setCursor(null); setPeriod(Number(next)); }} className="shrink-0">
-          {periods.map((days) => (
-            <ToggleGroupItem key={days} value={String(days)} className="min-h-7 px-2.5 tabular-nums group-data-[variant=segmented]/toggle:text-xs">{copy.periodLabel(days)}</ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
+      {against ? null : (
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm text-muted-foreground">{label}</p>
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" aria-label={copy.periods} value={String(period)} onValueChange={(next) => { setCursor(null); setPeriod(Number(next)); }} className="shrink-0">
+            {periods.map((days) => (
+              <ToggleGroupItem key={days} value={String(days)} className="min-h-7 px-2.5 tabular-nums group-data-[variant=segmented]/toggle:text-xs">{copy.periodLabel(days)}</ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      )}
 
-      <p className="mt-2 text-3xl font-semibold tracking-tight">
-        <span className="sr-only">{formatted}</span>
-        <RollingNumber value={formatted} />
+      <p className={cn("text-3xl font-semibold tracking-tight", against ? "text-[length:min(1.875rem,10vw)] leading-9" : "mt-2")}>
+        {against ? <span className="tabular-nums">{formatted}</span> : (
+          <>
+            <span className="sr-only">{formatted}</span>
+            <RollingNumber value={formatted} />
+          </>
+        )}
       </p>
       <div className="mt-1 flex min-h-5 items-center gap-2 text-sm tabular-nums">
         {delta === null ? null : (
@@ -254,7 +265,7 @@ export function MetricChart({ label, segments, data, events = [], periods = [7, 
         <span>{info.current[last] ? short(info.current[last].date) : ""}</span>
       </div>
 
-      {segments.length > 1 ? (
+      {segments.length > 1 && !against ? (
         <div className="mt-3 border-t border-border pt-3">
           <div aria-hidden className="flex h-1.5 gap-0.5">
             {segments.map((name, i) => (

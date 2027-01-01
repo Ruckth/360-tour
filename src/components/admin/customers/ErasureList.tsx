@@ -24,6 +24,7 @@ const KIND: Record<Line["kind"], { heading: string; one: string; tick: string }>
   visit: { heading: "Appointments", one: "Appointment", tick: "The appointment remains, without their name, number and email." },
   bill: { heading: "Bills", one: "Bill", tick: "The bill remains, without their name, number and email." },
   registration: { heading: "Guest registrations", one: "Guest registration", tick: "The registration is removed." },
+  waiting: { heading: "Spa waiting list", one: "Spa waiting list", tick: "They come off the list." },
   customer: { heading: "Other customers", one: "Customer", tick: "Only the words about this person go. The other customer stays." },
   note: { heading: "Notes and other records", one: "Note", tick: "Only the words about this person go." },
 };
@@ -79,7 +80,7 @@ export function ErasureList({ customerId, after = false, locked = false }: {
         </section>
       ))}
       {status === "CanLoadMore" || status === "LoadingMore"
-        ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(50)}>{status === "LoadingMore" ? "Loading…" : "Show more"}</Button>
+        ? <Button type="button" variant="ghost" className="-ml-4 min-h-11 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(50)}>{status === "LoadingMore" ? "Loading…" : "Show more"}</Button>
         : null}
     </div>
   );

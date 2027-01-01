@@ -223,108 +223,113 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   return (
     <Dialog open onOpenChange={(open) => { if (!open) void close(); }}>
       {/* Header and actions stay put; the fields scroll between them, so Save is always in reach. */}
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg">
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg lg:max-w-[min(64rem,calc(100%-2rem))]">
         <DialogHeader>
           <DialogTitle>{service ? `Edit ${service.name}` : "Add service"}</DialogTitle>
           <DialogDescription>Turnaround is cleanup or travel time after the service. The staff member stays blocked for it.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-col gap-3">
-          <div className="-mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 pb-1">
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
-              <div className="grid gap-2">
-                <Label htmlFor="sv-name">Name</Label>
-                <Input id="sv-name" name="name" value={name} onChange={(event) => setName(event.target.value)} required />
+          {/* From a computer's width: what it is and what it costs on the left, how it is delivered on the right. */}
+          <div className="-mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 pb-1 lg:grid-cols-2 lg:gap-x-8">
+            <div className="grid min-w-0 content-start gap-4">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
+                <div className="grid gap-2">
+                  <Label htmlFor="sv-name">Name</Label>
+                  <Input id="sv-name" name="name" value={name} onChange={(event) => setName(event.target.value)} required />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="sv-category">Category</Label>
+                  <Input id="sv-category" name="category" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Wellness" required />
+                </div>
               </div>
+              {base && lostAddOns.length ? (
+                <CategoryRenameWarning serviceName={name.trim()} from={base.category} to={draft.category} lost={lostAddOns} onKeep={() => setCategory(base.category)} />
+              ) : null}
               <div className="grid gap-2">
-                <Label htmlFor="sv-category">Category</Label>
-                <Input id="sv-category" name="category" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Wellness" required />
+                <Label htmlFor="sv-description">Description</Label>
+                <Input id="sv-description" name="description" value={description} onChange={(event) => setDescription(event.target.value)} />
               </div>
+              <div className="grid justify-items-start gap-2">
+                <p className="text-sm font-medium">Photo (optional)</p>
+                <PhotoPickerButton
+                  label
+                  shape="rounded-lg"
+                  photoUrl={photo.url}
+                  name={service?.name ?? ""}
+                  unnamed="new service"
+                  thumb={<ServiceThumb service={{ name: service?.name ?? "", category: service?.category ?? "", imageUrl: photo.url }} className="size-14" />}
+                  title={service ? `${service.name} photo` : "Service photo"}
+                  description="Shown in the service picker when booking. Tap it there to see it large."
+                  disabled={saving}
+                  onPhoto={photo.choose}
+                  onRemove={photo.remove}
+                  onError={setPhotoError}
+                  onBusyChange={setPhotoBusy}
+                />
+                {photoError ? (
+                  <p role="alert" className="text-sm text-destructive">{photoError}</p>
+                ) : photo.changed ? (
+                  <p className="text-xs text-muted-foreground">
+                    {photo.removing ? "The photo is removed when you save." : "The new photo is saved when you save."}
+                  </p>
+                ) : null}
+              </div>
+              <ServiceOptionsEditor state={options} bufferMin={Number(bufferMin)} addOnMin={addOnMin} currency={currency} serviceName={name} usage={usage} />
             </div>
-            {base && lostAddOns.length ? (
-              <CategoryRenameWarning serviceName={name.trim()} from={base.category} to={draft.category} lost={lostAddOns} onKeep={() => setCategory(base.category)} />
-            ) : null}
-            <div className="grid gap-2">
-              <Label htmlFor="sv-description">Description</Label>
-              <Input id="sv-description" name="description" value={description} onChange={(event) => setDescription(event.target.value)} />
-            </div>
-            <div className="grid justify-items-start gap-2">
-              <p className="text-sm font-medium">Photo (optional)</p>
-              <PhotoPickerButton
-                label
-                shape="rounded-lg"
-                photoUrl={photo.url}
-                name={service?.name ?? ""}
-                unnamed="new service"
-                thumb={<ServiceThumb service={{ name: service?.name ?? "", category: service?.category ?? "", imageUrl: photo.url }} className="size-14" />}
-                title={service ? `${service.name} photo` : "Service photo"}
-                description="Shown in the service picker when booking. Tap it there to see it large."
-                disabled={saving}
-                onPhoto={photo.choose}
-                onRemove={photo.remove}
-                onError={setPhotoError}
-                onBusyChange={setPhotoBusy}
-              />
-              {photoError ? (
-                <p role="alert" className="text-sm text-destructive">{photoError}</p>
-              ) : photo.changed ? (
-                <p className="text-xs text-muted-foreground">
-                  {photo.removing ? "The photo is removed when you save." : "The new photo is saved when you save."}
+            <div className="grid min-w-0 content-start gap-4 lg:border-s lg:border-border lg:ps-8">
+              <div className="grid gap-2 max-w-40">
+                <Label htmlFor="sv-buffer">Turnaround (min)</Label>
+                <Input id="sv-buffer" name="bufferMin" type="number" min={0} step={5} value={bufferMin} onChange={(event) => setBufferMin(event.target.value)} required />
+              </div>
+              <label className="flex min-h-11 items-center justify-between gap-4">
+                <span className="grid gap-1">
+                  <span id="sv-bed" className="text-sm font-medium">Uses a bed</span>
+                  <span id="sv-bed-hint" className="text-xs text-muted-foreground">Off for a foot massage, or one in the villa.</span>
+                </span>
+                <Switch checked={bed} onCheckedChange={setBed} aria-labelledby="sv-bed" aria-describedby="sv-bed-hint" />
+              </label>
+              {/* A new service shows it once it would take add-ons, so their minutes in the one-day check make sense. */}
+              {(service || linkedAddOns.length > 0) && !draftRanged ? (
+                <ServiceAddOnsExcerpt linked={linkedAddOns} loading={activeAddOns === undefined} category={draft.category} longestMin={longestMin} bufferMin={draftBufferMin} />
+              ) : null}
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium">Who can perform it</legend>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {staff.map((person) => (
+                    <label key={person._id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-foreground"
+                        checked={staffIds.has(person._id)}
+                        onChange={(event) =>
+                          setStaffIds((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(person._id);
+                            else next.delete(person._id);
+                            return next;
+                          })
+                        }
+                      />
+                      <StaffAvatar staff={person} className="size-6" />
+                      <span className="truncate">{person.name}</span>
+                      <span className="truncate text-xs text-muted-foreground">{person.role}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <ServiceSuppliesEditor supplies={supplies} disabled={busy} />
+              {service?.status === "active" && access.capabilities.manageTeam ? (
+                <ServiceIntakeEditor serviceId={service._id} onDirtyChange={setIntakeDirty} />
+              ) : null}
+              {service ? <HistoryDisclosure>
+                <RecordHistoryPanel entityType="service" entityId={service._id} title={`${service.name} history`} />
+              </HistoryDisclosure> : null}
+              {selectedStaffIds.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {needsStaff ? "Pick at least one person to save." : "Assign a staff member to make this service bookable."}
                 </p>
               ) : null}
             </div>
-            <ServiceOptionsEditor state={options} bufferMin={Number(bufferMin)} addOnMin={addOnMin} currency={currency} serviceName={name} usage={usage} />
-            <div className="grid gap-2 max-w-40">
-              <Label htmlFor="sv-buffer">Turnaround (min)</Label>
-              <Input id="sv-buffer" name="bufferMin" type="number" min={0} step={5} value={bufferMin} onChange={(event) => setBufferMin(event.target.value)} required />
-            </div>
-            <label className="flex min-h-11 items-center justify-between gap-4">
-              <span className="grid gap-1">
-                <span id="sv-bed" className="text-sm font-medium">Uses a bed</span>
-                <span id="sv-bed-hint" className="text-xs text-muted-foreground">Off for a foot massage, or one in the villa.</span>
-              </span>
-              <Switch checked={bed} onCheckedChange={setBed} aria-labelledby="sv-bed" aria-describedby="sv-bed-hint" />
-            </label>
-            {/* A new service shows it once it would take add-ons, so their minutes in the one-day check make sense. */}
-            {(service || linkedAddOns.length > 0) && !draftRanged ? (
-              <ServiceAddOnsExcerpt linked={linkedAddOns} loading={activeAddOns === undefined} category={draft.category} longestMin={longestMin} bufferMin={draftBufferMin} />
-            ) : null}
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium">Who can perform it</legend>
-              <div className="grid gap-1 sm:grid-cols-2">
-                {staff.map((person) => (
-                  <label key={person._id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-foreground"
-                      checked={staffIds.has(person._id)}
-                      onChange={(event) =>
-                        setStaffIds((current) => {
-                          const next = new Set(current);
-                          if (event.target.checked) next.add(person._id);
-                          else next.delete(person._id);
-                          return next;
-                        })
-                      }
-                    />
-                    <StaffAvatar staff={person} className="size-6" />
-                    <span className="truncate">{person.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{person.role}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <ServiceSuppliesEditor supplies={supplies} disabled={busy} />
-            {service?.status === "active" && access.capabilities.manageTeam ? (
-              <ServiceIntakeEditor serviceId={service._id} onDirtyChange={setIntakeDirty} />
-            ) : null}
-            {service ? <HistoryDisclosure>
-              <RecordHistoryPanel entityType="service" entityId={service._id} title={`${service.name} history`} />
-            </HistoryDisclosure> : null}
-            {selectedStaffIds.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {needsStaff ? "Pick at least one person to save." : "Assign a staff member to make this service bookable."}
-              </p>
-            ) : null}
           </div>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {conflict ? (
@@ -332,7 +337,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
               {conflict === "stale"
                 ? "Someone else changed this service."
                 : "Someone else changed this service, and the latest version hasn't loaded yet. Try again in a moment, or close without saving."}
-              <Button ref={reloadButton} type="button" size="sm" variant="outline" onClick={reload}>
+              <Button ref={reloadButton} type="button" size="sm" variant="ghost" onClick={reload}>
                 Reload &amp; keep my edits
               </Button>
             </div>
@@ -341,7 +346,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
           ) : null}
           {intakeDirty ? <p className="text-xs text-muted-foreground">Save or cancel guest details before saving the service.</p> : null}
           <DialogFooter className="shrink-0 flex-row justify-end border-t border-border pt-3">
-            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
+            <Button type="button" variant="ghost" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button ref={saveButton} type="submit" disabled={busy || needsStaff || intakeDirty}>

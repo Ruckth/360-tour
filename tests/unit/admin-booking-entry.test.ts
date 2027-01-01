@@ -14,7 +14,7 @@ import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { MoveBookingDialog, type Move } from "@/components/admin/AdminBookingsView";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn() }));
+const mutations = vi.hoisted(() => ({ createBooking: vi.fn(), editBooking: vi.fn(), openStayCheckout: vi.fn(), recordStayStatus: vi.fn(), updateAppointmentStatus: vi.fn(), stillComing: vi.fn(), undoStayStatus: vi.fn(), undoAppointmentStep: vi.fn() }));
 const queries = vi.hoisted(() => ({ getForAdmin: vi.fn(), findGuests: vi.fn(), quoteBookingEdit: vi.fn(), listForAdmin: vi.fn(), stayAppointments: vi.fn(), adminList: vi.fn(), chatBooking: vi.fn() }));
 // Availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
 const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }), query: vi.fn() }));
@@ -294,6 +294,36 @@ describe("moving a booking on the calendar", () => {
     expect(onMoved).toHaveBeenCalledWith(expect.stringContaining("Mia: moved to"));
   });
 
+  it("takes the registered guests to another villa unless staff say no, and then keeps the villa", async () => {
+    const other = { ...oldVilla, slug: "garden", name: "Garden Villa", status: "active" as const };
+    queries.getForAdmin.mockReturnValue(detail());
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3000000, discountAmount: 0, total: 3000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true, movingGuests: { count: 2, registered: 2, allowed: true, registerThere: false } });
+    const onMoved = vi.fn();
+    await render(createElement(MoveBookingDialog, props({ move: { ...move, propertyId: "p2", checkIn: booking.checkIn, checkOut: booking.checkOut } as unknown as Move, properties: [villa, other], onMoved })));
+    expect(text()).toContain("Pool Villa → Garden Villa");
+    expect(text()).toContain("2 guests go to Garden Villa. Their details and document numbers stay as they are. Garden Villa keeps no guest register");
+    expect(text()).toContain("Email guest about the new villa");
+    const along = document.getElementById("move-guests");
+    await click(along);
+    expect(text()).toContain("Then remove them from the guest register first.");
+    expect(button("Move booking")?.disabled).toBe(true);
+    await click(along);
+    await click(button("Move booking"));
+    expect(mutations.editBooking).toHaveBeenCalledTimes(1);
+    expect(mutations.editBooking.mock.calls[0][0]).toMatchObject({ propertyId: "p2", moveGuests: true });
+    expect(onMoved).toHaveBeenCalledWith(expect.stringContaining("Mia: moved to Garden Villa, "));
+  });
+
+  it("keeps the villa when its guest register is closed to this person", async () => {
+    const other = { ...oldVilla, slug: "garden", name: "Garden Villa", status: "active" as const };
+    queries.getForAdmin.mockReturnValue(detail());
+    queries.quoteBookingEdit.mockReturnValue({ subtotal: 3000000, discountAmount: 0, total: 3000000, currency: "THB", promotion: null, couponRemoved: false, repriced: true, movingGuests: { count: 2, registered: 2, allowed: false, registerThere: true } });
+    await render(createElement(MoveBookingDialog, props({ move: { ...move, propertyId: "p2", checkIn: booking.checkIn, checkOut: booking.checkOut } as unknown as Move, properties: [villa, other] })));
+    expect(text()).toContain("on the guest register of a villa you can’t open. Ask somebody who can to move it.");
+    expect(document.getElementById("move-guests")).toBeNull();
+    expect(button("Move booking")?.disabled).toBe(true);
+  });
+
   it("does not email a guest who was entered silently unless staff tick it", async () => {
     queries.getForAdmin.mockReturnValue(detail({ guestEmailsOff: true }));
     await render(createElement(MoveBookingDialog, props()));
@@ -419,7 +449,7 @@ describe("Today's balances", () => {
     }));
     mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
     const onOpen = vi.fn();
-    await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen }));
+    await render(createElement(TodayStrip, { villaName: () => "Pool Villa", say: () => {}, onOpen }));
     const tile = document.querySelector('button[aria-label^="Balance due"]');
     expect(tile?.getAttribute("aria-label")).toBe("Balance due ฿200 THB, $12 USD");
     await click(tile);
@@ -442,7 +472,7 @@ it("offers check-out and no-show on the Leaving row of a stay nobody recorded", 
     status: "confirmed", paymentStatus: "pending", villaDue: 20000, spaDue: 0, spaApart: 0, currency: "THB" };
   queries.listForAdmin.mockReturnValue({ bookings: [gone], complete: true });
   queries.getForAdmin.mockReturnValue({ ...gone, spaBooked: 0, unmarked: [], stillBooked: [], checkoutLive: false, dueComplete: true, spaComplete: true });
-  await render(createElement(TodayStrip, { villaName: () => "Pool Villa", onOpen: vi.fn() }));
+  await render(createElement(TodayStrip, { villaName: () => "Pool Villa", say: () => {}, onOpen: vi.fn() }));
   await click([...document.querySelectorAll("button[aria-expanded]")].find((tile) => tile.textContent?.startsWith("Leaving")));
   expect(document.querySelector("#today-list")?.textContent).toContain(`Due out`);
   expect(button("Cancel as no-show")).toBeDefined();

@@ -88,14 +88,17 @@ export function MessagesSection({ state, edit, readOnly }: { state: Notification
         <Alert variant="warning" data-testid="stale-notifications">
           <AlertDescription className="grid gap-2">
             <p>Someone else changed these settings. Your changes are not saved.</p>
-            <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={edit.discard}>Discard mine and show theirs</Button>
+            <Button type="button" variant="ghost" className="min-h-11 justify-self-start" onClick={edit.discard}>Discard mine and show theirs</Button>
           </AlertDescription>
         </Alert>
       ) : null}
       <MessagesCard config={config} saved={state.config} ready={ready} tells={tells} readOnly={readOnly} off={!state.on} desk={state.desk} onChange={edit.change} />
       <GeneralRules config={config} ready={ready} tells={tells} readOnly={readOnly} onChange={edit.change} />
-      <WhatsappCard state={state} />
-      <LineCard state={state} />
+      {/* One flat list of closed rows; a row that needs something is open and first. */}
+      <div className="flex min-w-0 flex-col divide-y divide-border border-t border-border">
+        <WhatsappCard state={state} />
+        <LineCard state={state} />
+      </div>
     </>
   );
 }

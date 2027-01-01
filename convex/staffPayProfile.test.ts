@@ -12,6 +12,8 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 const at = (date: string, time = '12:00') => resortDateTime(date, time);
+/** My pay opens on last month until it is paid: these read December, the month so far. */
+const DEC = { month: '2026-12' };
 const none = { kind: 'none' } as const;
 const pct = (bps: number) => ({ kind: 'percent', bps }) as const;
 
@@ -118,7 +120,7 @@ describe('staff profile (owner)', () => {
     expect(await s.owner.query(api.services.pay.profile.history, { staffId: s.kanya })).toEqual({ enabled: false });
   });
 
-  it('totals the ledger, prorates nothing for a full month, and draws 60 days', async () => {
+  it('totals the ledger, prorates nothing for a full month, and draws this month and last month by day', async () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
     const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
@@ -135,8 +137,8 @@ describe('staff profile (owner)', () => {
     });
     expect(view.month.challenge).toMatchObject([{ id: 'dec', mode: 'each', target: 5, amount: 100_000 }]);
     expect(view.lastMonth).toEqual({ month: '2026-11', total: 1_525_000, status: 'open' });
-    expect(view.daily).toHaveLength(60);
-    expect(view.daily[59]).toEqual({ date: '2026-12-16', parts: [27_000, 0, 0, 0, 0] });
+    expect(view.daily).toHaveLength(30 + 16);
+    expect(view.daily[45]).toEqual({ date: '2026-12-16', parts: [27_000, 0, 0, 0, 0] });
     expect(view.daily.reduce((sum, day) => sum + day.parts.reduce((a, b) => a + b, 0), 0)).toBe(33_900 + 25_000);
     expect(view.subtitles.service).toBe('1 treatment · ฿2,700 after discounts');
     expect(view.subtitles.package).toBe('None this month');
@@ -157,6 +159,22 @@ describe('staff profile (owner)', () => {
     expect(lines.enabled && lines.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(27_000);
   });
 
+  it('draws days that add up to the month and to last month at the same day, whenever an entry was written', async () => {
+    const s = await setup();
+    // A seller put right today on a bill paid on 20 November counts in November; November's own refund, closed by then, in December.
+    await s.entry(s.kanya, 'product', 4_321, '2026-11-20', { eventAt: at('2026-12-16'), createdAt: at('2026-12-16'), reason: 'seller_change' });
+    await s.entry(s.kanya, 'product', -1_234, '2026-12-03', { eventAt: at('2026-11-12'), paidAt: at('2026-11-02'), reason: 'refund' });
+    const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
+    if (!view.enabled || !view.found) throw new Error('expected a profile');
+    const sum = (from: string, to: string) => view.daily.filter(day => day.date >= from && day.date <= to).flatMap(day => day.parts).reduce((a, b) => a + b, 0);
+    expect(sum('2026-12-01', '2026-12-16')).toBe(view.month.commissionTotal);
+    expect(view.month.commissionTotal).toBe(33_900 - 1_234);
+    expect(sum('2026-11-01', '2026-11-16')).toBe(view.month.lastMonthSamePoint);
+    expect(sum('2026-11-01', '2026-11-30')).toBe(25_000 + 4_321);
+    expect(view.daily.find(day => day.date === '2026-12-03')!.parts[1]).toBe(-1_234);
+    expect(view.daily.find(day => day.date === '2026-11-20')!.parts[1]).toBe(4_321);
+  });
+
   it('shows the month salary and total Pay › Month shows, with bonuses and deductions, and a closed last month as stored', async () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
@@ -170,7 +188,7 @@ describe('staff profile (owner)', () => {
     const views = async () => {
       const profile = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
       if (!profile.enabled || !profile.found) throw new Error('expected a profile');
-      return { profile, mine: await s.kanyaLogin.query(api.services.pay.me.summary, {}) };
+      return { profile, mine: await s.kanyaLogin.query(api.services.pay.me.summary, DEC) };
     };
     // A raise on the 16th (15 days at ฿15,000 and 16 at ฿18,600 of 31) and a bonus by hand; Ying has one too.
     await s.plan(s.kanya, '2026-12-16', { salary: { kind: 'monthly', amount: 1_860_000 } });
@@ -193,7 +211,8 @@ describe('staff profile (owner)', () => {
     await s.owner.mutation(months.close, { month: '2026-11', expectedRevision: 0 });
     await s.plan(s.kanya, '2026-11-01', { salary: { kind: 'monthly', amount: 9_000_000 } });
     const later = await views();
-    for (const view of [later.profile, later.mine]) expect(view.lastMonth).toEqual({ month: '2026-11', total: 1_525_000, status: 'closed' });
+    expect(later.profile.lastMonth).toEqual({ month: '2026-11', total: 1_525_000, status: 'closed' });
+    expect((await s.kanyaLogin.query(api.services.pay.me.summary, { month: '2026-11' })).month).toMatchObject({ month: '2026-11', paySoFar: 1_525_000, status: 'closed' });
 
     // A leaver's profile shows the salary the report pays: through the archive day.
     await s.t.run(ctx => ctx.db.patch(s.ying, { status: 'archived', archivedAt: at('2026-12-10', '18:00') }));
@@ -270,8 +289,8 @@ describe('staff profile (owner)', () => {
     const settling = async () => {
       const view = await s.owner.query(api.services.pay.profile.profile, { staffId: s.kanya });
       if (!view.enabled || !view.found) throw new Error('expected a profile');
-      const mine = await s.kanyaLogin.query(api.services.pay.me.summary, {});
-      expect(mine.level.settling).toBe(view.level.settling);
+      const mine = await s.kanyaLogin.query(api.services.pay.me.summary, DEC);
+      expect(mine.level?.settling).toBe(view.level.settling);
       return view.level.settling;
     };
     expect(await settling()).toBe(false);
@@ -294,7 +313,7 @@ describe('My pay', () => {
     const s = await setup();
     expect(await s.kanyaLogin.query(api.services.pay.me.available, {})).toBe(false);
     await expect(s.kanyaLogin.query(api.services.pay.me.summary, {})).rejects.toThrow('My pay is not available.');
-    await expect(s.kanyaLogin.query(api.services.pay.me.lines, { saleType: 'service' })).rejects.toThrow('My pay is not available.');
+    await expect(s.kanyaLogin.query(api.services.pay.me.lines, { ...DEC, saleType: 'service' })).rejects.toThrow('My pay is not available.');
     await s.link(s.kanya, 'kanya@example.com');
     expect(await s.kanyaLogin.query(api.services.pay.me.available, {})).toBe(true);
     // The owner has no linked staff record.
@@ -312,16 +331,16 @@ describe('My pay', () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
     await s.link(s.ying, 'ying@example.com');
-    const kanya = await s.kanyaLogin.query(api.services.pay.me.summary, {});
+    const kanya = await s.kanyaLogin.query(api.services.pay.me.summary, DEC);
     expect(kanya).toMatchObject({
       staffId: s.kanya, name: 'Kanya Srisuk', celebrate: null,
       month: { commissionTotal: 33_900, paySoFar: 1_533_900, salary: { monthFigure: 1_500_000 }, subtitles: { service: '1 treatment · ฿2,700 after discounts' } },
-      lastMonth: { month: '2026-11', total: 1_525_000, status: 'open' },
+      months: [{ month: '2026-11', status: 'open' }, { month: '2026-12', status: 'open' }],
       rates: { groupId: 'therapist' },
       level: { current: { id: 'therapist' }, conditions: [{ id: 'rebookRate', info: 'Guests you treated this month who had also seen you in the last 60 days.' }] },
     });
-    const kanyaLines = await Promise.all(SALE_TYPES.map(saleType => s.kanyaLogin.query(api.services.pay.me.lines, { saleType })));
-    const ying = await s.yingLogin.query(api.services.pay.me.summary, {});
+    const kanyaLines = await Promise.all(SALE_TYPES.map(saleType => s.kanyaLogin.query(api.services.pay.me.lines, { ...DEC, saleType })));
+    const ying = await s.yingLogin.query(api.services.pay.me.summary, DEC);
     expect(ying).toMatchObject({ staffId: s.ying, month: { commissionTotal: 777_123 }, rates: { groupId: 'senior' } });
 
     const seenByKanya = JSON.stringify([kanya, kanyaLines]);
@@ -347,7 +366,7 @@ describe('My pay', () => {
       currency: 'THB', confirmationCode: 'SPA42', accessToken: 'test', createdAt: at('2026-12-12', '09:00'),
     }));
     await s.entry(s.kanya, 'service', 28_000, '2026-12-12', { appointmentId, label: 'Thai massage' });
-    const { lines } = await s.kanyaLogin.query(api.services.pay.me.lines, { saleType: 'service' });
+    const { lines } = await s.kanyaLogin.query(api.services.pay.me.lines, { ...DEC, saleType: 'service' });
     expect(lines.map(line => Object.keys(line).sort())).toEqual(lines.map(() => ['amount', 'base', 'day', 'id', 'label', 'rate', 'ref']));
     expect(lines.find(line => line.ref === 'SPA42')).toMatchObject({ day: '2026-12-12', label: 'Thai massage', amount: 28_000, rate: pct(1000) });
     expect(JSON.stringify(lines)).not.toMatch(/Somchai|0812345678/);
@@ -356,28 +375,28 @@ describe('My pay', () => {
   it('ranks the leaderboard without money in every mode', async () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
-    const top3 = (await s.kanyaLogin.query(api.services.pay.me.summary, {})).leaderboard;
+    const top3 = (await s.kanyaLogin.query(api.services.pay.me.summary, DEC)).leaderboard;
     expect(top3).toMatchObject({ mode: 'top3', metric: 'rebookRate', top: [{ rank: 1, firstName: 'Ying', value: 4_800 }, { rank: 2, firstName: 'Kanya' }],
       own: { rank: 2, value: 3_700 } });
     await s.setProgramme({ ...PROGRAMME, staffView: { ...PROGRAMME.staffView, leaderboard: 'team' } });
-    const team = (await s.kanyaLogin.query(api.services.pay.me.summary, {})).leaderboard;
+    const team = (await s.kanyaLogin.query(api.services.pay.me.summary, DEC)).leaderboard;
     expect(team).toMatchObject({ mode: 'team', count: 2 });
     for (const board of [top3, team]) expect(JSON.stringify(board)).not.toMatch(/6666601|9999901|777123|33900/);
     await s.setProgramme({ ...PROGRAMME, staffView: { ...PROGRAMME.staffView, leaderboard: 'off' } });
-    expect((await s.kanyaLogin.query(api.services.pay.me.summary, {})).leaderboard).toBeNull();
+    expect((await s.kanyaLogin.query(api.services.pay.me.summary, DEC)).leaderboard).toBeNull();
   });
 
   it('celebrates a level that started in the last 7 days, naming a salary only when one starts that day', async () => {
     const s = await setup();
     await s.link(s.kanya, 'kanya@example.com');
     await s.plan(s.kanya, '2026-12-14', { levelId: 'senior' }, { source: 'request' });
-    const promoted = await s.kanyaLogin.query(api.services.pay.me.summary, {});
+    const promoted = await s.kanyaLogin.query(api.services.pay.me.summary, DEC);
     expect(promoted.celebrate).toEqual({ levelId: 'senior', since: '2026-12-14',
       rates: 'Services now earn 12% and each prepaid session now earns ฿120.', salary: null });
     await s.plan(s.kanya, '2026-12-14', { salary: { kind: 'monthly', amount: 1_800_000 } }, { source: 'request' });
-    expect((await s.kanyaLogin.query(api.services.pay.me.summary, {})).celebrate?.salary).toEqual({ kind: 'monthly', amount: 1_800_000 });
+    expect((await s.kanyaLogin.query(api.services.pay.me.summary, DEC)).celebrate?.salary).toEqual({ kind: 'monthly', amount: 1_800_000 });
     vi.setSystemTime(at('2026-12-21'));
-    expect((await s.kanyaLogin.query(api.services.pay.me.summary, {})).celebrate).toBeNull();
+    expect((await s.kanyaLogin.query(api.services.pay.me.summary, DEC)).celebrate).toBeNull();
   });
 
   it('celebrates only a step up: not a step down, nor a first level', async () => {
@@ -386,13 +405,13 @@ describe('My pay', () => {
     await s.link(s.ying, 'ying@example.com');
     await s.plan(s.kanya, '2026-11-01', { levelId: 'senior' });
     await s.plan(s.kanya, '2026-12-14', { levelId: 'therapist' }, { source: 'request' });
-    const down = await s.kanyaLogin.query(api.services.pay.me.summary, {});
+    const down = await s.kanyaLogin.query(api.services.pay.me.summary, DEC);
     expect(down).toMatchObject({ celebrate: null, level: { current: { id: 'therapist' }, since: '2026-12-14' } });
     // Ying had no level until this week.
     await s.t.run(async ctx => {
       for (const row of await ctx.db.query('staffPayPlans').withIndex('by_staffId_and_effectiveFrom', q => q.eq('staffId', s.ying)).collect()) await ctx.db.delete(row._id);
     });
     await s.plan(s.ying, '2026-12-14', { levelId: 'therapist' });
-    expect(await s.yingLogin.query(api.services.pay.me.summary, {})).toMatchObject({ celebrate: null, level: { since: '2026-12-14' } });
+    expect(await s.yingLogin.query(api.services.pay.me.summary, DEC)).toMatchObject({ celebrate: null, level: { since: '2026-12-14' } });
   });
 });

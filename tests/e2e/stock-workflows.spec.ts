@@ -276,8 +276,9 @@ test('purchasing searches posted documents and restores filtered queues from det
   if (!draft.reference || !request.reference || !receipt.reference) throw new Error('Seeded purchasing documents need printable references.');
   const hub = '/admin/stock/purchasing';
 
-  // A seven-digit issued order with a one-word supplier name keeps its total and "To receive" amounts
-  // whole and in view at every width: nothing is clipped and the card never needs a sideways scroll.
+  // A seven-digit issued order with a one-word supplier name keeps its total whole and in view at every width:
+  // nothing is clipped and the card never needs a sideways scroll. What is to come is the same amount, so it is
+  // said once (tests/browser/stock-purchasing.spec.ts has an order with both).
   const wideSupplierId = (await owner.mutation(purchasing.addSupplier, {
     branchId, name: `Kohsamuiwholesalespasuppliescooperative${token}`, confirmSimilar: true, operationKey: crypto.randomUUID(),
   })).id as Id<'suppliers'>;
@@ -292,7 +293,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     const amounts = largeRow.getByText('฿1,234,567.89', { exact: true });
-    await expect(amounts).toHaveCount(2);
+    await expect(amounts).toHaveCount(1);
+    await expect(largeRow).not.toContainText('to come');
     for (const amount of await amounts.all()) {
       expect((await amount.boundingBox())!.height).toBeLessThan(24);
       // The long name wraps inside its column, so the whole amount shows without scrolling the card.
@@ -387,6 +389,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   await quantity.fill('');
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(sheet).toBeHidden();
+  // A closed sheet then takes its own step out of the browser's history, which would stop another page from loading.
+  await expect.poll(() => page.evaluate(() => (window.history.state as { __panelStep?: { depth: number } } | null)?.__panelStep?.depth ?? 0)).toBe(0);
 
   await page.goto(`${hub}?tab=receipts`);
   await page.getByRole('searchbox', { name: 'Receipt or delivery reference' }).fill(deliveryReference);
@@ -453,14 +457,14 @@ test.describe('Stock touch layouts', () => {
       await expect(product).toHaveCSS('display', compact ? 'grid' : 'table-row');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (compact) {
-        const titleButton = product.getByRole('button', { name, exact: true });
+        const titleButton = product.getByRole('link', { name, exact: true });
         await expect(titleButton).toBeVisible();
         await expect(menu).toBeVisible();
         // A tap anywhere on the row opens the product, so the row is the name's target.
         await expect.poll(async () => {
           const [title, action, row] = await Promise.all([titleButton.boundingBox(), menu.boundingBox(), product.boundingBox()]);
           if (!title || !action || !row) return null;
-          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent, [row.x + 4, row.y + row.height - 4]);
+          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('a, button')?.textContent, [row.x + 4, row.y + row.height - 4]);
           return {
             actionOk: action.height >= 44,
             titleOk: row.height >= 44 && under === name,

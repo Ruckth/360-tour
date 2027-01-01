@@ -16,6 +16,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { formatDate, formatDateRange, formatDateTime } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
 import { Callout } from "../MarketingBits";
+import { ProgrammeOff } from "./ProgrammeOff";
 import { useMarketingAccess } from "../MarketingAccess";
 import { ChecksRow } from "./payouts/PayoutChecks";
 import { downloadCsv, StatementsTable, transferListCsv } from "./payouts/StatementsTable";
@@ -61,7 +62,7 @@ function Payouts() {
   if (!view.enabled) {
     return (
       <div className={WRAP}>
-        <Callout title="The affiliate programme is off">Statements close once it is switched on (AFFILIATE_PROGRAMME_ENABLED).</Callout>
+        <ProgrammeOff title="The affiliate programme is off" what="Statements close once it is on." settings="AFFILIATE_PROGRAMME_ENABLED" />
       </div>
     );
   }
@@ -195,10 +196,10 @@ function RunView({ run, periods, unpaidEarlier, withholdingEnabled, onPeriod, no
                 options={periods.map((period) => ({ value: period, label: `Ending ${formatDate(period)}` }))}
               />
             ) : null}
-            <Button size="sm" variant="outline" disabled={!payable.length} onClick={() => downloadCsv(`transfers-${run.periodTo}.csv`, transferListCsv(payable))}>
+            <Button size="sm" variant="ghost" disabled={!payable.length} onClick={() => downloadCsv(`transfers-${run.periodTo}.csv`, transferListCsv(payable))}>
               <Download className="size-4" aria-hidden="true" />Transfer list
             </Button>
-            <ButtonLink size="sm" variant="outline" href={printAll} target="_blank" rel="noopener">
+            <ButtonLink size="sm" variant="ghost" href={printAll} target="_blank" rel="noopener">
               <FileText className="size-4" aria-hidden="true" />Statements
             </ButtonLink>
           </>
@@ -236,20 +237,20 @@ function RunView({ run, periods, unpaidEarlier, withholdingEnabled, onPeriod, no
         {run.paid ? (
           <div className="flex flex-wrap items-center gap-2">
             {undoButton}
-            <ButtonLink size="sm" variant="outline" href={printAll} target="_blank" rel="noopener">
+            <ButtonLink size="sm" variant="ghost" href={printAll} target="_blank" rel="noopener">
               <Download className="size-4" aria-hidden="true" />Download statements
             </ButtonLink>
           </div>
         ) : !due.length ? null : (
           <div className="grid w-full gap-2 sm:w-72">
-            <label className="flex items-center justify-between gap-2 text-xs">
+            <label className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
               <span className="text-muted-foreground">Transfer date</span>
-              <Input type="date" className="h-8 w-40 text-xs" min={run.closedOn} max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
+              <Input type="date" className="h-8 w-40 max-w-full text-xs" min={run.closedOn} max={today} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
             </label>
             {confirming ? (
               <div className="flex flex-wrap items-center justify-end gap-2" data-testid="mark-paid-confirm">
                 <span className="text-xs font-medium">Mark {money(total)} as paid?</span>
-                <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
                 <Button size="sm" disabled={!payable.length || !paidOn} onKeyDown={ignoreKeyRepeat} onClick={() => void pay().then((ok) => ok && setConfirming(false))}>Mark paid</Button>
               </div>
             ) : (

@@ -12,6 +12,9 @@ import { receiptSchedule, scheduleLabel } from "@/components/checkout/checkout-u
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { changeSchedule } from "convex/shared/serviceSchedule";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 /** A resort (Bangkok, UTC+7) wall-clock time, whatever zone the test machine runs in. */
 const at = (date: string, time: string) => Date.parse(`${date}T${time}:00+07:00`);
 const NOW = at("2026-10-28", "10:00");
@@ -139,8 +142,9 @@ describe("a service row's optional date and time at checkout", () => {
     expect([...row("Thai massage 60").querySelectorAll("button")].find((button) => button.textContent?.startsWith("Schedule"))?.textContent).toContain("Not scheduled");
     expect(panel().textContent).toContain("Date (optional)");
     expect(panel().textContent).toContain("Time (optional)");
-    // No mode choice and no "Now" shortcut: blank is simply unset.
-    expect(buttonNamed("Now")).toBeUndefined();
+    // No mode choice: blank is simply unset, until somebody presses the "Now" shortcut.
+    expect(buttonNamed("Now")).toBeDefined();
+    expect(updateLine).not.toHaveBeenCalled();
     expect(timeInput().value).toBe("");
     expect(dateButton().textContent).toContain("No date");
 
@@ -168,7 +172,18 @@ describe("a service row's optional date and time at checkout", () => {
     expect([...row("Thai massage 60").querySelectorAll("button")].find((button) => button.textContent?.startsWith("Schedule"))?.textContent).toContain("Not scheduled");
   });
 
-  it("never fills a part in from the clock", async () => {
+  it("fills the date and the time when somebody presses Now", async () => {
+    const { backend, actions, updateLine } = await recordingBackend();
+    await show(backend, await orderWithMassage(actions));
+    await click(row("Thai massage 60").querySelector("button"));
+    await click([...row("Thai massage 60").querySelectorAll("button")].find((b) => b.textContent?.startsWith("Schedule")));
+    await click(buttonNamed("Now"));
+    await settle();
+    expect(updateLine).toHaveBeenLastCalledWith(expect.objectContaining({ serviceDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), serviceTime: expect.stringMatching(/^\d{2}:\d{2}$/) }));
+    expect(timeInput().value).not.toBe("");
+  });
+
+  it("never fills the other part in from the clock", async () => {
     const { backend, actions, updateLine } = await recordingBackend();
     await show(backend, await orderWithMassage(actions));
     await click(row("Thai massage 60").querySelector("button"));

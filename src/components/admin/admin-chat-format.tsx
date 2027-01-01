@@ -2,7 +2,7 @@ import { Globe2, Mail, MessageCircle, MessageSquareText } from "lucide-react";
 import { staffDateTime } from "@/shared/format/dates";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { adminChatVisitorLabel } from "@/components/admin/admin-chat-labels";
-import type { AdminMessage, AdminSession, SessionChannelFilter } from "@/components/admin/admin-chat-types";
+import type { AdminMessage, AdminSession, ChannelReplyWindow, SessionChannelFilter } from "@/components/admin/admin-chat-types";
 import { cn } from "@/lib/utils";
 
 export function visitorLabel(session?: AdminSession | null) {
@@ -14,6 +14,10 @@ export function latestColleagueReply(messages: readonly Pick<AdminMessage, "role
   const reply = messages.findLast((message) => message.role !== "user" && message.source !== undefined && !message.staff?.mine);
   return reply && { at: reply.timestamp, name: reply.staff?.name ?? "Staff" };
 }
+
+/** The channel takes no reply any more until the guest writes again. */
+export const replyWindowOver = (window: ChannelReplyWindow | undefined, now: number) =>
+  window?.applies === true && (typeof window.closesAt !== "number" || now > window.closesAt);
 
 export function relativeTime(timestamp?: number, now = Date.now()) {
   if (!timestamp) return "Unknown";

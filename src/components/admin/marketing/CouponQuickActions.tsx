@@ -179,7 +179,7 @@ export function MenuButton({ label, icon: Icon, actions, className, iconOnly = f
             <MoreHorizontal aria-hidden className="size-4" />
           </Button>
         ) : (
-          <Button type="button" size="sm" variant="outline" className={className}>
+          <Button type="button" size="sm" variant="ghost" className={cn("hover:bg-muted", className)}>
             {Icon ? <Icon aria-hidden className="size-4" /> : null}
             {label}
             <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />

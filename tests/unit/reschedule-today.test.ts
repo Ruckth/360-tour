@@ -143,3 +143,26 @@ it("does not offer that start to someone who is busy then", async () => {
   const options = await desk.me.query(api.services.admin.rescheduleOptions, { appointmentId: seeded.appointmentId, date: TODAY });
   expect(options.slots.find((slot) => slot.start === at(TODAY, "10:05"))!.staffIds).toEqual([seeded.mali]);
 });
+
+it("shows the therapist's day: other bookings, the old place faded, the new one with its turnaround", async () => {
+  const seeded = await booked(at(TODAY, "14:00"), "18:00", true), { serviceId } = seeded.appointment;
+  await desk.t.run((ctx) => ctx.db.patch(seeded.appointmentId, { blockedUntil: at(TODAY, "15:15") }));
+  for (const [staffId, start] of [[seeded.mali, "11:00"], [seeded.nok, "16:00"]] as const) await desk.me.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, staffId, start: at(TODAY, start), guestName: "Bee", guestPhone: "" });
+  const appointment = (await desk.t.run((ctx) => ctx.db.get(seeded.appointmentId)))!;
+  await open({ ...seeded, appointment });
+  const where = (one: Element | null) => { const { left, width } = (one as HTMLElement | null)?.style ?? {}; return left === undefined ? null : [left, width].map((text) => Math.round(Number.parseFloat(text!) * 5.4)); };
+  const rail = () => ({ busy: [...document.querySelectorAll("[data-day-rail-busy]")].map(where), was: where(document.querySelector("[data-day-rail-moved-from]")), now: where(document.querySelector("[data-day-rail-selected]")), clash: document.querySelector("[data-day-rail-selected]")!.getAttribute("data-clash") });
+  // Minutes from 09:00 and how long, in a day of nine hours.
+  expect(rail()).toEqual({ busy: [[120, 60]], was: null, now: [300, 75], clash: "false" });
+  expect(document.body.textContent).toContain("Mali’s day");
+  await tap("15:15");
+  expect(rail()).toEqual({ busy: [[120, 60]], was: [300, 75], now: [375, 75], clash: "false" });
+  expect(document.querySelector("[data-day-rail-summary]")!.textContent).toBe("Selected 15:15–16:15, fits");
+  // With somebody else it is their day, and the old place isn't in it.
+  await act(async () => document.querySelector<HTMLElement>("#rs-staff [role='radio'][aria-label^='Nok']")!.click());
+  await settle();
+  expect(rail()).toEqual({ busy: [[420, 60]], was: null, now: [375, 75], clash: "true" });
+  expect(document.querySelector("[data-day-rail-summary]")!.textContent).toContain("15:15–16:15, The staff member is not available for the full service and turnaround");
+  // The time buttons are the same as before.
+  expect(times()).toContain("13:00");
+});

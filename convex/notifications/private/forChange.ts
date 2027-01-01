@@ -7,7 +7,7 @@ import { resortClock } from '../../shared/notifications/clock';
 import { nextMove, type Try } from '../../shared/notifications/rules';
 import { appId, MESSAGE_KINDS, TELLS, type App, type MessageId, type NotificationConfig } from '../../shared/notifications/types';
 import { canonicalPhone } from '../../shared/phone';
-import { appointmentLanguage, appointmentStay, knownFromBooking, knowsItsTime, languageOf, newsOf } from '../model';
+import { appointmentLanguage, appointmentStay, knownFromBooking, knowsItsTime, languageOf, newsOf, waitingConfirmation } from '../model';
 import { appointmentPerson } from './appointments';
 import { openApp, readConfig } from './engine';
 import { linkedApp, stayPerson, type Person } from './people';
@@ -56,19 +56,22 @@ async function firstApps(ctx: QueryCtx, job: Job, person: Person, config: Notifi
 const asJob = (fields: Pick<Job, 'message' | 'subjectType' | 'subjectId' | 'version' | 'locale'>) => ({ ...fields, audience: 'guest' as const, tries: [] }) as unknown as Job;
 
 /** `contact`: what staff have typed and not saved yet. */
-export async function stayHears(ctx: QueryCtx, stay: Doc<'bookings'>, message: 'confirmed' | 'changed' | 'cancelled', contact: { email?: string; phone?: string } = {}, now = Date.now()) {
+export async function stayHears(ctx: QueryCtx, stay: Doc<'bookings'>, message: 'confirmed' | 'changed' | 'cancelled' | 'receipt', contact: { email?: string; phone?: string } = {}, now = Date.now()) {
 	const row = await settingsRow(ctx);
 	// Entered without telling the guest: the switch then sends the email of before, as `notifyStay` leaves it to.
 	if (!row?.on || stay.guestEmailsOff) return null;
 	const config = await readConfig(ctx, row, await getEffectiveSettings(ctx));
-	if (!config.messages[message].on) return { ...NOTHING, nothing: 'off' as const };
+	// Booked a moment ago, and they haven't heard of it: the confirmation has the change in it, and doesn't go when it is cancelled.
+	const first = message !== 'confirmed' && message !== 'receipt' && await waitingConfirmation(ctx, stay._id, now) !== undefined;
+	if (first && message === 'cancelled') return NOTHING;
+	if (!config.messages[first ? 'confirmed' : message].on) return { ...NOTHING, nothing: 'off' as const };
 	const saved = stayPerson(stay), typed = contact.phone === undefined ? saved.phone : contact.phone.trim() || undefined;
 	const person = { ...saved, email: contact.email === undefined ? saved.email : contact.email.trim() || undefined, phone: typed, own: await linkedApp(ctx, stay) ?? saved.own };
-	const job = asJob({ message, subjectType: 'stay', subjectId: stay._id, version: String(stay.revision ?? 0), locale: languageOf(config.language, stay) });
+	const job = asJob({ message: first ? 'confirmed' : message, subjectType: 'stay', subjectId: stay._id, version: String(stay.revision ?? 0), locale: languageOf(config.language, stay) });
 	// A WhatsApp yes is for one number.
 	const newNumber = canonicalPhone(typed ?? '') !== canonicalPhone(saved.phone ?? '');
 	const apps = await firstApps(ctx, job, person, newNumber ? { ...config, allowed: { ...config.allowed, whatsapp: false } } : config, now);
-	return { apps, soon: false, held: row.paused !== undefined, nothing: apps.length ? null : 'no_app' as const, confirmation: false, canSkip: true };
+	return { apps, soon: first, held: row.paused !== undefined, nothing: apps.length ? null : 'no_app' as const, confirmation: first, canSkip: !first };
 }
 
 /** `start`: the time it is moved to; left out, it is cancelled. `staffId`: who it is then with. */

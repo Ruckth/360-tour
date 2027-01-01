@@ -1357,6 +1357,7 @@
     "netPaid": "환불 후 결제 금액",
     "toPay": "결제할 금액",
     "paidInFull": "전액 결제 완료",
+    "paidOnSite": "빌라 요금은 {site}에서 결제되었습니다",
     "awaitingPayment": "예약이 결제를 기다리고 있습니다. 예약 시 받은 결제 링크를 이용하시거나 문의해 주세요.",
     "owedHelp": "리셉션에서 결제하시거나, 도착 전 결제 방법을 문의해 주세요.",
     "refundPending": "{amount} 환불 진행 중",

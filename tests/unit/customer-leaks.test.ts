@@ -86,6 +86,7 @@ const ROWS = table(`
   marketing/referralLedger:partnerBalances                  $     -     $     $
   marketing/report:dayMoney                                 N$    -     $     $
   marketing/report:getReport                                N$    -     $     $
+  marketing/report:givenAway                                $     -     $     $
   marketing/report:listSpend                                $     -     $     $
   marketing/statements:printData                            $     -     $     $
   marketing/statements:run                                  $     -     $     $
@@ -145,9 +146,11 @@ const ROWS = table(`
   pos/orderHistoryPages:bookingRefunds                      $     -     $     $
   pos/orderHistoryPages:corrections                         NC$   -     -     N$
   pos/orderHistoryPages:orderRefunds                        $     -     $     $
+  pos/payDesk:waitingBills                                  $     -     $     $
   pos/orders:appointmentFees                                $     -     -     $
   pos/orders:getOrder                                       NC$   -     N$    N$
   pos/orders:listOpenOrders                                 N$    -     N$    N$
+  pos/orders:listPaidOrders                                 N$    -     -     N$
   pos/orders:listOrders                                     N$    -     -     N$
   pos/orders:ordersForBooking                               $     -     -     $
   pos/sourceReads:linkCandidates                            N$    -     -     N$
@@ -164,19 +167,30 @@ const ROWS = table(`
   services/admin:listServices                               $     -     -     $
   services/admin:unclosedVisits                             N     -     -     N
   services/admin:searchAppointments                         N     -     -     N
+  services/cover:coverPlan                                  NC    -     -     N
+  services/chatTimes:guest                                  NC    -     -     -
+  services/guests:guestContact                              C     -     -     -
   services/guests:guestsToBook                              NE    -     -     -     N
+  services/guests:savedGuest                                NE    -     -     -
+  services/guests:waitingGuest                              NCE   -     -     -
+  services/waiting:fitsNow                                  N     -     -     -     N
+  services/waiting:waitingList                              NCW   -     -     -     N
   services/intake:appointmentDetails                        WG    -     -     -
   services/pay/plans:forStaff                               $     -     -     -
   services/pay/plans:team                                   $     -     -     -
   services/pay/programme:current                            $     -     -     -
   services/payments/stripe:pendingCaptureReviews            $     -     -     $
   settings/recordHistory:list                               NCW$  -     -     N$
+  pos/cashCounts:day                                        $     -     -     $
   pos/customerCompanies:list                                NC    -     -     -
   pos/packages:detail                                       N$    -     -     -
   pos/taxDocuments:get                                      NC$   -     -     -
   pos/taxDocuments:list                                     NC$   -     -     -
   pos/vouchers:detail                                       N$    -     N$    N$
+  pos/vouchers:onOrder                                      $     -     -     -
   pos/vouchers:openSlip                                     N$    -     N$    N$
+  pos/vouchers:owed                                         $     -     -     -
+  pos/vouchers:sold                                         N$    -     -     $
   visits/access:seeAsPage                                   NW    -     -     -
   visits/activities:options                                 N     N     -     -
   visits/answers:compare                                    W     W     -     -
@@ -259,7 +273,11 @@ const HERE_ROWS = `
   pos/taxDocuments:list                                     NC$   NC$   NC$   NC$   NC$   NC$
   services/admin:listAppointmentHistoryPage                 -     CW    -     -     -     -
   services/admin:listSchedule                               -     CW    -     -     -     -
+  services/guests:guestContact                              -     C     -     -     -     -
   services/guests:guestsToBook                              -     E     -     -     -     -
+  services/guests:savedGuest                                -     NE    -     -     -     -
+  services/guests:waitingGuest                              -     NCE   -     -     -     -
+  services/waiting:waitingList                              -     CW    -     -     -     -
   services/intake:appointmentDetails                        -     -     WG    W     -     -
   settings/recordHistory:list                               -     CW    -     -     -     -
   visits/activities:options                                 N     -     -     -     -     -
@@ -268,6 +286,8 @@ const HERE_ROWS = `
   visits/answers:prepare                                    NWG   -     NWG   NW    N     -
   visits/care:current                                       W     -     W     W     -     -
   visits/care:history                                       W     -     W     W     -     -
+  pos/vouchers:onOrder                                      $     $     $     $     $     $
+  pos/vouchers:sold                                         -     N     N     N     N     N
   visits/day:bookOptions                                    $     $     -     -     -     -
   visits/day:contact                                        C     C     -     -     -     -
   visits/day:list                                           N     N     N     N     N     N
@@ -297,7 +317,7 @@ const PAYABLE = ['bookings/transferChecks:queue', 'bookings/transferChecks:waiti
 const RECORDS = `
   bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/calendar/siteStays:today bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
   bookings/transferChecks:queue bookings/transferChecks:waiting services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
-  pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
+  pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orders:listPaidOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
   marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
   pos/guestAccount:linkStatus`.trim().split(/\s+/);

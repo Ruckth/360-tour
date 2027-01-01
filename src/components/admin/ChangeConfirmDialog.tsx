@@ -21,6 +21,7 @@ const TOUCH = "pointer-coarse:[&_button:not([role=switch])]:min-h-11 pointer-coa
 /**
  * The one before → after confirmation for schedule changes. Nothing is saved until Confirm;
  * closing, Escape or the keep button guards a dirty draft before discarding the proposal.
+ * Only rows that differ are listed (and those marked `keep`); with none there is no table.
  * Successful saves close directly. `onConfirm` returns false to stay open (for example to show
  * conflicts); a thrown error is shown and the dialog stays open.
  */
@@ -58,6 +59,7 @@ export function ChangeConfirmDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const { confirmDiscard } = useUnsavedGuard(dirty);
+  const listed = rows.filter((row) => row.keep || row.before !== row.after);
 
   async function dismiss() {
     if (submitting.current || !(await confirmDiscard())) return;
@@ -89,7 +91,7 @@ export function ChangeConfirmDialog({
           </DialogDescription>
         </DialogHeader>
         {children ? <fieldset disabled={pending} className="grid gap-4">{children}</fieldset> : null}
-        {rows.length ? <table className="w-full border-collapse text-sm">
+        {listed.length ? <table className="w-full border-collapse text-sm">
           <caption className="sr-only">Before and after</caption>
           <thead>
             <tr className="border-b border-border text-start text-xs text-muted-foreground">
@@ -99,7 +101,7 @@ export function ChangeConfirmDialog({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {listed.map((row) => {
               const changed = row.before !== row.after;
               return (
                 <tr key={row.label} className="border-b border-border align-top last:border-b-0">
@@ -122,12 +124,13 @@ export function ChangeConfirmDialog({
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
           {keepLabel === null ? null : (
-            <Button type="button" variant="outline" onClick={() => void dismiss()} disabled={pending}>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 shrink whitespace-normal" onClick={() => void dismiss()} disabled={pending}>
               {keepLabel}
             </Button>
           )}
           <Button
             type="button"
+            className="h-auto min-h-10 shrink whitespace-normal"
             variant={destructive ? "destructive" : "default"}
             onClick={confirm}
             disabled={pending || confirmDisabled}

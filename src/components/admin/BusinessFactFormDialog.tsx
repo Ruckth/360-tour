@@ -326,7 +326,7 @@ function FactForm({
 
         {/* On phones Save sits at the top of the form, where the keyboard can't cover it. */}
         <DialogFooter className="max-md:order-first max-md:flex-row max-md:justify-end">
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" onClick={onCancel}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>

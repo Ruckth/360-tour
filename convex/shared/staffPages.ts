@@ -35,6 +35,8 @@ const PAGES = [
   // Receipts belong to checkout.
   { href: '/admin/checkout', label: 'Checkout', right: 'checkout', ai: 'checkout', under: '/admin/receipt' },
   { href: '/admin/transfers', label: 'Guest transfers', right: 'checkout', ai: 'guest-transfers' },
+  // Reached from the till's ⋯ menu and from Today, not from the menu. One drawer, at the resort.
+  { href: '/admin/cash-count', label: 'End-of-day count', right: 'checkout', resortDesk: true },
   { href: '/admin/customers', label: 'Customers', right: 'customers', ai: 'customers' },
   { href: '/admin/stock/balances', label: 'Balances', right: 'stock', ai: 'balances' },
   { href: '/admin/stock/counts', label: 'Counts', right: 'stock', ai: 'counts' },

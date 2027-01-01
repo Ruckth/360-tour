@@ -88,7 +88,7 @@ export function StatementsTable({ run, withholdingEnabled, refs, onRef }: {
               {refColumn ? (
                 <td className="px-3 py-2">
                   {row.status === "closed" && row.ready && row.net > 0 ? (
-                    <Input aria-label={`Bank reference for ${row.name}`} className="h-8 w-32 text-xs" maxLength={60} placeholder="Optional" value={refs[row.statementId] ?? ""} onChange={(event) => onRef(row.statementId, event.target.value)} />
+                    <Input aria-label={`Bank reference for ${row.name}`} className="h-8 w-32 max-w-full text-xs" maxLength={60} placeholder="Optional" value={refs[row.statementId] ?? ""} onChange={(event) => onRef(row.statementId, event.target.value)} />
                   ) : null}
                 </td>
               ) : null}

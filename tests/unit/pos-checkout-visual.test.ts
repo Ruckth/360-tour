@@ -13,6 +13,9 @@ import { sectionCount } from "@/components/checkout/CatalogPane";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 let root: Root;
 const shown: { orderId: OrderId | null } = { orderId: null };
 function Page({ start = null }: { start?: OrderId | null }) {
@@ -290,7 +293,8 @@ function shownAt(el: Element, width: "phone" | "desktop") {
     if (width === "phone" && classes.includes("hidden")) return false;
     if (width === "desktop") {
       if (classes.includes("lg:hidden")) return false;
-      if (classes.includes("hidden") && !classes.some((c) => /^(sm|md|lg):(flex|block|grid|inline|inline-flex)$/.test(c))) return false;
+      if (classes.includes("till-side:hidden")) return false;
+      if (classes.includes("hidden") && !classes.some((c) => /^(sm|md|lg|till-side):(flex|block|grid|inline|inline-flex)$/.test(c))) return false;
     }
   }
   return true;

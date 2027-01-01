@@ -7,7 +7,6 @@ import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
@@ -53,7 +52,7 @@ export function DidNotArrive() {
   const more = Boolean(problems?.more.failed || problems?.more.stuck), moreUnsure = Boolean(problems?.more.unsure);
   if (!missing && !unsure.length && !more && !moreUnsure) return null;
   return (
-    <Card ref={card} onClickCapture={onClickCapture} className="space-y-3 p-4">
+    <section ref={card} onClickCapture={onClickCapture} className="space-y-3 border-t border-border pt-4">
       <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{missing || more ? "Messages that did not arrive" : UNSURE}</h2>
       {failingApps(contacts).map(({ app, count }) => (
         <Alert key={app} variant="warning"><AlertDescription>{APP_NAMES[app]} is not getting through: {count} guests in this list. Check that it still works.</AlertDescription></Alert>
@@ -66,10 +65,10 @@ export function DidNotArrive() {
       {rest.length ? (
         <section aria-label="Emails that can be sent again" className="space-y-2">
           {contacts.length || unsure.length ? <h3 className="text-sm font-semibold">Other emails</h3> : null}
-          <ul className="space-y-2">{rest.map((row) => <FailedEmailRow key={row.id} row={row} />)}</ul>
+          <ul className="divide-y divide-border">{rest.map((row) => <FailedEmailRow key={row.id} row={row} />)}</ul>
         </section>
       ) : null}
-    </Card>
+    </section>
   );
 }
 
@@ -83,7 +82,7 @@ function Contacts({ title, hideTitle = false, note, rows, emails, more }: {
     <section aria-label={title} className="space-y-2">
       {hideTitle ? null : <h3 className="text-sm font-semibold">{title}</h3>}
       {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border border-t border-border">
         {rows.map((row) => <ContactRow key={row.id} row={row} email={emails?.find((email) => sameMessage(email, row))} />)}
       </ul>
       {more ? <p className="text-sm text-muted-foreground">There are more than these. They show as you clear this list.</p> : null}
@@ -108,7 +107,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
   }
   const lastTry = [...row.tries].reverse().find((item) => item.state !== "skipped") ?? row.tries.at(-1);
   return (
-    <li ref={linked} tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-1 py-3 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="min-w-0 break-words font-medium">{row.guestName}</span>
         <span className="font-semibold">{row.contactAt ? `Contact by ${staffDateTime(row.contactAt)}` : "Still not sent"}</span>
@@ -123,7 +122,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`I contacted ${row.guestName}`} onClick={() => void done()}>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`I contacted ${row.guestName}`} onClick={() => void done()}>
           {busy ? <Spinner label="Saving" /> : null}I contacted them
         </Button>
         {email ? <ResendButton row={email} /> : null}

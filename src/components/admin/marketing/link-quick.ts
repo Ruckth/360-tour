@@ -1,22 +1,23 @@
-import type { CampaignOption } from "./types";
+import type { CampaignOption, LinkRow } from "./types";
 
 // Helpers for the short New link form: a slug made from the name, the campaign this device used
 // last, what a campaign made from the form reports as, and copying a link once it has been saved.
 
 export { fallbackSlug, freeSlug, numberedSlug, slugFromName } from "convex/shared/linkSlugs";
 
-/** Statuses a new link can be filed under without surprising anyone. */
-const OPEN_CAMPAIGN = new Set(["active", "paused", "draft"]);
-
 /**
- * The campaign a new link starts with: the one this device used last while it is still open,
- * else the only active campaign, else none.
+ * The campaign a new link starts with (89), never a paused or ended one: the one this device used last while it is
+ * active, else the active campaign of the newest link staff made (from the links the page already read), else the only
+ * active campaign, else none.
  */
-export function defaultCampaignId(campaigns: readonly CampaignOption[], remembered: string | null): string {
-  const last = remembered ? campaigns.find((campaign) => campaign._id === remembered) : undefined;
-  if (last && OPEN_CAMPAIGN.has(last.status)) return last._id;
+export function defaultCampaignId(campaigns: readonly CampaignOption[], remembered: string | null, links: readonly LinkRow[] = []): string {
   const active = campaigns.filter((campaign) => campaign.status === "active");
-  return active.length === 1 ? active[0]._id : "";
+  const open = new Set<string>(active.map((campaign) => campaign._id));
+  if (remembered && open.has(remembered)) return remembered;
+  // Partner links are made for a partner, not filed by staff.
+  const latest = links.filter((link) => !link.affiliateId && open.has(link.campaignId))
+    .reduce<LinkRow | undefined>((newest, link) => (newest && newest.createdAt >= link.createdAt ? newest : link), undefined);
+  return latest?.campaignId ?? (active.length === 1 ? active[0]._id : "");
 }
 
 const LAST_CAMPAIGN_KEY = "marketing.links.lastCampaign";

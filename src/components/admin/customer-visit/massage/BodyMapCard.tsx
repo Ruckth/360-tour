@@ -56,7 +56,7 @@ function Card({ visit, customerId, permissions, shownStepId = visit.currentStepI
       <BodyMap spots={spots} onChange={(next) => setDraft({ from, spots: next })} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {changed ? (
-        <Button type="button" className="min-h-11 justify-self-start" disabled={busy}
+        <Button type="button" variant="secondary" className="min-h-11 justify-self-start" disabled={busy}
           onClick={() => void write({ spots }, (head) => save({ ...head, spots })).then((done) => { if (done) setDraft(null); })}>
           {busy ? "Saving…" : "Save body map"}
         </Button>

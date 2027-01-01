@@ -14,7 +14,7 @@ import { staffTime } from "@/shared/format/dates";
 import { lockedWhile } from "../../locked";
 
 type Contact = FunctionReturnType<typeof api.visits.day.contact>;
-const LINK = "inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
+const LINK = "-mx-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
 export default function ContactBody({ customerId, onTyped }: { customerId: Id<"customers">; onTyped: (typed: boolean) => void }) {
   const contact = useQuery(api.visits.day.contact, useForToday({ customerId }));
@@ -27,12 +27,12 @@ export default function ContactBody({ customerId, onTyped }: { customerId: Id<"c
       {contact.phone ? (
         <a className={LINK} href={`tel:${contact.phone}`}><Phone aria-hidden className="size-4" />Call, ending {contact.phone.replace(/\D/g, "").slice(-4)}</a>
       ) : <p className="text-sm text-muted-foreground">No phone number on file.</p>}
-      {contact.conversationId ? <ButtonLink href={chatPath(contact.conversationId)} variant="outline" className="min-h-11 justify-start"><MessageCircle aria-hidden className="size-4" />Open the chat</ButtonLink> : null}
+      {contact.conversationId ? <ButtonLink href={chatPath(contact.conversationId)} variant="ghost" size="sm" className="-mx-3 min-h-11 justify-start"><MessageCircle aria-hidden className="size-4" />Open the chat</ButtonLink> : null}
       {contact.whatsappUrl ? <a className={LINK} href={contact.whatsappUrl} target="_blank" rel="noreferrer"><MessageCircle aria-hidden className="size-4" />WhatsApp</a> : null}
       {contact.lineUrl ? <a className={LINK} href={contact.lineUrl} target="_blank" rel="noreferrer"><MessageCircle aria-hidden className="size-4" />LINE</a> : null}
       {contact.email ? <a className={LINK} href={`mailto:${contact.email}`}><Mail aria-hidden className="size-4" />{contact.email}</a> : <p className="text-sm text-muted-foreground">No email on file.</p>}
       {saved ? <p role="status" className="text-sm font-medium">Saved.</p> : null}
-      <Button variant="ghost" className="min-h-11 justify-self-start" onClick={() => { setSaved(false); setEditing(contact); }}>Edit phone or email</Button>
+      <Button variant="ghost" size="sm" className="-ml-3 min-h-11 justify-self-start" onClick={() => { setSaved(false); setEditing(contact); }}>Edit phone or email</Button>
     </div>
   );
 }

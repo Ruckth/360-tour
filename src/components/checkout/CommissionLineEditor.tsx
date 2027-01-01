@@ -207,7 +207,7 @@ function Editor({ line, bill, team, paid, onDone, onReload }: {
       {stale ? (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
           <span>This commission changed while you were editing.</span>
-          <Button size="sm" variant="outline" onClick={onReload}>Show the latest</Button>
+          <Button size="sm" variant="ghost" onClick={onReload}>Show the latest</Button>
         </div>
       ) : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>

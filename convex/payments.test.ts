@@ -83,7 +83,9 @@ it.each([false, true])('renews an expired checkout for a %s admin booking withou
     return new Response(JSON.stringify({ id: `cs_${n}`, url: `https://checkout.stripe.com/${n}`, expires_at: Math.floor(Date.now() / 1000) + 1800 }), { status: 200 });
   }));
   expect((await t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken })).url).toContain('/1');
-  await t.run(ctx => ctx.db.patch(bookingId, { stripeCheckoutExpiresAt: Date.now() - 1, unpaidHoldExpiresAt: Date.now() - 1, createdAt: Date.now() - 31 * 60_000 }));
+  // Staff only wrote it down: it has no time to pay by, so nothing ends it.
+  expect((await t.run(ctx => ctx.db.get(bookingId)))?.unpaidHoldExpiresAt).toBeUndefined();
+  await t.run(ctx => ctx.db.patch(bookingId, { stripeCheckoutExpiresAt: Date.now() - 1, createdAt: Date.now() - 31 * 60_000 }));
   await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_1' });
   expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ status: confirmed ? 'confirmed' : 'pending', paymentStatus: 'pending' });
   expect(await t.run(ctx => ctx.db.query('availability').collect())).toHaveLength(confirmed ? 2 : 0);
@@ -93,6 +95,23 @@ it.each([false, true])('renews an expired checkout for a %s admin booking withou
   expect(requests.map(r => r.key)).toEqual([`booking-${bookingId}-1`, `booking-${bookingId}-2`]);
   expect(new URLSearchParams(requests[0].body).get('line_items[0][price_data][unit_amount]')).toBe('20000');
   expect(new URLSearchParams(requests[1].body).get('line_items[0][price_data][unit_amount]')).toBe('20000');
+});
+
+it.each([['is let go once its time to pay is over', -1, 'cancelled', 0], ['is still held while there is time to pay', 20 * 60_000, 'pending', 2]] as const)('a stay staff hold until paid, whose pay page ended, %s', async (_name, left, status, nights) => {
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_test');
+  vi.stubEnv('SITE_URL', 'https://example.com');
+  const t = convexTest(schema, modules);
+  const admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
+  await t.run(ctx => ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' }));
+  const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'villa', guestName: 'Guest', guestPhone: '+66123456789', checkIn: day(30), checkOut: day(32), guests: 2, confirmed: false, holdUntilPaid: true });
+  const accessToken = (await t.run(ctx => ctx.db.get(bookingId)))!.accessToken!;
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'cs_1', url: 'https://checkout.stripe.com/1', expires_at: Math.floor(Date.now() / 1000) + 1800 }), { status: 200 })));
+  await t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken });
+  await t.run(ctx => ctx.db.patch(bookingId, { stripeCheckoutExpiresAt: Date.now() - 1, unpaidHoldExpiresAt: Date.now() + left }));
+  await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_1' });
+  expect((await t.run(ctx => ctx.db.get(bookingId)))?.status).toBe(status);
+  expect(await t.run(ctx => ctx.db.query('availability').collect())).toHaveLength(nights);
 });
 
 it('refuses to attach a Stripe session after the quote or attempt changes', async () => {

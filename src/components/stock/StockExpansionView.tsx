@@ -8,6 +8,7 @@ import { ArrowRightLeft, ArrowLeft, Filter, Layers, Plus, Send } from "lucide-re
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { PHONE_LIST } from "./phone-list";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import {
@@ -276,7 +277,7 @@ export function StockExpansionView() {
             </p>
             <Sheet>
               <SheetTrigger asChild>
-                <Button type="button" variant="outline" size="sm" className="min-h-11">
+                <Button type="button" variant="secondary" size="sm" className="min-h-11">
                   <Filter aria-hidden className="size-4" />Filters
                 </Button>
               </SheetTrigger>
@@ -298,14 +299,14 @@ export function StockExpansionView() {
             </Sheet>
           </div>
 
-          <Card className={cn("overflow-hidden", list.frame)}>
+          <Card className={cn("overflow-hidden", PHONE_LIST, list.frame)}>
             {askArriving || transferStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading branch transfers" rows={4} />
             ) : transfers.length === 0 ? (
               <EmptyState compact
                 action={
                   direction === "origin" && access.requester && otherBranches.length > 0 ? (
-                    <Button type="button" variant="outline" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
+                    <Button type="button" variant="ghost" size="sm" {...nearby(CreateTransferSheet)} onClick={() => setCreateOriginId(branch.id)}>
                       <Plus aria-hidden className="size-4" />
                       Create transfer draft
                     </Button>
@@ -353,7 +354,7 @@ export function StockExpansionView() {
                       <td className="lg:text-right">
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
                          
                           onClick={() => setActiveTransferId(transfer._id)}
@@ -370,7 +371,7 @@ export function StockExpansionView() {
 
           {transferStatus === "CanLoadMore" ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+              <Button type="button" variant="ghost" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
                 Load more transfers
               </Button>
             </div>
@@ -379,7 +380,7 @@ export function StockExpansionView() {
       ) : tab === "lots" ? (
         <div {...tabPanelProps("stock-expansion", "lots")} className="grid gap-4">
           <LotFind key={branch.id} branchId={branch.id} onPick={(lot) => void pickLot(lot)} />
-          <Card className="flex items-center justify-between gap-2 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 border-y border-border py-2">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
                 {selectedLotVariant
@@ -393,7 +394,7 @@ export function StockExpansionView() {
               <Layers aria-hidden className="hidden size-4 sm:block" />
               {selectedLotVariant ? "Change item" : "Select item"}
             </Button>
-          </Card>
+          </div>
 
           {urlVariantLoading && !selectedLotVariant ? (
             <SkeletonRows label="Loading selected lot item" rows={3} />
@@ -432,12 +433,12 @@ export function StockExpansionView() {
             tone="info"
             title="Held supplier deliveries are in Purchasing"
             action={
-              <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm">
+              <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm" variant="ghost" className="h-auto min-h-9 max-w-full whitespace-normal py-1">
                 Review held deliveries
               </ButtonLink>
             }
           >
-            Excess or substitute deliveries wait there. Reservations below hold stock you already have.
+            The reservations below hold stock you already have.
           </Callout>
           <BranchReservations branchId={branch.id} />
         </div>
@@ -528,10 +529,10 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
   const { results, status, loadMore } = usePaginatedQuery(api.commerce.stockExpansion.branchExpiry,
     open ? { branchId, window: expiryWindow } : "skip", { initialNumItems: STOCK_PAGE_SIZE });
   return (
-    <Card className="px-3">
+    <div className="border-y border-border">
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer py-2.5 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:content-center">{t("title")}</summary>
-        <div className="grid gap-3 border-t pb-3 pt-2">
+        <div className="grid gap-3 pb-3">
           <SegmentedTabs
             id="lot-expiry"
             label={t("tabsLabel")}
@@ -561,16 +562,16 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {counts?.canCorrect && lot.code && !lot.unidentified ? (
-                          <Button type="button" variant="outline" size="sm" aria-label={lots("fixDateFor", { code: lot.code })}
+                          <Button type="button" variant="ghost" size="sm" aria-label={lots("fixDateFor", { code: lot.code })}
                             onClick={() => setFixing({ lotId: lot.lotId, code: lot.code ?? "", productName: lot.name, label: lot.label })}>{lots("fixDate")}</Button>
                         ) : null}
-                        <Button type="button" variant="outline" size="sm" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => onSelect(lot.variantId)}>{t("viewLots")}</Button>
                       </div>
                     </li>
                   ))}
                 </ul>}
           </div>
-          {status === "CanLoadMore" ? <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button> : null}
+          {status === "CanLoadMore" ? <Button type="button" variant="ghost" onClick={() => loadMore(STOCK_PAGE_SIZE)}>{t("loadMore")}</Button> : null}
         </div>
       </details>
       {fixing ? (
@@ -580,14 +581,14 @@ export function BranchExpiry({ branchId, initiallyOpen, window: expiryWindow, on
             onSaved(lots(sellsAgain ? "fix.doneSells" : "off.dateFixed", { code: fixing.code }));
           }} />
       ) : null}
-    </Card>
+    </div>
   );
 }
 
 function BranchReservations({ branchId }: { branchId: Id<"branches"> }) {
   const { results, status, loadMore } = usePaginatedQuery(api.commerce.stockExpansion.branchReservations, { branchId }, { initialNumItems: STOCK_PAGE_SIZE });
   return (
-    <Card className="grid gap-3 p-4">
+    <section className="grid gap-2">
       <h3 className="text-sm font-semibold">Active stock reservations</h3>
       {status === "LoadingFirstPage" ? <SkeletonRows label="Loading reservations" rows={2} /> :
         !results.length ? <EmptyState compact>No active reservations at this branch.</EmptyState> :
@@ -597,13 +598,13 @@ function BranchReservations({ branchId }: { branchId: Id<"branches"> }) {
                 <p className="font-medium">{[row.name, row.label, row.sku].filter(Boolean).join(" · ") || "Item"}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-muted-foreground">{row.checkout ? "Checkout hold" : "Stock hold"} · {row.quantity} units · Expires {staffDateTime(row.expiresAt)}</p>
-                  {row.orderId ? <ButtonLink variant="outline" size="sm" href={`/admin/checkout?order=${encodeURIComponent(row.orderId)}`}>Open order</ButtonLink> : null}
+                  {row.orderId ? <ButtonLink variant="ghost" size="sm" href={`/admin/checkout?order=${encodeURIComponent(row.orderId)}`}>Open order</ButtonLink> : null}
                 </div>
               </li>
             ))}
           </ul>}
-      {status === "CanLoadMore" ? <Button type="button" variant="outline" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more reservations</Button> : null}
-    </Card>
+      {status === "CanLoadMore" ? <Button type="button" variant="ghost" onClick={() => loadMore(STOCK_PAGE_SIZE)}>Load more reservations</Button> : null}
+    </section>
   );
 }
 
@@ -790,11 +791,11 @@ function TransferDetailSheet({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <StatusBadge {...TRANSFER_STATE_META[detail.transfer.state]} />
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => void copyTransferLink()}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => void copyTransferLink()}>
                   Copy link
                 </Button>
                 {detail.transfer.state === "draft" && detail.permissions.send ? (
-                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(detail)}>
+                  <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setEditing(detail)}>
                     Edit draft
                   </Button>
                 ) : null}
@@ -805,14 +806,14 @@ function TransferDetailSheet({
                   </Button>
                 ) : null}
                 {detail.transfer.state === "draft" && detail.permissions.cancel ? (
-                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void handleCancel()}>
+                  <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void handleCancel()}>
                     Cancel draft
                   </Button>
                 ) : null}
                 {detail.transfer.state === "inTransit" && detail.permissions.closeShort ? (
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     disabled={busy}
                     onClick={() => setShortReview(shortReview ? null : remainingLines)}
@@ -833,13 +834,13 @@ function TransferDetailSheet({
             ) : null}
 
             {shortReview ? (
-              <form onSubmit={handleCloseShort} className="grid gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
+              <form onSubmit={handleCloseShort} className="grid gap-3 rounded-lg bg-muted/60 p-3.5">
                 <p className="text-sm font-semibold">Outstanding units to close short</p>
                 <ul className="grid gap-1 text-sm">
                   {shortReview.map((line) => <li key={line.lineId}>{transferItem(detail.lines.find((item) => item._id === line.lineId))} · {line.quantity}</li>)}
                 </ul>
                 {reviewChanged && !retryClosedShort ? <Callout tone="warning" title="Outstanding quantities changed"
-                  action={<Button type="button" variant="outline" onClick={() => setShortReview(remainingLines)}>Review latest quantities</Button>}>
+                  action={<Button type="button" variant="ghost" onClick={() => setShortReview(remainingLines)}>Review latest quantities</Button>}>
                   Review the quantities after the latest receipt.
                 </Callout> : null}
                 <ReasonField
@@ -852,7 +853,7 @@ function TransferDetailSheet({
                   placeholder="Describe missing or damaged units in transit"
                 />
                 <div className="flex justify-end gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => { setShortReview(null); setPendingShort(null); }}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setShortReview(null); setPendingShort(null); }}>
                     Cancel
                   </Button>
                   <Button type="submit" variant="destructive" size="sm" disabled={busy || (!retryClosedShort && (detail.transfer.state !== "inTransit" || Boolean(reviewChanged) || remainingLines.length === 0))}>
@@ -864,12 +865,12 @@ function TransferDetailSheet({
 
             <form id="transfer-receipt" noValidate onSubmit={(event) => (justOpened() ? event.preventDefault() : void receipt.submit(event))} className="grid gap-3">
               <h3 className="text-sm font-semibold text-foreground">Transfer lines</h3>
-              <ul className="grid gap-2.5">
+              <ul className="grid divide-y divide-border border-y border-border">
                 {detail.lines.map((line) => {
                   const remaining = line.quantity - line.received;
 
                   return (
-                    <li key={line._id} className="grid gap-2 rounded-lg border border-border p-3">
+                    <li key={line._id} className="grid gap-2 py-3">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div>
                           <p className="text-sm font-medium text-foreground">
@@ -928,7 +929,7 @@ function TransferDetailSheet({
             {pagedEvents.length > 0 ? (
               <section aria-label="Transfer events" className="grid gap-2">
                 <h3 className="text-sm font-semibold text-foreground">Transfer history</h3>
-                <ol className="divide-y divide-border rounded-lg border border-border">
+                <ol className="divide-y divide-border border-y border-border">
                   {pagedEvents.map((ev) => (
                     <li key={ev._id} className="grid gap-0.5 p-3 text-xs">
                       <div className="flex justify-between gap-2">
@@ -955,7 +956,7 @@ function TransferDetailSheet({
                   ))}
                 </ol>
                 {eventsStatus === "CanLoadMore" ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => loadMoreEvents(10)}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => loadMoreEvents(10)}>
                     Load earlier transfer events
                   </Button>
                 ) : null}
@@ -967,7 +968,7 @@ function TransferDetailSheet({
             {shortReview ? receipt.doubt && <PostWarning>{receipt.doubt}</PostWarning>
               : receipt.shown && receipt.warning ? <PostWarning>{receipt.warning}</PostWarning> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button type="button" variant="outline" onClick={requestClose}>
+              <Button type="button" variant="ghost" onClick={requestClose}>
                 Close
               </Button>
               {receipt.shown && !shortReview ? (

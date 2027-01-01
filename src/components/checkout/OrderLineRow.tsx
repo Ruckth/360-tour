@@ -20,13 +20,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { isTimeValue } from "@/shared/format/dates";
 import { useNow } from "@/lib/staff-bookings";
 import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
+import { resortDateTime, resortLocalParts, resortTime24 } from "convex/shared/time";
 import { cn } from "@/lib/utils";
 import { Row } from "@/components/ui/layout/row";
 import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
 import type { Id } from "convex/_generated/dataModel";
+import { api } from "convex/_generated/api";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { isSellerLine } from "convex/shared/staffPay/lines";
 import { errorText } from "@/shared/format/errors";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
 import type { BillCommissionLine } from "./CommissionAside";
@@ -270,15 +273,15 @@ function QtyStepper({ line, waitingQty, most, onTap, run }: { line: OrderLine; w
   };
   return (
     <div className="grid justify-items-end gap-1">
-    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
+    <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center rounded-full bg-foreground/5">
+      <Button size="icon" variant="ghost" className="size-8 rounded-full hover:bg-card" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
       </Button>
       <output aria-live="polite" className="min-w-14 text-center text-sm font-semibold font-sans tabular-nums">
         {qty}
         {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
       </output>
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
+      <Button size="icon" variant="ghost" className="size-8 rounded-full hover:bg-card" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
         <Plus aria-hidden className="size-3.5" />
       </Button>
     </div>
@@ -366,6 +369,10 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
   const id = useId();
   const lineId = line._id;
   const when = serviceScheduleValue(line);
+  // Asked only while the picker is open: who has a visit at the row's time, or right now.
+  const at = when.date && when.time ? resortDateTime(when.date, when.time) : Math.floor(now / 60_000) * 60_000;
+  const busyList = useQueryStatus(api.pos.orders.busyTherapists, open ? { at } : "skip").data;
+  const busyUntil = new Map(busyList?.map((row) => [row.staffId, row.until]));
   return (
     <div className="grid gap-3">
       <button
@@ -387,12 +394,19 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
               labelledBy={`${id}-therapist`}
               value={line.staffId ?? ANY}
               onValueChange={(choice) => run(() => actions.updateLine({ lineId, staffId: eligible.find((person) => person._id === choice)?._id ?? null }))}
-              options={[{ value: ANY, label: "Any", icon: <Users /> }, ...eligible.map((person) => ({ value: person._id, label: person.name, staff: person }))]}
+              options={[{ value: ANY, label: "Any", icon: <Users /> }, ...eligible.map((person) => {
+                const until = busyUntil.get(person._id);
+                return { value: person._id, label: person.name, staff: person, note: until ? `Busy till ${resortTime24(until)}` : undefined };
+              })]}
             />
             {catalogLoaded && !eligible.length ? <p className="text-xs text-muted-foreground">No one is set up for this service yet.</p> : null}
           </Field>
           {/* Each part is optional and saved on its own; a blank part stays unset, never "now". */}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <Button type="button" variant="ghost" className="h-9" onClick={() => {
+              const moment = resortLocalParts(Date.now());
+              void run(() => actions.updateLine({ lineId, serviceDate: moment.date, serviceTime: moment.time }));
+            }}>Now</Button>
             <Field label="Date (optional)">
               <DatePicker
                 aria-label="Service date"
@@ -712,7 +726,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
         />
         {/* Shown once there is a new discount to apply; over the limit, Send takes its place. */}
         {parsed?.ok && !applied && !asking ? (
-          <Button size="sm" variant="outline" onClick={() => void apply()}>
+          <Button size="sm" variant="secondary" onClick={() => void apply()}>
             Apply {parsed.what}
           </Button>
         ) : null}

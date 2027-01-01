@@ -355,7 +355,7 @@ export function BranchStockAccessSheet({
               <SlidersHorizontal aria-hidden className="size-4" />
               Branch purchasing policies
             </h3>
-            <div className="grid gap-2.5 rounded-lg border border-border p-3.5">
+            <div className="grid gap-2.5">
               {(
                 [
                   {
@@ -433,7 +433,7 @@ export function BranchStockAccessSheet({
                 action={
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => {
                       setAutoStep({ key: queryKey, count: 0 });
@@ -457,7 +457,7 @@ export function BranchStockAccessSheet({
             ) : (
               <>
                 {/* Desktop / tablet staff × role matrix (S22) */}
-                <div className="hidden overflow-x-auto rounded-lg border border-border sm:block">
+                <div className="hidden overflow-x-auto border-y border-border sm:block">
                   <table className="w-full text-left text-sm">
                     <thead className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                       <tr>
@@ -535,7 +535,7 @@ export function BranchStockAccessSheet({
                 </div>
 
                 {/* Mobile cards with 44 px switches (S22) */}
-                <ul className="grid gap-3 sm:hidden">
+                <ul className="grid divide-y divide-border border-y border-border sm:hidden">
                   {grants.map((row) => {
                     const roles = optimisticRoles[row.staffGrantId] ?? row.stockGrant?.roles ?? {
                       requester: false,
@@ -545,7 +545,7 @@ export function BranchStockAccessSheet({
                       lead: false,
                     };
                     return (
-                      <li key={row.staffGrantId} className="grid gap-2 rounded-lg border border-border p-3.5">
+                      <li key={row.staffGrantId} className="grid gap-2 py-3.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <span className="block truncate text-sm font-medium text-foreground">
@@ -590,11 +590,11 @@ export function BranchStockAccessSheet({
               </>
             )}
             {grants.length > 0 && status === "CanLoadMore" ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => loadMore(STOCK_PAGE_SIZE)}>
                 Load more staff
               </Button>
             ) : grants.length > 0 && status === "LoadingMore" ? (
-              <Button type="button" variant="outline" size="sm" disabled>
+              <Button type="button" variant="ghost" size="sm" disabled>
                 <Spinner label="Loading more staff" className="size-3.5 text-current" />
                 Loading more staff…
               </Button>
@@ -602,7 +602,7 @@ export function BranchStockAccessSheet({
           </section>
         </div>
         <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Done
           </Button>
         </div>
@@ -733,7 +733,7 @@ function PurchasingPolicyFields({
       </div>
       <p className="text-xs text-muted-foreground">Printed on supplier copies of purchase orders with the branch&apos;s legal name and address.</p>
       <div>
-        <Button type="button" size="sm" variant="outline" disabled={disabled || !dirty} onClick={() => void save()}>
+        <Button type="button" size="sm" variant="ghost" disabled={disabled || !dirty} onClick={() => void save()}>
           Save purchasing policy
         </Button>
       </div>

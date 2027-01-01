@@ -12,6 +12,7 @@ import Link from "@/platform/link";
 import { itemActivityHref, newTransferHref } from "./job-links";
 import { nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountSheet, whenOpened } from "./lazy-sheets";
 import { formatPackQuantity, formatUnits, packBreakdown } from "./purchase-pack";
+import { ShelfBar } from "./ShelfBar";
 import { balanceStatusBadges, stockLotHref } from "./stock-format";
 
 export type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
@@ -90,7 +91,7 @@ export function StockBalanceRow({
   return (
     <tr
       className={cn(
-        "group grid items-center gap-x-2 border-b border-border py-1.5 pr-1.5 pl-3.5 last:border-b-0 @2xl/balances:table-row @2xl/balances:p-0",
+        "group grid items-center gap-x-2 border-b border-border py-1.5 pr-1.5 pl-3.5 last:border-b-0 @max-[17rem]/balances:flex @max-[17rem]/balances:flex-wrap @2xl/balances:table-row @2xl/balances:p-0",
         showCheckbox ? "grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]",
         checked && "bg-muted/40",
       )}
@@ -110,7 +111,7 @@ export function StockBalanceRow({
       </td>
       <td
         className={cn(
-          "row-start-1 min-w-0 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle", nameColumn,
+          "row-start-1 min-w-0 @max-[17rem]/balances:grow @max-[17rem]/balances:basis-[calc(100%-4rem)] @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle", nameColumn,
         )}
       >
         <span className="block break-words font-medium leading-tight text-foreground">
@@ -122,7 +123,10 @@ export function StockBalanceRow({
           {row.lotTracked ? <span> · Lot-tracked</span> : null}
         </span>
         {lowView && row.reorderPoint !== undefined ? (
-          <span className="mt-0.5 block text-xs font-medium leading-tight text-foreground">{t("reorderAt", { quantity: formatUnits(row.reorderPoint, row) })}</span>
+          <div className="mt-1 grid max-w-52 gap-0.5">
+            <ShelfBar onHand={row.onHand} onOrder={row.onOrder} reorderPoint={row.reorderPoint} line={row} />
+            <span aria-hidden className="block text-xs font-medium leading-tight text-foreground">{t("reorderAt", { quantity: formatUnits(row.reorderPoint, row) })}</span>
+          </div>
         ) : null}
         <div className="mt-1 hidden @2xl/balances:block @3xl/balances:hidden">{statuses}</div>
       </td>

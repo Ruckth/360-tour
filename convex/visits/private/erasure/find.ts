@@ -10,12 +10,12 @@ import { contactOf, contactOnTheirRow, customerOf, rootOf, rowOf, ruleOf, whose,
 /** Strongest first: a line says the first that is true. */
 export const REASONS: ErasureReason[] = ['numberNow', 'numberBefore', 'counted', 'invite', 'anotherName', 'sameName'];
 /** The order of the list. */
-export const KINDS: ErasureKind[] = ['chat', 'lead', 'consent', 'stay', 'visit', 'bill', 'registration', 'customer', 'note'];
+export const KINDS: ErasureKind[] = ['chat', 'lead', 'consent', 'stay', 'visit', 'bill', 'registration', 'waiting', 'customer', 'note'];
 const KIND: Partial<Record<TableNames, ErasureKind>> = {
-  leads: 'lead', smsConsents: 'consent', bookings: 'stay', appointments: 'visit', orders: 'bill', occupantRegistrations: 'registration', customers: 'customer',
+  leads: 'lead', smsConsents: 'consent', bookings: 'stay', appointments: 'visit', orders: 'bill', occupantRegistrations: 'registration', spaWaiting: 'waiting', customers: 'customer',
 };
 /** What can go as a whole, so it can still be ticked when the person's words are gone. */
-export const WHOLE: ErasureKind[] = ['chat', 'lead', 'consent', 'registration'];
+export const WHOLE: ErasureKind[] = ['chat', 'lead', 'consent', 'registration', 'waiting'];
 
 export type Found = { table: TableNames; row: Row; kind: ErasureKind; reason: ErasureReason };
 

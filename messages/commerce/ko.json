@@ -69,7 +69,7 @@
       "off": "끄기",
       "managers": "매니저만",
       "everyone": "전체",
-      "offHelp": "아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
+      "offHelp": "끄기: 아직 아무도 판매할 수 없습니다. 이미 판매된 것은 계속 사용할 수 있습니다.",
       "managersHelp": "오너와 매니저가 판매할 수 있습니다. 카운터에서 미리 연습할 때 사용합니다.",
       "everyoneHelp": "결제 담당자 모두 판매할 수 있습니다.",
       "notOnSale": "아직 판매 전"
@@ -233,7 +233,17 @@
       "whoFor": "누가 회차를 사용하나요?",
       "guestHint": "이름, 전화번호 또는 이메일을 입력한 뒤 고객을 선택하세요.",
       "servicesKept": "계속 사용할 수 있는 서비스",
-      "paysVisit": "{name}(으)로 결제"
+      "paysVisit": "{name}(으)로 결제",
+      "drawnUsed": "사용 {count}",
+      "drawnPaid": "유료 미사용 {count}",
+      "drawnGoodwill": "무료 {count}",
+      "drawnReturned": "반환 {count}",
+      "moneyNow": "지금 유료 {count}회에 대해 {amount}을 환불할 수 있습니다.",
+      "moneyStill": "{amount}은 결제한 방법으로 계속 환불할 수 있습니다.",
+      "moneyEnds": "지금은 {amount}을 환불할 수 있습니다. 연장하면 환불할 수 없습니다.",
+      "afterThis": "연장 후",
+      "stays": "남는 회차",
+      "moves": "옮기는 회차"
     },
     "pay": {
       "cash": "현금",
@@ -244,6 +254,7 @@
       "splitPayment": "분할 결제",
       "chargeTerminal": "단말기에서 {amount} 결제",
       "requestPromptPay": "PromptPay로 {amount} 요청",
+      "qrLabel": "PromptPay QR {amount}",
       "collectCash": "현금 {amount} 받기",
       "confirmAmount": "{amount} 확인",
       "closeNothingDue": "{amount}로 완료",
@@ -277,6 +288,7 @@
       "acceptHint": "수락하면 계속할 수 있습니다. 단말기나 서랍으로 이미 보낸 내용은 이전 결제 확인으로 표시됩니다.",
       "acceptHandover": "결제 수락",
       "notifyGuest": "예약 결제 확인 이메일 보내기",
+      "notifyGuestBy": "{app}(으)로 예약 결제 확인 보내기",
       "terminalReference": "단말기 참조 번호",
       "reloadToContinue": "결제를 다시 받으려면 이 계산대를 새로 고침하세요",
       "requoted": "주문 시작 후 가격이 변경되었습니다. 지금은 오늘 가격으로 표시됩니다.",
@@ -290,6 +302,7 @@
       "takePaymentBy": "결제 수단",
       "split": "분할",
       "addPart": "결제 추가",
+      "equalParts": "{count}등분",
       "part": "결제 {n}",
       "partRest": "결제 {n} · 나머지",
       "partAmount": "결제 {n} 금액",
@@ -694,7 +707,6 @@
       "checkoutRules": "결제 규칙",
       "saleSwitches": "결제에서 판매 가능한 항목",
       "rulesDisclaimer": "기본값은 태국의 일반적인 관행을 따릅니다. 자체 자문가와 확인하세요. 설정한 규칙에 대한 책임은 사업장에 있습니다.",
-      "rulesApplyToNewSales": "변경 사항은 저장 후 판매분부터 적용됩니다. 이미 판매된 항목은 기존 조건을 유지합니다.",
       "pinnedToFrequent": "자주 사용에 고정 · {count}/{max}",
       "variantCount": "{count, plural, other {옵션 #개}}",
       "archive": "보관",
@@ -838,7 +850,6 @@
     },
     "rules": {
       "ownerOnly": "오너 전용",
-      "intro": "패키지, 상품권, 환불에 관해 법률·세금·회계에 따라 정해지는 규칙입니다.",
       "managerNote": "계산 규칙과 판매 항목은 소유자만 변경할 수 있습니다. 관리자는 계산대 사용을 중지할 수 있습니다.",
       "rulesTitle": "패키지, 상품권, 환불 규칙",
       "rulesOwnerOnly": "이 규칙은 오너만 바꿀 수 있습니다.",
@@ -872,7 +883,9 @@
         "adviser": "자문가 권고",
         "correction": "정정"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "이유",
+      "whyAbout": "이유: {name}"
     },
     "terms": {
       "expiry": {
@@ -964,6 +977,13 @@
       "none": "아직 계산대가 없습니다. 기기에서 계산 화면을 열면 계산대가 됩니다.",
       "more": "최신 계산대 32개만 표시됩니다.",
       "retire": "계산대 사용 중지",
+      "rename": "이름 변경",
+      "renameTitle": "{till} 이름 지정",
+      "renameHint": "결제를 넘길 때와 잠긴 계산서에 표시됩니다. 비우면 번호로 돌아갑니다.",
+      "name": "계산대 이름",
+      "save": "저장",
+      "cancel": "취소",
+      "renamed": "이름을 저장했습니다.",
       "retireTitle": "{till} 사용을 중지할까요?",
       "retireHint": "이 계산대는 다시 결제를 받을 수 없으며 되돌릴 수 없습니다.",
       "retireReason": "브라우저 또는 기기 교체",
@@ -1260,7 +1280,9 @@
         "partSaved": "{branch}: 다른 변경 사항은 저장했지만 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
         "ruleAndDigestUnsaved": "{branch}: {state}은(는) 저장했습니다. 재실사 기준과 아침 재고 요약은 저장되지 않았습니다. 다시 시도하세요.",
         "linkBranchRefused": "열 수 없는 지점의 링크입니다. {branch}을(를) 표시합니다.",
-        "dismiss": "닫기"
+        "dismiss": "닫기",
+        "today": "오늘의 메시지 보기",
+        "todayNone": "오늘은 보낼 내용이 없습니다."
       },
       "goLive": {
         "open": "재고 판매 설정",
@@ -1419,7 +1441,13 @@
           "submitWith": "실사 시작 · 상품 {count}개",
           "leadsOnly": "실사는 재고 책임자만 시작할 수 있습니다.",
           "leadsOnlyHint": "실사가 열려 있으면 수량은 입력할 수 있습니다.",
-          "continue": "그 실사로 이동"
+          "continue": "그 실사로 이동",
+          "sale": "판매 −{count}",
+          "youCount": "센 수량 {count}",
+          "example": "코코넛 오일",
+          "counterSees": "세는 사람이 보는 화면",
+          "blindLead": "시스템 수량은 검토할 때 책임자에게 보입니다.",
+          "openHint": "세는 사람에게 시스템 수량이 보입니다."
         },
         "sheet": {
           "title": "실사 · {branch}",
@@ -1920,7 +1948,8 @@
           "label": "평가 섹션",
           "value": "평가액",
           "margins": "마진",
-          "losses": "손실"
+          "losses": "손실",
+          "used": "시술에 사용"
         },
         "title": "재고 평가",
         "loading": "재고 평가를 불러오는 중",
@@ -2211,6 +2240,17 @@
           "correction": "정정",
           "opening_stock": "기초 재고"
         }
+      },
+      "used": {
+        "about": "시술에 사용한 재고 안내",
+        "intro": "시술에 사용한 품목의 원가(회사 평가 방법 기준)입니다. 방문을 정정하면 해당 품목은 재고로 돌아갑니다.",
+        "loading": "시술에 사용한 재고 불러오는 중",
+        "notStarted": "재고 평가를 시작하면 시술 사용분이 표시됩니다.",
+        "total": "{date} 사용액",
+        "items": "품목별 금액",
+        "noCost": "원가가 기록되지 않아 합계에서 빠진 품목: {items}.",
+        "empty": "{date}에는 시술에 사용한 재고가 없습니다.",
+        "more": "그 외 {count}개 품목도 합계에 포함됩니다."
       },
       "compare": {
         "tab": "전체 지점",
@@ -2620,7 +2660,8 @@
           "failed": "초안을 저장할 수 없습니다.",
           "requested": "요청됨",
           "onOrder": "이미 주문됨"
-        }
+        },
+        "thisOrder": "이번 발주 {quantity}"
       },
       "scan": {
         "button": "바코드 스캔",
@@ -2766,7 +2807,7 @@
       "page": {
         "ownersOnlyTitle": "AI에게 요청은 소유자 전용입니다",
         "ownersOnlyBody": "이 작업은 소유자에게 요청하세요.",
-        "subtitle": "모든 변경은 먼저 카드로 표시되며, 되돌릴 수 있습니다.",
+        "subtitle": "카드를 확인하기 전에는 아무것도 실행되지 않으며, 되돌릴 수 있습니다.",
         "ownerOnly": "소유자 전용",
         "tasks": "작업",
         "panes": "AI에게 요청 섹션",
@@ -2780,7 +2821,7 @@
         "fromMenu": "작업 메뉴에서 (AI 없음)",
         "empty": {
           "title": "무엇을 하시겠어요?",
-          "body": "전용 화면이 없는 드문 작업용입니다. 작업에서 하나를 고르면 바뀔 내용을 정확히 보여 주는 카드가 나오고, 확인하기 전에는 아무것도 실행되지 않습니다.",
+          "body": "전용 화면이 없는 드문 작업용입니다.",
           "cta": "작업 열기"
         },
         "dismiss": "닫기"
@@ -3070,7 +3111,7 @@
         "firstDay": "휴무 첫날",
         "lastDay": "휴무 마지막 날",
         "hours": "시간",
-        "appointmentsInWay": "겹치는 예약",
+        "appointmentsInWay": "대신할 담당자가 필요한 예약",
         "timeOffState": "휴무",
         "teamEmail": "로그인 이메일",
         "teamName": "이름",
@@ -3373,6 +3414,7 @@
         "yesterday": "어제 {time}"
       },
       "chat": {
+        "gone": "해당 채팅을 볼 수 없습니다.",
         "label": "AI에게 요청",
         "you": "나",
         "conversation": "대화",
@@ -3383,7 +3425,7 @@
         "typing": "AI에게 요청이 답하는 중…",
         "empty": {
           "title": "무엇을 할까요?",
-          "body": "평소 말로 요청하거나 작업에서 고르세요. AI는 카드만 준비하며, 확인하기 전에는 아무것도 실행되지 않습니다."
+          "body": "평소 말로 요청하거나 작업에서 고르세요."
         },
         "starters": {
           "howTo": "재고는 어떻게 세나요?",

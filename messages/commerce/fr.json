@@ -69,7 +69,7 @@
       "off": "Désactivé",
       "managers": "Responsables uniquement",
       "everyone": "Tout le monde",
-      "offHelp": "Personne ne peut encore les vendre. Ce qui a déjà été vendu reste valable.",
+      "offHelp": "Désactivé: personne ne peut encore les vendre. Ce qui a déjà été vendu reste valable.",
       "managersHelp": "Propriétaires et responsables peuvent les vendre, pour un essai à l’accueil.",
       "everyoneHelp": "Tout le monde peut les vendre en caisse.",
       "notOnSale": "Pas encore en vente"
@@ -233,7 +233,17 @@
       "whoFor": "Qui utilise les séances ?",
       "guestHint": "Saisissez un nom, un téléphone ou un e-mail, puis choisissez le client.",
       "servicesKept": "Prestations toujours incluses",
-      "paysVisit": "{name} couvre cette visite"
+      "paysVisit": "{name} couvre cette visite",
+      "drawnUsed": "{count, plural, one {# utilisée} other {# utilisées}}",
+      "drawnPaid": "{count, plural, one {# payée, non utilisée} other {# payées, non utilisées}}",
+      "drawnGoodwill": "{count, plural, one {# offerte} other {# offertes}}",
+      "drawnReturned": "{count, plural, one {# retournée} other {# retournées}}",
+      "moneyNow": "{amount} remboursables maintenant pour {count, plural, one {la séance payée} other {les # séances payées}}.",
+      "moneyStill": "{amount} restent remboursables, par le même moyen de paiement.",
+      "moneyEnds": "{amount} remboursables maintenant. Après la prolongation, plus rien.",
+      "afterThis": "Après la prolongation",
+      "stays": "Reste",
+      "moves": "Cédé"
     },
     "pay": {
       "cash": "Espèces",
@@ -244,6 +254,7 @@
       "splitPayment": "Paiement fractionné",
       "chargeTerminal": "Débiter {amount} sur le terminal",
       "requestPromptPay": "Demander {amount} par PromptPay",
+      "qrLabel": "QR PromptPay de {amount}",
       "collectCash": "Encaisser {amount} en espèces",
       "confirmAmount": "Confirmer {amount}",
       "closeNothingDue": "Clôturer {amount}",
@@ -277,6 +288,7 @@
       "acceptHint": "Acceptez-le pour continuer. Ce qui a déjà été envoyé au terminal ou au tiroir s'affiche comme Vérifier le paiement précédent.",
       "acceptHandover": "Accepter le paiement",
       "notifyGuest": "Envoyer l'e-mail de confirmation du paiement de la réservation",
+      "notifyGuestBy": "Envoyer la confirmation du paiement de la réservation par {app}",
       "terminalReference": "Référence terminal",
       "reloadToContinue": "Rechargez cette caisse pour reprendre les paiements",
       "requoted": "Les prix ont changé depuis le début de cette commande. Elle affiche maintenant les prix du jour.",
@@ -290,6 +302,7 @@
       "takePaymentBy": "Encaisser par",
       "split": "Fractionner",
       "addPart": "Ajouter un paiement",
+      "equalParts": "Partager en {count} parts égales",
       "part": "Paiement {n}",
       "partRest": "Paiement {n} · reste",
       "partAmount": "Montant du paiement {n}",
@@ -694,7 +707,6 @@
       "checkoutRules": "Règles de caisse",
       "saleSwitches": "Ce que la caisse peut vendre",
       "rulesDisclaimer": "Les valeurs par défaut suivent les usages courants en Thaïlande. Vérifiez-les avec vos propres conseillers ; vous êtes responsable des règles que vous fixez.",
-      "rulesApplyToNewSales": "Les modifications s’appliquent aux ventes faites après l’enregistrement. Ce qui a déjà été vendu garde ses conditions.",
       "pinnedToFrequent": "Épinglé dans Fréquents · {count} sur {max}",
       "variantCount": "{count, plural, one {# variante} other {# variantes}}",
       "archive": "Archiver",
@@ -838,7 +850,6 @@
     },
     "rules": {
       "ownerOnly": "Propriétaire uniquement",
-      "intro": "Règles qui dépendent du droit, de la fiscalité ou de la comptabilité, pour les forfaits, les bons et les remboursements.",
       "managerNote": "Seul le propriétaire modifie les règles de caisse et ce qui peut être vendu. Les responsables peuvent retirer une caisse.",
       "rulesTitle": "Règles des forfaits, bons et remboursements",
       "rulesOwnerOnly": "Seul le propriétaire peut modifier ces règles.",
@@ -872,7 +883,9 @@
         "adviser": "Conseil d’un expert",
         "correction": "Rectification"
       },
-      "historyChange": "{label} : {before} → {after}"
+      "historyChange": "{label} : {before} → {after}",
+      "why": "Pourquoi",
+      "whyAbout": "Pourquoi: {name}"
     },
     "terms": {
       "expiry": {
@@ -964,6 +977,13 @@
       "none": "Aucune caisse pour l'instant. Un appareil en devient une en ouvrant la caisse.",
       "more": "Seules les 32 caisses les plus récentes sont affichées.",
       "retire": "Retirer la caisse",
+      "rename": "Renommer",
+      "renameTitle": "Nommer {till}",
+      "renameHint": "Affiché lors du transfert d’un paiement et sur une note verrouillée. Vide, le numéro revient.",
+      "name": "Nom de la caisse",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "renamed": "Nom enregistré.",
       "retireTitle": "Retirer {till} ?",
       "retireHint": "Elle ne pourra plus encaisser, et c'est irréversible.",
       "retireReason": "Navigateur ou appareil remplacé",
@@ -1260,7 +1280,9 @@
         "partSaved": "{branch} : vos autres changements sont enregistrés, mais pas le récap stock du matin. Réessayez.",
         "ruleAndDigestUnsaved": "{branch} : {state} est enregistré. La règle de recomptage et le récap stock du matin n'ont pas été enregistrés. Réessayez.",
         "linkBranchRefused": "Ce lien concerne un point de vente que vous ne pouvez pas ouvrir ; affichage de {branch}.",
-        "dismiss": "Fermer"
+        "dismiss": "Fermer",
+        "today": "Voir le message du jour",
+        "todayNone": "Rien à envoyer aujourd'hui."
       },
       "goLive": {
         "open": "Configurer la vente sur stock",
@@ -1419,7 +1441,13 @@
           "submitWith": "Lancer l'inventaire · {count, plural, one {# article} other {# articles}}",
           "leadsOnly": "Seuls les responsables du stock peuvent lancer un inventaire.",
           "leadsOnlyHint": "Vous pourrez compter dès qu'une manche est ouverte.",
-          "continue": "Aller à cet inventaire"
+          "continue": "Aller à cet inventaire",
+          "sale": "Vente −{count}",
+          "youCount": "Vous comptez {count}",
+          "example": "Huile de coco",
+          "counterSees": "Ce que voient les compteurs",
+          "blindLead": "Les responsables voient la quantité du système lors de la vérification.",
+          "openHint": "Les compteurs voient la quantité du système."
         },
         "sheet": {
           "title": "Inventaire · {branch}",
@@ -1920,7 +1948,8 @@
           "label": "Sections de la valorisation",
           "value": "Valeur",
           "margins": "Marges",
-          "losses": "Pertes"
+          "losses": "Pertes",
+          "used": "Utilisé en soins"
         },
         "title": "Valorisation",
         "loading": "Chargement de la valorisation du stock",
@@ -2211,6 +2240,17 @@
           "correction": "Rectification",
           "opening_stock": "Stock d'ouverture"
         }
+      },
+      "used": {
+        "about": "À propos du stock utilisé en soins",
+        "intro": "Ce que les articles utilisés en soins ont coûté, selon la méthode de l'entreprise. Une visite corrigée rend ses articles.",
+        "loading": "Chargement du stock utilisé en soins",
+        "notStarted": "Le stock utilisé en soins apparaît une fois la valorisation lancée.",
+        "total": "Utilisé en {date}",
+        "items": "Valeur par article",
+        "noCost": "Hors du total, faute de coût enregistré : {items}.",
+        "empty": "Aucun stock utilisé en soins en {date}.",
+        "more": "{count, plural, one {# autre article est compté} other {# autres articles sont comptés}} dans le total."
       },
       "compare": {
         "tab": "Toutes les succursales",
@@ -2620,7 +2660,8 @@
           "failed": "Le brouillon n’a pas pu être enregistré.",
           "requested": "Demandé",
           "onOrder": "Déjà commandé"
-        }
+        },
+        "thisOrder": "{quantity} cette commande"
       },
       "scan": {
         "button": "Scanner un code-barres",
@@ -2766,7 +2807,7 @@
       "page": {
         "ownersOnlyTitle": "Demander à l’IA est réservé aux propriétaires",
         "ownersOnlyBody": "Demandez à un propriétaire d’effectuer ces tâches.",
-        "subtitle": "Chaque changement s’affiche d’abord sur une carte, et vous pouvez l’annuler.",
+        "subtitle": "Rien ne s’exécute avant que vous confirmiez une carte, et vous pouvez annuler.",
         "ownerOnly": "Propriétaires uniquement",
         "tasks": "Tâches",
         "panes": "Sections de Demander à l’IA",
@@ -2780,7 +2821,7 @@
         "fromMenu": "Depuis le menu Tâches (sans IA)",
         "empty": {
           "title": "Que faut-il faire ?",
-          "body": "Pour les tâches rares qui n’ont pas d’écran. Choisissez-en une dans Tâches : une carte montre exactement ce qui va changer, et rien ne s’exécute avant votre confirmation.",
+          "body": "Pour les tâches rares qui n’ont pas d’écran.",
           "cta": "Ouvrir les tâches"
         },
         "dismiss": "Fermer"
@@ -3070,7 +3111,7 @@
         "firstDay": "Premier jour d’absence",
         "lastDay": "Dernier jour d’absence",
         "hours": "Horaires",
-        "appointmentsInWay": "Rendez-vous en conflit",
+        "appointmentsInWay": "Rendez-vous à confier à un autre",
         "timeOffState": "Congé",
         "teamEmail": "E-mail de connexion",
         "teamName": "Nom",
@@ -3373,6 +3414,7 @@
         "yesterday": "Hier {time}"
       },
       "chat": {
+        "gone": "Cette discussion n’est pas disponible.",
         "label": "Demander à l’IA",
         "you": "Vous",
         "conversation": "Fil de discussion",
@@ -3383,7 +3425,7 @@
         "typing": "Demander à l’IA répond…",
         "empty": {
           "title": "Que faut-il faire ?",
-          "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches. L’IA prépare seulement une carte : rien ne s’exécute avant votre confirmation."
+          "body": "Demandez avec vos mots ou choisissez une tâche dans Tâches."
         },
         "starters": {
           "howTo": "Comment compter le stock ?",

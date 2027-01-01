@@ -1,5 +1,8 @@
+import { DAY_MS, resortMidnight } from '../shared/time';
+import { blocksTime } from '../shared/schedule';
 import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
+import { maskVoucherCodes } from '../shared/voucherCode';
 import { seenOnArg } from '../shared/customerToday';
 import { keptProfile } from './private/customerIds';
 import { requireBranchAccess } from '../branches/model';
@@ -12,11 +15,11 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { staffMutation, staffQuery } from '../auth/model';
-import { appointmentMoney } from '../services/model';
+import { appointmentMoney, APPOINTMENT_LOOKBACK } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, NOT_KEPT, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
 import { orderLines, sourceRows } from './private/orderLines';
 import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
@@ -35,11 +38,14 @@ import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
 import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
-import { fundedAmounts } from './private/creditSpend';
+import { grantUsable, voucherSpendable } from './private/benefitUse';
+import { coversBranch, fundedAmounts } from './private/creditSpend';
+import type { StaffActor } from '../auth/model';
 import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 import { paymentLocked } from './private/orderPaymentClaim';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
+import { packageName, sessionsLeft } from './private/sessionDesk';
 import { flags } from '../lib/env';
 import { inGroups, whileRoom } from '../lib/readBudget';
 import { isSellerLine } from '../shared/staffPay/lines';
@@ -127,6 +133,23 @@ async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPa
 		const codeMask = voucher ? await voucherCodeMask(ctx, voucher) : null;
 		return { ...payment, ...(codeMask ? { codeMask } : {}) };
 	}));
+}
+
+/** What is still on a voucher, for who may look at it here; nothing for one that can't be spent now. */
+function voucherLeft(actor: StaffActor, voucher: Doc<'vouchers'> | null | undefined, now: number) {
+	if (!voucher || !voucherSpendable(voucher, now) || !coversBranch(actor, voucher.branchId)) return {};
+	return { left: { amount: voucher.paidBalance + voucher.goodwillBalance, of: voucher.faceValue, expiresAt: voucher.effectiveExpiresAt } };
+}
+
+/** The sessions left in each package this bill used that can still be used, for who may open its guest. */
+async function readPackagesLeft(ctx: QueryCtx, actor: StaffActor, lines: readonly Doc<'orderLines'>[], now: number) {
+	const reach = reachReader(ctx, actor);
+	const rows = await Promise.all([...new Set(lines.flatMap(line => line.coverage ? [line.coverage.grantId] : []))].map(async grantId => {
+		const grant = await readOrderProjection(ctx, () => ctx.db.get(grantId));
+		if (!grant || !grantUsable(grant, now) || !await reach.customer(grant.ownerId)) return null;
+		return { name: await packageName(ctx, grant), left: sessionsLeft(grant), total: grant.total, expiresAt: grant.expiresAt };
+	}));
+	return rows.filter(row => row !== null);
 }
 
 function returnCreditMask(mask: string | null | undefined) {
@@ -343,6 +366,11 @@ export const getOrder = staffQuery({
 		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
 		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
 			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
+		// A paid receipt says what is left on what paid for it, as it stands now. A guest's link never gets this.
+		const holding = order.status === 'paid';
+		// eslint-disable-next-line convex-queries/no-clock -- expiry: only what can be used now is offered; the page asks again each day (`seenOn`)
+		const now = holding ? Date.now() : 0;
+		const packagesLeft = holding ? await readPackagesLeft(ctx, ctx.staff, lines, now) : [];
 		const paidWith = orderPaymentRecord(order, payments);
 		// Paid in more than one way: a refund of a row starts on one that still has the money.
 		const refundWays = !commerce && new Set(paidWith.tenders.map(tender => tender.method)).size > 1 && rows.some(row => (row.remainingRefundableSatang ?? 0) > 0)
@@ -400,7 +428,8 @@ export const getOrder = staffQuery({
 			promotion,
 			/** As recorded when the receipt was issued; never changed (see `paymentRecord` for corrections). */
 			payments: externalOrderPayments(payments),
-			...(giftTenders.length ? { voucherPayments: giftTenders } : {}),
+			...(giftTenders.length ? { voucherPayments: holding ? giftTenders.map(tender => ({ ...tender, ...voucherLeft(ctx.staff, fundingRead.get(tender.voucherId), now) })) : giftTenders } : {}),
+			...(packagesLeft.length ? { packagesLeft } : {}),
 			...(creditPayments.length ? { creditPayments } : {}),
 			audit,
 			totals,
@@ -465,6 +494,29 @@ export const listOrders = staffQuery({
 		}), whileRoom(ctx, ROWS_AT_ONCE));
 		return { ...page, page: rows.filter(row => row !== null) };
 	}
+});
+
+/**
+ * Paid bills, the latest first: all, one resort day's (by when it was recorded), or those of an exact amount or a
+ * name. A search looks through one page at a time, so "Load more" goes on looking. A cashier's same-day limit is
+ * the one every read has (canReadCheckoutOrder): the day they ask for can only narrow it.
+ */
+export const listPaidOrders = staffQuery({
+  capability: 'checkout',
+  args: { date: v.optional(v.string()), amount: v.optional(v.number()), name: v.optional(v.string()), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { date, amount, name, paginationOpts }) => {
+    const searching = amount !== undefined || Boolean(name);
+    const numItems = searching ? ORDERS_PAGE_MAX : Math.min(Math.max(paginationOpts.numItems, 1), ORDERS_PAGE_MAX);
+    const start = date ? resortMidnight(date) : undefined;
+    const page = await ctx.db.query('orders')
+      .withIndex('by_status_and_paidAt', (q) => start === undefined || Number.isNaN(start) ? q.eq('status', 'paid') : q.eq('status', 'paid').gte('paidAt', start).lt('paidAt', start + DAY_MS))
+      .order('desc')
+      .paginate({ ...paginationOpts, numItems });
+    const wanted = name?.trim().toLocaleLowerCase();
+    const rows = await inGroups(page.page.filter((order) => canReadCheckoutOrder(ctx.staff, order) && (amount === undefined || order.total === amount)).map((order) => async () =>
+      wanted && !(await customerName(ctx, order))?.toLocaleLowerCase().includes(wanted) ? null : orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE));
+    return { ...page, page: rows.filter((row) => row !== null) };
+  },
 });
 
 /** The order with this number, for "go to order #". */
@@ -627,14 +679,38 @@ export const appointmentFees = staffQuery({
 	}
 });
 
+/**
+ * Who has a visit at `at`, and when they are free again (visits back to back count as one stretch). For the till's
+ * therapist picker: ids and times only, nothing about a guest.
+ */
+export const busyTherapists = staffQuery({
+  capability: 'checkout',
+	args: { at: v.number() },
+	returns: v.array(v.object({ staffId: v.id('staff'), until: v.number() })),
+	handler: async (ctx, { at }) => {
+		if (!Number.isSafeInteger(at)) return [];
+		const rows = await ctx.db.query('appointments')
+			.withIndex('by_start', q => q.gte('start', at - APPOINTMENT_LOOKBACK).lt('start', at + DAY_MS / 3))
+			.take(500);
+		const until = new Map<Id<'staff'>, number>();
+		for (const row of rows) {
+			if (!blocksTime(row) || row.blockedUntil <= at) continue;
+			const free = until.get(row.staffId) ?? at;
+			if (row.start <= free) until.set(row.staffId, Math.max(free, row.blockedUntil));
+		}
+		return [...until].map(([staffId, free]) => ({ staffId, until: free }));
+	},
+});
+
 /** Rows of an orders list read side by side. */
 const ROWS_AT_ONCE = 10;
 
 async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: number) {
-	const [sources, refundedAmountSatang, name] = await Promise.all([
+	const [sources, refundedAmountSatang, name, first] = await Promise.all([
 		sourceRows(ctx, order._id).then(lines => orderSourceRefs(ctx, order, lines)),
 		refunded ?? order.returnedTotal ?? orderRefundTotal(ctx, order._id),
 		customerName(ctx, order),
+		ctx.db.query('orderLines').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).take(2),
 	]);
 	const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
 	const paidAt = order.paymentEffectiveAt ?? order.paidAt;
@@ -645,6 +721,9 @@ async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: numb
 		title: orderTitle(order.orderNumber),
 		state: orderState(order),
 		itemCount: order.itemCount,
+		/** What is on it, to tell one bill from another: the first two rows. */
+		items: first.map((line) => maskVoucherCodes(line.name)),
+		label: order.label,
 		total: order.total,
 		...refundAmounts,
 		due: await remaining(ctx, order),
@@ -677,6 +756,27 @@ export const listOpenOrders = staffQuery({
 		const orders = page.page.filter(order => canReadCheckoutOrder(actor, order));
 		return { ...page, page: await inGroups(orders.map(order => () => orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE)) };
 	}
+});
+
+/** Not-kept bills of a day looked through, and shown. */
+const NOT_KEPT_READ = 200, NOT_KEPT_SHOWN = 10;
+
+/**
+ * The bills this person left today with only tapped items on them (pos.leaveBill), the latest first: their way back
+ * once the line about it is gone. Discarded itself is for who may open all orders.
+ */
+export const notKeptBills = staffQuery({
+  capability: 'checkout',
+  args: { date: v.string() },
+  handler: async (ctx, { date }) => {
+    const start = resortMidnight(date);
+    if (Number.isNaN(start)) return [];
+    const discarded = await ctx.db.query('orders')
+      .withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', 'discarded').gte('updatedAt', start))
+      .order('desc').take(NOT_KEPT_READ);
+    const mine = discarded.filter(order => order.discardedBy === ctx.staff.email && order.discardReason === NOT_KEPT && canAccessCheckoutOrderBranch(ctx.staff, order));
+    return await inGroups(mine.slice(0, NOT_KEPT_SHOWN).map(order => () => orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE));
+  },
 });
 
 async function packingParts(ctx: QueryCtx, line: Doc<'orderLines'>) {

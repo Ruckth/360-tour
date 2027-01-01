@@ -33,13 +33,16 @@ import { formatPackQuantity } from "./purchase-pack";
 import { useChangeUndo } from "./use-stock-undo";
 import type { CatalogueStatus } from "./stock-types";
 import { useMayReadStock } from "./use-may-read-stock";
-import { usePageSearchParams, useRouter } from "@/platform/navigation";
+import { useAddress, useRecordInAddress } from "@/platform/address-state";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { nearby, PasteProductsSheet, ProductEditorSheet, whenOpened } from "./lazy-sheets";
 import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
+import { opensInPlace } from "@/platform/href";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
+import { useTabTitle } from "@/lib/react/use-tab-title";
 
 type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["page"][number];
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
-const PRODUCTS_PATH = "/admin/stock/products";
 
 export function StockProductsView() {
   const t = useTranslations("Commerce.stock.products");
@@ -51,15 +54,17 @@ export function StockProductsView() {
   const undoChange = useChangeUndo();
   const screen = useRef<HTMLDivElement>(null);
   const sheetOpener = useRef<HTMLElement | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchBox);
   const sheetClosing = useRef(false);
   const undoProductId = useRef<Id<"products"> | null>(null);
   const [expandedProduct, setExpandedProduct] = useState<Id<"products"> | null>(null);
   const [pending, setPending] = useState(false);
   const { notice, show, clear } = useNotice();
 
-  // The search and tab are also kept in the URL, so Back and a refresh find them again.
-  const router = useRouter();
-  const params = usePageSearchParams();
+  // The search, tab and open product are also kept in the URL, so Back and a refresh find them again.
+  const address = useAddress();
+  const { params } = address;
   const [search, setTyped] = useState(() => params.get("q") ?? "");
   const debounced = useDebounced(search.trim(), 200);
   const [statusFilter, setTab] = useState<CatalogueStatus>(() => {
@@ -67,12 +72,7 @@ export function StockProductsView() {
     return tab === "archived" || tab === "draft" ? tab : "active";
   });
   function writePlace(q: string, tab: CatalogueStatus) {
-    const written = new URLSearchParams(params);
-    if (q) written.set("q", q);
-    else written.delete("q");
-    if (tab === "active") written.delete("tab");
-    else written.set("tab", tab);
-    router.replace(written.size ? `${PRODUCTS_PATH}?${written}` : PRODUCTS_PATH, { scroll: false, onlyWhileOn: PRODUCTS_PATH });
+    address.write({ q, tab: tab === "active" ? null : tab });
   }
   function setSearch(q: string) {
     setTyped(q);
@@ -83,7 +83,9 @@ export function StockProductsView() {
     selection.clear();
     writePlace(search, tab);
   }
-  const [editingProductId, setEditingProductId] = useState<Id<"products"> | "new" | null>(null);
+  const record = useRecordInAddress("product");
+  const [adding, setAdding] = useState(false);
+  const openedProductId = record.id as Id<"products"> | null;
   /** The list's order when a product was opened: Save and next follows it, wherever a save moves the rows. */
   const [order, setOrder] = useState<readonly string[]>([]);
   const [pasting, setPasting] = useState(false);
@@ -114,11 +116,34 @@ export function StockProductsView() {
 
   const restoreProduct = useMutation(api.commerce.stock.restoreProduct);
   const selection = useSelection(products.map((product) => product._id));
+  // The same read the editor makes. A link to a product that is gone, archived or not this person's to edit gets one sentence.
+  const opened = useQueryStatus(api.commerce.stock.getProduct,
+    branch && mayRead && openedProductId ? { branchId: branch.id, productId: openedProductId } : "skip");
+  // Asked once, as the link arrives: from then on the editor answers a colleague's change itself, with the typed work in it.
+  const [letIn, setLetIn] = useState<string | null>(null);
+  const linkMayOpen = Boolean(opened.data) && Boolean(access?.canManageProducts) && opened.data?.product.status !== "archived";
+  if (letIn !== openedProductId && (letIn || (record.byLink && linkMayOpen))) setLetIn(record.byLink && linkMayOpen ? openedProductId : null);
+  const asking = record.byLink && letIn !== openedProductId && !linkMayOpen;
+  const linkRefused = Boolean(openedProductId) && (opened.status === "error" || opened.data === null || (asking && Boolean(opened.data)));
+  const editingProductId = adding ? "new" as const : linkRefused || asking ? null : openedProductId;
+  useTabTitle(editingProductId && editingProductId !== "new" ? opened.data?.product.name : null);
+  // A linked draft is listed under Drafts.
+  const linkedStatus = record.byLink && opened.data && !linkRefused ? opened.data.product : null;
+  const [wentTo, setWentTo] = useState<{ id: Id<"products">; tab: CatalogueStatus }>();
+  if (linkedStatus && wentTo?.id !== linkedStatus._id) {
+    setWentTo({ id: linkedStatus._id, tab: linkedStatus.status });
+    setTab(linkedStatus.status);
+  }
+  const { write } = address;
+  useEffect(() => { if (wentTo) write({ tab: wentTo.tab === "active" ? null : wentTo.tab }); }, [wentTo, write]);
 
   const listed = products.map((product) => ({ layerId: product._id }));
   const extended = editingProductId && editingProductId !== "new" ? extendQueue(order, listed) : order;
   if (extended !== order) setOrder(extended);
   const next = editingProductId && editingProductId !== "new" ? nextInQueue(extended, listed, editingProductId).next : null;
+  // The arrows' previous: the nearest one before it that the list still shows.
+  const shownIds = new Set<string>(listed.map((row) => row.layerId));
+  const previous = editingProductId && editingProductId !== "new" ? extended.slice(0, extended.indexOf(editingProductId)).findLast((id) => shownIds.has(id)) : undefined;
   const nextToLoad = editingProductId !== null && editingProductId !== "new" && !next && status === "CanLoadMore";
   useEffect(() => { if (nextToLoad) loadMore(STOCK_PAGE_SIZE); }, [nextToLoad, loadMore]);
 
@@ -150,12 +175,14 @@ export function StockProductsView() {
     sheetClosing.current = false;
     sheetOpener.current = opener;
     setOrder(products.map((product) => product._id));
-    setEditingProductId(id);
+    setAdding(id === "new");
+    if (id !== "new") record.open(id);
   }
 
   function closeEditor() {
     sheetClosing.current = true;
-    setEditingProductId(null);
+    if (adding) setAdding(false);
+    else record.close();
   }
 
   function rowMenu(product: ProductRow) {
@@ -291,6 +318,7 @@ export function StockProductsView() {
   return (
     <div ref={screen} className="grid gap-3 sm:gap-4">
       <NoticeBar notice={archiveToast.current && notice?.tone === "success" ? null : notice} onClose={clear} />
+      {linkRefused ? <p role="status" className="text-sm text-muted-foreground">That product can’t be opened. It may have been removed.</p> : null}
       <Toast {...archiveToast} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -327,6 +355,7 @@ export function StockProductsView() {
         <SearchBox
           value={search}
           onChange={setSearch}
+          inputRef={searchBox}
           label="Search products by name or SKU"
           placeholder="Search product name or SKU…"
         />
@@ -382,9 +411,9 @@ export function StockProductsView() {
                         <span className="min-w-0 wrap-anywhere">{product.name}</span>
                       </label>
                     ) : access.canManageProducts && product.status !== "archived" ? (
-                      <Button type="button" variant="link" className={cn("h-auto min-h-11 min-w-11 justify-start whitespace-normal px-0 text-left leading-tight", list.wholeRow)} {...nearby(ProductEditorSheet)} onClick={event => openEditor(product._id, event.currentTarget)}>
+                      <ButtonLink href={record.href(product._id)} preload={false} variant="link" className={cn("h-auto min-h-11 min-w-11 justify-start whitespace-normal px-0 text-left leading-tight", list.wholeRow)} {...nearby(ProductEditorSheet)} onClick={event => opensInPlace(link => openEditor(product._id, link))(event)}>
                         {product.name}
-                      </Button>
+                      </ButtonLink>
                     ) : <span className="font-medium text-foreground">{product.name}</span>}
                   </td>
                   <td className={cn("text-muted-foreground max-sm:text-xs", selecting && "max-sm:indent-8")}>{productFacts(product)}</td>
@@ -457,7 +486,9 @@ export function StockProductsView() {
           onCloseAutoFocus={restoreSheetFocus}
           onAdded={setSavedProductId}
           nextId={next ? next.layerId as Id<"products"> : undefined}
-          onNext={setEditingProductId}
+          previousId={previous as Id<"products"> | undefined}
+          onStep={record.open}
+          onNext={record.open}
           onSaved={(productId) => {
             closeEditor();
             setSavedProductId(productId);
@@ -532,12 +563,12 @@ function SavedProductCard({
         <div className="flex flex-wrap gap-2">
           {receiveAvailable ? (
             target ? (
-              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm" variant="outline">
+              <ButtonLink href={`/admin/stock/balances?receiveVariantId=${target._id}`} size="sm" variant="ghost">
                 {active.length > 1 ? "Receive selected variant" : "Open Receive"}
                 <ArrowRight aria-hidden className="size-4" />
               </ButtonLink>
             ) : (
-              <Button type="button" size="sm" variant="outline" disabled>Receive selected variant</Button>
+              <Button type="button" size="sm" variant="ghost" disabled>Receive selected variant</Button>
             )
           ) : null}
           <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>
@@ -694,13 +725,13 @@ function ProductHistorySheet({
           )}
 
           {status === "CanLoadMore" ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => loadMore(15)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => loadMore(15)}>
               Load earlier history
             </Button>
           ) : null}
         </div>
         <div className="flex justify-end border-t border-border px-5 py-4 sm:px-6">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Close
           </Button>
         </div>

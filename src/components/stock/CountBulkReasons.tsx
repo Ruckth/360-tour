@@ -5,7 +5,6 @@ import { COUNT_NOTE_MAX, type CountReason } from "convex/shared/commerce/stockCo
 import { useEffect, useState, type ButtonHTMLAttributes, type RefObject } from "react";
 import { EditorSheet } from "@/components/admin/marketing/MarketingBits";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -172,7 +171,7 @@ function BulkReasonChoices({ t, bulk, onDone, ignore }: {
                   onChange={(event) => { setNote(event.target.value); setNoteMissing(false); }}
                   className="min-h-11 min-w-0 flex-1 basis-40 text-sm lg:min-h-9"
                 />
-                <Button type="submit" size="sm" variant="outline" className="min-h-11 lg:min-h-9" disabled={bulk.busy}>{t("review.saveNote")}</Button>
+                <Button type="submit" size="sm" variant="ghost" className="min-h-11 lg:min-h-9" disabled={bulk.busy}>{t("review.saveNote")}</Button>
                 {noteMissing ? <p role="alert" className="basis-full text-xs text-destructive">{t("errors.noteRequired")}</p> : null}
               </form>
             ) : null}
@@ -189,10 +188,10 @@ const titleOf = (t: CountCopy, selected: number, missing: number) =>
 /** Above the changed lines while some need a reason: one reason for all of them, or for the selected ones. */
 export function BulkReasonCard({ t, bulk, selected, missing }: { t: CountCopy; bulk: BulkReasons; selected: number; missing: number }) {
   return (
-    <Card className="grid gap-3 p-3 sm:p-4" data-testid="count-bulk-reasons">
+    <div className="grid gap-3 rounded-lg bg-muted/60 p-3 sm:p-4" data-testid="count-bulk-reasons">
       <h4 className="text-sm font-medium">{titleOf(t, selected, missing)}</h4>
       <BulkReasonChoices key={selected ? "selected" : "missing"} t={t} bulk={bulk} />
-    </Card>
+    </div>
   );
 }
 

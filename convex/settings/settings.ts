@@ -9,7 +9,9 @@ import { CHAT_APPS, CHAT_CHANNEL_LABELS, CHAT_REPLY_LIMIT_RANGES, chatAppValidat
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
-import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { flags, readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { OPTIONAL_SETUP } from '../shared/siteSettings';
+import { readyPayMethods } from './guestPayments';
 import { scheduleContactPagesInvalidation } from '../catalog/model';
 import { realPictures } from '../shared/pictures';
 
@@ -373,6 +375,21 @@ export const setChannelAi = staffMutation({
 	}
 });
 
+/** The owner's "We don't use this" on a row of the setup list, and taking it back. */
+export const setSetupUse = staffMutation({
+	capability: 'manageTeam',
+	args: { item: v.union(...OPTIONAL_SETUP.map((id) => v.literal(id))), used: v.boolean() },
+	returns: v.null(),
+	handler: async (ctx, { item, used }) => {
+		const row = await getSiteSettingsRow(ctx);
+		const others = (row?.setupNotUsed ?? []).filter((id) => id !== item);
+		const fields = { setupNotUsed: used ? others : [...others, item], updatedAt: Date.now(), updatedByEmail: ctx.staff.email };
+		if (row) await ctx.db.patch(row._id, fields);
+		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
+		return null;
+	}
+});
+
 /** Which Convex environment variables are set. Values never leave the server. */
 export const serverConfig = adminQuery({
 	args: {},
@@ -428,7 +445,22 @@ export const setupChecklist = adminQuery({
 		}
 		const { guest, planning } = aiOverview();
 		const row = await getSiteSettingsRow(ctx);
+		const spa = await ctx.db.query('services').withIndex('by_status', (q) => q.eq('status', 'active')).first();
+		const therapist = await ctx.db.query('staff').withIndex('by_status', (q) => q.eq('status', 'active')).first();
+		const product = await ctx.db.query('products').withIndex('by_status_and_sort', (q) => q.eq('status', 'active')).first();
 		return {
+			spaReady: spa !== null,
+			therapistReady: therapist !== null,
+			productsReady: product !== null,
+			bankAccount: (await readGuestPayments(ctx)).transferAccount !== null,
+			paymentMethods: (await readyPayMethods(ctx)).paymentMethods,
+			notUsed: row?.setupNotUsed ?? [],
+			/** Which finished features are switched on: yes or no, never a variable's value. */
+			switchedOn: {
+				customerVisit: flags.customerVisit(), healthRecords: flags.healthRecords(), taxDocuments: flags.taxDocuments(), customerErase: flags.customerErase(),
+				staffPay: flags.staffPay(), affiliateProgramme: flags.affiliateProgramme(), guestInvites: flags.guestInvites(), partnerPortal: flags.partnerPortal(),
+				withholding: flags.affiliateWithholding(), askAi: flags.askAiChat(), myTrip: flags.guestTripView(), receiptQr: flags.guestReceiptLinks(),
+			},
 			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
 			aiProblem: guest.problem ?? planning?.problem ?? null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
@@ -438,7 +470,8 @@ export const setupChecklist = adminQuery({
 			metaAppId: set('META_APP_ID'),
 			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
-			profileSaved: row !== null,
+			// Any row may be there already: only the business details count (every business save writes the name).
+			profileSaved: row?.businessName !== undefined,
 			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
 			reviewsLink: Boolean(row?.googleReviews?.readUrl),
 			mapsLink: Boolean(row?.mapsUrl),

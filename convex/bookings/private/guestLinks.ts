@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink, exactCustomer, markCustomerValueStale, schedulePointsSource, withoutErasing } from '../../pos/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
-import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { holdLapsed } from '../../shared/stayHold';
 import { appendRecordHistory } from '../../audit/model';
 
 /**
@@ -127,9 +127,7 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
  * swept. For any other stay the rule's outcome is "no auto link, no review".
  */
 export function linkableStay(booking: Doc<'bookings'>) {
-	if (booking.status === 'cancelled') return false;
-	const lapsedHold = booking.source !== 'admin' && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= Date.now();
-	return !lapsedHold;
+	return booking.status !== 'cancelled' && (booking.source === 'admin' || !holdLapsed(booking, Date.now()));
 }
 
 /** Clears an auto link or pending review from a stay that can't carry one; staff decisions stay. No customer reads. */
@@ -149,6 +147,18 @@ async function clearAutoDecision(ctx: MutationCtx, booking: Doc<'bookings'>, act
 export async function applyGuestEligibility(ctx: MutationCtx, before: Doc<'bookings'>, after: Doc<'bookings'>, actor: string) {
 	if (!linkableStay(after)) return await clearAutoDecision(ctx, after, actor);
 	if (!linkableStay(before)) await applyGuestRule(ctx, after, actor);
+}
+
+/**
+ * A cancellation made at `since` is taken back: the stay is the customer's it was, also when the contact rule would
+ * choose anew by now. Not when the link was decided since, or when that customer was archived, merged or is being erased.
+ */
+export async function restoreGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, cleared: Doc<'bookings'>['customerLinkChangeId'], since: number, actor: string) {
+	const change = cleared && await ctx.db.get(cleared), before = change && change.kind === 'unlinked' && change.recordedAt >= since ? readSnapshot(change.before) : null;
+	if (!before?.customerId || before.source !== 'auto' || before.linkedAt === null || before.linkedBy === null || before.customerId === booking.customerId) return;
+	const customer = await ctx.db.get(before.customerId as Id<'customers'>);
+	if (!customer || customer.archivedAt || customer.mergedInto || !(await withoutErasing(ctx, [customer], one => one._id)).length) return;
+	await writeLink(ctx, booking, { customerId: customer._id, customerLink: { source: 'auto', at: before.linkedAt, by: before.linkedBy }, customerLinkReview: undefined }, { actor, kind: 'linked', origin: 'system', reason: 'Undo' });
 }
 
 /** Whether an automatic link stays as it is: its customer is active and still confirms the contact. */

@@ -7,6 +7,7 @@ import { BOOKING_RULE_RANGES, bookingHoldExpiresAt } from '../shared/siteSetting
 import { getEffectiveSettings } from '../settings/model';
 import { resortDateTime, resortLocalParts } from '../shared/time';
 import { guestPolicyFrom } from '../shared/guestPolicy';
+import { holdLapses } from '../shared/stayHold';
 import { expireHold } from './private/maintenance';
 import { readEnv } from '../lib/env';
 import { engineOn } from '../notifications/model';
@@ -17,15 +18,8 @@ export const expireBookingHold = internalMutation({
   handler: async (ctx, args) => {
     if (maintenancePaused()) return 0;
     const booking = await ctx.db.get(args.bookingId);
-    if (
-      !booking ||
-      (booking.source === 'admin' && !booking.rangeOffer) ||
-      booking.status !== 'pending' ||
-      booking.paymentStatus === 'paid' ||
-      // Closing the guest's transfer check runs expiry again, once.
-      booking.activeTransferCheckId
-    )
-      return;
+    // Closing the guest's transfer check runs expiry again, once; taking back its only payment does too.
+    if (!booking || !holdLapses(booking)) return;
     // Staff edits bump the revision but must not disable expiry. Always re-read the
     // current status and deadline, so old timers also respect extended checkouts.
     const expiresAt = bookingHoldExpiresAt(booking);
@@ -35,6 +29,20 @@ export const expireBookingHold = internalMutation({
     }
     await expireHold(ctx, booking);
   }
+});
+
+/** A retry after a lost answer, and Undo, come within minutes: what they need of a save is forgotten after an hour. */
+const SAVE_KEPT_MS = 60 * 60_000;
+
+export const cleanStaySaves = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (maintenancePaused()) return 0;
+    const rows = await ctx.db.query('staySaves').withIndex('by_savedAt', q => q.lt('savedAt', Date.now() - SAVE_KEPT_MS)).take(100);
+    for (const row of rows) await ctx.db.delete(row._id);
+    if (rows.length === 100) await ctx.scheduler.runAfter(0, internal.bookings.maintenance.cleanStaySaves, {});
+    return rows.length;
+  },
 });
 
 export const expirePending = internalMutation({

@@ -251,6 +251,8 @@ test("phone cash entry and confirmation stay visible above a reduced keyboard vi
   await open(page, { width: 360, height: 800 }, "?lines=13");
   const sheet = await openOrderSheet(page);
   await sheet.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/, exact: true }).click();
+  // ฿1,010,077.90 beside "Order" and Close: whole, and not under them.
+  expect(await sheet.getByTestId("pay-header-due").evaluate((due) => due.scrollWidth - due.clientWidth), "the amount to collect fits its place").toBeLessThanOrEqual(0);
   const input = sheet.getByLabel("Cash received");
   await input.focus();
   await page.setViewportSize({ width: 360, height: 464 });
@@ -437,7 +439,7 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
   });
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    test(`${viewport.width}x${viewport.height}: New sale and ⋯ (Correct payment, Void…) are on screen above the receipt without scrolling`, async ({ page }) => {
+    test(`${viewport.width}x${viewport.height}: New sale and ⋯ (Correct payment, Void…) are on screen without scrolling`, async ({ page }) => {
       await open(page, viewport, "?scenario=history");
       const receipt = page.getByRole("article", { name: "Receipt" });
       const preview = page.locator("details.receipt-preview");
@@ -448,7 +450,17 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
       }
       await expect(receipt).toBeVisible();
       const [newSale, moreButton, paper] = await boxesOf([page.getByRole("button", { name: "New sale", exact: true }), page.getByRole("button", { name: "More receipt actions", exact: true }), receipt]);
-      for (const [label, box] of [["New sale", newSale], ["⋯", moreButton]] as const) {
+      // On a phone New sale is under the thumb, and the receipt scrolls clear of it.
+      if (viewport.width === 390) {
+        expect.soft(newSale.y, "New sale is in the bottom quarter").toBeGreaterThan(viewport.height * 0.75);
+        expect.soft(newSale.y + newSale.height, "New sale is on screen").toBeLessThanOrEqual(viewport.height);
+        expect.soft(newSale.width, "New sale is wide").toBeGreaterThan(300);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const [barTop, end] = await boxesOf([page.getByTestId("receipt-new-sale"), receipt]);
+        expect.soft(end.y + end.height, "the end of the receipt is above the bar").toBeLessThanOrEqual(barTop.y + 0.5);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
+      for (const [label, box] of [...(viewport.width === 390 ? [] : [["New sale", newSale] as const]), ["⋯", moreButton] as const]) {
         expect.soft(box.y, `${label} top`).toBeGreaterThanOrEqual(0);
         expect.soft(box.y + box.height, `${label} bottom, unscrolled`).toBeLessThanOrEqual(viewport.height);
         expect.soft(box.x + box.width, `${label} right`).toBeLessThanOrEqual(viewport.width + 0.5);
@@ -470,7 +482,7 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
     await dialog.getByRole("radio", { name: "Discarded", exact: true }).click();
     const item = dialog.locator("li").filter({ has: page.getByRole("button", { name: /^Restore Order/ }) }).first();
     const restore = item.getByRole("button", { name: /^Restore Order/ });
-    const open_ = item.locator("button").first();
+    const open_ = item.locator("[data-slot=row-action]");
     for (const size of ["16px", ENLARGED]) {
       await setRootFont(page, size);
       const [rowBox, restoreBox, dialogBox] = await boxesOf([open_, restore, dialog]);
@@ -484,4 +496,46 @@ test.describe("receipt and orders hierarchy (K1, K8)", () => {
       await shot(page, `orders-row-actions-${size}`);
     }
   });
+});
+
+/** Item tiles of the catalogue that are whole inside the first screen, above the bottom bar. */
+async function tilesOnFirstScreen(page: Page) {
+  const tiles = page.locator("#checkout-catalog button").filter({ has: page.locator("span.sr-only", { hasText: /Add to order|Choose a duration/ }) });
+  await tiles.first().waitFor();
+  return tiles.evaluateAll((els) => {
+    const floor = document.querySelector("[data-admin-bottom-bar]")!.getBoundingClientRect().top;
+    const boxes = els.map((el) => el.getBoundingClientRect());
+    // How many would fit, from the first row down to the bar: the fixture has only a few items.
+    const columns = new Set(boxes.map((box) => Math.round(box.left))).size;
+    const rows = Math.floor((floor - boxes[0].top + 8) / (boxes[0].height + 8));
+    return { fit: rows * columns, lefts: [...new Set(boxes.slice(0, 2).map((box) => Math.round(box.left)))].length };
+  });
+}
+
+test("phones show two item tiles to a row", async ({ page }) => {
+  for (const [width, height] of [[360, 740], [390, 844]]) {
+    await open(page, { width, height });
+    const seen = await tilesOnFirstScreen(page);
+    console.log(`${width}x${height}: room for ${seen.fit} tiles on the first screen`);
+    expect.soft(seen.lefts, `${width}px columns`).toBe(2);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await shot(page, `catalog-two-columns-${width}`);
+  }
+});
+
+test("tablets held upright show the order beside the catalogue", async ({ page }) => {
+  for (const [width, height] of [[768, 1024], [820, 1180], [1024, 768]]) {
+    for (const size of ["", ENLARGED]) {
+      await open(page, { width, height }, "?lines=3");
+      if (size) await setRootFont(page, size);
+      const order = page.getByRole("complementary", { name: "Order" });
+      await expect(order, `${width}px`).toBeVisible();
+      await expect(page.locator("[data-admin-bottom-bar]")).toBeHidden();
+      const wide = await page.evaluate(() => [document.scrollingElement!, document.querySelector('[aria-label="Order"]')!, document.querySelector("#checkout-catalog")!]
+        .map((el) => el.scrollWidth - el.clientWidth));
+      expect.soft(Math.max(...wide), `${width}px ${size} sideways: ${wide}`).toBeLessThanOrEqual(1);
+      await expectReachable(page, order.getByRole("button", { name: /^Cash/ }), `${width}px ${size} Cash`);
+      await shot(page, `side-by-side-${width}${size ? "-large" : ""}`);
+    }
+  }
 });

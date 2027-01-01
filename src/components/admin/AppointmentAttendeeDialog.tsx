@@ -76,14 +76,14 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
               </label>
               {query.length >= 2 ? attendees === undefined ? <p role="status" className="text-sm text-muted-foreground">Searching…</p>
                 : attendees.length ? (
-                  <ul className="grid max-h-44 gap-1 overflow-y-auto">
+                  <ul className="max-h-44 divide-y divide-border overflow-y-auto border-y border-border">
                     {attendees.slice(0, SHOWN).map((customer) => (
                       <li key={customer._id}>
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
                           disabled={customer._id === appointment.attendeeId}
-                          className="h-auto min-h-11 w-full justify-between whitespace-normal"
+                          className="h-auto min-h-11 w-full justify-between rounded-none px-1 text-start whitespace-normal"
                           onClick={() => setSelection({ id: customer._id, name: customer.name })}
                         >
                           <span>{customer.name}</span>
@@ -95,7 +95,7 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
                 ) : <p className="text-sm text-muted-foreground">No customers match.</p> : null}
               {query.length >= 2 && attendees && attendees.length > SHOWN ? <p role="status" className="text-xs text-muted-foreground">More matches: type more</p> : null}
               {appointment.attendeeId ? (
-                <Button type="button" variant="outline" className="justify-self-start" onClick={() => setSelection({ id: null, name: "" })}>Remove link</Button>
+                <Button type="button" variant="ghost" className="-ms-4 justify-self-start" onClick={() => setSelection({ id: null, name: "" })}>Remove link</Button>
               ) : null}
             </>
           )}
@@ -105,7 +105,7 @@ export function AppointmentAttendeeDialog({ appointment, onClose }: { appointmen
           </label>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={!selection || !reason.trim() || pending}>{pending ? "Saving…" : "Save attendee"}</Button>
           </div>
         </form>}

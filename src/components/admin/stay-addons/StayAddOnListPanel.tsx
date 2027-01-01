@@ -5,7 +5,6 @@ import {
 } from "convex/shared/stayAddOns";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
@@ -45,8 +44,8 @@ export function StayAddOnListPanel({
   onQuickRestore: (item: StayAddOnView) => void;
 }) {
   return (
-    <Card className="min-w-0 overflow-hidden p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-3">
+    <section className="min-w-0 border-y border-border">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3">
         <div
           role="group"
           aria-label="Filter stay add-ons"
@@ -171,7 +170,8 @@ export function StayAddOnListPanel({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
+                      variant="ghost"
+                      className="min-h-11 sm:min-h-9"
                       disabled={restoringId === item._id}
                       onClick={() => onQuickRestore(item)}
                     >
@@ -185,10 +185,10 @@ export function StayAddOnListPanel({
         </ul>
       )}
 
-      <div className="flex items-start gap-2.5 border-t border-border bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground">
+      <div className="flex items-start gap-2.5 border-t border-border px-3.5 py-3 text-xs text-muted-foreground">
         <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <p className="min-w-0">{D1_PERK_NOTE}</p>
       </div>
-    </Card>
+    </section>
   );
 }

@@ -21,6 +21,8 @@ import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
 import { tileKeys } from "./waiting-items";
+import { useAddress } from "@/platform/address-state";
+import { useSearchShortcut } from "@/components/admin/use-search-shortcut";
 
 const StayAddOnSheet = lazy(() => import("./StayAddOnSheet").then((m) => ({ default: m.StayAddOnSheet })));
 
@@ -136,6 +138,8 @@ function searchTiles<T extends { name: string }>(tabs: { services: T[]; rooms: T
  * follow the pane's own width (1, 2, then 3), not the window's, since the order panel beside it
  * takes a share.
  */
+const tabNamed = (value: string | null): Tab => (["services", "rooms", "extras", "products", "gifts"] as const).find((tab) => tab === value) ?? "frequent";
+
 export function CatalogPane({
   catalog,
   lines,
@@ -151,6 +155,7 @@ export function CatalogPane({
   customNeedsManager = false,
   products,
   gifts,
+  scan,
   className,
 }: {
   catalog: Catalog | undefined;
@@ -172,16 +177,26 @@ export function CatalogPane({
   customNeedsManager?: boolean;
   products?: OwnTab;
   gifts?: OwnTab;
+  /** Beside the search: the till's scanner and its camera button. */
+  scan?: ReactNode;
   className?: string;
 }) {
   const canBook = useStaffAccess().capabilities.bookings;
-  const [selectedTab, setTab] = useState<Tab>("frequent");
+  // The tab and the search are kept in the address (467): catalogue names only, never a customer.
+  const address = useAddress();
+  const [selectedTab, setTab] = useState<Tab>(() => tabNamed(address.params.get("items")));
   const own = { products, gifts };
   const tab = (selectedTab === "products" || selectedTab === "gifts") && !own[selectedTab] ? "frequent" : selectedTab;
   const inOwnTab = tab === "products" || tab === "gifts";
   const tabs = [...TABS, ...(["products", "gifts"] as const).flatMap((value) => own[value] ? [{ value, label: own[value].label }] : [])];
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => address.params.get("q") ?? "");
+  const { write } = address;
+  // Opening or starting an order rewrites the address without them: they are written again.
+  useEffect(() => {
+    write({ items: selectedTab === "frequent" ? null : selectedTab, q: search.slice(0, 80) || null });
+  }, [write, address.params, selectedTab, search]);
   const searchField = useRef<HTMLInputElement>(null);
+  useSearchShortcut(searchField, true, { scanner: true });
   // Groups folded by hand, per tab ("services:Massage").
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // The tile whose duration picker is open; one at a time.
@@ -251,7 +266,7 @@ export function CatalogPane({
     />
   );
 
-  const grid = "grid-cols-1 gap-2.5 @min-[34rem]:grid-cols-2 @min-[52rem]:grid-cols-3 @min-[84rem]:grid-cols-4";
+  const grid = "grid-cols-1 gap-2.5 max-sm:@min-[19rem]:grid-cols-2 max-sm:gap-2 @min-[34rem]:grid-cols-2 @min-[52rem]:grid-cols-3 @min-[84rem]:grid-cols-4";
 
   return (
     <section aria-label="Catalog" className={cn("@container flex min-h-0 flex-col", className)}>
@@ -264,6 +279,7 @@ export function CatalogPane({
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
         />
+        <div className="flex min-w-0 flex-1 items-center gap-2 empty:hidden">
         {!inOwnTab ? <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -305,15 +321,17 @@ export function CatalogPane({
             </Button>
           ) : null}
         </div> : null}
+        {scan}
+        </div>
       </div>
 
       <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
-      {inOwnTab ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{own[tab]?.content}</div> : (
-      <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
+      {inOwnTab ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 till-side:pb-6">{own[tab]?.content}</div> : (
+      <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 till-side:scroll-pb-6 till-side:pb-6">
         <p role="status" className="sr-only">{searchStatus}</p>
         {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : singleMatch.stayAddOn ? "to choose quantity" : "to add this item"}.</p> : null}
         {(searching ? tiles.some((tile) => tile.kind === "room") : tab === "rooms") ? (
-          <p className="mb-4 rounded-xl border border-border/70 bg-card/50 p-3 text-sm text-muted-foreground">
+          <p className="mb-4 text-sm text-muted-foreground">
             Room items record charges only. To reserve dates, create a booking and add it to the order.
             {canBook ? <Link href="/admin/hotel" className="ml-2 font-medium text-foreground underline underline-offset-2">Open Bookings</Link> : null}
           </p>
@@ -435,8 +453,9 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
           close();
         }}
         aria-expanded={options ? picking : undefined}
+        title={tile.name}
         aria-controls={options && picking ? pickerId : undefined}
-        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
+        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 max-sm:@min-[19rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-sm:@min-[19rem]:gap-2 max-sm:@min-[19rem]:p-1.5 rounded-xl border border-transparent p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
       >
         {/* Photo, then name, length and price, then the add control: about 76px tall on a phone. */}
         <span className="relative self-stretch">
@@ -448,12 +467,13 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
           ) : null}
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="line-clamp-2 text-[15px] leading-snug font-medium [overflow-wrap:anywhere]">{tile.name}</span>
-          <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">{tile.meta}</span>
-          <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums">{price}{tile.fullPrice ? <s className="ms-1.5 text-xs font-normal text-muted-foreground"><span className="sr-only">instead of </span>{format(tile.fullPrice)}</s> : null}</span>
+          {/* In full on a phone: touch has no way to read a name that is cut. */}
+          <span className="text-[15px] leading-snug font-medium [overflow-wrap:anywhere] sm:line-clamp-2 max-sm:@min-[19rem]:text-[13px] max-sm:@min-[19rem]:leading-tight">{tile.name}</span>
+          <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground max-sm:@min-[19rem]:line-clamp-1 max-sm:@min-[19rem]:text-[11px]">{tile.meta}</span>
+          <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums max-sm:@min-[19rem]:mt-0 max-sm:@min-[19rem]:text-sm max-sm:@min-[19rem]:leading-tight max-sm:@min-[19rem]:[overflow-wrap:anywhere]">{price}{tile.fullPrice ? <s className="ms-1.5 text-xs font-normal text-muted-foreground"><span className="sr-only">instead of </span>{format(tile.fullPrice)}</s> : null}</span>
         </span>
         {/* Gold fill on hover takes accent-foreground: primary-foreground is cream in light mode. */}
-        <span className="grid size-9 shrink-0 place-items-center rounded-full border border-gold/70 text-gold-text transition group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold/10 text-gold-text transition group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none max-sm:@min-[19rem]:sr-only">
           {options ? <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", picking && "rotate-180")} /> : <Plus aria-hidden className="size-4" />}
           <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
@@ -481,7 +501,7 @@ function CatalogTile({ tile, count, bumpScope, onAdd, onOpenStayAddOn, picking, 
               <Button
                 key={option.durationMin}
                 type="button"
-                variant="outline"
+                variant="secondary"
                 disabled={Boolean(option.rangedPrice)}
                 ref={index === 0 ? firstOption : undefined}
                 className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
@@ -529,7 +549,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
       <DialogTrigger asChild>
         <button
           type="button"
-          className="mt-1 flex w-full items-center gap-3 rounded-xl border border-dashed border-border p-2 text-left text-sm font-semibold text-muted-foreground transition hover:border-gold/70 hover:text-foreground sm:w-auto sm:pr-6"
+          className="mt-1 flex w-full items-center gap-3 rounded-xl p-2 text-left text-sm font-semibold text-muted-foreground transition hover:bg-card hover:text-foreground sm:w-auto sm:pr-6"
         >
           <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-gold-text"><Plus aria-hidden className="size-5" /></span>
           {label}
@@ -553,7 +573,7 @@ function CustomItemDialog({ onAdd, needsManager, initialName = "", label = "Cust
             <Input id="custom-item-price" inputMode="decimal" value={price} onChange={(e) => setPrice(amountInput(e.target.value, MAX_PRICE / 100))} autoFocus={Boolean(initialName)} />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" className="h-auto min-h-10 whitespace-normal" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 whitespace-normal" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" className="h-auto min-h-10 whitespace-normal" disabled={!valid}>{needsManager ? "Ask manager" : "Add to order"}</Button>
           </DialogFooter>
         </form>

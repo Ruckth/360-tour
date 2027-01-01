@@ -14,8 +14,7 @@ import { sendCode } from './private/whatsapp/codes';
 import { askForTexts, readTemplates, type TextRow } from './private/whatsapp/meta';
 import { claimSend, finishSend, settleSend, type Answer } from './private/whatsapp/sending';
 import { setupRow, whatsappKeys, whatsappSetup } from './private/whatsapp/setup';
-import { ALL_TEXTS, buttonOf, ourWording, sampleValues, sendBody, textByName, textName } from './private/whatsapp/template';
-import { BUTTONS, FOOTER, TEXTS, type Text } from './private/whatsapp/texts';
+import { ALL_TEXTS, ourWording, readAs, sampleValues, sendBody, textByName, textName } from './private/whatsapp/template';
 
 /**
  * WhatsApp for booking messages: the one request per message, the texts Meta approves, and the owner's page about
@@ -171,11 +170,11 @@ export const overview = staffQuery({
 			/** How many the owner's button would send now: those Meta doesn't have, or did not take. */
 			missing: rows.filter(({ saved, wording }) => wording !== null && (!saved || saved.code?.startsWith('meta_'))).length,
 			texts: rows.map(({ id, locale, saved, wording }) => {
-				const text: Text = TEXTS[id], button = buttonOf(id, locale), values = sampleValues(id, locale).values, current = saved && saved.wording === wording;
+				const current = saved && saved.wording === wording;
 				return {
 					id, language: locale, name: textName(id),
 					state: wording === null ? 'no_site' as const : !saved ? 'not_sent' as const : current ? saved.state : 'changed' as const, code: current ? saved.code ?? null : null,
-					body: text.body[locale].replace(/\{\{(\w+)\}\}/g, (_match, name: string) => values[name]), footer: FOOTER[locale], button: button ? BUTTONS[button][locale] : null,
+					...readAs(id, locale),
 				};
 			}),
 		};

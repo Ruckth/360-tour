@@ -14,7 +14,7 @@ export const setPaymentEmailChoice = staffMutation({
     try {
       const { attempt, order } = await attemptForOwner(ctx, ctx.staff, args);
       assertActiveAttempt(order, attempt);
-      if ((attempt.notifyGuest ?? false) !== args.notifyGuest) {
+      if (attempt.notifyGuest !== args.notifyGuest) {
         reserveWrites(ctx, 1);
         await ctx.db.patch(attempt._id, { notifyGuest: args.notifyGuest, updatedAt: Date.now() });
       }

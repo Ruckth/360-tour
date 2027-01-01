@@ -87,16 +87,16 @@ export function ProfileStats({ lens, data, compact = false, className }: { lens:
   const fit = !compact && data.toPay !== undefined;
   return (
     <div className={cn("grid gap-2", fit && "@container", className)}>
-      {/* A phone scrolls the strip sideways in one row (flex); from 640px up the items share the row (the quick view, four across). */}
+      {/* Plain numbers on one hairline-free row (side-scrollable on phones, shared row on desktop). */}
       <dl aria-label="Customer numbers" className={cn(
-        "flex gap-px rounded-lg border border-border bg-border",
-        fit ? "flex-wrap overflow-hidden" : "overflow-x-auto sm:grid sm:overflow-hidden",
+        "flex gap-x-6 gap-y-2 border-y border-border/60 py-2.5",
+        fit ? "flex-wrap" : "overflow-x-auto sm:grid sm:gap-x-4 sm:overflow-visible",
         !fit && (compact ? "sm:grid-cols-4" : "sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]"),
       )}>
         {items.map((item) => (
-          <div key={item.label} className={cn("grid min-w-0 content-start gap-0.5 bg-background px-3 py-2.5", fit ? ["grow", fitted(items.length)] : "max-sm:w-[8.5rem] max-sm:shrink-0")}>
+          <div key={item.label} className={cn("grid min-w-0 content-start gap-0.5", fit ? ["grow", fitted(items.length)] : "max-sm:shrink-0")}>
             <dt className="text-xs text-muted-foreground">{item.label}</dt>
-            <dd title={item.title} className={cn("text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]", item.title && !fit && "truncate", item.tone === "warn" && "text-destructive")}>{item.value}</dd>
+            <dd title={item.title} className={cn("text-lg font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]", item.title && !fit && "truncate", item.tone === "warn" && "text-destructive")}>{item.value}</dd>
             {item.sub ? <dd className="text-xs text-muted-foreground">{item.sub}</dd> : null}
           </div>
         ))}

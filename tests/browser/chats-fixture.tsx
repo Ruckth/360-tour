@@ -1,12 +1,17 @@
 // The real Chats screen (ChatsView) on an in-memory inbox; no backend connection or writes.
 import type { Id } from "convex/_generated/dataModel";
 import type { LinePushQuota } from "convex/shared/lineQuota";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatsView } from "@/components/admin/ChatsView";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminMessage, AdminSession, AdminSessionStatus } from "@/components/admin/admin-chat-types";
-import { registerFixtureFunctions } from "./convex-mock";
+import type { StaffAccessView } from "@/components/admin/admin-access";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+import { chatTimesBackend } from "./chat-times-backend";
+import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import { layoutMode } from "./layout/fixture-mode";
 import { LONG } from "./layout/long-data";
 import { enableLiveNavigation } from "./navigation-mock";
@@ -23,6 +28,7 @@ import "@/app.css";
  *   scenario=reply-coupon-inserted   SONGKRAN15 and its link added to the reply, "Added" showing
  *   scenario=reply-link-menu         Insert › Tracked link… with this chat's LINE links first
  *   scenario=reply-taps              the same data with nothing played, for specs that tap for real
+ * "Free times" answers from ./chat-times-backend. ?mayNotBook signs in a manager whose own list has no "book"; ?theme=dark.
  */
 enableLiveNavigation();
 const now = Date.now();
@@ -212,13 +218,21 @@ const shareables = {
   ],
 };
 if (scenario?.startsWith("reply-")) {
+  // One object: the picker reads it again on every draw.
+  const answers = { more: false, facts: [
+    { factId: "fact-breakfast", title: "Breakfast", body: "Breakfast is served from 7:00 to 10:00 and is not in the villa price.", terms: "breakfast food morning" },
+    { factId: "fact-pool", title: "Pool heating", body: "The pool is heated from November to February.", terms: "pool warm heated", villa: "Garden Villa" },
+  ] };
   registerFixtureFunctions({
     queries: {
+      "concierge/businessFacts:forReply": () => answers,
       "marketing/touchpoints:shareables": () => shareables,
       "settings/googleReviews:reviewRequestLink": () => "https://g.page/r/CaUrAlIsCoVe/review",
     },
   });
 }
+
+registerFixtureFunctions({ queries: chatTimesBackend(notifyFixtureStore) });
 
 registerFixtureFunctions({
   queries: {
@@ -323,7 +337,15 @@ registerFixtureFunctions({
   },
 });
 
+document.documentElement.classList.toggle("dark", new URLSearchParams(location.search).get("theme") === "dark");
+const limited: StaffAccessView | null = !new URLSearchParams(location.search).has("mayNotBook") ? null : {
+  email: "ploy@auraliscove.co", role: "manager", pendingInvitation: null, companyScope: false, branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES, ownList: true, customerPermissions: ["openAll", "note"],
+  capabilities: { checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: false },
+};
+const As = ({ children }: { children: ReactNode }) => limited ? <StaffAccessProvider access={limited}>{children}</StaffAccessProvider> : children;
+
 createRoot(document.getElementById("root")!).render(
+  <As>
   <ConfirmProvider>
     {/* The admin shell's sidebar provides this in the app. */}
     <TooltipProvider delayDuration={0}>
@@ -331,7 +353,8 @@ createRoot(document.getElementById("root")!).render(
       <ChatsView />
     </div>
     </TooltipProvider>
-  </ConfirmProvider>,
+  </ConfirmProvider>
+  </As>,
 );
 
 // Open the reply box's Insert menu once Ploy's chat and its transcript are on screen.

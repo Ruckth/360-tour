@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resortDateTime } from '../time';
+import { resortDateTime, resortTodayIso } from '../time';
 import type { PlanChange } from './plans';
 import { PAY_DEFAULTS, type PayProgramme } from './programme';
 import {
-  amountThrough, byType, chartMonths, dailySeries, isNewLevel, levelSince, payHistory, rateChangeText,
+  amountThrough, byType, dailySeries, datedInMonth, isNewLevel, levelSince, payHistory, rateChangeText,
   samePointLastMonth, tenureText, typeSubtitle,
 } from './profile';
 
@@ -62,14 +62,33 @@ describe('commission sums', () => {
   const entries = [entry('service', 28_000, '2026-12-16'), entry('product', 6_900, '2026-12-15'), entry('service', -28_000, '2026-12-16', -280_000, -1),
     entry('service', 16_000, '2026-11-10'), entry('service', 9_000, '2026-11-20')];
 
-  it('totals by type and by resort day over 60 days, oldest first', () => {
+  it('totals by type, and by resort day from the 1st of last month to today, oldest first', () => {
     expect(byType(entries).service).toEqual({ amount: 25_000, base: 250_000, units: 2 });
     const series = dailySeries(entries, '2026-12-16');
-    expect(series).toHaveLength(60);
-    expect(series[0]!.date).toBe('2026-10-18');
-    expect(series[59]).toEqual({ date: '2026-12-16', parts: [0, 0, 0, 0, 0] });
-    expect(series[58]).toEqual({ date: '2026-12-15', parts: [0, 6_900, 0, 0, 0] });
-    expect(chartMonths('2026-12-16')).toEqual(['2026-12', '2026-11', '2026-10']);
+    expect(series).toHaveLength(30 + 16);
+    expect(series[0]!.date).toBe('2026-11-01');
+    expect(series[45]).toEqual({ date: '2026-12-16', parts: [0, 0, 0, 0, 0] });
+    expect(series[44]).toEqual({ date: '2026-12-15', parts: [0, 6_900, 0, 0, 0] });
+  });
+
+  it('reaches the 1st of last month on the last day of a long month', () => {
+    const series = dailySeries([entry('service', 5_000, '2026-12-01')], '2027-01-31');
+    expect(series).toHaveLength(62);
+    expect(series[0]).toEqual({ date: '2026-12-01', parts: [5_000, 0, 0, 0, 0] });
+  });
+
+  it('dates an entry inside the month it counts in', () => {
+    const on = (date: string) => resortDateTime(date, '10:00');
+    const dated = (month: string, eventAt: string, paidAt: string, createdAt: string) =>
+      resortTodayIso(datedInMonth({ month, eventAt: on(eventAt), paidAt: on(paidAt), createdAt: on(createdAt) }).eventAt);
+    // It happened in its month.
+    expect(dated('2026-12', '2026-12-09', '2026-12-08', '2026-12-09')).toBe('2026-12-09');
+    // A seller put right in December on a bill paid in November counts in November, on the day it was paid.
+    expect(dated('2026-11', '2026-12-04', '2026-11-20', '2026-12-04')).toBe('2026-11-20');
+    // November was closed, so the same change counts in December: the day it was written.
+    expect(dated('2026-12', '2026-11-20', '2026-11-20', '2026-12-04')).toBe('2026-12-04');
+    // None of them: still inside its month, so the days add up to the month.
+    expect(dated('2026-12', '2026-10-01', '2026-10-02', '2026-10-03')).toBe('2026-12-01');
   });
 
   it('sums last month up to the same day', () => {

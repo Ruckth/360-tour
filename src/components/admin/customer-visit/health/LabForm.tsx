@@ -120,7 +120,7 @@ export default function LabForm({ customerId, visit, data, replaces, onDone, onC
           </fieldset>
         );
       })}
-      <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setRows((current) => [...current, empty()])}>Add a test</Button>
+      <Button type="button" variant="ghost" size="sm" className="-ml-3 justify-self-start" onClick={() => setRows((current) => [...current, empty()])}>Add a test</Button>
       <div className="flex flex-wrap gap-3">
         <label className="grid max-w-48 gap-1 text-sm font-medium">Date on the report
           <Input type="date" value={date} max={resortTodayIso()} onChange={(event) => { setDate(event.target.value); setDirty(true); }} />

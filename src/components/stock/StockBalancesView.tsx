@@ -715,7 +715,7 @@ export function StockBalancesView() {
           ) : null}
           {view === "recount" && results.length > 0 && !access.receiver ? (
             <Callout tone="info" role="status" title={t("whoCounts")}
-              action={access.lead ? <ButtonLink href={countsToReviewHref()} size="sm" variant="outline" className="min-h-11 sm:min-h-9">{t("openCounts")}</ButtonLink> : undefined}>
+              action={access.lead ? <ButtonLink href={countsToReviewHref()} size="sm" variant="ghost" className="min-h-11 sm:min-h-9">{t("openCounts")}</ButtonLink> : undefined}>
               {t(access.lead ? "whoCountsLead" : "whoCountsAsk")}
             </Callout>
           ) : view === "recount" && !access.lead && results.some((row) => row.lotTracked) ? (
@@ -746,9 +746,9 @@ export function StockBalancesView() {
                   {!access.lead ? t("viewLots") : selectedTrackedRows.length === 1 ? "Open lots" : "Open first item’s lots"}
                 </ButtonLink>
               ) : null}
-              {access.receiver ? <Button variant="outline" size="sm" className="hidden sm:inline-flex" {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
-              {access.requester ? <Button variant="outline" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
-              {access.directOrder ? <Button variant="outline" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(OrderEditorSheet)} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
+              {access.receiver ? <Button variant="ghost" size="sm" className="hidden sm:inline-flex" {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", selectedRows)}>Receive {selectedRows.length}</Button> : null}
+              {access.requester ? <Button variant="ghost" size="sm" className={access.receiver ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", selectedRows)}>Request {selectedRows.length}</Button> : null}
+              {access.directOrder ? <Button variant="ghost" size="sm" className={access.receiver || access.requester ? "hidden sm:inline-flex" : "max-sm:min-h-11"} {...nearby(OrderEditorSheet)} onClick={() => startPurchasingAction("order", selectedRows)}>Create order</Button> : null}
               <MoreMenu label="More stock actions" className="shrink-0 sm:hidden"
                 onOpen={whenOpened(access.receiver && ReceiveDeliverySheet, access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet)} items={[
                 { label: `Receive ${selectedRows.length}`, hidden: !access.receiver, onSelect: () => startPurchasingAction("receive", selectedRows) },
@@ -782,7 +782,7 @@ export function StockBalancesView() {
                         key={row.variantId}
                         href={stockLotHref(row.variantId, currentBalancesHref)}
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                       >
                         {access.lead ? "Open lots" : t("viewLots")}: {row.productName} · {row.label}
                       </ButtonLink>
@@ -819,23 +819,23 @@ export function StockBalancesView() {
                       Last verified count: {staffDateTime(counting.lastVerifiedCountAt)}
                     </p>
                   ) : null}
-                  <Button type="button" variant="outline" size="sm" className="mt-1" onClick={() => replaceFilters("catalog")}>
+                  <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => replaceFilters("catalog")}>
                     View full catalog
                   </Button>
                 </div>
               ) : view === LOW_STOCK_VIEW ? (
-                <EmptyState compact action={filled.paused ? <Button type="button" variant="outline" size="sm" onClick={filled.more}>{t("keepLooking")}</Button> : undefined}>
+                <EmptyState compact action={filled.paused ? <Button type="button" variant="ghost" size="sm" onClick={filled.more}>{t("keepLooking")}</Button> : undefined}>
                   {status === "Exhausted" ? `No items are at or below their reorder point at ${branch.name}.` : t("noneYet")}
                 </EmptyState>
               ) : (
                 <EmptyState compact
                   action={
                     search ? (
-                      <Button type="button" variant="outline" size="sm" onClick={() => replaceFilters("catalog")}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => replaceFilters("catalog")}>
                         Clear search
                       </Button>
                     ) : (
-                      <ButtonLink href="/admin/stock/products" variant="outline" size="sm">
+                      <ButtonLink href="/admin/stock/products" variant="ghost" size="sm">
                         Set up products
                       </ButtonLink>
                     )
@@ -849,7 +849,7 @@ export function StockBalancesView() {
             ) : (
               <>
               {/* Phone rows have no column heads: this one says what the numbers are. Each number's button says it too. */}
-              <p aria-hidden className="border-b border-border py-1.5 pr-14 text-right text-xs text-muted-foreground @2xl/balances:hidden">On hand</p>
+              <p aria-hidden className="border-b border-border py-1.5 pr-14 text-right text-xs text-muted-foreground @max-[17rem]/balances:hidden @2xl/balances:hidden">On hand</p>
               <table className="block w-full text-left text-sm @2xl/balances:table">
                 <thead className="admin-eyebrow hidden border-b border-border bg-muted/40 @2xl/balances:table-header-group">
                   <tr>
@@ -906,7 +906,7 @@ export function StockBalancesView() {
             </p>
           ) : status === "CanLoadMore" && view !== COMPARE_VIEW && (view !== LOW_STOCK_VIEW || results.length > 0) ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => (view === LOW_STOCK_VIEW ? filled.more() : loadMore(STOCK_PAGE_SIZE))}>
+              <Button type="button" variant="ghost" onClick={() => (view === LOW_STOCK_VIEW ? filled.more() : loadMore(STOCK_PAGE_SIZE))}>
                 Load more items
               </Button>
             </div>

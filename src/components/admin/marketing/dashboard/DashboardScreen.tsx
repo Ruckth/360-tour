@@ -16,6 +16,8 @@ import { errorText } from "@/shared/format/errors";
 import type { ReportData } from "convex/shared/marketingReport";
 import { dashboardParams, dashboardRequest } from "./dashboard-url";
 import { DashboardView, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
+import { BookedThroughNights } from "./BookedThroughNights";
+import { GivenAway } from "./GivenAway";
 import { comparisonWindow } from "./period-change";
 import { presetRange } from "./report-model";
 
@@ -161,6 +163,8 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
         onRequestChange={setRequest}
         state={state}
         previous={previousReport}
+        bookedThrough={({ from, to, property }) => <BookedThroughNights from={from} to={to} property={property as Id<"properties"> | null} />}
+        givenAway={({ from, to, asOf }) => <GivenAway from={from} to={to} asOf={asOf} orderHref={receiptPath} onOpenStay={access.role === "admin" ? (id) => setStay(id as Id<"bookings">) : undefined} />}
         onRetry={() => setNonce((n) => n + 1)}
         today={today}
         campaignsHref={adminMarketingPath("campaigns")}

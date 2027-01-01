@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readGuestPayments } from '../../settings/model';
 import type { GatewayTender } from '../../shared/financeValidators';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
+import { ownHoldUntil } from '../../shared/stayHold';
 import { checkoutBalance, isPayable } from './stays';
 import { checkPromptPayEventVersion, guestStripeKey, promptPayReadiness } from '../payments/config';
 
@@ -53,9 +54,9 @@ function baseHoldEnd(booking: Doc<'bookings'>) {
   return booking.unpaidHoldExpiresAt ?? booking.createdAt + 24 * 60 * 60_000;
 }
 
-/** A pending guest stay's QR session ends with its date hold: a QR never extends the hold. */
+/** An unpaid guest stay's QR session ends with its date hold: a QR never extends the hold. Once a deposit is paid there is no hold to end. */
 function holdBound(booking: Doc<'bookings'>) {
-  return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) ? baseHoldEnd(booking) : null;
+  return ownHoldUntil(booking) === null ? null : baseHoldEnd(booking);
 }
 
 /** When a new hosted session for this method should expire. Card keeps its one-hour session. */

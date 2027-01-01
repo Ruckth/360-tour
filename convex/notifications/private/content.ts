@@ -4,6 +4,7 @@ import { bookingEmailParts, fill, formatMoney, stayDate, stayEmailFacts, stayEma
 import { getEffectiveSettings } from '../../settings/model';
 import { directLateCheckout } from '../../shared/guestPolicy';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
+import { realPictures } from '../../shared/pictures';
 import { guestMoney, stayOwes } from '../../shared/notifications/stay';
 import type { StayMessage } from '../../shared/notifications/types';
 import type { EffectiveSettings } from '../../shared/siteSettings';
@@ -25,6 +26,8 @@ export type Content = {
 	preview?: string;
 	/** The guest's My trip page. A secret: never stored outside the job, never logged. */
 	link: string | null;
+	/** A picture of the villa, when the message is about one. */
+	photo?: string;
 };
 
 /** The booking email that already says it; the others are the engine's own. */
@@ -52,7 +55,7 @@ export async function stayContent(
 	const { stay, person, times, flight } = subject, { locale, link, more } = given, own = STAY_COPY[locale];
 	const settings = given.settings ?? await getEffectiveSettings(ctx);
 	const facts = await stayEmailFacts(ctx, stay, settings, { kind: message in TODAY ? TODAY[message as keyof typeof TODAY] : 'pre_arrival', locale, tripLink: link });
-	const also = given.also ?? [];
+	const also = given.also ?? [], photo = also.length ? undefined : realPictures((await ctx.db.get(stay.propertyId))?.images ?? [])[0];
 	// Every villa by name and everyone who comes. Money stays off a message about several: each has its own.
 	if (also.length) {
 		facts.villa = [facts.villa, ...await Promise.all(also.map(async (other) => (await ctx.db.get(other.propertyId))?.name ?? ''))].filter(Boolean).join(', ');
@@ -128,7 +131,7 @@ export async function stayContent(
 		return quiet ? { ...block, quiet } : block;
 	});
 	return {
-		locale, ...composed, blocks, link, preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
+		locale, ...composed, blocks, link, ...(photo ? { photo } : {}), preview: previews[message] ?? `${dates} · ${said(checkInLine)}`,
 		values: {
 			name: stay.guestName, villa: facts.villa, checkIn, checkOut, checkInTime: times.checkInLocal, checkOutTime: times.checkOutLocal, lateCheckOutTime: late ?? '',
 			nights: String(stay.nights), guests: String(facts.guests), total: money(stay.total), amountPaid: facts.part ? money(facts.part.received) : '', amountDue: owes > 0 ? money(owes) : '', payLink: payLink ?? '',

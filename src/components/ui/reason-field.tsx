@@ -29,7 +29,7 @@ export type ReasonFieldProps = {
   className?: string;
 };
 
-/** A reason field with editable quick chips and high-contrast selected state. */
+/** A reason field with quick reasons to press, flat until one is picked. */
 export function ReasonField({
   value,
   onChange,
@@ -59,7 +59,7 @@ export function ReasonField({
         <p id={`${inputId}-label`} className={cn("text-sm leading-none font-medium", compact && "sr-only")}>{label}</p>
       )}
       {chips.length > 0 ? (
-        <div role="group" {...(showInput ? { "aria-label": chipsLabel ?? `Quick ${label.toLowerCase()}` } : { "aria-labelledby": `${inputId}-label` })} className={cn("flex flex-wrap", compact ? "gap-1.5" : "gap-2")}>
+        <div role="group" {...(showInput ? { "aria-label": chipsLabel ?? `Quick ${label.toLowerCase()}` } : { "aria-labelledby": `${inputId}-label` })} className={cn("flex flex-wrap", compact ? "-mx-2.5" : "-mx-3")}>
           {chips.map((chip) => {
             const pressed = current === chip;
             return (
@@ -70,11 +70,9 @@ export function ReasonField({
                 disabled={disabled}
                 onClick={() => onChange(chip)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border font-semibold whitespace-nowrap transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45",
-                  compact ? "min-h-8 px-3 text-xs" : "min-h-10 px-3.5 text-sm",
-                  pressed
-                    ? "border-foreground bg-foreground text-background shadow-sm"
-                    : "border-border bg-muted text-foreground hover:border-foreground/40",
+                  "inline-flex items-center gap-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45",
+                  compact ? "min-h-8 px-2.5 text-xs" : "min-h-10 px-3 text-sm",
+                  pressed ? "bg-foreground text-background" : "hover:bg-muted",
                 )}
               >
                 {pressed ? <Check aria-hidden className="size-3.5 shrink-0" /> : null}

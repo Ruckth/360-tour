@@ -15,7 +15,13 @@ export type ScheduleData = FunctionReturnType<typeof api.services.admin.listSche
 /** A roster break on the calendar, with the date and day plan it was read from. */
 export type BreakBlock = Extract<ScheduleData["blocks"][number], { kind: "break" }>;
 export type ScheduleProposal = { start: number; staffId: Id<"staff"> };
-export type ChangeRow = { label: string; before: string; after: string };
+export type ChangeRow = {
+  label: string;
+  before: string;
+  after: string;
+  /** A figure this save records (an amount, a scope): it stays listed when it doesn't move. */
+  keep?: boolean;
+};
 type Occupancy = Pick<Appointment, "start" | "end" | "blockedUntil"> & { staffName: string };
 
 /** A drop on another time or staff column; a drop where it started is not a proposal. */

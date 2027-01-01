@@ -17,12 +17,14 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
+import { isCalendarDate } from "convex/shared/dates";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
-import { closeAddressPanel } from "@/platform/address-panel";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { useAddress, useRecordInAddress } from "@/platform/address-state";
+import { useViewInAddress } from "@/platform/view-in-address";
+import { useSearchParams } from "@/platform/navigation";
 import {
   formatSignedDelta,
   STOCK_ACTIVITY_REASONS,
@@ -33,6 +35,7 @@ import {
   STOCK_PAGE_SIZE,
   stockReturnLabel,
 } from "./stock-format";
+import { PHONE_LIST } from "./phone-list";
 import { sanitizeStockReturnTo } from "./stock-return";
 import type { StockMovementKind, StockProblemStatus } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
@@ -80,24 +83,30 @@ export function StockActivityView() {
   const t = useTranslations("Commerce.stock.activity");
   const { current: branch } = useAdminBranch();
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const record = useRecordInAddress("movementId");
   const initialVariantId = searchParams.get("variantId") as Id<"productVariants"> | null;
-  const linkedMovementId = searchParams.get("movementId") as Id<"stockMovements"> | null;
-  const initialView = searchParams.get("view") === "needs-review" ? "reports" : "movements";
+  const movementId = record.id as Id<"stockMovements"> | null;
   const returnTo = sanitizeStockReturnTo(searchParams.get("returnTo"));
 
-  const [selectedTab, setTab] = useState<"movements" | "reports">(initialView);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [rawSelectedVariant, setSelectedVariant] = useState<{ id: Id<"productVariants">; label: string } | null>(
+  // The tab and filters stay in the address. Never the typed staff name.
+  const [view, setView] = useViewInAddress<"" | "needs-review">("view", "", (value) => value === "needs-review");
+  const selectedTab = view ? "reports" : "movements";
+  const setTab = (next: "movements" | "reports") => setView(next === "reports" ? "needs-review" : "");
+  const [fromDate, setFromDate] = useViewInAddress<string>("from", "", isCalendarDate);
+  const [toDate, setToDate] = useViewInAddress<string>("to", "", isCalendarDate);
+  const [rawSelectedVariant, setRawVariant] = useState<{ id: Id<"productVariants">; label: string } | null>(
     initialVariantId ? { id: initialVariantId, label: "Selected item" } : null,
   );
-  const [kindFilter, setKindFilter] = useState<StockMovementKind | "all">("all");
+  const address = useAddress();
+  const setSelectedVariant = (next: { id: Id<"productVariants">; label: string } | null) => {
+    setRawVariant(next);
+    address.write({ variantId: next?.id });
+  };
+  const [kindFilter, setKindFilter] = useViewInAddress<StockMovementKind | "all">("type", "all", (value) => (ALL_MOVEMENT_KINDS as readonly string[]).includes(value));
   const [actorFilter, setActorFilter] = useState("");
-  const [reasonCodeFilter, setReasonCodeFilter] = useState("");
+  const [reasonCodeFilter, setReasonCodeFilter] = useViewInAddress<string>("reason", "", (value) => value in STOCK_ACTIVITY_REASONS);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reportStatus, setReportStatus] = useState<StockProblemStatus>("open");
-  const [selectedMovementId, setActiveMovementId] = useState<Id<"stockMovements"> | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [activeReportContext, setActiveReportContext] = useState<ProblemReportRow | null>(null);
 
@@ -106,8 +115,10 @@ export function StockActivityView() {
   const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
   const mayRead = useMayReadStock(branchId, access);
-  const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
-  const activeMovementId = selectedMovementId ?? (linkedMovement ? linkedMovementId : null);
+  // The same read the sheet makes. A link to a movement that is gone, or of another branch, gets one sentence.
+  const opened = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && movementId ? { branchId, movementId } : "skip");
+  const linkRefused = Boolean(movementId) && opened.status === "error";
+  const activeMovementId = linkRefused || (record.byLink && !opened.data) ? null : movementId;
   const movementParams = new URLSearchParams(searchParams);
   if (activeMovementId) movementParams.set("movementId", activeMovementId);
 
@@ -225,7 +236,7 @@ export function StockActivityView() {
   function openMovement(id: Id<"stockMovements">, correct = false) {
     setActiveReportContext(null);
     setCorrecting(correct);
-    setActiveMovementId(id);
+    record.open(id);
   }
 
   function clearFilters() {
@@ -235,11 +246,6 @@ export function StockActivityView() {
     setSelectedVariant(null);
     setActorFilter("");
     setReasonCodeFilter("");
-    if (initialVariantId) {
-      const params = new URLSearchParams(searchParams.toString());
-      params.delete("variantId");
-      router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity");
-    }
   }
 
   const tabs = [
@@ -250,19 +256,18 @@ export function StockActivityView() {
   return (
     <div className="grid gap-5">
       <NoticeBar notice={notice} onClose={clear} />
-      {linkedMovementId ? linkedMovement === undefined ? (
-        <SkeletonRows label="Loading linked stock movement" rows={1} />
-      ) : linkedMovement instanceof Error || linkedMovement === null ? (
+      {record.byLink && movementId && opened.status === "pending" ? <SkeletonRows label="Loading linked stock movement" rows={1} /> : null}
+      {linkRefused ? (
         <Callout tone="warning" title="Movement unavailable">
           The linked movement is unavailable at {branch.name}. Check the selected branch or browse recent activity below.
         </Callout>
-      ) : null : null}
+      ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="font-serif text-xl font-semibold text-foreground">Activity</h2>
         </div>
-        {returnTo ? <ButtonLink href={returnTo} variant="outline" size="sm">
+        {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm">
           Back to {stockReturnLabel(returnTo, "Balances")}
         </ButtonLink> : null}
       </div>
@@ -280,7 +285,7 @@ export function StockActivityView() {
       {tab === "movements" ? (
         <div {...tabPanelProps("stock-activity", "movements")} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" className="max-w-56" onClick={() => setPickerOpen(true)}>
+            <Button type="button" variant="secondary" className="max-w-56" onClick={() => setPickerOpen(true)}>
               <Filter aria-hidden className="size-4 shrink-0" />
               <span className="truncate">{selectedVariant?.label ?? "Item / SKU"}</span>
             </Button>
@@ -300,11 +305,11 @@ export function StockActivityView() {
               </SelectContent>
             </Select>
             <Popover>
-              <PopoverTrigger asChild><Button variant="outline" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
+              <PopoverTrigger asChild><Button variant="secondary" className="max-w-40"><span className="min-w-0 truncate">{actorFilter || "Staff"}</span></Button></PopoverTrigger>
               <PopoverContent><Input aria-label="Staff name or email" placeholder={t("staffPlaceholder")} value={actorFilter} onChange={event => setActorFilter(event.target.value)} /></PopoverContent>
             </Popover>
             <Popover>
-              <PopoverTrigger asChild><Button variant="outline">{fromDate || toDate ? "Date range set" : "Date"}</Button></PopoverTrigger>
+              <PopoverTrigger asChild><Button variant="secondary">{fromDate || toDate ? "Date range set" : "Date"}</Button></PopoverTrigger>
               <PopoverContent className="grid gap-2">
                 <DatePicker id="activity-from" value={fromDate} onValueChange={setFromDate} clearable placeholder="Any start date" />
                 <DatePicker id="activity-to" value={toDate} onValueChange={setToDate} clearable placeholder="Any end date" />
@@ -314,7 +319,7 @@ export function StockActivityView() {
           </div>
           {dateRangeInvalid ? <p role="alert" className="text-sm text-destructive">End date must be on or after the start date.</p> : null}
 
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {dateRangeInvalid ? (
               <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
@@ -325,9 +330,9 @@ export function StockActivityView() {
               <EmptyState compact
                 action={
                   stalled ? (
-                    <Button type="button" variant="outline" size="sm" onClick={loadOlder}>{t("keepLooking")}</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={loadOlder}>{t("keepLooking")}</Button>
                   ) : hasFilters ? (
-                    <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
                       Clear filters
                     </Button>
                   ) : null
@@ -342,16 +347,16 @@ export function StockActivityView() {
                     <div key={key} className="divide-y divide-border">
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
-                        <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
-                          <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
-                            <span className="truncate text-sm font-medium">{row.itemLabel}</span>
-                            <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
-                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
-                            <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
+                        <div key={row._id} className="flex flex-wrap items-center justify-end hover:bg-muted/40">
+                          <button type="button" className="grid min-h-12 min-w-0 flex-1 basis-56 grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
+                            <span className="text-sm font-medium break-words">{row.itemLabel}</span>
+                            <span className={cn("text-right", deltaClass(row.delta))}>{formatSignedDelta(row.delta)}</span>
+                            <span className="text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
+                            <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
                           {row.reversibleQuantity ? (
-                            <Button type="button" variant="outline" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
+                            <Button type="button" variant="ghost" size="sm" className="mr-3 h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id, true)}>{t("correct")}</Button>
                           ) : null}
                         </div>
                       ))}
@@ -391,7 +396,7 @@ export function StockActivityView() {
                             {access.lead ? (
                               <td className="px-3 py-2 text-right">
                                 {row.reversibleQuantity ? (
-                                  <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
+                                  <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" aria-label={t("correctRow", { item: row.itemLabel })} {...nearby(MovementInspectSheet)} onClick={event => { event.stopPropagation(); openMovement(row._id, true); }}>{t("correct")}</Button>
                                 ) : null}
                               </td>
                             ) : null}
@@ -408,7 +413,7 @@ export function StockActivityView() {
           {movements.length > 0 && looking ? <p role="status" className="text-center text-sm text-muted-foreground">{t("looking")}</p> : null}
           {movementStatus === "CanLoadMore" && !looking && !(stalled && movements.length === 0) ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={loadOlder}>
+              <Button type="button" variant="ghost" onClick={loadOlder}>
                 {stalled ? t("keepLooking") : "Load older movements"}
               </Button>
             </div>
@@ -429,7 +434,7 @@ export function StockActivityView() {
             </Select>
           </div>
 
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {reportQueryStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading problem reports" rows={4} />
             ) : reports.length === 0 ? (
@@ -470,13 +475,13 @@ export function StockActivityView() {
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         {...nearby(MovementInspectSheet)}
                         onClick={() => {
                           setCorrecting(false);
                           setActiveReportContext(report);
-                          setActiveMovementId(report.movementId);
+                          record.open(report.movementId);
                         }}
                       >
                         Review movement
@@ -490,7 +495,7 @@ export function StockActivityView() {
 
           {reportQueryStatus === "CanLoadMore" ? (
             <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMoreReports(STOCK_PAGE_SIZE)}>
+              <Button type="button" variant="ghost" onClick={() => loadMoreReports(STOCK_PAGE_SIZE)}>
                 Load more reports
               </Button>
             </div>
@@ -522,15 +527,10 @@ export function StockActivityView() {
           reportContext={activeReportContext}
           returnTo={`/admin/stock/activity?${movementParams}`}
           onClose={() => {
-            setActiveMovementId(null);
             setCorrecting(false);
             setActiveReportContext(null);
-            if (linkedMovementId) {
-              const params = new URLSearchParams(searchParams.toString());
-              params.delete("movementId");
-              // The sheet asked before closing.
-              closeAddressPanel(router, params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { ignoreBlocker: true });
-            }
+            // The sheet asked before closing.
+            record.close();
           }}
           onSuccess={(message) => show(message, "success")}
         />

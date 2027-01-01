@@ -28,7 +28,7 @@ const MENU = [
 const OTHER = [
   "ask-ai", "staff", "staff/profile/x", "staff/unknown", "stock", "hotel/stay-addons/to-prepare", "customers/x",
   "customers/settings", "customers/tags", "customers/tags/x", "marketing", "marketing/coupons/x",
-  "properties/x", "receipt/x", "settings?tab=admins", "settings?tab=nothing", "how-to", "nothing", "marketing/access",
+  "properties/x", "receipt/x", "settings?tab=admins", "settings?tab=nothing", "how-to", "nothing", "marketing/access", "cash-count",
 ].map((path) => `/admin/${path}`);
 
 // Visit team: a list without `money`. Limited: a manager whose list lacks `openAll`.
@@ -83,9 +83,11 @@ describe("who opens which staff page", () => {
     await expect(JSON.stringify(menu, null, 1) + "\n").toMatchFileSnapshot("./staff-pages.menu.json");
   });
 
-  it("lists every page of the menu, and no other but Marketing's Access", () => {
+  // Marketing's Access is reached from inside Marketing, the end-of-day count from the till and Today.
+  it("lists every page of the menu, and no other but those two", () => {
+    const elsewhere = ["/admin/marketing/access", "/admin/cash-count"];
     const menu = ADMIN_NAV.flatMap((item) => (item.children ?? [item]).map(({ href }) => href as string));
-    expect(STAFF_PAGES.map(({ href }) => href).filter((href) => href !== "/admin/marketing/access")).toEqual(menu);
+    expect(STAFF_PAGES.map(({ href }) => href).filter((href) => !elsewhere.includes(href))).toEqual(menu);
     // The answers above ask about every page on the list, so a new page's right shows up there.
     const asked = new Set([...MENU, ...OTHER]);
     expect(STAFF_PAGES.map(({ href }) => href).filter((href) => !asked.has(href))).toEqual([]);

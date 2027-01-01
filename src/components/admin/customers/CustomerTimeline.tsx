@@ -84,8 +84,8 @@ export function CustomerTimeline({ customerId, className, id, only, title = "Tim
       ) : null}
       {pageNumber > 1 || page?.next ? (
         <nav aria-label={`${title} pages`} className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={pageNumber === 1} onClick={() => go(cursors.slice(0, -1))}>Newer</Button>
-          <Button variant="outline" disabled={!page?.next} onClick={() => page?.next && go([...cursors, page.next])}>Older</Button>
+          <Button variant="ghost" disabled={pageNumber === 1} onClick={() => go(cursors.slice(0, -1))}>Newer</Button>
+          <Button variant="ghost" disabled={!page?.next} onClick={() => page?.next && go([...cursors, page.next])}>Older</Button>
         </nav>
       ) : null}
     </section>

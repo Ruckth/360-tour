@@ -19,9 +19,10 @@ export const handoverTills = staffQuery({
   returns: v.object({ thisTill: v.union(v.string(), v.null()), tills: v.array(v.object({ tillId: v.id('tills'), label: v.string() })) }),
   handler: async (ctx, args) => {
     const own = ctx.db.normalizeId('tills', args.tillId);
-    const thisTill = own ? paymentTillLabel({ _id: own, key: 'payment' }) : null;
+    const mine = own ? await findPaymentTill(ctx, own) : undefined;
+    const thisTill = mine ? await paymentTillLabel(ctx, mine) : null;
     const { tills } = await paymentTills(ctx);
-    return { thisTill, tills: tills.filter(till => till._id !== own).map(till => ({ tillId: till._id, label: paymentTillLabel(till) })) };
+    return { thisTill, tills: await Promise.all(tills.filter(till => till._id !== own).map(async till => ({ tillId: till._id, label: await paymentTillLabel(ctx, till) }))) };
   },
 });
 
@@ -39,7 +40,7 @@ export const releasePaymentAttempt = staffMutation({
       if (nextTill._id === attempt.tillId) paymentError('invalid_till', 'Choose another till to hand over to.');
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { owner: '', ownerToken: undefined, ownerTab: undefined, ownerDisplayName: undefined,
-        tillId: nextTill._id, tillLabel: paymentTillLabel(nextTill), ownerRevision: attempt.ownerRevision + 1, updatedAt: Date.now() });
+        tillId: nextTill._id, tillLabel: await paymentTillLabel(ctx, nextTill), ownerRevision: attempt.ownerRevision + 1, updatedAt: Date.now() });
       return { status: 'released' as const, ownerRevision: attempt.ownerRevision + 1, tillId: args.nextTillId };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

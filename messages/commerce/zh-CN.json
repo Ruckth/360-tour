@@ -69,7 +69,7 @@
       "off": "关闭",
       "managers": "仅限经理",
       "everyone": "所有人",
-      "offHelp": "暂时无人可售。已售出的仍可正常使用。",
+      "offHelp": "关闭：暂时无人可售。已售出的仍可正常使用。",
       "managersHelp": "店主和经理可以销售，用于前台试运行。",
       "everyoneHelp": "所有收银人员均可销售。",
       "notOnSale": "暂未开售"
@@ -233,7 +233,17 @@
       "whoFor": "由谁使用这些次数？",
       "guestHint": "输入姓名、电话或邮箱，然后选择客人。",
       "servicesKept": "仍可使用的服务",
-      "paysVisit": "本次由{name}支付"
+      "paysVisit": "本次由{name}支付",
+      "drawnUsed": "已用 {count}",
+      "drawnPaid": "已付费未用 {count}",
+      "drawnGoodwill": "赠送 {count}",
+      "drawnReturned": "已退 {count}",
+      "moneyNow": "现在可为付费的 {count} 次退款 {amount}。",
+      "moneyStill": "仍可按原付款方式退款 {amount}。",
+      "moneyEnds": "现在可退款 {amount}。延长后不能再退。",
+      "afterThis": "延长后",
+      "stays": "保留",
+      "moves": "转让"
     },
     "pay": {
       "cash": "现金",
@@ -244,6 +254,7 @@
       "splitPayment": "组合支付",
       "chargeTerminal": "在刷卡机上收款 {amount}",
       "requestPromptPay": "通过 PromptPay 收款 {amount}",
+      "qrLabel": "PromptPay 二维码 {amount}",
       "collectCash": "收取现金 {amount}",
       "confirmAmount": "确认 {amount}",
       "closeNothingDue": "结单 {amount}",
@@ -277,6 +288,7 @@
       "acceptHint": "接受后即可继续。已发送到终端或钱箱的指令会显示为“检查上一笔付款”。",
       "acceptHandover": "接受付款",
       "notifyGuest": "发送预订付款确认邮件",
+      "notifyGuestBy": "通过 {app} 发送预订付款确认",
       "terminalReference": "终端参考号",
       "reloadToContinue": "重新加载此收银台以继续收款",
       "requoted": "订单开始后价格已变更。现按今日价格显示。",
@@ -290,6 +302,7 @@
       "takePaymentBy": "收款方式",
       "split": "组合",
       "addPart": "添加付款",
+      "equalParts": "平均分成 {count} 份",
       "part": "付款 {n}",
       "partRest": "付款 {n} · 余款",
       "partAmount": "付款 {n} 金额",
@@ -694,7 +707,6 @@
       "checkoutRules": "结账规则",
       "saleSwitches": "结账可售项目",
       "rulesDisclaimer": "默认设置参照泰国常见做法。请向您的顾问核实；您需对所设规则负责。",
-      "rulesApplyToNewSales": "更改仅适用于保存后的销售。已售出的保留原有条款。",
       "pinnedToFrequent": "已固定到常用 · {count}/{max}",
       "variantCount": "{count, plural, other {# 个规格}}",
       "archive": "归档",
@@ -838,7 +850,6 @@
     },
     "rules": {
       "ownerOnly": "仅限店主",
-      "intro": "套餐、礼券和退款中取决于法律、税务或会计的规则。",
       "managerNote": "只有店主可以更改收银规则和可售项目。经理可以停用收银机。",
       "rulesTitle": "套餐、礼券和退款规则",
       "rulesOwnerOnly": "只有店主可以更改这些规则。",
@@ -872,7 +883,9 @@
         "adviser": "顾问建议",
         "correction": "更正"
       },
-      "historyChange": "{label}：{before} → {after}"
+      "historyChange": "{label}：{before} → {after}",
+      "why": "原因",
+      "whyAbout": "原因: {name}"
     },
     "terms": {
       "expiry": {
@@ -964,6 +977,13 @@
       "none": "还没有收银机。设备打开收银页面后即成为收银机。",
       "more": "仅显示最新的 32 台收银机。",
       "retire": "停用收银机",
+      "rename": "重命名",
+      "renameTitle": "为 {till} 命名",
+      "renameHint": "在移交付款和锁定的账单上显示。留空则恢复编号。",
+      "name": "收银台名称",
+      "save": "保存",
+      "cancel": "取消",
+      "renamed": "名称已保存。",
       "retireTitle": "停用 {till}？",
       "retireHint": "停用后无法再收款，且不能撤销。",
       "retireReason": "已更换浏览器或设备",
@@ -1260,7 +1280,9 @@
         "partSaved": "{branch}：其他更改已保存，但早间库存摘要未保存。请重试。",
         "ruleAndDigestUnsaved": "{branch}：{state} 已保存。复盘规则和早间库存摘要未保存。请重试。",
         "linkBranchRefused": "该链接属于你无法打开的门店；现在显示的是 {branch}。",
-        "dismiss": "关闭"
+        "dismiss": "关闭",
+        "today": "查看今天的消息",
+        "todayNone": "今天没有要发送的内容。"
       },
       "goLive": {
         "open": "设置库存销售",
@@ -1419,7 +1441,13 @@
           "submitWith": "开始盘点 · {count} 个商品",
           "leadsOnly": "只有库存负责人可以开始盘点。",
           "leadsOnlyHint": "盘点开启后你仍然可以录入数量。",
-          "continue": "前往该盘点"
+          "continue": "前往该盘点",
+          "sale": "销售 −{count}",
+          "youCount": "您点到 {count}",
+          "example": "椰子油",
+          "counterSees": "盘点人员看到的内容",
+          "blindLead": "负责人在审核时可看到系统数量。",
+          "openHint": "盘点人员可看到系统数量。"
         },
         "sheet": {
           "title": "盘点 · {branch}",
@@ -1920,7 +1948,8 @@
           "label": "计价分区",
           "value": "价值",
           "margins": "毛利",
-          "losses": "损耗"
+          "losses": "损耗",
+          "used": "护理用量"
         },
         "title": "库存计价",
         "loading": "正在加载库存计价",
@@ -2211,6 +2240,17 @@
           "correction": "更正",
           "opening_stock": "期初库存"
         }
+      },
+      "used": {
+        "about": "关于护理中使用的库存",
+        "intro": "护理中用掉的商品的成本（按公司的计价方法）。更正过的到店会退回所用商品。",
+        "loading": "正在加载护理用量",
+        "notStarted": "开始库存计价后即可查看护理用量。",
+        "total": "{date}用量",
+        "items": "按商品的价值",
+        "noCost": "因没有成本记录，未计入合计：{items}。",
+        "empty": "{date}护理中没有使用库存。",
+        "more": "另有 {count} 种商品已计入合计。"
       },
       "compare": {
         "tab": "所有门店",
@@ -2620,7 +2660,8 @@
           "failed": "无法保存草稿。",
           "requested": "已申请",
           "onOrder": "已在订购中"
-        }
+        },
+        "thisOrder": "本次订购 {quantity}"
       },
       "scan": {
         "button": "扫描条形码",
@@ -2766,7 +2807,7 @@
       "page": {
         "ownersOnlyTitle": "“问 AI”仅限所有者使用",
         "ownersOnlyBody": "请让所有者来完成这些任务。",
-        "subtitle": "每项更改都会先显示一张卡片，并且可以撤销。",
+        "subtitle": "在你确认卡片之前不会执行任何操作，并且可以撤销。",
         "ownerOnly": "仅限所有者",
         "tasks": "任务",
         "panes": "“问 AI”分区",
@@ -2780,7 +2821,7 @@
         "fromMenu": "来自任务菜单（不使用 AI）",
         "empty": {
           "title": "需要做什么？",
-          "body": "适用于没有专属页面的少见任务。在“任务”中选一项，卡片会准确显示将要更改的内容，在你确认之前不会执行任何操作。",
+          "body": "适用于没有专属页面的少见任务。",
           "cta": "打开任务"
         },
         "dismiss": "关闭"
@@ -3070,7 +3111,7 @@
         "firstDay": "休假首日",
         "lastDay": "休假末日",
         "hours": "时间",
-        "appointmentsInWay": "冲突的预约",
+        "appointmentsInWay": "需要换人的预约",
         "timeOffState": "休假",
         "teamEmail": "登录邮箱",
         "teamName": "姓名",
@@ -3373,6 +3414,7 @@
         "yesterday": "昨天 {time}"
       },
       "chat": {
+        "gone": "无法打开该对话。",
         "label": "问 AI",
         "you": "你",
         "conversation": "对话记录",
@@ -3383,7 +3425,7 @@
         "typing": "“问 AI”正在回复…",
         "empty": {
           "title": "需要做什么？",
-          "body": "用自己的话说，或从任务中选择一项工作。AI 只会准备卡片：在你确认之前不会执行任何操作。"
+          "body": "用自己的话说，或从任务中选择一项工作。"
         },
         "starters": {
           "howTo": "怎么盘点库存？",

@@ -3,15 +3,19 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { marketingMutation, marketingQuery, publicMutation } from '../auth/model';
 import { canReadMarketingPersonalData } from '../shared/marketingPrivacy';
-import { couponRefusalProblemValidator, couponRefusalSurfaceValidator, reportBasisValidator, reportDataValidator, type CouponRefusalSummary, type ReportSpend } from '../shared/marketingReport';
+import { couponRefusalProblemValidator, couponRefusalSurfaceValidator, MAX_REPORT_DAYS, reportBasisValidator, reportDataValidator, reportDayCount, type CouponRefusalSummary, type ReportSpend } from '../shared/marketingReport';
 import { normalizeCouponCode } from '../shared/offers';
-import { readRangeWithinBudget } from '../lib/readBudget';
+import { ReadBudgetExceeded, readRangeWithinBudget } from '../lib/readBudget';
+import { staysByWay } from '../bookings/model';
+import { bookedThroughValidator } from '../shared/bookedThrough';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
 import { filled, readState, reportHealth } from './private/reportHealth';
 import { assertValidIsoDate } from '../shared/validation';
 import { dayMoneyOf } from './private/dayMoney';
+import { splitStayBills } from './private/daySums';
+import { givenAwayOf } from './private/givenAway';
 import { addHeldMoney, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
@@ -25,7 +29,10 @@ export const getReport = marketingQuery({
 		const personal = canReadMarketingPersonalData(access);
 		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
 		// Before the ids are replaced below.
-		if (args.basis === 'cash') await addHeldMoney(ctx, report);
+		if (args.basis === 'cash') {
+			await addHeldMoney(ctx, report);
+			report.tenderByDay = await splitStayBills(ctx, report.tenderByDay);
+		}
     if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {
@@ -57,6 +64,59 @@ export const dayMoney = marketingQuery({
     if (!filled(await readState(ctx), 'marketing')) return null;
     const health = await reportHealth(ctx, 'marketing', false);
     return { ...await dayMoneyOf(ctx, day, receipts ? { personal: canReadMarketingPersonalData(ctx.marketing) } : undefined), notCounted: health.updating + health.late.length };
+  }
+});
+
+const givenRow = v.object({
+  key: v.string(), day: v.string(), amount: v.number(), title: v.string(), by: v.optional(v.string()),
+  /** What opens it: the bill, the stay, or the visit on its day. A package or voucher opens nothing here. */
+  open: v.optional(v.object({ kind: v.union(v.literal('order'), v.literal('stay'), v.literal('visit')), id: v.string(), start: v.optional(v.number()) })),
+  /** Sessions given as goodwill. */
+  units: v.optional(v.number()),
+  /** Villa prices: the list price and what was agreed. */
+  list: v.optional(v.number()), agreed: v.optional(v.number()),
+});
+const givenSum = v.object({ amount: v.number(), count: v.number(), rows: v.array(givenRow) });
+
+/**
+ * What was given away in these dates, each on the day Finance counts it, with who gave it and on which bill for
+ * someone who may see that. Villa prices stand apart, both amounts, in no sum. Null while the reports are being made.
+ */
+export const givenAway = marketingQuery({
+  permission: 'sales',
+  args: { from: v.string(), to: v.string() },
+  returns: v.union(v.null(), v.object({
+    coupons: givenSum, discounts: givenSum, customPrices: givenSum, refunds: givenSum, goodwill: givenSum.extend({ units: v.number() }),
+    villas: v.object({ list: v.number(), agreed: v.number(), count: v.number(), rows: v.array(givenRow) }),
+    partial: v.boolean(),
+  })),
+  handler: async (ctx, { from, to }) => {
+    const days = reportDayCount(from, to);
+    if (days === null || days > MAX_REPORT_DAYS) throw new ConvexError('Choose a valid range of at most 92 Bangkok days.');
+    if (!filled(await readState(ctx), 'marketing')) return null;
+    return await givenAwayOf(ctx, { from, to }, canReadMarketingPersonalData(ctx.marketing));
+  }
+});
+
+const wayRow = v.object({ through: v.union(bookedThroughValidator, v.null()), agent: v.optional(v.string()), stays: v.number(), nights: v.number(), received: v.number() });
+
+/**
+ * Nights and money by "Booked through": the stays that arrive in these dates (both included). Null when there are more
+ * than one read takes. Someone who isn't shown names sees the agents as one.
+ */
+export const bookedThrough = marketingQuery({
+  permission: 'sales',
+  args: { from: v.string(), to: v.string(), propertyId: v.optional(v.id('properties')) },
+  returns: v.union(v.null(), v.object({ rows: v.array(wayRow), otherMoney: v.number() })),
+  handler: async (ctx, args) => {
+    assertValidIsoDate(args.from, 'From');
+    assertValidIsoDate(args.to, 'To');
+    try {
+      return await staysByWay(ctx, args, { agents: canReadMarketingPersonalData(ctx.marketing) });
+    } catch (error) {
+      if (error instanceof ReadBudgetExceeded) return null;
+      throw error;
+    }
   }
 });
 

@@ -72,7 +72,7 @@ export function ReasonDialog({
           <p role="alert" className="text-sm text-destructive" data-testid="rules-refusal">{refusalText(failure.err)}</p>
         ) : null}
         <DialogFooter>
-          <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={onClose}>{t("rules.cancel")}</Button>
+          <Button type="button" variant="ghost" className="h-11" disabled={pending} onClick={onClose}>{t("rules.cancel")}</Button>
           <Button type="button" className="h-11" disabled={pending} onClick={confirm}>
             {pending ? <Spinner label={confirmLabel} className="text-current" /> : null}
             {confirmLabel}

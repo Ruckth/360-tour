@@ -52,7 +52,7 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
   }
 
   return <div className="grid gap-2 py-2">
-    <Button className="justify-self-start" variant="outline" size="sm" disabled={disabled} onClick={() => {
+    <Button className="justify-self-start" variant="ghost" size="sm" disabled={disabled} onClick={() => {
       setBaseline(null);
       setEdits({});
       setMessage("");
@@ -71,14 +71,14 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
     }}>
       {latest && (stale || message) ? <div role="status" className="grid gap-2">
         {stale ? <p>The order changed while you were editing. Review the latest packing before saving.</p> : null}
-        <Button className="justify-self-start" type="button" variant="outline" disabled={disabled || pending} onClick={() => {
+        <Button className="justify-self-start" type="button" variant="ghost" disabled={disabled || pending} onClick={() => {
           setBaseline(latest);
           setMessage("");
         }}>Refresh and keep my edits</Button>
       </div> : null}
       {unavailable.length ? <div role="alert" className="grid gap-2">
         <p>Some selected lots are unavailable. Remove those quantities before saving.</p>
-        <Button className="justify-self-start" type="button" variant="outline" disabled={disabled || pending || stale} onClick={() => {
+        <Button className="justify-self-start" type="button" variant="ghost" disabled={disabled || pending || stale} onClick={() => {
           setEdits(current => ({ ...current, ...Object.fromEntries(unavailable.map(key => [key, 0])) }));
         }}>Remove unavailable quantities</Button>
       </div> : null}
@@ -102,7 +102,7 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
           </fieldset>)}
           <Button className="justify-self-start" size="sm" disabled={disabled || pending || stale || !latest || unavailable.length > 0}>Save packed lots</Button>
         </>}
-      {options?.packing.length ? <Button className="justify-self-start" type="button" variant="outline"
+      {options?.packing.length ? <Button className="justify-self-start" type="button" variant="ghost"
         disabled={disabled || pending || stale || !latest} onClick={() => { void submit([]); }}>Clear packing</Button> : null}
       {message ? <p role="alert">{message}</p> : null}
     </form> : null}

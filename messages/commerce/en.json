@@ -69,7 +69,7 @@
       "off": "Off",
       "managers": "Managers only",
       "everyone": "Everyone",
-      "offHelp": "Nobody can sell these yet. What was already sold keeps working.",
+      "offHelp": "Off: nobody can sell these yet. What was already sold keeps working.",
       "managersHelp": "Owners and managers can sell these, for a rehearsal at the desk.",
       "everyoneHelp": "Everyone at checkout can sell these.",
       "notOnSale": "Not on sale yet"
@@ -233,7 +233,17 @@
       "whoFor": "Who uses the sessions?",
       "guestHint": "Type a name, phone or email, then choose the guest.",
       "servicesKept": "Services that still count",
-      "paysVisit": "{name} pays for this visit"
+      "paysVisit": "{name} pays for this visit",
+      "drawnUsed": "{count} used",
+      "drawnPaid": "{count} paid, not used",
+      "drawnGoodwill": "{count} goodwill",
+      "drawnReturned": "{count} returned",
+      "moneyNow": "{amount} can go back now for {count, plural, one {the paid session} other {the # paid sessions}}.",
+      "moneyStill": "{amount} can still go back, the way it was paid.",
+      "moneyEnds": "{amount} can go back now. Once you extend, it can't.",
+      "afterThis": "After extending",
+      "stays": "Stays",
+      "moves": "Moves"
     },
     "pay": {
       "cash": "Cash",
@@ -244,6 +254,7 @@
       "splitPayment": "Split payment",
       "chargeTerminal": "Charge {amount} on the terminal",
       "requestPromptPay": "Request {amount} by PromptPay",
+      "qrLabel": "PromptPay QR for {amount}",
       "collectCash": "Collect {amount} cash",
       "confirmAmount": "Confirm {amount}",
       "closeNothingDue": "Close {amount}",
@@ -277,6 +288,7 @@
       "acceptHint": "Accept it to continue. Anything already sent to the terminal or drawer shows as Check previous payment.",
       "acceptHandover": "Accept the payment",
       "notifyGuest": "Send booking payment confirmation email",
+      "notifyGuestBy": "Send booking payment confirmation by {app}",
       "terminalReference": "Terminal reference",
       "reloadToContinue": "Reload this till to take payments again",
       "requoted": "Prices changed since this order was started. It shows today's prices now.",
@@ -290,6 +302,7 @@
       "takePaymentBy": "Take payment by",
       "split": "Split",
       "addPart": "Add payment",
+      "equalParts": "Split into {count} equal parts",
       "part": "Payment {n}",
       "partRest": "Payment {n} · rest",
       "partAmount": "Payment {n} amount",
@@ -694,7 +707,6 @@
       "checkoutRules": "Checkout rules",
       "saleSwitches": "What checkout can sell",
       "rulesDisclaimer": "Defaults follow common Thai practice. Check them with your own advisers; you are responsible for the rules you set.",
-      "rulesApplyToNewSales": "Changes apply to sales made after you save. What was already sold keeps its terms.",
       "pinnedToFrequent": "Pinned to Frequent · {count} of {max}",
       "variantCount": "{count, plural, one {# variant} other {# variants}}",
       "archive": "Archive",
@@ -838,7 +850,6 @@
     },
     "rules": {
       "ownerOnly": "Owner only",
-      "intro": "Rules that depend on law, tax or accounting, for packages, vouchers and refunds.",
       "managerNote": "Only the owner changes checkout rules and what checkout can sell. Managers can retire a till.",
       "rulesTitle": "Rules for packages, vouchers and refunds",
       "rulesOwnerOnly": "Only the owner can change these rules.",
@@ -872,14 +883,16 @@
         "adviser": "Adviser's advice",
         "correction": "Correction"
       },
-      "historyChange": "{label}: {before} → {after}"
+      "historyChange": "{label}: {before} → {after}",
+      "why": "Why",
+      "whyAbout": "Why: {name}"
     },
     "terms": {
       "expiry": {
         "label": "Package expiry",
         "keep": "Keep unused paid value",
         "forfeit": "Forfeit unused sessions",
-        "hint": "What happens to sessions left when a package runs out of time. Kept, the package shows “Expired · ฿3,240 unused” and a manager can extend it or refund that amount. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
+        "hint": "Kept, unused sessions stay on the package for extending or refunding. A Thai consumer notice in force from 24 January 2026 treats forfeiting on qualifying courses as unfair; this resort keeps paid, unused value on every package by default.",
         "affects": "guests whose packages expire"
       },
       "fullRefund": {
@@ -918,7 +931,7 @@
         "label": "Package price split",
         "face": "Voucher at face value",
         "normal": "By normal price",
-        "hint": "How a package's price is shared between its voucher value, sessions and products, for VAT and refunds. Face value fits TFRS for NPAEs. By normal price fits full TFRS: Gold Wellness's voucher share would be ฿442.88.",
+        "hint": "Used for VAT and refunds. Face value fits TFRS for NPAEs; By normal price fits full TFRS.",
         "affects": "your accounts and refund amounts"
       },
       "vat": {
@@ -964,6 +977,13 @@
       "none": "No till yet. A device becomes one when it opens Checkout.",
       "more": "Only the 32 newest tills are listed.",
       "retire": "Retire till",
+      "rename": "Rename",
+      "renameTitle": "Name {till}",
+      "renameHint": "Shown when a payment is handed over and on a locked bill. Empty goes back to its number.",
+      "name": "Till name",
+      "save": "Save",
+      "cancel": "Cancel",
+      "renamed": "Till name saved.",
       "retireTitle": "Retire {till}?",
       "retireHint": "It can't take payment again, and this can't be undone.",
       "retireReason": "Browser or device replaced",
@@ -1250,7 +1270,7 @@
       },
       "digest": {
         "title": "Morning stock digest",
-        "help": "Every day at 08:00, stock leads and buyers at {branch} get an email, and the staff LINE a message, about items at or below their reorder point and lots that are expired or expire within 7 days. Nothing is sent on days with nothing to report.",
+        "help": "Every day at 08:00, stock leads and buyers at {branch} get an email, and the staff LINE a message, about low stock and expiring lots. Nothing is sent on days with nothing to report.",
         "audience": "Goes to {count, plural, one {# person} other {# people}}",
         "noAudience": "No stock lead or buyer at {branch} has an email yet",
         "emailOff": "Email isn't set up on this site, so nobody gets this report by email.",
@@ -1260,7 +1280,9 @@
         "partSaved": "{branch}: your other changes are saved, but the morning stock digest isn't. Try again.",
         "ruleAndDigestUnsaved": "{branch}: {state} is saved. The recount rule and the morning stock digest weren't saved. Try again.",
         "linkBranchRefused": "That link is for a branch you can't open; showing {branch}.",
-        "dismiss": "Dismiss"
+        "dismiss": "Dismiss",
+        "today": "See today's message",
+        "todayNone": "Nothing to send today."
       },
       "goLive": {
         "open": "Set up stock selling",
@@ -1419,7 +1441,13 @@
           "submitWith": "Start count · {count, plural, one {# item} other {# items}}",
           "leadsOnly": "Only stock leads can start a count.",
           "leadsOnlyHint": "You can still count once a round is open.",
-          "continue": "Continue that count"
+          "continue": "Continue that count",
+          "sale": "Sale −{count}",
+          "youCount": "You count {count}",
+          "example": "Coconut oil",
+          "counterSees": "What counters see",
+          "blindLead": "Leads see the system number at review.",
+          "openHint": "Counters see the system number."
         },
         "sheet": {
           "title": "Count · {branch}",
@@ -1920,7 +1948,8 @@
           "label": "Valuation sections",
           "value": "Value",
           "margins": "Margins",
-          "losses": "Losses"
+          "losses": "Losses",
+          "used": "Used in treatments"
         },
         "title": "Valuation",
         "loading": "Loading stock valuation",
@@ -2211,6 +2240,17 @@
           "correction": "Correction",
           "opening_stock": "Opening stock"
         }
+      },
+      "used": {
+        "about": "About stock used in treatments",
+        "intro": "What the items treatments used up cost, by the company's method. A corrected visit gives its items back.",
+        "loading": "Loading stock used in treatments",
+        "notStarted": "What treatments use appears once valuation has started.",
+        "total": "Used in {date}",
+        "items": "Value by item",
+        "noCost": "Not in the total, because no cost is recorded: {items}.",
+        "empty": "No stock was used in treatments in {date}.",
+        "more": "{count, plural, one {# more item is} other {# more items are}} in the total."
       },
       "compare": {
         "tab": "All branches",
@@ -2620,7 +2660,8 @@
           "failed": "The draft could not be saved.",
           "requested": "Requested",
           "onOrder": "Already on order"
-        }
+        },
+        "thisOrder": "{quantity} this order"
       },
       "scan": {
         "button": "Scan a barcode",
@@ -2766,7 +2807,7 @@
       "page": {
         "ownersOnlyTitle": "Ask AI is for owners",
         "ownersOnlyBody": "Ask an owner to run these jobs.",
-        "subtitle": "Every change shows a card first, and you can undo it.",
+        "subtitle": "Nothing runs until you confirm a card, and you can undo it.",
         "ownerOnly": "Owner only",
         "tasks": "Tasks",
         "panes": "Ask AI sections",
@@ -2780,7 +2821,7 @@
         "fromMenu": "From the Tasks menu (no AI)",
         "empty": {
           "title": "What do you need done?",
-          "body": "For rare jobs that have no screen. Pick one from Tasks: a card shows exactly what will change, and nothing runs until you confirm it.",
+          "body": "For rare jobs that have no screen.",
           "cta": "Open Tasks"
         },
         "dismiss": "Dismiss"
@@ -3070,7 +3111,7 @@
         "firstDay": "First day off",
         "lastDay": "Last day off",
         "hours": "Hours",
-        "appointmentsInWay": "Booked appointments in the way",
+        "appointmentsInWay": "Bookings that need cover",
         "timeOffState": "Time off",
         "teamEmail": "Sign-in email",
         "teamName": "Name",
@@ -3373,6 +3414,7 @@
         "yesterday": "Yesterday {time}"
       },
       "chat": {
+        "gone": "That chat isn’t available.",
         "label": "Ask AI",
         "you": "You",
         "conversation": "Conversation",
@@ -3383,7 +3425,7 @@
         "typing": "Ask AI is replying…",
         "empty": {
           "title": "What do you need done?",
-          "body": "Ask in your own words, or pick a job from Tasks. The AI only prepares a card: nothing runs until you confirm it."
+          "body": "Ask in your own words, or pick a job from Tasks."
         },
         "starters": {
           "howTo": "How do I count stock?",

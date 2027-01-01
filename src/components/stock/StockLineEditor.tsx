@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { formatMoney } from "@/shared/format";
 import { PackQuantityField } from "./PackQuantityField";
 import { formatPackQuantity, formatTotalUnits, formatUnits, packOf, parsePackQuantity, unitCostLabel as priceLabel } from "./purchase-pack";
+import { ShelfBar } from "./ShelfBar";
 import { parseOptionalSatang, STOCK_MAX_LINES } from "./stock-format";
 import type { StockLineDraft } from "./stock-types";
 
@@ -38,6 +39,7 @@ export function StockLineEditor({
   renderLineBadge,
   renderLineExtra,
   nameBoxes = false,
+  shelf = false,
 }: {
   lines: readonly StockLineDraft[];
   maxLines?: number;
@@ -56,6 +58,8 @@ export function StockLineEditor({
   renderLineExtra?: (line: StockLineDraft, index: number) => ReactNode;
   /** Each quantity box's accessible name says its item, for a sheet where a scan moves to a box. */
   nameBoxes?: boolean;
+  /** Lines that order more: draw what the shelf has, what is coming and what this line adds, against the reorder point. */
+  shelf?: boolean;
 }) {
   const atCap = lines.length >= maxLines;
 
@@ -70,21 +74,17 @@ export function StockLineEditor({
   return (
     <section aria-label="Line items" className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground">
-            Items ({lines.length}/{maxLines})
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            One line per variant, up to {maxLines} lines per document.
-          </p>
-        </div>
+        <h3 className="text-sm font-semibold text-foreground">
+          Items ({lines.length}/{maxLines})
+        </h3>
         <div className="flex flex-wrap items-center gap-2">
           {headerSlot}
           {onAddClick ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={disabled || atCap}
               onClick={onAddClick}
             >
@@ -96,29 +96,22 @@ export function StockLineEditor({
       </div>
 
       {lines.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-muted/30 px-4 py-6 text-center text-sm text-muted-foreground">
-          No items added yet. Use <strong>{addLabel}</strong> to select variants.
-        </div>
+        <p className="border-y border-border py-6 text-center text-sm text-muted-foreground">No items yet.</p>
       ) : (
-        <ul className="grid gap-2.5">
+        <ul className="grid divide-y divide-border border-y border-border">
           {lines.map((line, index) => {
             const err = lineErrors[line.variantId];
             const qtyId = `${idPrefix}-qty-${line.variantId}`;
             const costId = `${idPrefix}-cost-${line.variantId}`;
             const costErrorId = `${costId}-err`;
+            const typed = shelf ? parsePackQuantity(line, line, { max: line.maxQuantity }) : null;
+            const drawn = typed !== null && line.onHand !== undefined;
             return (
-              <li
-                key={line.variantId}
-                className={cn(
-                  "grid gap-3 rounded-lg border border-border bg-card p-3",
-                  (err?.quantity || err?.unitCost || err?.lotCode || err?.lotExpiry || err?.general) &&
-                    "border-destructive/60",
-                )}
-              >
+              <li key={line.variantId} className="grid gap-3 py-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-foreground">
+                      <p className="min-w-0 wrap-anywhere text-sm font-medium text-foreground">
                         {line.productName}
                       </p>
                       {renderLineBadge?.(line, index)}
@@ -126,8 +119,8 @@ export function StockLineEditor({
                     <p className="text-xs text-muted-foreground">
                       {line.variantLabel}
                       {line.sku ? ` · SKU ${line.sku}` : ""}
-                      {line.onHand !== undefined ? ` · On hand ${formatUnits(line.onHand, line)}` : ""}
-                      {line.onOrder !== undefined && line.onOrder > 0 ? ` · On order ${formatUnits(line.onOrder, line)}` : ""}
+                      {line.onHand !== undefined && !drawn ? ` · On hand ${formatUnits(line.onHand, line)}` : ""}
+                      {line.onOrder !== undefined && line.onOrder > 0 && !drawn ? ` · On order ${formatUnits(line.onOrder, line)}` : ""}
                     </p>
                     {line.availableQuantity !== undefined ? (
                       <p className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -185,6 +178,10 @@ export function StockLineEditor({
                   ) : null}
                 </div>
 
+                {drawn && line.onHand !== undefined ? (
+                  <ShelfBar onHand={line.onHand} onOrder={line.onOrder} thisOrder={typed.ok ? typed.value : undefined} reorderPoint={line.reorderPoint} line={line} words />
+                ) : null}
+
                 {renderLineExtra?.(line, index)}
 
                 {err?.general ? (
@@ -222,7 +219,7 @@ function LineCostSummary({ lines }: { lines: readonly StockLineDraft[] }) {
   // Items counted in different units (ml and pieces) have no meaningful sum.
   const totalUnits = quantities.length ? formatTotalUnits(quantities) : "0";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       {totalUnits ? (
         <span className="text-muted-foreground">
           Total quantity: <strong className="tabular-nums text-foreground">{totalUnits}</strong>

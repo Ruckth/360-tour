@@ -17,6 +17,9 @@ import { AppointmentFeeControls } from '@/components/admin/AppointmentFeeAction'
 import { FinancialHistory } from '@/components/checkout/FinancialHistory';
 import type { Doc, Id } from 'convex/_generated/dataModel';
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 vi.mock("@/platform/localized-navigation", () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement("a", props, children) }));
 
 let root: Root, current: OrderView, review: RestoreReview | undefined;

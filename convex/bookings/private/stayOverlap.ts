@@ -4,6 +4,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
+import { isItsNight } from '../../shared/siteGuest';
 
 /** Rows read from each side of an overlap scan in step before refusing to answer. */
 export const OVERLAP_SCAN_LIMIT = 1000;
@@ -139,16 +140,33 @@ export const isOurs = (row: Pick<Doc<'availability'>, 'echo'>) => row.echo === '
  * Nights other sites were told about for this stay. One of them closing such a night (`isOurs`) says nothing
  * new, so it never stops the stay itself from being confirmed, paid or shortened. A cancelled stay has none.
  */
-export function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
+function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
 	return new Set(booking && booking.status !== 'cancelled' ? stayDates(booking.checkIn, booking.checkOut) : []);
 }
 
+/** Whether an imported night never stops this stay: it is the stay itself, sent back or listed on the site its guest booked on. */
+export function itselfElsewhere(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut' | 'siteStay'> | null): (row: Pick<Doc<'availability'>, 'date' | 'echo' | 'icalSourceId'>) => boolean {
+	const told = toldFor(booking);
+	return row => (isOurs(row) && told.has(row.date)) || isItsNight(booking?.siteStay, row);
+}
+
 /**
- * First availability row in [checkIn, checkOut) that blocks the stay. Reads every row of the
- * range (a night can have several: one per OTA feed, a host block, a booking), refusing ranges
- * with more rows than `MAX_ROWS_PER_NIGHT` per night. `ignoreBookingId` skips the booking's own hold,
- * and its nights coming back from other sites.
+ * The rows that close a night of [from, to), in date order. Reads every row of the range (a night can have several: one
+ * per OTA feed, a host block, a booking), refusing ranges with more rows than `MAX_ROWS_PER_NIGHT` per night. `stay` keeps
+ * its own nights, also where another site closed them because of it.
  */
+async function* closingRows(ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, from: string, to: string, stayId: Id<'bookings'> | undefined, stay: Doc<'bookings'> | null) {
+	const budget = readBudget(ctx), itself = itselfElsewhere(stay), maxRows = Math.max(1, nightsBetween(from, to)) * MAX_ROWS_PER_NIGHT;
+	if (!budget.range()) throw new ReadBudgetExceeded();
+	let read = 0;
+	for await (const row of ctx.db.query('availability').withIndex('by_property_date', (q) => q.eq('propertyId', propertyId).gte('date', from).lt('date', to))) {
+		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
+		if (!budget.document(row)) throw new ReadBudgetExceeded();
+		if (row.status !== 'available' && !(stayId && row.bookingId === stayId) && !itself(row)) yield row;
+	}
+}
+
+/** First availability row in [checkIn, checkOut) that blocks the stay. `ignoreBookingId` skips the booking's own nights. */
 export async function findBlockingNight(
 	ctx: Pick<QueryCtx, 'db'>,
 	propertyId: Id<'properties'>,
@@ -156,23 +174,26 @@ export async function findBlockingNight(
 	checkOut: string,
 	ignoreBookingId?: Id<'bookings'>
 ): Promise<Doc<'availability'> | null> {
-	const budget = readBudget(ctx);
-	const maxRows = Math.max(1, nightsBetween(checkIn, checkOut)) * MAX_ROWS_PER_NIGHT;
-	if (!budget.range()) throw new ReadBudgetExceeded();
-	const told = toldFor(ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null);
-	let read = 0;
-	for await (const row of ctx.db
-		.query('availability')
-		.withIndex('by_property_date', (q) =>
-			q.eq('propertyId', propertyId).gte('date', checkIn).lt('date', checkOut)
-		)) {
-		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
-		if (!budget.document(row)) throw new ReadBudgetExceeded();
-		if (row.status === 'available') continue;
-		if (ignoreBookingId && (row.bookingId === ignoreBookingId || (isOurs(row) && told.has(row.date)))) continue;
-		return row;
-	}
+	for await (const row of closingRows(ctx, propertyId, checkIn, checkOut, ignoreBookingId, ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null)) return row;
 	return null;
+}
+
+/**
+ * Every night of [from, to) a stay can't have: exactly the ones `assertStayFree` refuses. The date pickers and the
+ * calendar's empty places read this, so what looks free there is what a save takes. `stay`: one that keeps or moves
+ * its own nights. `bookings` are the ones read on the way, of any status.
+ */
+export async function takenDates(
+	ctx: Pick<QueryCtx, 'db'>, propertyId: Id<'properties'>, from: string, to: string, stay: Doc<'bookings'> | null = null
+): Promise<{ taken: string[]; bookings: Doc<'bookings'>[] }> {
+	const dates = new Set<string>();
+	for await (const row of closingRows(ctx, propertyId, from, to, stay?._id, stay)) dates.add(row.date);
+	const bookings = await findOverlappingBookings(ctx, propertyId, from, to);
+	for (const booking of bookings) {
+		if (booking._id === stay?._id || !blocksNewBookings(booking)) continue;
+		for (const date of stayDates(booking.checkIn > from ? booking.checkIn : from, booking.checkOut < to ? booking.checkOut : to)) dates.add(date);
+	}
+	return { taken: [...dates].sort(), bookings };
 }
 
 /** Every availability row of one night, refusing more than `MAX_ROWS_PER_NIGHT`. */

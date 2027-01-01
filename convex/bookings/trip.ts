@@ -7,6 +7,9 @@ import { stayTerms } from '../shared/guestPolicy';
 import { stayTermsValidator } from '../shared/guestPolicyValidators';
 import { paidReceiptNumber } from '../pos/model';
 import { stayMoney } from '../shared/stayMoney';
+import { holdsMoney } from '../shared/stayHold';
+import { bookedThroughName } from '../shared/bookedThrough';
+import { paidOnSite } from '../shared/siteGuest';
 import { resortDateTime } from '../shared/time';
 import { guestAmountOwed, holdExpired } from './private/guestPay';
 import { closeStayLinks, readTripLink, stayCalendar } from './private/tripAccess';
@@ -95,6 +98,8 @@ const tripViewResult = v.union(
 			/** What the stay owes now: the pay page's own amount (shared helper); 0 on a cancelled stay. */
 			owed: v.number(),
 			refundPending: v.number(),
+			/** The site the villa was booked and paid on ("Airbnb"): it costs nothing here. */
+			paidOn: v.optional(v.string()),
 		}),
 		terms: stayTermsValidator,
 		receipts: tripRecords,
@@ -187,12 +192,14 @@ export const view = publicQuery({
 		return {
 			state: 'trip', ...header, stage, startsAt, endsAt, nights: booking.nights, guests: booking.guests,
 			checkInLocal: calendar.checkInLocal, checkOutLocal: calendar.checkOutLocal,
-			awaitingPayment: booking.status === 'pending' && !cancelled && owed > 0,
+			// With a deposit in, nothing waits for a payment page any more: the rest is paid at reception.
+			awaitingPayment: booking.status === 'pending' && !cancelled && owed > 0 && !holdsMoney(booking),
 			money: {
 				currency: booking.currency,
 				total: cancelled || (booking.rangeOffer && !booking.rangeFinal) ? null : booking.total,
 				paid: money.gross, refunded: money.refunded, net: money.net, owed,
 				refundPending: receipts.records.reduce((sum, record) => sum + record.refundPending, 0),
+				...(paidOnSite(booking) ? { paidOn: bookedThroughName(paidOnSite(booking)!) } : {}),
 			},
 			terms: stayTerms(booking),
 			receipts,

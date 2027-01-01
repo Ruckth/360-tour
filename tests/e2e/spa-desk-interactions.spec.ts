@@ -134,7 +134,7 @@ test("D44 D25 keyboard tabs protect an unsaved assignment before opening therapi
   await page.keyboard.press("ArrowLeft");
   await expect(therapists).toBeFocused();
   await expect(services).toHaveAttribute("aria-selected", "true");
-  await expect(page).toHaveURL(/\/admin\/staff\/services$/);
+  await expect(page).toHaveURL(/\/admin\/staff\/services\?view=matrix$/);
 
   await page.keyboard.press("Enter");
   const confirm = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
@@ -142,7 +142,7 @@ test("D44 D25 keyboard tabs protect an unsaved assignment before opening therapi
   await confirm.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(confirm).toBeHidden();
   await expect(therapists).toBeFocused();
-  await expect(page).toHaveURL(/\/admin\/staff\/services$/);
+  await expect(page).toHaveURL(/\/admin\/staff\/services\?view=matrix$/);
   await expect(assignment).toHaveJSProperty("checked", !originallyAssigned);
 
   await therapists.press("Space");

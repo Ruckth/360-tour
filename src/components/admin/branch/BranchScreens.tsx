@@ -38,7 +38,7 @@ export function NoAccessCard({ email, changed, expired = false }: { email: strin
       )}
       {expired ? null : <p>If this looks wrong, ask the owner.</p>}
       <SignOutButton redirectUrl="/admin">
-        <Button className="w-full">
+        <Button className="w-full" onClick={releaseSession}>
           <LogOut aria-hidden className="size-4" />
           Sign out
         </Button>
@@ -77,10 +77,7 @@ export function BranchChooser({ email }: { email: string | null }) {
   const { branches } = useAdminBranch();
   return (
     <GateCard title="Choose a branch to start">
-      <p>
-        You work at {branches.length} branches. Pick where to start. You can switch any time from the branch button in the
-        sidebar or at the top of the screen.
-      </p>
+      <p>You work at {branches.length} branches.</p>
       <BranchChoices />
       <p className="text-xs">{email ? `Signed in as ${email}. ` : ""}We remember your choice on this device only.</p>
       <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>
@@ -138,7 +135,7 @@ export function BranchReturnBanner() {
     <div role="status" className="mx-auto w-full max-w-7xl px-3 pt-4 sm:px-6">
       <div className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-foreground">
         <p className="min-w-0 flex-1 basis-60 wrap-anywhere">Switching branch closed the record you had open in {returnTo.name}.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void returnToPrevious()}>
+        <Button type="button" variant="ghost" size="sm" className="min-h-11 underline underline-offset-4" onClick={() => void returnToPrevious()}>
           Back to {returnTo.name}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={dismissReturn}>

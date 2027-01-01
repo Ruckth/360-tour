@@ -144,7 +144,7 @@ export function PurchaseEventHistory({
       </ol>
       {hasMore && onLoadMore ? (
         <div className="pt-1">
-          <Button type="button" variant="outline" size="sm" disabled={loadingMore} onClick={onLoadMore}>
+          <Button type="button" variant="ghost" size="sm" disabled={loadingMore} onClick={onLoadMore}>
             {loadingMore ? "Loading…" : "Load earlier history"}
           </Button>
         </div>

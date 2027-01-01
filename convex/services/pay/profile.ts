@@ -35,7 +35,7 @@ export const profile = staffQuery({
     if (!staff) return { enabled: true as const, found: false as const };
     // eslint-disable-next-line convex-queries/no-clock -- pay: this month so far, as of when it was opened
     const now = Date.now();
-    const pay = await personPay(ctx, staff, now, { chart: true });
+    const pay = await personPay(ctx, staff, now);
     const hireDate = hireDateOf(staff);
     return {
       enabled: true as const,
@@ -50,7 +50,7 @@ export const profile = staffQuery({
       month: { ...pay.month, challenge: await challengeProgressFor(ctx, staffId, pay.month.month) },
       /** This month's bonuses and deductions, as Pay › Month lists them (challenge bonuses and top-ups come at close). */
       payLines: pay.payLines.map(line => ({
-        id: line._id, kind: line.kind, label: line.label, amount: line.amount, ...(line.reason !== undefined ? { reason: line.reason } : {}),
+        id: line._id, kind: line.kind, label: line.label, amount: line.amount, ...(line.origin ? { origin: line.origin } : {}), ...(line.reason !== undefined ? { reason: line.reason } : {}),
       })),
       lastMonth: pay.lastMonth,
       daily: pay.daily,

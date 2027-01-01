@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type RefObject } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
-import { TOUCH } from "./customer-ui";
+import { CHOICE, TOUCH } from "./customer-ui";
 
 /** Why credit was adjusted: Checkout's edit reasons that fit credit, in plain words. */
 const CREDIT_REASONS = [
@@ -24,6 +25,8 @@ const CREDIT_REASONS = [
 ] as const;
 
 type Change = "add" | "remove";
+/** Whether the form may be left now, set while it is open: not while it saves, and typed work is asked about first. */
+export type LeaveCredit = RefObject<(() => Promise<boolean>) | null>;
 export type CreditDraft = { change: Change; branchId: string; amount: string; reason: string; note: string };
 
 /** The draft as the server takes it, or what to fix first. `removable`: adjusted credit at the chosen branch. */
@@ -42,9 +45,16 @@ export function readCreditDraft(draft: CreditDraft, removable: number | null): {
 /**
  * Add or remove credit with a reason (a manager's adjustment, audited). Removing takes only credit
  * added by adjustments; bought credit leaves through a refund of its top-up at Checkout. A retry of the same
- * request (same key) replays the first result.
+ * request (same key) replays the first result; left and opened again while it saves, it would be a second one, so every
+ * way out asks `leaveRef` first.
  */
-export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void }) {
+export function CreditAdjustForm({ customerId, onCancel, onSaved, leaveRef, onSaving, inPane = false }: {
+  customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void;
+  leaveRef: LeaveCredit;
+  onSaving?: (saving: boolean) => void;
+  /** Inside the quick view, which names itself and gives this its heading. */
+  inPane?: boolean;
+}) {
   const id = useId();
   const [draft, setDraft] = useState<CreditDraft>({ change: "add", branchId: "", amount: "", reason: "", note: "" });
   // The chosen branch is read on its own, so its balance and what can be removed are exact.
@@ -58,6 +68,11 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
   const [clientKey] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const { confirmDiscard } = useUnsavedGuard(pending || draft.amount.trim() !== "" || draft.note.trim() !== "");
+  useEffect(() => {
+    leaveRef.current = async () => !pending && await confirmDiscard();
+    return () => { leaveRef.current = null; };
+  }, [leaveRef, pending, confirmDiscard]);
   const branches = options?.branches ?? [];
   const branchId = draft.branchId || (branches.length === 1 ? branches[0].branchId : "");
   const name = branches.find((item) => item.branchId === branchId)?.name ?? null;
@@ -69,6 +84,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
     const read = readCreditDraft({ ...draft, branchId }, branch?.removable ?? null);
     if (read.problem !== null) return setError(read.problem);
     setPending(true);
+    onSaving?.(true);
     setError("");
     try {
       const { balance } = await adjust({
@@ -80,25 +96,27 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
       setError(errorText(err, "Couldn't adjust the credit. Try again."));
     } finally {
       setPending(false);
+      onSaving?.(false);
     }
   }
 
+  const about = options?.usable ? "Credit is held at one branch and spent there at Checkout. It never expires."
+    : "Recorded credit. It can't be used at Checkout yet. It's held at one branch and never expires.";
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>Adjust credit</DialogTitle>
-        <DialogDescription>
-          {options?.usable ? "Credit is held at one branch and spent there at Checkout. It never expires."
-            : "Recorded credit. It can't be used at Checkout yet. It's held at one branch and never expires."}
-        </DialogDescription>
-      </DialogHeader>
+      {inPane ? <p className="text-sm text-muted-foreground">{about}</p> : (
+        <DialogHeader>
+          <DialogTitle>Adjust credit</DialogTitle>
+          <DialogDescription>{about}</DialogDescription>
+        </DialogHeader>
+      )}
       {options === undefined ? <SkeletonRows label="Loading branches" rows={2} /> : <>
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Change</legend>
           <div className="grid grid-cols-2 gap-2">
             {(["add", "remove"] as const).map((change) => (
-              <label key={change} className={cn("flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-input px-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring", pending && "opacity-50")}>
-                <input type="radio" name={`${id}-change`} value={change} className="sr-only" checked={draft.change === change} disabled={pending} onChange={() => set({ change })} />
+              <label key={change} className={cn(CHOICE, "mx-0", pending && "opacity-50")}>
+                <input type="radio" name={`${id}-change`} value={change} className="size-4" checked={draft.change === change} disabled={pending} onChange={() => set({ change })} />
                 {change === "add" ? "Add credit" : "Remove credit"}
               </label>
             ))}
@@ -138,7 +156,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
       </>}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" className={TOUCH} disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="ghost" className={TOUCH} disabled={pending} onClick={onCancel}>Cancel</Button>
         <Button type="submit" className={TOUCH} disabled={pending || options === undefined}>{pending ? "Saving…" : draft.change === "add" ? "Add credit" : "Remove credit"}</Button>
       </div>
     </form>

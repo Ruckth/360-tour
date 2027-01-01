@@ -5,7 +5,8 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../auth/model';
 import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
-import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
+import { checkoutExpiresAt } from '../../shared/siteSettings';
+import { holdLapsed, keepsNights, onlyNoted } from '../../shared/stayHold';
 import { assertDeskStayReleased } from '../../pos/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
@@ -56,7 +57,7 @@ export async function runBeginCheckout(
   const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
   if (!isPayable(booking) && !reviewOnly) refuse('refused', 'Booking is no longer payable');
   const now = Date.now();
-  if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
+  if (holdLapsed(booking, now)) {
     refuse('refused', 'Booking expired. Please create a new booking.');
   }
   const method: HostedMethod = args.method ?? 'card';
@@ -286,14 +287,14 @@ export async function adoptInFlightSession(ctx: MutationCtx, booking: Doc<'booki
  * guest stay keeps its own date hold, and is released now if that hold has ended too.
  */
 export async function closeSession(ctx: MutationCtx, booking: Doc<'bookings'>, sessionId: string, kind: 'checkout_switched' | 'checkout_failed') {
-  if (booking.status === 'pending' && booking.source === 'admin' && !booking.rangeOffer) await releaseBookingDates(ctx, booking);
+  if (booking.status === 'pending' && !keepsNights(booking)) await releaseBookingDates(ctx, booking);
   const closed = await writeBooking(ctx, booking, {
     stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutAmount: undefined,
     stripeCheckoutMethod: undefined, stripeCheckoutProcessingAt: undefined, checkoutRequest: undefined,
   }, { actor: 'system:stripe', kind, details: { sessionId } });
   const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).unique();
   if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: bookingRevision(closed) });
-  if (closed.status === 'pending' && (closed.source !== 'admin' || closed.rangeOffer)) await expireHold(ctx, closed);
+  if (closed.status === 'pending' && !onlyNoted(closed)) await expireHold(ctx, closed);
 }
 
 export async function reviewProcessing(ctx: MutationCtx, sessionId: string) {

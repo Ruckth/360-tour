@@ -16,6 +16,7 @@ import { formatNumber } from "@/shared/format";
 import { formatMonthSpan, useResortBusinessDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { PHONE_LIST } from "./phone-list";
 import { WorstCostFlag } from "./CostQualityFlag";
 import { formatPackQuantity, formatStockCost } from "./purchase-pack";
 import { COUNT_COLUMN, MONEY_COLUMN, REPORT_LIST, REPORT_TABLE } from "./report-table";
@@ -75,7 +76,7 @@ export function StockMarginsView({ scope, period, onPeriodChange, onShowNeedsCos
       {error ? (
         <Callout tone="warning" role="alert" title={failure("loadFailed")}>{parseStockError(error, "").payload?.message ?? failure("reload")}</Callout>
       ) : data === undefined ? (
-        <Card className="overflow-hidden"><SkeletonRows label={t("loading")} rows={4} /></Card>
+        <Card className={cn("overflow-hidden", PHONE_LIST)}><SkeletonRows label={t("loading")} rows={4} /></Card>
       ) : !data.started ? (
         <Card><EmptyState>{t("notStarted")}</EmptyState></Card>
       ) : (
@@ -113,11 +114,11 @@ function MarginsReport({ data, months, everywhere, onShowNeedsCost, isOwner, not
         <Callout tone="warning" title={t("incomplete.title")}>
           <span className="grid justify-items-start gap-2">
             <span>{t("incomplete.body", { count: totals.incompleteItems })}</span>
-            <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onShowNeedsCost}>{flags("showNeedsCost")}</Button>
+            <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={onShowNeedsCost}>{flags("showNeedsCost")}</Button>
           </span>
         </Callout>
       ) : null}
-      <Card className="overflow-hidden">
+      <Card className={cn("overflow-hidden", PHONE_LIST)}>
         {data.rows.length === 0 ? (
           <EmptyState compact>{t("empty")}</EmptyState>
         ) : (

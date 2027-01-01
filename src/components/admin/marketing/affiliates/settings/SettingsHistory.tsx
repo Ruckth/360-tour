@@ -88,7 +88,7 @@ function DefaultsInUse({ onSave }: { onSave?: (reason: string) => Promise<boolea
           Defaults in use. No saved version is in force yet; the first change you save records them with it.
         </p>
         {onSave && reason === null ? (
-          <Button type="button" size="sm" variant="outline" onClick={() => setReason("")}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setReason("")}>
             <Save className="size-4" />Save defaults
           </Button>
         ) : null}
@@ -103,7 +103,7 @@ function DefaultsInUse({ onSave }: { onSave?: (reason: string) => Promise<boolea
             }}
           />
           <span className="flex flex-wrap justify-end gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setReason(null)}>Cancel</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setReason(null)}>Cancel</Button>
             <Button type="button" size="sm" onClick={() => void save()}>Save</Button>
           </span>
         </div>

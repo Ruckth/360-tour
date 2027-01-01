@@ -1,4 +1,5 @@
 import { useConfirm } from '../ConfirmDialog';
+import { CopyCostsDialog } from './CopyCosts';
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
@@ -58,6 +59,7 @@ function FinanceForm({
   serviceId,
   date,
   saved,
+  unsaved,
   onDirty,
   onBusy,
 }: {
@@ -65,13 +67,15 @@ function FinanceForm({
   mode: 'cost' | 'month';
   serviceId: Id<'services'> | null;
   date: string;
-  saved: () => void;
+  saved: (message?: string) => void;
+  unsaved: boolean;
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
 }) {
   const recordCosts = useMutation(api.marketing.profitability.recordCosts);
   const recordMonth = useMutation(api.marketing.profitability.recordMonth);
   const [initial] = useState(data);
+  const [copying, setCopying] = useState(false);
   const [campaignSearch, setCampaignSearch] = useState('');
   // A month with no accounts yet starts from the last confirmed month's campaign classes.
   const source = initial.statement ?? initial.previousStatement;
@@ -130,7 +134,9 @@ function FinanceForm({
       onBusy(false);
     }
   }
+  const costSource = mode === 'cost' && serviceId ? initial.schedule : null;
   return (
+    <>
     <form
       onChange={(event) => {
         if (event.target instanceof HTMLInputElement && event.target.type === 'search') return;
@@ -183,7 +189,7 @@ function FinanceForm({
           </p>
           {previous && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button type="button" size="sm" variant="outline" onClick={copyPrevious}>
+              <Button type="button" size="sm" variant="ghost" className="-ms-2 hover:bg-muted" onClick={copyPrevious}>
                 <Copy aria-hidden="true" size={15} />
                 {previous.month === shiftMonth(date.slice(0, 7), -1) ? 'Copy last month' : 'Copy ' + previousLabel}
               </Button>
@@ -286,10 +292,31 @@ function FinanceForm({
           {error}
         </p>
       )}
-      <Button className="justify-self-start" type="submit" disabled={busy || (mode === 'cost' && !serviceId)}>
-        {busy ? 'Saving…' : mode === 'cost' ? 'Save cost schedule' : 'Confirm monthly accounts'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="submit" disabled={busy || (mode === 'cost' && !serviceId)}>
+          {busy ? 'Saving…' : mode === 'cost' ? 'Save cost schedule' : 'Confirm monthly accounts'}
+        </Button>
+        {costSource && (
+          <Button type="button" variant="ghost" className="min-h-11" disabled={busy || unsaved} onClick={() => setCopying(true)}>
+            <Copy aria-hidden="true" size={15} />
+            Copy to other services
+          </Button>
+        )}
+        {costSource && unsaved && <p className="text-xs text-muted-foreground">Save these costs before copying them.</p>}
+      </div>
     </form>
+    {copying && costSource && (
+      <CopyCostsDialog
+        source={{ ...costSource, name: initial.services.find((s) => s.id === costSource.serviceId)?.name ?? 'This service' }}
+        date={date}
+        onClose={() => setCopying(false)}
+        onCopied={(message) => {
+          setCopying(false);
+          saved(message);
+        }}
+      />
+    )}
+    </>
   );
 }
 
@@ -399,8 +426,9 @@ export function FinanceInputs({
       {onClose && (
         <Button
           type="button"
-          variant="outline"
-          className="w-fit"
+          variant="ghost"
+          size="sm"
+          className="w-fit -ms-2 hover:bg-muted"
           disabled={saving}
           onClick={() => void changeContext(onClose)}
         >
@@ -424,11 +452,12 @@ export function FinanceInputs({
             mode={mode}
             serviceId={id}
             date={date}
+            unsaved={dirty}
             onDirty={setDirty}
             onBusy={setSaving}
-            saved={() => {
+            saved={(message = 'Finance entry saved.') => {
               setDirty(false);
-              setMessage('Finance entry saved.');
+              setMessage(message);
               setRevision((v) => v + 1);
               onSave();
             }}

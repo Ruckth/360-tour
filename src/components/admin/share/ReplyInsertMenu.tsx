@@ -1,7 +1,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { ChevronRight, Link2, Plus, Star, TicketPercent } from "lucide-react";
+import { ChevronRight, Link2, MessageCircleQuestion, Plus, Star, TicketPercent } from "lucide-react";
+import type { Id } from "convex/_generated/dataModel";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EASE_OUT } from "@/components/ui/expandable";
@@ -12,6 +13,7 @@ import type { AdminSession } from "@/components/admin/admin-chat-types";
 import { sourceLabel } from "@/components/admin/labels";
 import { CouponChip } from "@/components/admin/marketing/MarketingBits";
 import { cn } from "@/lib/utils";
+import { ReplyAnswerDialog } from "./ReplyAnswerDialog";
 import { couponShareHint, couponShareText, insertAtCursor, linksForChannel, shareUrl, type ShareLink } from "./share-text";
 import { useReviewRequestLink, useShareables, useSiteOrigin } from "./use-shareables";
 
@@ -156,43 +158,52 @@ function LinkItem({ link, onPick }: { link: ShareLink; onPick: (link: ShareLink)
 }
 
 /**
- * The reply box's ＋ Insert menu: a coupon a guest can use today (its short link and code, or the code
+ * The reply box's ＋ Insert menu: an approved fact to edit (363), a coupon a guest can use today (its short link and code, or the code
  * alone), a published tracked link (this chat's app first) or the Google review link. Coupons and
  * links need Marketing access; the review link shows once it is saved in Settings › Website. Nothing
- * is sent until staff press Send. Renders nothing when there is nothing to insert.
+ * is sent until staff press Send.
  */
-export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
+export function ReplyInsertMenu({ sessionId, channel, disabled, finalFocus, onInsert, className }: {
+  sessionId: Id<"conversations">;
   channel: AdminSession["channel"];
   disabled?: boolean;
   /** Where focus goes when the menu closes: the reply box. */
   finalFocus: RefObject<HTMLTextAreaElement | null>;
   onInsert: (text: string, label: string) => void;
+  className?: string;
 }) {
   const [wanted, setWanted] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  // The picker takes focus when the menu closes for it, not the reply box.
+  const toPicker = useRef(false);
   const shareables = useShareables(wanted);
   const reviewLink = useReviewRequestLink();
   const origin = useSiteOrigin();
   // On a phone the chat is a modal dialog: the menus mount inside it, or they show but take no taps.
   const { container, ref } = useDialogContainer<HTMLButtonElement>();
   const canMarketing = shareables !== null;
-  if (!canMarketing && !reviewLink) return null;
   const links = shareables ? linksForChannel(shareables.links, channel) : null;
   const app = sourceLabel(channel);
   return (
-    <Menu.Root onOpenChange={(open) => { if (open) setWanted(true); }}>
+    <>
+    <Menu.Root onOpenChange={(open) => { if (open) { setWanted(true); toPicker.current = false; } }}>
       <Menu.Trigger
         ref={ref}
         data-testid="reply-insert"
-        aria-label="Insert a coupon, link or review link"
+        aria-label="Insert an answer, coupon or link"
         disabled={disabled}
-        className={cn(buttonVariants({ variant: "outline" }), "min-h-11 shrink-0 gap-1.5 px-3 max-md:w-11 max-md:rounded-xl max-md:px-0")}
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-h-11 shrink-0", className)}
       >
         <Plus aria-hidden className="size-4" />
-        <span className="max-md:sr-only">Insert</span>
+        Insert
       </Menu.Trigger>
       <Menu.Portal container={container ?? undefined}>
         <Menu.Positioner className="z-50 outline-none" side="top" align="start" sideOffset={6} collisionPadding={8}>
-          <Menu.Popup aria-label="Insert" finalFocus={finalFocus} className={cn(MENU_POPUP, "w-64")} data-testid="reply-insert-menu">
+          <Menu.Popup aria-label="Insert" finalFocus={() => !toPicker.current && finalFocus.current} className={cn(MENU_POPUP, "w-64")} data-testid="reply-insert-menu">
+            <Menu.Item className={ITEM} onClick={() => { toPicker.current = true; setAnswering(true); }}>
+              <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              Answer…
+            </Menu.Item>
             {canMarketing ? (
               <>
                 <Submenu icon={<TicketPercent aria-hidden className="size-4 shrink-0 text-gold-text" />} label="Coupon…" container={container}>
@@ -237,5 +248,7 @@ export function ReplyInsertMenu({ channel, disabled, finalFocus, onInsert }: {
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+    {answering ? <ReplyAnswerDialog sessionId={sessionId} finalFocus={finalFocus} onPick={onInsert} onClose={() => setAnswering(false)} /> : null}
+    </>
   );
 }

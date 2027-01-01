@@ -50,7 +50,7 @@ export function StockLastMovements({ branchId, item, returnTo, onClose }: { bran
             })}
           </ul>
         )}
-        <ButtonLink href={withSearch(itemActivityHref(item.variantId), new URLSearchParams({ returnTo }))} variant="outline" className="min-h-11 justify-self-start">{t("all")}</ButtonLink>
+        <ButtonLink href={withSearch(itemActivityHref(item.variantId), new URLSearchParams({ returnTo }))} variant="ghost" className="min-h-11 justify-self-start">{t("all")}</ButtonLink>
       </DialogContent>
     </Dialog>
   );

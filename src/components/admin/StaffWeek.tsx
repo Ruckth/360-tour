@@ -1,5 +1,6 @@
 import type { Doc } from "convex/_generated/dataModel";
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AskedHeart } from "@/components/admin/AskedFor";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { hoursOf, offHours, shareOf, type Hours } from "@/lib/admin/in-hand/week";
 import { DAY_MS, resortMidnight } from "convex/shared/time";
@@ -16,6 +17,8 @@ export type WeekItem = {
   says: string;
   color: string;
   quiet?: boolean; struck?: boolean; moves?: boolean;
+  /** With the therapist they asked for. */
+  asked?: boolean;
 };
 
 /** Hatched, as in the day: this person doesn't work then. */
@@ -149,6 +152,7 @@ export function StaffWeek({ dates, today, staff, items, shifts, bars, compact, h
                             >
                               <span className={cn("shrink-0 tabular-nums", item.kind === "booking" && "font-semibold", item.quiet && "text-muted-foreground")}>{item.time}</span>
                               <span className={cn("block max-w-full min-w-0 truncate", item.quiet && "text-muted-foreground", item.struck && "line-through")}>{item.name}</span>
+                              {item.asked ? <AskedHeart className="self-center" /> : null}
                               <span className="hidden min-w-0 truncate text-xs text-muted-foreground @min-[13rem]:block">{item.what}</span>
                             </button>
                           ))}

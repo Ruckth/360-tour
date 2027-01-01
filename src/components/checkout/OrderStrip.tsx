@@ -3,9 +3,12 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
-import { adminTillOnly } from "@/components/admin/admin-access";
+import { adminTillOnly, worksAtResort } from "@/components/admin/admin-access";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/shared/format";
+import { waitingWords } from "./waiting-words";
+import { DAY_MS, resortMidnight, resortTodayIso } from "convex/shared/time";
+import { useResortBusinessDate } from "@/shared/format/dates";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +27,7 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { Attachable, CustomerId, NewCustomer, OrderFilter, OrderId, OrderView, PayerPreview } from "./types";
 import { useCustomerPage } from "./customer-page";
 import { useCheckoutActions } from "./checkout-actions";
-import { orderTime } from "./checkout-ui";
+import { billWords, orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
@@ -34,6 +37,11 @@ import { useCustomerLens } from "@/components/admin/customers/use-customer-lens"
 import { useForToday } from "@/components/admin/customers/use-for-today";
 import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
 import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
+import { opensInPlace } from "@/platform/href";
+import { useRouter } from "@/platform/navigation";
+import { orderPath } from "./checkout-source";
+
+const NotKeptBills = lazy(() => import("./NotKeptBills"));
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -42,12 +50,12 @@ const CustomerQuickView = lazy(() => import("@/components/admin/customers/Custom
 
 /** "View / edit", so Checkout's bundle doesn't carry it. Fetched when the customer window opens, so a tap doesn't wait. */
 const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDetails", {
-  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
+  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="ghost" onClick={onBack}>Back to customers</Button></>,
   failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
 });
 /** Checks a phone with every country's rules, which weigh more than the rest of this strip. Fetched like the details. */
 const CustomerForm = lazyPart(() => import("./CustomerForm"), "CustomerForm", {
-  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="outline" onClick={onCancel}>Back</Button></>,
+  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="ghost" onClick={onCancel}>Back</Button></>,
   failed: ({ onCancel }, failure) => <><NewHeader /><LoadFailed {...failure} close={onCancel} /></>,
 });
 const NewHeader = () => <DialogHeader><DialogTitle>New customer</DialogTitle><DialogDescription>Saved as a reusable profile and linked to this order.</DialogDescription></DialogHeader>;
@@ -97,6 +105,8 @@ export function OrderStrip({
   const cashier = access.role === "cashier";
   // A cashier with only the till: their account sits at the end of this bar.
   const tillOnly = adminTillOnly(access);
+  const router = useRouter();
+  const dayCount = { label: "End-of-day count", hidden: !worksAtResort(access), onSelect: () => router.push("/admin/cash-count") };
   const [panel, setPanel] = useState<Panel>(null);
   const [ordersFilter, setOrdersFilter] = useState<OrderFilter>("unpaid");
   const filterKey = ordersFilterScope ? `checkout:orders-filter:${ordersFilterScope}` : null;
@@ -229,8 +239,8 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
-            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="ghost" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
+            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-2.5" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -243,7 +253,7 @@ export function OrderStrip({
       <Dialog open={panel === "booking"} onOpenChange={(open) => changePanel(open ? "booking" : null)}>
         {phone ? null : (
           <DialogTrigger asChild>
-            <Button variant="outline" disabled={order?.state === "discarded" || payerLoading}>
+            <Button variant="ghost" disabled={order?.state === "discarded" || payerLoading}>
               <Link2 aria-hidden className="size-4" /> Add booking
             </Button>
           </DialogTrigger>
@@ -263,11 +273,11 @@ export function OrderStrip({
         <Dialog open={panel === "orders"} onOpenChange={(open) => { if (ordersPending) return; changePanel(open ? "orders" : null); if (!open && lookingUp) onFindClosed?.(); }}>
           <DialogTrigger asChild>
             {phone ? (
-              <Button variant="outline" size="icon" className="size-11" aria-label="Orders">
+              <Button variant="ghost" size="icon" className="size-11" aria-label="Orders">
                 <ListOrdered aria-hidden className="size-5" />
               </Button>
             ) : (
-              <Button variant="outline">
+              <Button variant="ghost">
                 <ListOrdered aria-hidden className="size-4" />
                 <span>Orders</span>
               </Button>
@@ -293,14 +303,20 @@ export function OrderStrip({
               { label: "Add booking", disabled: order?.state === "discarded" || payerLoading, onSelect: () => changePanel("booking") },
               { label: "New order", hidden: !order && !canStartNew, onSelect: () => onOrderChange(null) },
               { label: "Customer display", hidden: !customerDisplay, onSelect: () => changePanel("display") },
+              dayCount,
             ]}
           />
-        ) : order || canStartNew ? (
-          <Button variant="outline" onClick={() => onOrderChange(null)} aria-label="New order">
-            <Plus aria-hidden className="size-4" />
-            <span>New order</span>
-          </Button>
-        ) : null}
+        ) : (
+          <>
+            {order || canStartNew ? (
+              <Button variant="ghost" onClick={() => onOrderChange(null)} aria-label="New order">
+                <Plus aria-hidden className="size-4" />
+                <span>New order</span>
+              </Button>
+            ) : null}
+            <MoreMenu label={MORE_LABEL} items={[dayCount]} />
+          </>
+        )}
         {/* Marked, so the admin frame's own copy (for pages without this bar) stays hidden. */}
         {tillOnly ? <span data-till-account="" className="contents"><CashierAccountMenu /></span> : null}
       </div>
@@ -317,7 +333,7 @@ const MORE_LABEL = "More checkout actions";
 function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof OrderStrip>[0]["payer"]>; phone: boolean }) {
   const { preview } = payer;
   return (
-    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "order-last basis-full" : "max-w-[60vw]")}>
+    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 py-1 pr-1 pl-2 text-sm", phone ? "order-last basis-full border-t border-border/70 pt-2" : "max-w-[60vw]")}>
       <UserRound aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0" aria-live="polite">
         {preview === undefined ? <span className="block text-muted-foreground">Loading customer…</span>
@@ -389,12 +405,12 @@ function CustomerPicker({
         <DialogDescription>Who pays for this order, separate from the booking&apos;s guest.</DialogDescription>
       </DialogHeader>
       {current ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <CustomerLabel customer={current} />
-          <div className="flex flex-wrap items-center gap-2">
-            {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
-            {cashier ? null : <Button variant="outline" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
-            <Button variant="outline" size="sm" onClick={onUnlink}>
+          <div className="flex flex-wrap items-center gap-1">
+            {lens?.quickView ? <Button ref={quickButton} variant="ghost" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
+            {cashier ? null : <Button variant="ghost" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            <Button variant="ghost" size="sm" onClick={onUnlink}>
               <X aria-hidden className="size-3.5" /> Remove
             </Button>
           </div>
@@ -426,7 +442,7 @@ function CustomerPicker({
         <CustomerResults query={deferred} currentId={current?._id} disabled={linking} onPick={pick} onOpenArchived={cashier ? undefined : setProfileId} />
       </InlineErrorBoundary>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setForm(customerFromQuery(typed))}>
+        <Button variant="ghost" onClick={() => setForm(customerFromQuery(typed))}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
         {source?.guestName ? (
@@ -464,9 +480,9 @@ function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }:
       ))}
       {status === "Exhausted" && results.length === 0 ? <li className="px-3 py-2 text-sm text-muted-foreground">{typed.length >= 2 ? `No customer matches “${typed}”.` : "Type a name, phone or email."}</li> : null}
     </ul>
-    {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>Load more customers</Button> : null}
+    {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(20)}>Load more customers</Button> : null}
     {onOpenArchived && typed.length >= 2 ? <>
-      <Button variant="outline" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>Search archived</Button>
+      <Button variant="ghost" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>Search archived</Button>
       {showArchived ? <ArchivedMatches query={query} disabled={disabled} onOpen={onOpenArchived} /> : null}
     </> : null}</>
   );
@@ -492,7 +508,7 @@ function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Ru
       <InlineErrorBoundary resetKey={deferred.trim()} message="Couldn't load bookings. Check your connection and try again.">
         <AttachResults orderId={orderId} query={deferred} run={run} onDone={onDone} />
       </InlineErrorBoundary>
-      <Button variant="outline" onClick={onDone}>Done</Button>
+      <Button variant="ghost" onClick={onDone}>Done</Button>
     </>
   );
 }
@@ -535,18 +551,18 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-400/40 dark:bg-amber-400/10">
           {lookup.bookingsIncomplete
             ? "This contact has a long booking history, so the search is incomplete. Search the stay by its reference, or open checkout from its booking."
-            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask an admin to finish the appointment lookup migration."}
+            : "Some older appointments can't be found by phone or email yet. Search them by reference or guest name, or ask the person who looks after your website."}
         </p>
       ) : null}
       {(rows === undefined || (rows.length === 0 && lookup === undefined)) && (orderId || searching) ? (
         <Spinner label="Loading bookings" />
       ) : rows?.length ? (
-        <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto">
+        <ul className="grid max-h-[50dvh] divide-y divide-border overflow-y-auto">
           {rows.map((row) => {
             const here = row.onOrder !== null && row.onOrder._id === orderId;
             const elsewhere = row.onOrder !== null && !here;
             return (
-              <li key={row.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
+              <li key={row.id} className="flex items-center justify-between gap-3 py-3">
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{row.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>
@@ -557,7 +573,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
                   </span>
                   {row.unavailableReason ? <span className="mt-1 block text-xs text-destructive">{row.unavailableReason}</span> : null}
                 </span>
-                <Button size="sm" variant={here || elsewhere ? "ghost" : "default"} disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
+                <Button size="sm" variant={here || elsewhere ? "ghost" : "secondary"} disabled={here || elsewhere || Boolean(row.unavailableReason)} onClick={() => attach(row)}>
                   {here ? "On this order" : elsewhere ? `On ${row.onOrder?.title}` : "Add"}
                 </Button>
               </li>
@@ -584,26 +600,64 @@ export function OpenOrders({ currentId, onOpen }: { currentId: OrderId | undefin
       <InlineErrorBoundary message="Couldn't load orders. Check your connection and try again.">
         <OpenOrdersList currentId={currentId} onOpen={onOpen} />
       </InlineErrorBoundary>
+      <InlineErrorBoundary message="" renderFallback={() => null}>
+        <Suspense fallback={null}><NotKeptBills onOpen={onOpen} /></Suspense>
+      </InlineErrorBoundary>
+      <p className="text-xs text-muted-foreground">Paid today</p>
+      <InlineErrorBoundary message="Couldn't load today’s paid bills. Check your connection and try again.">
+        <PaidOrders cashier currentId={currentId} onOpen={onOpen} />
+      </InlineErrorBoundary>
       <OrderNumberLookup cashier onOpen={onOpen} />
     </div>
   );
 }
 
+/** Bills with money pending, above the rest and the oldest first; `ids` keeps them out of the list below. */
+function useWaitingBills(currentId: OrderId | undefined, onOpen: (orderId: OrderId) => void, shown = true) {
+  const bills = useQuery(api.pos.payDesk.waitingBills, shown ? {} : "skip") ?? [];
+  return {
+    ids: new Set<OrderId>(bills.map((bill) => bill.orderId)),
+    list: bills.length ? (
+      <div className="grid gap-1">
+        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Waiting for money · {bills.length}</p>
+        <ul className="divide-y divide-border" aria-label="Waiting for money">
+          {bills.map((bill) => (
+            <li key={bill.orderId}>
+              <button type="button" onClick={() => onOpen(bill.orderId)} aria-current={bill.orderId === currentId ? "true" : undefined}
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{bill.title}</span>
+                  <span className="block text-sm font-medium tabular-nums">{waitingWords(bill)}</span>
+                  <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[bill.tillLabel, bill.who].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null,
+  };
+}
+
 function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
+  const waiting = useWaitingBills(currentId, onOpen);
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
-        {results.map((row) => (
+        {rest.map((row) => (
           <li key={row._id}>
             <button
               type="button"
               onClick={() => onOpen(row._id)}
               aria-current={row._id === currentId ? "true" : undefined}
-              aria-label={`${row.title}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
+              aria-label={`${row.title}${billWords(row) ? `, ${billWords(row)}` : ""}, ${row.customerName ?? "No customer"}${row.bookingReference ? `, ${row.bookingReference}` : ""}, updated ${orderTime(row.updatedAt)}, ${row.itemCount} ${row.itemCount === 1 ? "item" : "items"}, ${formatMoney(row.due, row.currency)} due${row._id === currentId ? ", current order" : ""}`}
               className="flex min-h-14 w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="min-w-0">
@@ -616,6 +670,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
                   {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
                   <span>{row.itemCount} {row.itemCount === 1 ? "item" : "items"}</span>
                 </span>
+                {billWords(row) ? <span className="block truncate text-xs">{billWords(row)}</span> : null}
                 <span className="block text-xs text-muted-foreground">Updated {orderTime(row.updatedAt)}</span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
@@ -629,7 +684,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? <Spinner label="Loading more orders" className="text-current" /> : null}
           Load more
         </Button>
@@ -722,7 +777,7 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
       <OrderNumberLookup onOpen={onOpen} />
       {filter === "discarded" ? <p className="text-xs text-muted-foreground">Restore… checks for rows now on another order first.</p> : null}
       <InlineErrorBoundary key={filter} message="Couldn't load orders. Check your connection and try again.">
-        <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />
+        {filter === "paid" ? <PaidOrders currentId={currentId} onOpen={onOpen} /> : <OrdersList filter={filter} currentId={currentId} onOpen={onOpen} onRestore={setRestoring} />}
       </InlineErrorBoundary>
       </>}
     </div>
@@ -731,20 +786,61 @@ export function OrdersBrowser({ currentId, onOpen, onPending = () => {}, filter:
 
 const PAGE = 20;
 
-function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFilter; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore: (id: OrderId) => void }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOrders, { filter }, { initialNumItems: 20 });
+type PaidSearch = { date?: string; amount?: number; name?: string };
+
+/** What the box holds: an exact amount ("1,200" or "450.50"), else part of a name. */
+function paidSearch(text: string): PaidSearch {
+  const typed = text.trim().replace(/^฿\s*/, "").replaceAll(",", "");
+  if (/^\d{1,7}(\.\d{1,2})?$/.test(typed)) return { amount: Math.round(Number(typed) * 100) };
+  return text.trim().length >= 2 ? { name: text.trim() } : {};
+}
+
+/** Paid bills with the two days staff ask for and one box. A cashier's are today's, as every read of theirs is. */
+function PaidOrders({ cashier = false, currentId, onOpen }: { cashier?: boolean; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void }) {
+  const today = useResortBusinessDate();
+  const [day, setDay] = useState<"" | "today" | "yesterday">("");
+  const [text, setText] = useState("");
+  const search = paidSearch(useDeferredValue(text));
+  const date = cashier || day === "today" ? today : day === "yesterday" ? resortTodayIso(resortMidnight(today) - DAY_MS) : undefined;
+  const paid = date || search.amount !== undefined || search.name ? { ...search, ...(date ? { date } : {}) } : undefined;
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {cashier ? null : (
+          <ToggleGroup variant="segmented" tone="subtle" value={day} onValueChange={(next: "" | "today" | "yesterday") => setDay(next)} aria-label="Paid on">
+            <ToggleGroupItem value="today">Today</ToggleGroupItem>
+            <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        <Input value={text} onChange={(event) => setText(event.target.value)} aria-label="Find a paid bill by amount or name" placeholder="Amount or name" className="h-11 min-w-40 flex-1" />
+      </div>
+      <OrdersList filter="paid" paid={paid} currentId={currentId} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function OrdersList({ filter, paid, currentId, onOpen, onRestore = () => {} }: { filter: OrderFilter; paid?: PaidSearch; currentId: OrderId | undefined; onOpen: (orderId: OrderId) => void; onRestore?: (id: OrderId) => void }) {
+  // Both answer the same rows; only one of the two is asked.
+  const all = usePaginatedQuery(api.pos.orders.listOrders, paid ? "skip" : { filter }, { initialNumItems: 20 });
+  const found = usePaginatedQuery(api.pos.orders.listPaidOrders, paid ?? "skip", { initialNumItems: 20 });
+  const { results, status, loadMore } = paid ? found : all;
+  const waiting = useWaitingBills(currentId, onOpen, filter === "unpaid");
+  const rest = results.filter((row) => !waiting.ids.has(row._id));
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">{FILTERS.find((f) => f.value === filter)!.empty}</p>;
+  if (!results.length && !waiting.list && status === "Exhausted") return <p className="text-sm text-muted-foreground">{paid ? "No paid bill matches." : FILTERS.find((f) => f.value === filter)!.empty}</p>;
   return (
     <div className="grid gap-2">
       {!results.length && filter === "returned" && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">No returns in these orders. Load older orders to keep looking.</p> : null}
+      {!results.length && paid && status === "CanLoadMore" ? <p className="text-sm text-muted-foreground">Nothing among the latest bills. Load more to look further back.</p> : null}
+      {waiting.list}
       <ul ref={currentRow} className="max-h-[55dvh] divide-y divide-border overflow-y-auto" aria-label={`${FILTERS.find((f) => f.value === filter)!.label} orders`}>
-        {results.map((row) => (
+        {rest.map((row) => (
           // Discard is in the open order's ⋯.
           <Row
             key={row._id}
-            onClick={() => onOpen(row._id)}
+            href={orderPath(row._id)}
+            onClick={opensInPlace(() => onOpen(row._id))}
             current={row._id === currentId}
             title={<span className="block truncate font-semibold">
               {row.title}
@@ -755,6 +851,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
                 <span className="min-w-0 truncate">{row.customerName ?? "No customer"}</span>
                 {row.bookingReference && <span className="break-all">{row.bookingReference}{row.otherBookings ? ` +${row.otherBookings}` : ""}</span>}
               </span>
+              {billWords(row) ? <span className="block truncate text-foreground">{billWords(row)}</span> : null}
               <span className="block">
                 {row.itemCount} {row.itemCount === 1 ? "item" : "items"} · {filter === "paid" ? (row.paidAt ? `Paid ${orderTime(row.paidAt)}` : "Payment time unavailable") : `Updated ${orderTime(row.updatedAt)}`}{filter === "paid" && row.paidAt && row.updatedAt > row.paidAt ? ` · Updated ${orderTime(row.updatedAt)}` : ""}
                 {row.receiptNumber !== undefined ? ` · ${formatReceiptNumber(row.receiptNumber)}` : ""}
@@ -773,7 +870,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
               <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
             </span>}
             trailing={row.state === "discarded" ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-11 max-w-28 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
+              <Button variant="ghost" size="sm" className="h-auto min-h-11 max-w-28 whitespace-normal" aria-label={`Restore ${row.title}`} onClick={() => onRestore(row._id)}>
                 Restore…
               </Button>
             ) : null}
@@ -781,7 +878,7 @@ function OrdersList({ filter, currentId, onOpen, onRestore }: { filter: OrderFil
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? <Spinner label="Loading more orders" className="text-current" /> : null}
           Load more
         </Button>

@@ -84,7 +84,7 @@ test.describe("390 px phone: the week's own actions", () => {
     const more = page.getByRole("button", { name: "Week actions" });
     await more.click();
     const menu = page.getByRole("menu", { name: "Week actions" });
-    await expect(menu.getByRole("menuitem")).toHaveText(["Copy this week…", "Make this week the default"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy this week…", "Make this week the default", "Add time off…"]);
     await menu.getByRole("menuitem", { name: "Make this week the default" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Make this week the default?" });
     await expect(confirm).toBeVisible();
@@ -100,5 +100,76 @@ test.describe("390 px phone: the week's own actions", () => {
     await page.keyboard.press("Escape");
     await expect(copy).toBeHidden();
     await expect(more).toBeFocused();
+  });
+});
+
+// However large the text or small the phone, the bar for the picked cells leaves the next one in reach.
+for (const [width, height, size] of [[390, 844, 100], [390, 844, 200], [320, 568, 100], [1440, 700, 100]] as const) test(`the bar for picked cells never hides them: ${width}x${height}, ${size}% text`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.goto("/tests/browser/staff-roster.html?layout&date=2026-11-09");
+  await page.locator("[data-fixture-ready]").waitFor();
+  await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+  const bar = page.getByRole("toolbar", { name: "Change selected cells" });
+  const cells = page.locator("button[data-staff-id][aria-pressed], td[data-row][data-col]").locator("visible=true");
+  await cells.last().click();
+  await expect(bar).toContainText("1 cell selected");
+  for (const cell of [cells.last(), cells.first()]) {
+    await cell.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await expect.poll(async () => {
+      const [box, tool] = [(await cell.boundingBox())!, (await bar.boundingBox())!];
+      return box.y + box.height <= tool.y + 1 && tool.height <= height * 0.4 + 1;
+    }).toBe(true);
+  }
+  // Its last action is still reached inside it.
+  await bar.getByRole("button", { name: "Clear selection" }).click();
+  await expect(bar).toContainText("Select cells");
+});
+
+// With large text the seven days stay side by side, and the hours go under the name instead of in its place.
+for (const [width, size] of [[320, 100], [390, 200]] as const) test.describe(`touch, ${width} px, ${size}% text`, () => {
+  test.use({ viewport: { width, height: 844 }, hasTouch: true });
+
+  test("every day and every name is in sight", async ({ page }) => {
+    await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/roster&date=2026-11-09");
+    await page.locator("[data-fixture-ready]").waitFor();
+    await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+    const days = page.getByRole("group", { name: "Day to edit" }).getByRole("button");
+    await expect(days).toHaveCount(7);
+    await expect.poll(() => days.evaluateAll((all) => all.every((day, at) => {
+      const box = day.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && (!at || box.left >= all[at - 1].getBoundingClientRect().right - 1);
+    }))).toBe(true);
+    const names = page.locator("li button[data-staff-id] .truncate.font-semibold");
+    expect(await names.evaluateAll((all) => Math.min(...all.map((name) => name.getBoundingClientRect().width)))).toBeGreaterThan(size);
+    await expectNoHorizontalPan(page);
+  });
+});
+
+// A therapist's window on a phone: the seven days in one row, and the break's times whole, also with large text.
+for (const size of [100, 200]) test.describe(`a therapist's window, 390 px, ${size}% text`, () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("the working days and the break's times are whole", async ({ page }) => {
+    await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/staff&tab=staff&role=owner");
+    await page.locator("[data-fixture-ready]").waitFor();
+    await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+    await page.getByRole("button", { name: /^Edit Siriporn/ }).click();
+    const dialog = page.getByRole("dialog", { name: /^Edit Siriporn/ });
+    const days = dialog.getByRole("group", { name: "Working days" }).getByRole("button");
+    await expect(days).toHaveText(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    const whole = (all: (HTMLElement | SVGElement)[]) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).length;
+    expect(await days.evaluateAll(whole)).toBe(0);
+    if (size === 100) expect(new Set(await days.evaluateAll((all) => all.map((day) => Math.round(day.getBoundingClientRect().top)))).size).toBe(1);
+    await days.nth(6).click();
+    await expect(days.nth(6)).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Shift start", "Shift end", "Break start", "Break end"]) {
+      const time = dialog.getByRole("combobox", { name: new RegExp(`^${name} (hour|minute)$`) });
+      await expect(time).toHaveCount(2);
+      expect(await time.evaluateAll((all) => all.filter((one) => {
+        const box = one.getBoundingClientRect(), words = one.querySelector("span")!;
+        return box.right > innerWidth || box.width < 64 || words.scrollWidth > words.clientWidth + 1;
+      }).length)).toBe(0);
+    }
+    expect(await dialog.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

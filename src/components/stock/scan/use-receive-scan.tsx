@@ -181,7 +181,7 @@ export function useReceiveScan(sheet: {
     <ScanFindField onFind={enqueue}>
       <p className="sr-only" aria-live="polite">{said}</p>
       {notes.length ? (
-        <div ref={answered} role="status" className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm [overflow-wrap:anywhere]" data-testid="receive-scan-note">
+        <div ref={answered} role="status" className="grid gap-2 rounded-lg bg-muted/60 p-3 text-sm [overflow-wrap:anywhere]" data-testid="receive-scan-note">
           {notes.map((note, index) => (
             <div key={`${index}:${note.code}`} className="grid gap-2">
               {note.kind === "none" ? <NoBarcodeMatch branchId={branchId} code={note.code} doubt={note.doubt} onAdded={() => { removeNote(note); enqueue(note.code); }} />
@@ -192,7 +192,7 @@ export function useReceiveScan(sheet: {
                   <>
                     <p className="font-medium">{t("pickOne", { count: note.matches.length })}</p>
                     {note.matches.map((match) => (
-                      <Button key={match.variantId} type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal text-start" onClick={() => { removeNote(note); void take(match, note.code); }}>
+                      <Button key={match.variantId} type="button" variant="secondary" className="h-auto min-h-11 justify-start whitespace-normal text-start" onClick={() => { removeNote(note); void take(match, note.code); }}>
                         {name(match)}
                       </Button>
                     ))}

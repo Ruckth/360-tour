@@ -7,7 +7,7 @@ import { DashboardView, DEFAULT_REQUEST, type DashboardViewProps, type ReportSta
 import { MarketingAccessProvider, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { marketingCapabilities } from 'convex/shared/marketingAccess';
 import { csvMeta, salesCsv, summaryCsv } from "@/components/admin/marketing/dashboard/report-csv";
-import { formatDateTime } from "@/shared/format";
+import { formatDateTime, formatMoney } from "@/shared/format";
 import { buildBreakdown, businessTotals, prepareReport } from "@/components/admin/marketing/dashboard/report-model";
 import type { ReportData, ReportSale } from "convex/shared/marketingReport";
 import { dashboardReport, FIXTURE_TODAY, firstRunReport, emptyRangeReport, PROPERTIES, previousPeriodReport, untrackedReport } from "../browser/marketing-dashboard-data";
@@ -151,6 +151,22 @@ describe("dashboard view", () => {
     vi.useRealTimers();
   });
 
+  it("Finance draws the net by how it was paid; Marketing and one property don't", () => {
+    const bars = () => document.querySelector('[data-testid="money-by-method"]');
+    const cash = december("cash");
+    cash.tenderByDay = [
+      { day: "2026-12-10", method: "transfer", moneyIn: 3_000_000, moneyOut: 0 }, { day: "2026-12-10", method: "cash", moneyIn: 200_000, moneyOut: 0 },
+      { day: "2026-12-11", method: "cash", moneyIn: 20_000, moneyOut: 6_000 }, { day: "2026-12-10", method: "order", moneyIn: 0, moneyOut: 0 },
+    ];
+    const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
+    render(ready(cash), finance);
+    expect([...bars()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Cash฿2,140฿2,200 in · ฿60 given back", "Transfer฿30,000"]);
+    render(ready(cash), { ...finance, request: { ...finance.request, property: "prop-canopy" } });
+    expect(bars()?.textContent ?? "").not.toContain("฿30,000");
+    render(ready(december("cohort")), january);
+    expect(bars()).toBeNull();
+  });
+
   it("Finance says so, without a split, when not every sale could be looked at", () => {
     const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
     render(ready({ ...december("cash"), heldRead: undefined }), finance);
@@ -234,6 +250,8 @@ describe("dashboard view", () => {
       await spendDialog.last!.onSave({ campaignId: "c-ig" as import("convex/_generated/dataModel").Id<"marketingCampaigns">, amount: 500000, from: "2026-10-08", to: "2026-11-06" });
     });
     expect(calls.spend).toEqual([{ campaignId: "c-ig", amount: 500000, from: "2026-10-08", to: "2026-11-06" }]);
+    // The window closes itself, so “Save and add another” can keep it (373).
+    act(() => { spendDialog.last!.onOpenChange(false); });
     expect(spendDialog.last?.open).toBe(false);
   });
 
@@ -298,6 +316,101 @@ describe("dashboard view", () => {
     expect(text()).toContain("Attribution");
     click(buttons("First touch")[0]);
     expect(shortcut.textContent).toBe("Attribution · First touch");
+  });
+
+  it("on a phone shows the total, then the channels as ranked bars that open in place, then the chart (87)", () => {
+    const width = window.innerWidth;
+    const { happyDOM } = window as unknown as { happyDOM: { setViewport: (viewport: { width: number }) => void } };
+    happyDOM.setViewport({ width: 390 });
+    try {
+      render(ready());
+      const bars = document.querySelector('[data-testid="channel-bars"]')!;
+      const chart = [...document.querySelectorAll("h2")].find((h) => h.textContent === "Net collected by source")!;
+      const tile = [...document.querySelectorAll("span")].find((span) => span.textContent === "Tracked visits")!;
+      const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const hero = [...document.querySelectorAll("p")].find((p) => p.textContent === "Business total" || p.textContent?.startsWith("Tracked net")) ?? document.querySelector('[data-slot="stat"]')!;
+      expect([before(hero, bars), before(bars, chart), before(chart, tile)]).toEqual([true, true, true]);
+      const rows = [...bars.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+      const model = buildBreakdown(prepareReport(dashboardReport(), { property: "all", touch: "last" }), "source", [], { key: "net", dir: "desc" });
+      expect(rows.map((row) => row.querySelector("[data-slot=channel]")!.textContent)).toEqual(model.rows.map((row) => row.name));
+      expect(bars.textContent).not.toContain("Collected");
+      click(rows[0]!);
+      expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
+      expect(bars.textContent).toContain("Collected");
+      expect(bars.textContent).toContain("Booked rate");
+      // They add up to the "Tracked net" above.
+      const sum = () => [...document.querySelectorAll('[data-testid="channel-bars"] .money')].reduce((total, one) => total + Number(one.textContent!.replace(/[^\d.-]/g, "")), 0);
+      const total = (of: typeof model, key: string) => of.totals.find((row) => row.key === key)!.net / 100;
+      expect(sum()).toBeCloseTo(total(model, "tracked"), 0);
+      expect(bars.textContent).not.toContain("Not from a link");
+      // The breakdown below leaves those channels out, and "Show campaigns" goes on there.
+      const below = document.getElementById("breakdown")!;
+      const cards = () => [...below.querySelectorAll("li [data-drill-row]")].map((row) => row.getAttribute("data-drill-row"));
+      for (const row of model.rows) expect(cards()).not.toContain(row.key);
+      expect(cards()).toEqual(model.pinned.map((row) => row.key));
+      expect(below.textContent).toContain("Channels are in the bars above.");
+      click([...bars.querySelectorAll("button")].find((one) => one.textContent === "Show campaigns")!);
+      expect(document.activeElement).toBe(document.getElementById("marketing-breakdown"));
+      expect(below.textContent).toContain(`Campaigns for ${model.rows[0]!.name}`);
+      expect(cards().length).toBeGreaterThan(0);
+      // Finance reads "Business net" above them: the last line is what came from no link.
+      act(() => root.render(null));
+      const cash = dashboardReport({ basis: "cash" });
+      render(ready(cash));
+      const byCash = buildBreakdown(prepareReport(cash, { property: "all", touch: "last" }), "source", [], { key: "net", dir: "desc" });
+      expect(document.querySelector('[data-testid="channel-bars"] li:last-child')!.textContent).toContain("Not from a link");
+      expect(sum()).toBeCloseTo(total(byCash, "business"), 0);
+    } finally {
+      happyDOM.setViewport({ width });
+    }
+    act(() => root.render(null));
+    render(ready());
+    expect(document.querySelector('[data-testid="channel-bars"]')).toBeNull();
+  });
+
+  it("puts each metric explanation on its number and makes the tracking bar tappable (335, 350)", () => {
+    render(ready());
+    // Metric definitions sheet and button are gone.
+    expect(buttons("Metric definitions")).toHaveLength(0);
+    // Attribution rule lives inside the Attribution popover with the 30-day timeline (91, 350).
+    click(buttons("Attribution · Last touch")[0]!);
+    expect(text()).toContain("so never add them together");
+    expect(buttons("About attribution")).toHaveLength(0);
+    const timeline = document.querySelector('[data-slot="attribution-timeline"]');
+    expect(timeline).not.toBeNull();
+    // A real sale of these dates, by its reference and never by the guest's name.
+    const sale = dashboardReport().sales.find((s) => s.kind === "stay" && s.first && s.last && s.first.linkId !== s.last.linkId)!;
+    expect(timeline!.textContent).toContain(sale.ref);
+    expect(timeline!.textContent).not.toContain(sale.label);
+    // Pressing a part of the bar, or its line in the list, says what it counts.
+    const line = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Net collected by tracking"] button')].find((b) => b.textContent?.startsWith("Tracked links"))!;
+    act(() => document.querySelector<HTMLButtonElement>('[data-slot="tracking-bar"] button')!.click());
+    expect(line.getAttribute("aria-pressed")).toBe("true");
+    expect(text()).toContain("campaign link or a QR code scanned at checkout");
+    // Pressing again hides it.
+    click(line);
+    expect(line.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("moves the money between the first and the last link, and says Example when no sale has two (91)", () => {
+    const base = dashboardReport();
+    const open = (touch: "first" | "last", data = base) => {
+      act(() => root.render(null));
+      render(ready(data), { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), touch } });
+      click(buttons(`Attribution · ${touch === "first" ? "First" : "Last"} touch`)[0]!);
+      const timeline = document.querySelector('[data-slot="attribution-timeline"]')!;
+      return { text: timeline.textContent!, chip: timeline.querySelector<HTMLElement>('[data-slot="money-chip"]')! };
+    };
+    const sale = base.sales.find((s) => s.kind === "stay" && s.first && s.last && s.first.linkId !== s.last.linkId)!;
+    const last = open("last");
+    expect(last.text).toContain(`credited to /${sale.last!.slug}, the last link opened, not to /${sale.first!.slug}`);
+    expect(last.text).not.toContain("Example");
+    // The same money the dashboard counts for that sale.
+    expect(last.chip.textContent).toBe(formatMoney(sale.collected - sale.refunded));
+    const first = open("first");
+    expect(first.text).toContain(`credited to /${sale.first!.slug}, the first link opened`);
+    expect(first.chip.style.left).not.toBe(last.chip.style.left);
+    expect(open("last", { ...base, sales: base.sales.map((s) => ({ ...s, first: s.last })) }).text).toContain("Example");
   });
 
   it("asks for a new read when the basis changes", () => {

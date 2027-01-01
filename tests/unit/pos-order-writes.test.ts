@@ -10,6 +10,9 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend, type CheckoutFixture } from "../support/checkout-backend";
 import { useOrderWrites } from "@/components/checkout/useOrderWrites";
 
+// The page keeps its view in the address: the browser fixtures' stand-in router reads and records it.
+vi.mock("@/platform/navigation", () => import("../browser/navigation-mock"));
+
 const A = "order-a" as OrderId;
 let root: Root;
 let writes: ReturnType<typeof useOrderWrites>;
@@ -104,6 +107,9 @@ describe("checkout order screen", () => {
     await settle();
     expect(shown.orderId).toBeNull();
     expect(document.querySelector('[data-testid="order-title"]')?.textContent).toBe("New order");
+    // Only items were tapped, so it wasn't kept (C04, 437): Keep it takes it back.
+    await act(async () => button("Keep it").click());
+    await settle();
 
     await act(async () => button("Orders").click());
     const list = byLabel("Unpaid orders");
@@ -112,7 +118,7 @@ describe("checkout order screen", () => {
     expect(list.textContent).toContain("Somchai Prasert");
     // Order #1042: two coconut waters and a foot spa, nothing paid yet.
     expect(list.textContent).toContain("฿780");
-    await act(async () => [...list.querySelectorAll("button")].find((el) => el.textContent?.includes("Order #1043"))!.click());
+    await act(async () => [...list.querySelectorAll("a")].find((el) => el.textContent?.includes("Order #1043"))!.click());
     expect(shown.orderId).toBe(saved);
     expect(document.querySelector('aside[aria-label="Order"]')?.textContent).toContain("Foot spa 45");
 
@@ -206,7 +212,7 @@ describe("checkout order screen", () => {
     expect(byLabel("Customer: Payer Pat. Change customer")).toBeTruthy();
 
     await act(async () => button("Orders").click());
-    const row = () => [...byLabel("Unpaid orders").querySelectorAll("button")].find((el) => el.textContent?.includes("Order #1043"))!;
+    const row = () => [...byLabel("Unpaid orders").querySelectorAll("a")].find((el) => el.textContent?.includes("Order #1043"))!;
     expect(row().textContent).toContain("Payer Pat");
     expect(row().textContent).toContain("CONF-2026-A1B2C3");
     // Anna's own order is still empty, so it isn't listed.
@@ -250,7 +256,7 @@ describe("checkout order screen", () => {
     expect(header()).toContain("Stay · Lagoon Pool Villa · CONF-2026-A1B2C3");
     await act(async () => button("Orders").click());
     await act(async () => button("Paid").click());
-    const paid = [...byLabel("Paid orders").querySelectorAll("button")].find((el) => el.textContent?.includes("Order #1043"))!;
+    const paid = [...byLabel("Paid orders").querySelectorAll("a")].find((el) => el.textContent?.includes("Order #1043"))!;
     expect(paid.textContent).toContain("Payer Pat");
     expect(paid.textContent).toContain("CONF-2026-A1B2C3");
     // Paid orders list their total (the deposit included) and receipt number.

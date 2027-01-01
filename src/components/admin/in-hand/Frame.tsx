@@ -3,6 +3,8 @@ import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { useKeys } from "@/components/admin/calendar-keys";
+import { type Arrow, goBeside } from "./beside";
 import { HAND_MAIN } from "./Choice";
 
 /** What the one filled button does. `off`: it says why nothing can be done yet. */
@@ -12,12 +14,12 @@ export type Main = { label: string; detail?: string; off?: boolean; run: () => v
  * The bar on the calendar's bottom edge, a sheet over the tab bar on a phone: who, what can be chosen or done, one
  * line about it, and one filled button. `wide`: the first part has the room, for a booking that is only looked at.
  */
-export function Frame({ label, testid, wide = false, escapes = false, who, choices, line, main, busy = false, closeLabel, onClose, onSize, closeRef }: {
+export function Frame({ label, testid, wide = false, list = false, who, choices, line, main, busy = false, closeLabel, onClose, onSize, closeRef }: {
   label: string;
   testid: string;
   wide?: boolean;
-  /** Escape closes it: nothing typed is lost. */
-  escapes?: boolean;
+  /** Its line is a list: what stands beside it is at its top. */
+  list?: boolean;
   who: ReactNode;
   choices: ReactNode;
   line: ReactNode;
@@ -32,6 +34,17 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
   const box = useRef<HTMLElement>(null);
   // Somebody else's change can give the button another meaning while a finger is on it: then it does nothing.
   const says = main ? `${main.label} ${main.detail ?? ""}` : "", pressed = useRef<string | null>(null);
+  const go = ({ key }: KeyboardEvent) => goBeside(key as Arrow) ? undefined : false;
+  useKeys({
+    ArrowUp: go, ArrowDown: go, ArrowLeft: go, ArrowRight: go,
+    // What was typed comes back with Undo on the message.
+    Escape: busy ? undefined : onClose,
+    // With the focus on a button Enter is that button's own.
+    Enter: ({ target }) => {
+      if (target !== document.body || !document.querySelector("[data-held-place], [data-week-held]")) return false;
+      document.getElementById(HAND_MAIN)?.click();
+    },
+  });
   const sized = useRef(onSize);
   useEffect(() => { sized.current = onSize; });
   // What the bar takes, for the calendar on a phone and for the message above it.
@@ -56,7 +69,6 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
       aria-label={label}
       data-testid={testid}
       data-in-hand=""
-      onKeyDown={(event) => { if (escapes && event.key === "Escape" && !event.defaultPrevented && !busy) { event.preventDefault(); onClose(); } }}
       className={cn(
         // In a low window, or with large text, the calendar goes on below the screen: the bar stays on it, half of it at most.
         "@container z-30 max-h-[50dvh] shrink-0 overflow-y-auto overscroll-contain bg-card md:sticky md:bottom-0 md:border-t md:border-border",
@@ -66,6 +78,7 @@ export function Frame({ label, testid, wide = false, escapes = false, who, choic
       {/* It follows its own width: a phone, an iPad beside the menu, a computer. */}
       <div className={cn(
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 pt-2 pb-3 [grid-template-areas:'guest_close''choices_choices''line_line''main_main'] @min-[38rem]:gap-x-4 @min-[38rem]:px-5 @min-[62rem]:py-3",
+        list && "items-start",
         wide
           ? "@min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:[grid-template-areas:'guest_main_close''choices_choices_choices''line_line_line'] @min-[62rem]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @min-[62rem]:[grid-template-areas:'guest_choices_main_close''line_line_line_line']"
           : "@min-[38rem]:grid-cols-[minmax(0,1fr)_auto_auto] @min-[38rem]:[grid-template-areas:'guest_guest_close''choices_choices_choices''line_main_main'] @min-[62rem]:grid-cols-[minmax(9rem,15rem)_minmax(0,1fr)_auto_auto] @min-[62rem]:[grid-template-areas:'guest_choices_main_close''guest_line_main_close']",

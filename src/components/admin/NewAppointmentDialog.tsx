@@ -9,6 +9,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { ChoiceButton } from "@/components/admin/ChoiceButton";
 import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -16,6 +17,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { BedDouble, Shuffle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
+import { PickedGuest, ReturningGuestList, useReturningGuest } from "@/components/admin/ReturningGuests";
 import { ServicePicker } from "@/components/admin/ServicePicker";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { formatMoney } from "@/shared/format";
@@ -67,6 +69,8 @@ export type AppointmentDraft = {
   /** What was in the hand on the calendar, for a start or work the bar can't take. */
   held?: HeldForm;
   stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
+  /** Made once by a page that offers Undo after it (undoTogether). */
+  undoKey?: string;
 };
 
 /** Up to this many services show as one-tap chips; more get the searchable picker. */
@@ -164,7 +168,6 @@ export function NewAppointmentDialog({
   const nameInput = useRef<HTMLInputElement>(null);
   const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? held?.contact.phone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? held?.contact.email ?? "" }));
   const [contact, setContact] = useState(opening);
-  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale ?? held?.contact.language);
   // Book spa: whose massage it is. The phone, messages and money stay with whoever booked the villa.
   const [who, setWho] = useState(another ? "" : stay?.guestName ?? "");
   const party = [...new Set([stay?.guestName, ...(linked?.appointments ?? []).map((appointment) => appointment.guestName)].filter(Boolean))] as string[];
@@ -176,8 +179,26 @@ export function NewAppointmentDialog({
     if (nameInput.current) nameInput.current.value = value;
     setGuestName(value);
   };
+  const phoneInput = useRef<HTMLInputElement>(null), emailInput = useRef<HTMLInputElement>(null);
+  // A guest who comes back, found by what is typed into these fields.
+  const returning = useReturningGuest({
+    fields: { name: guestName, ...contact },
+    date,
+    write: ({ name, phone, email }, gone) => {
+      if (name !== undefined) {
+        if (nameInput.current) nameInput.current.value = name;
+        changeName(name, gone);
+      }
+      if (phone !== undefined && phoneInput.current) phoneInput.current.value = phone;
+      if (email !== undefined && emailInput.current) emailInput.current.value = email;
+      if (phone !== undefined || email !== undefined) setContact((current) => ({ phone: phone ?? current.phone, email: email ?? current.email }));
+      if (gone) nameInput.current?.focus();
+    },
+  });
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, returning.language ?? another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale ?? held?.contact.language);
   /** A guest-name suggestion names the guest and links their stay. */
-  const pickStayingGuest = (next: AttachableStay) => {
+  const pickStayingGuest = (next: LinkedStay & { guestName: string }) => {
+    returning.choose({ name: next.guestName, bookingId: next._id });
     setAttachedStay(next);
     setLinkedByName(true);
     setUnlinked(false);
@@ -190,15 +211,15 @@ export function NewAppointmentDialog({
     setUnlinked(false);
     if (next && !nameInput.current?.value.trim()) setName(next.guestName);
   };
-  const changeName = (value: string) => {
+  function changeName(value: string, gone = false) {
     setGuestName(value);
-    // Renaming a suggested guest means someone else: their stay must be picked again.
-    if (linkedByName && attachedStay && value.trim() !== attachedStay.guestName) {
+    // Renaming a suggested guest means someone else: their stay must be picked again. So does "Not them".
+    if (linkedByName && attachedStay && (gone || value.trim() !== attachedStay.guestName)) {
       setAttachedStay(null);
       setLinkedByName(false);
       setUnlinked(true);
     }
-  };
+  }
   // Another name is another person: what goes with the guest who was found stays behind.
   const same = held?.found === true && guestName.trim() === openingName.trim();
   const [notes, setNotes] = useState(held?.notes ?? ""), [pickedPlan, setPlan] = useState<PayPlan | undefined>(held?.payPlan);
@@ -275,6 +296,9 @@ export function NewAppointmentDialog({
     setError("");
     try {
       const answers = intake ? validateIntakeAnswers(intake.fields, "booking", "desk", intakeAnswers) : undefined;
+      const person = stay
+        ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
+        : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) };
       const result = await createAppointment({
         serviceId,
         ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
@@ -287,15 +311,20 @@ export function NewAppointmentDialog({
         historicalReason: historicalReason.trim() || undefined,
         // Book exactly who the preview showed.
         staffId: assignedId,
-        ...(stay
-          ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
-          : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
+        // The therapist they asked for in the bar, while the same one is chosen here.
+        ...(massage?.staffId && massage.staffId === staffId ? { askedStaffId: massage.staffId } : {}),
+        ...(held?.waitingId ? { waitingId: held.waitingId } : {}),
+        ...person,
+        // A booking is kept with its chat only with a name and a phone.
+        ...(held?.chat && person.guestName && person.guestPhone ? { chatSessionId: held.chat } : {}),
         ...(rebook || held?.again ? { rebookedFromId: rebook?._id ?? held?.again } : {}),
-        ...(same ? { found: true, ...(held?.customerId ? { customerId: held.customerId } : {}) } : {}),
+        ...(returning.pick ? { found: true, ...(returning.customerId ? { customerId: returning.customerId } : {}) }
+          : same ? { found: true, ...(held?.customerId ? { customerId: held.customerId } : {}) } : {}),
         ...(payPlan ? { payPlan } : {}),
         ...(pressure ? { pressure } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         guestLocale: language,
+        ...(draft.undoKey ? { undoKey: draft.undoKey } : {}),
       });
       rememberMassage(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       // Booked: nothing is lost by leaving, so where the page goes next is not asked about.
@@ -321,7 +350,7 @@ export function NewAppointmentDialog({
     <Button
       type="button"
       size="sm"
-      variant="outline"
+      variant="ghost"
       className="col-span-2 px-2"
       onClick={() => {
         if (start === null && selectedSlot) setStart(selectedSlot.start);
@@ -338,7 +367,7 @@ export function NewAppointmentDialog({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="ghost"
         onClick={() => {
           setDate(resortTodayIso(resortMidnight(date) + DAY_MS));
           clearStart();
@@ -403,13 +432,12 @@ export function NewAppointmentDialog({
                 {pickable.length <= SERVICE_CHIPS ? (
                   <fieldset className="grid gap-2">
                     <legend className="text-sm font-medium">Service</legend>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap">
                       {pickable.map((s) => (
-                        <Button
+                        <ChoiceButton
                           key={s._id}
-                          type="button"
-                          variant={s._id === serviceId ? "default" : "outline"}
-                          aria-pressed={s._id === serviceId}
+                          chosen={s._id === serviceId}
+                          className="px-2.5"
                           onClick={() => {
                             setServiceId(s._id);
                             setDuration(undefined);
@@ -417,7 +445,7 @@ export function NewAppointmentDialog({
                           }}
                         >
                           {s.name} · {priceFrom(s, (amount) => formatMoney(amount, s.currency))}
-                        </Button>
+                        </ChoiceButton>
                       ))}
                     </div>
                   </fieldset>
@@ -460,7 +488,7 @@ export function NewAppointmentDialog({
                       {service.bufferMin ? ` · ${service.bufferMin} min turnaround` : ""}
                     </p>
                     {option.rangedPrice ? (
-                      <div className="rounded-lg border border-border/70 bg-muted/40 p-2.5 text-xs">
+                      <div>
                         <p className="font-medium text-foreground">
                           Disclosed deposit: {formatMoney(option.rangedPrice.deposit, service.currency)} · Final price set within {formatOptionPrice(option, (amount) => formatMoney(amount, service.currency))}
                         </p>
@@ -565,8 +593,8 @@ export function NewAppointmentDialog({
                   <Label htmlFor="na-who">Who is it for?</Label>
                   <Input id="na-who" autoComplete="off" autoFocus={Boolean(another)} required={Boolean(another)} value={who} onChange={(event) => setWho(event.target.value)} />
                   {party.length > 1 || (another && party.length) ? (
-                    <div role="group" aria-label="Already on this stay" className="flex flex-wrap gap-2">
-                      {party.map((name) => <Button key={name} type="button" variant={who === name ? "default" : "outline"} className="h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]" aria-pressed={who === name} onClick={() => setWho(name)}>{name}</Button>)}
+                    <div role="group" aria-label="Already on this stay" className="flex flex-wrap">
+                      {party.map((name) => <ChoiceButton key={name} chosen={who === name} className="h-11 max-w-full px-2.5 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setWho(name)}>{name}</ChoiceButton>)}
                     </div>
                   ) : null}
                   <p className="text-xs text-muted-foreground">Messages and the bill stay with {stay.guestName}.</p>
@@ -576,18 +604,22 @@ export function NewAppointmentDialog({
                   <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={openingName} onChange={(event) => changeName(event.target.value)} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={openingName} onChange={(event) => { changeName(event.target.value); returning.type("name", event.target.value); }} />
                     {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
-                    {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
+                    <PickedGuest guest={returning} />
+                    {attachedStay || returning.pick ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
+                    {/* Staying guests have the list above, by name; a phone or email finds them here. */}
+                    <ReturningGuestList guest={returning} staying={returning.typedIn === "name" || attachedStay ? undefined : date}
+                      onStay={({ bookingId, name, villaName, checkIn, checkOut }) => pickStayingGuest({ _id: bookingId, guestName: name, villaName, checkIn, checkOut })} />
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
                       <Label htmlFor="na-phone">Phone (optional)</Label>
-                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={opening.phone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
+                      <Input ref={phoneInput} id="na-phone" name="guestPhone" type="tel" defaultValue={opening.phone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); returning.type("phone", phone); }} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="na-email">Email (optional)</Label>
-                      <Input id="na-email" name="guestEmail" type="email" defaultValue={opening.email} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
+                      <Input ref={emailInput} id="na-email" name="guestEmail" type="email" defaultValue={opening.email} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); returning.type("email", email); }} />
                     </div>
                   </div>
                   {same && (held?.customerId || !ownList) ? <p className="text-xs text-muted-foreground">Leave phone and email empty to use the ones we have for {openingName}.</p> : null}
@@ -620,7 +652,7 @@ export function NewAppointmentDialog({
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
             <p aria-live="polite" className={summary ? "min-w-0 self-center text-sm text-muted-foreground sm:me-auto" : "sr-only"}>{summary}</p>
-            <Button type="submit" disabled={saving || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
+            <Button type="submit" className="h-auto min-h-10 shrink whitespace-normal" disabled={saving || returning.loading || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}
             </Button>
@@ -664,10 +696,10 @@ function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: s
   return (
     <div ref={list} className="grid gap-1">
       {matches.length ? (
-        <ul aria-label={t("stayingGuests")} className="grid gap-1">
+        <ul aria-label={t("stayingGuests")} className="divide-y divide-border border-b border-border">
           {matches.map((stay) => (
             <li key={stay._id}>
-              <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onPick(stay)}>
+              <Button type="button" variant="ghost" size="sm" className="h-auto min-h-11 w-full justify-start rounded-none px-1 py-2 text-start whitespace-normal" onClick={() => onPick(stay)}>
                 <BedDouble aria-hidden className="size-4 text-muted-foreground" />
                 <span className="min-w-0">{stayLabel(stay)}</span>
               </Button>
@@ -692,7 +724,7 @@ export function StayAttachPicker({ date, value, onChange }: { date: string; valu
   const label = stayLabel;
   if (value) {
     return (
-      <div className="grid gap-1 rounded-lg border border-border px-3 py-2 text-sm">
+      <div className="grid gap-1 text-sm">
         <span className="text-xs text-muted-foreground">Attached hotel stay</span>
         {date < value.checkIn || date > value.checkOut ? (
           <p role="alert" className="text-destructive">The appointment date is outside this stay. Change the date or remove the stay.</p>
@@ -715,10 +747,10 @@ export function StayAttachPicker({ date, value, onChange }: { date: string; valu
         {found === undefined || (found.limited && eligible.length === 0) ? null : eligible.length === 0 ? (
           <p className="text-xs text-muted-foreground">No stay that includes {staffDate(resortMidnight(date), { weekday: true })} matches.</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="divide-y divide-border border-b border-border">
             {eligible.map((stay) => (
               <li key={stay._id}>
-                <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onChange(stay)}>
+                <Button type="button" variant="ghost" size="sm" className="h-auto min-h-11 w-full justify-start rounded-none px-1 py-2 text-start whitespace-normal" onClick={() => onChange(stay)}>
                   {label(stay)}
                 </Button>
               </li>

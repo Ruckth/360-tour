@@ -33,7 +33,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Address: 88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320
 - Contact: rugbykritsakorn@gmail.com, +66 95 682 3432
 - WhatsApp: +66956823432; LINE: https://line.me/R/ti/p/@361jhvij
-- Currency: THB
+- Currency: THB (Thai baht). Dates and times are Bangkok time (Asia/Bangkok).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
@@ -133,7 +133,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Address: 88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320
 - Contact: rugbykritsakorn@gmail.com, +66 95 682 3432
 - WhatsApp: +66956823432; LINE: https://line.me/R/ti/p/@361jhvij
-- Currency: THB
+- Currency: THB (Thai baht). Dates and times are Bangkok time (Asia/Bangkok).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
@@ -233,7 +233,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Address: 88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320
 - Contact: rugbykritsakorn@gmail.com, +66 95 682 3432
 - WhatsApp: +66956823432; LINE: https://line.me/R/ti/p/@361jhvij
-- Currency: THB
+- Currency: THB (Thai baht). Dates and times are Bangkok time (Asia/Bangkok).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
@@ -333,7 +333,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Address: 88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320
 - Contact: rugbykritsakorn@gmail.com, +66 95 682 3432
 - WhatsApp: +66956823432; LINE: https://line.me/R/ti/p/@361jhvij
-- Currency: THB
+- Currency: THB (Thai baht). Dates and times are Bangkok time (Asia/Bangkok).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
@@ -416,7 +416,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Address: 88/8 Moo 3, Bophut, Koh Samui, Surat Thani 84320
 - Contact: rugbykritsakorn@gmail.com, +66 95 682 3432
 - WhatsApp: +66956823432; LINE: https://line.me/R/ti/p/@361jhvij
-- Currency: THB
+- Currency: THB (Thai baht). Dates and times are Bangkok time (Asia/Bangkok).
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.

@@ -46,6 +46,8 @@ const RunWarning = lazyPart(() => import("../massage/RunWarning"));
 
 /** Without one of these, no form opens and no earlier answer is shown. */
 const PAST_FORMS: readonly CustomerPermission[] = ["forms", "healthAdd", "care", "treat"];
+/** The first part of a column needs no line over it: in one column only the page's first, beside each other both. */
+const FIRST = { main: "[&>:first-child>section]:border-t-0", side: "", beside: "@3xl:[&>:first-child>section]:border-t-0 @3xl:[&>section:first-child]:border-t-0" } as const;
 /** By the room the cards have, not the screen's width: today's list beside the page takes some of it. */
 const LAYOUTS = { wide: "@3xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]", even: "@3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", one: "" } as const;
 
@@ -100,7 +102,7 @@ export default function VisitTab({ customerId, visit: visitKey, permissions, pag
   return (
     <StepFrameContext.Provider value={frame}>
       <div className="mx-auto grid w-full min-w-0 max-w-6xl content-start gap-3 px-4 pb-4 sm:px-6 max-md:pb-[calc(var(--visit-dock,0px)+1rem)]">
-        {moved ? <p role="status" className="rounded-lg border border-border bg-muted p-3 text-sm font-medium">That visit now belongs to someone else. What you had chosen there wasn’t saved.</p> : null}
+        {moved ? <p role="status" className="rounded-lg bg-muted p-3 text-sm font-medium">That visit now belongs to someone else. What you had chosen there wasn’t saved.</p> : null}
         {/* Another visit or another person: nothing chosen, typed or left open for one is carried to the next. */}
         {data.visit ? <Visit key={`${data.visit.key}:${data.visit.customerId ?? ""}`} data={data} visit={data.visit} permissions={permissions} slots={{ setSlot: phone ? undefined : setSlot, setAside }} picked={picked} onPick={onPick} onForm={onForm} away={away} />
           : <p className="text-sm text-muted-foreground">No booking today.</p>}
@@ -140,7 +142,7 @@ function Visit({ data, visit, permissions, slots, picked, onPick: setPicked, onF
       {handOverFailed ? (
         <div role="alert" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive p-3 text-sm font-medium">
           <p className="min-w-0">The form the customer filled in couldn’t be saved. Ask them again.</p>
-          <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setHandOverFailed(null)}>Dismiss</Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setHandOverFailed(null)}>Dismiss</Button>
         </div>
       ) : null}
       {start.left && visit.status !== "in_service" && !visitClosed(visit.status)
@@ -242,7 +244,7 @@ function Steps({ visit, customerId, permissions, shown, onPick, onLeave, slots }
         )) : <StepInPanel visit={visit} customerId={customerId} permissions={permissions} shown={shown} onLeave={onLeave} />}
         {/* Stays in sight only while its card is, and only when it holds the step's main button. */}
         <div data-step-foot="" className="flex min-w-0 flex-wrap items-center gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3 [&:not(:has(button,a,[role=alert]))]:hidden md:has-[[data-bar]>*]:sticky md:has-[[data-bar]>*]:bottom-0 md:has-[[data-bar]>*]:z-10">
-          <div ref={asideAt} className="flex flex-wrap items-center gap-2 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" />
+          <div ref={asideAt} className="-ml-4 flex flex-wrap items-center gap-2 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" />
           {barAt ? <div ref={barAt} data-bar="" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden [&>a]:min-h-11 [&>button]:min-h-11" /> : null}
         </div>
       </div>
@@ -292,7 +294,7 @@ function Cards({ visit, customerId, permissions, shown }: PartProps & { shown: s
     <div className="@container min-w-0">
       <div ref={grid} className={cn("grid min-w-0 items-start gap-4 has-[>[data-blank]]:grid-cols-1", filled.length > 1 && LAYOUTS[visit.layout])}>
         {filled.map((name) => (
-          <div key={name} data-column={name} className="grid min-w-0 content-start gap-4 data-blank:hidden">
+          <div key={name} data-column={name} className={cn("grid min-w-0 content-start gap-4 data-blank:hidden", FIRST[name], name === "side" && filled.length > 1 && FIRST.beside)}>
             {column(name).map((card) => <VisitCardSlot key={card.id} card={card} visit={visit} customerId={customerId} permissions={permissions} shownStepId={shown} />)}
             {history(name) ? <PastForms customerId={customerId!} permissions={permissions} /> : null}
           </div>

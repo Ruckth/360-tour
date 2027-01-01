@@ -10,15 +10,15 @@ import { addDaysIso } from "@/lib/booking/dates";
 
 const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][], dropped: [] as string[], reads: {} as Record<string, unknown>, refuse: new Set<string>() }));
 const today = serverTodayIso();
-const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
+const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, propertyId: "villa1", guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
   if (name in mocks.reads) return mocks.reads[name];
-  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
+  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, properties: [], villas: [{ _id: "villa1", name: "Sea Fern Villa", status: "active" }], bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }, ...mocks.overnight] };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", staffId: "s1", staffNameSnapshot: "Ploy", start: start + 82_800_000, end: start + 86_400_000, blockedUntil: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { _id: "off", start: start + 7_200_000, end: start + 10_800_000, status: "cancelled" }, { _id: "before", start: start - 3_600_000, end: start, status: "booked" }, ...mocks.overnight] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "bookings/transferChecks:waiting") return mocks.transfers ?? { count: 0, more: false, rows: [] };
@@ -27,6 +27,7 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/guestEmailDelivery:failed") return [];
   if (name === "bookings/payments/stripe:hostedPaymentIssues") return { waiting: [], review: [] };
   if (name.endsWith("payments/stripe:pendingCaptureReviews")) return { page: [], isDone: true, continueCursor: "" };
+  if (name === "services/cover:needsCover") return { rows: [], more: false };
   if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
   if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
@@ -92,6 +93,8 @@ afterEach(async () => {
 });
 const linkCount = (href: string) => host.querySelector(`a[href="${href}"]`)?.textContent;
 const region = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
+/** The list's own row: the day board above has the same guests. */
+const row = (list: string, href: string) => region(list)?.querySelector(`a[href="${href}"]`)?.textContent;
 const lines = () => [...region("Waiting for you")?.querySelectorAll(":scope > div > ul > li > :first-child") ?? []].map((line) => line.textContent);
 const button = (text: string | RegExp, inside: Element = host) => [...inside.querySelectorAll("button")].find((one) => typeof text === "string" ? one.textContent === text : text.test(one.textContent ?? ""))!;
 const tap = (element: HTMLElement) => act(async () => element.click());
@@ -109,8 +112,8 @@ describe("Today home (D01)", () => {
     expect(linkCount(spaHref)).toBe("Spa · 1 open");
     expect(lines()).toContain("3 chats need you");
     expect(linkCount("/admin/chats")).toBe("3 chats need you");
-    expect(linkCount("/admin/hotel?booking=b")).toContain("due");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
+    expect(row("Arrivals", "/admin/hotel?booking=b")).toContain("due");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
   });
 
@@ -125,8 +128,74 @@ describe("Today home (D01)", () => {
     expect(region("Leaving")!.textContent).toContain("c");
     expect(region("Owing")!.querySelector("h2")?.textContent).toBe("Owing 13");
     expect(region("Owing")!.textContent).toContain("฿2,500");
+    // The villa's name comes with the stays: the server sends Today no `properties`.
+    for (const name of ["Arrivals", "Leaving", "Owing"]) expect(region(name)!.querySelector("[data-slot=row-subtitle]")?.textContent, name).toContain("Sea Fern Villa");
     // Nothing was read for these rows beyond the stays already loaded.
     expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
+  });
+
+  it("draws the day above its lists: a bar opens what its row opens, says who, where, when and what is due, and asks nothing new", async () => {
+    await show();
+    const bar = (list: string, href: string) => host.querySelector(`ul[aria-label="${list}"] a[href="${href}"]`);
+    expect(bar("Villas today", "/admin/hotel?booking=b")?.getAttribute("aria-label")).toBe("b, arriving, Sea Fern Villa, ฿5 due");
+    expect(bar("Villas today", "/admin/hotel?booking=c")?.getAttribute("aria-label")).toBe("c, leaving, Sea Fern Villa");
+    expect(bar("Therapists today", `/admin/staff/calendar?date=${today}&appointment=spaA`)?.getAttribute("aria-label")).toBe("23:00 to 00:00: Spa guest, Massage, with Ploy, Booked");
+    // What the booking bar needs to know of each place.
+    expect(host.querySelector<HTMLElement>('ul[aria-label="Villas today"] [data-villa]')?.dataset).toMatchObject({ villa: "villa1", day: today });
+    expect(host.querySelector<HTMLElement>('[data-place][data-time="10:00"]')?.dataset).toMatchObject({ therapist: "s1", day: today });
+    const reads = () => new Set(mocks.calls.filter(([name, args]) => args !== "skip" && /listForAdmin|listSchedule/.test(name)).map(([name, args]) => `${name} ${JSON.stringify(args)}`));
+    expect(reads().size).toBe(2);
+  });
+
+  it("draws to each only what they may open", async () => {
+    await show(staffAccessFor("manager", undefined, [PHUKET]));
+    expect(host.querySelector('ul[aria-label="Villas today"]')).toBeNull();
+    expect(host.querySelector('ul[aria-label="Therapists today"]')).not.toBeNull();
+    await show({ ...staffAccessFor("manager"), capabilities: { ...staffAccessFor("manager").capabilities, services: false } });
+    expect(host.querySelector('ul[aria-label="Villas today"]')).not.toBeNull();
+    expect(host.querySelector('ul[aria-label="Therapists today"]')).toBeNull();
+  });
+
+  it("with more than eight villas keeps those with nobody today behind their number", async () => {
+    const villas = Array.from({ length: 13 }, (_, n) => ({ _id: `villa${n}`, name: `Villa ${n}`, status: "active" }));
+    const names = () => [...host.querySelectorAll('ul[aria-label="Villas today"] > li > :first-child')].map((one) => one.textContent);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], villas, bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toEqual(["Villa 1"]);
+    await tap(button("12 quiet"));
+    expect(names()).toHaveLength(13);
+    expect(button("12 quiet").getAttribute("aria-expanded")).toBe("true");
+    // Few villas: all have their line. Not all read: none is called quiet.
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], villas: villas.slice(0, 8), bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toHaveLength(8);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: false, properties: [], villas, bookings: [stay("a", today, addDaysIso(today, 2))] };
+    await show();
+    expect(names()).toEqual(["Villa 1"]);
+    expect(button(/quiet/)).toBeUndefined();
+  });
+
+  it("links an empty day to the setup list, for who may do it, until it is done (171)", async () => {
+    const facts = { profileSaved: false, villaReady: true, aiProblem: null, email: true, stripe: true, messagingImageSecret: true, icalSynced: true, ownCancellationPolicy: true, reviewsLink: true, mapsLink: true, paymentMethods: ["card"], notUsed: [], channelsReplied: { line: true, facebook: true, instagram: true, whatsapp: true }, channelsAi: {}, channelConfig: Object.fromEntries(["line", "facebook", "instagram", "whatsapp"].map((key) => [key, { configured: true, vars: {} }])) };
+    const link = () => [...host.querySelectorAll('a[href="/admin/settings"]')].map((a) => a.textContent);
+    localStorage.clear();
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    mocks.reads["settings/settings:setupChecklist"] = facts;
+    mocks.reads["services/admin:listSchedule"] = { appointments: [] };
+    mocks.reads["pos/customerFollowUps:chaseDueCount"] = { count: 0, more: false };
+    // A day with guests on it says nothing, and asks nothing.
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(mocks.calls.some(([name]) => name === "settings/settings:setupChecklist")).toBe(false);
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("manager"));
+    expect(link()).toEqual([]);
+    await show(boss());
+    expect(link()).toEqual(["Finish setting up · 1 left"]);
+    mocks.reads["settings/settings:setupChecklist"] = { ...facts, profileSaved: true };
+    await show(boss());
+    expect(link()).toEqual([]);
+    expect(localStorage.getItem("setup-done")).toBe("1");
   });
 
   it("keeps a count of nothing in its place, quietly", async () => {
@@ -135,14 +204,15 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving0");
     expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due—");
     expect(host.querySelector('a[href="/admin/hotel?today=arriving"] [data-count]')?.className).toContain("text-muted-foreground");
-    expect(region("Arrivals")).toBeNull();
+    // No rows, but the day's first stay can start there.
+    expect(region("Arrivals")?.textContent).toBe("Arrivals 0New stay");
     expect(region("Owing")).toBeNull();
   });
 
   it("labels an upcoming spa appointment with its service length and add-ons", async () => {
     mocks.spaAddOns = [{ addOnId: "addon1", name: "Hot stones", minutes: 15, price: 40000 }];
     await show();
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
   });
 
   it("settles subscription updates when staff access changes after mount", async () => {
@@ -256,6 +326,26 @@ describe("Today home (D01)", () => {
     expect(host.querySelector('a[href="/admin/transfers?check=c2"] .text-destructive')).toBeNull();
   });
 
+  it("says how many need cover and opens that day, asked after the spa's own line and never of somebody who can't see the spa", async () => {
+    const DAY = 86_400_000, start = resortMidnight(today), asked = () => mocks.calls.filter(([name, args]) => name === "services/cover:needsCover" && args !== "skip");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start + 12 * 3_600_000);
+    const row = (appointmentId: string, at: number) => ({ appointmentId, staffId: "s", start: at, until: at + 3_600_000 });
+    // The one of this morning is over, so it is counted no more.
+    mocks.reads["services/cover:needsCover"] = { more: false, rows: [row("a", start + 9 * 3_600_000), row("b", start + 15 * 3_600_000), row("c", start + DAY + 10 * 3_600_000)] };
+    mocks.reads["services/admin:unclosedVisits"] = undefined;
+    await show(staffAccessFor("owner"));
+    expect(asked()).toEqual([]);
+    mocks.reads["services/admin:unclosedVisits"] = { count: 0, more: false, since: null, days: 60 };
+    await show(staffAccessFor("owner"));
+    expect(asked()[0]).toEqual(["services/cover:needsCover", { today }]);
+    expect(lines()[0]).toBe("2 need coverTherapist is off");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&cover=all`)).toContain("2 need cover");
+    mocks.calls = [];
+    await show(staffAccessFor("cashier"));
+    expect(asked()).toEqual([]);
+  });
+
   it("closes visits left open: Done picked only where paid, one Confirm, a changed one left out and named", async () => {
     const start = resortMidnight(today) - 86_400_000;
     const visit = (_id: string, status: string, paid: boolean) => ({ _id, start, guestName: _id, confirmationCode: "X", service: "Massage", status, revision: 7, paid });
@@ -299,9 +389,10 @@ describe("Today home (D01)", () => {
     expect(money.textContent).toContain("In yesterday");
   });
 
-  it("links a cashier directly to Checkout with no queries for other desks", async () => {
+  it("links a cashier directly to Checkout and the drawer's count, with no queries for other desks", async () => {
     await show(staffAccessFor("cashier"));
-    expect(host.querySelectorAll("a")).toHaveLength(1);
+    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(linkCount("/admin/cash-count")).toBe("Count the drawer");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
     expect(host.textContent).toContain("Nothing is waiting.");
@@ -348,7 +439,7 @@ describe("Today home (D01)", () => {
 
   it("keeps a massage still going after midnight among the open ones until it ends", async () => {
     const midnight = resortMidnight(today);
-    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
+    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, staffId: "s1", staffNameSnapshot: "Ploy", start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
     // Booked until 00:30, running over since 00:00, and one that was over before midnight.
     mocks.overnight = [massage("late", -30, 30, "booked"), massage("over", -60, 5, "in_service"), massage("done", -120, -60, "booked")];
     vi.useFakeTimers();
@@ -356,7 +447,8 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     const tile = () => linkCount(spaHref);
     expect(tile()).toBe("Spa · 3 open");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    expect(row("Spa", `/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBe("23:30late");
     await act(async () => { vi.advanceTimersByTime(21 * 60_000); }); // 00:31, the screen left open
     expect(tile()).toBe("Spa · 2 open");
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBeUndefined();
@@ -383,7 +475,7 @@ describe("Today home (D01)", () => {
     mocks.search = "today=arriving";
     vi.useFakeTimers();
     vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect([...host.querySelectorAll("#today-list li")].map(row => row.textContent).find(text => text?.includes("late"))).toContain("Due yesterday");
   });
 
@@ -393,7 +485,7 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2+");
     expect(region("Hotel")!.textContent).toContain("could not be loaded");
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Partial");
   });
 
@@ -416,7 +508,7 @@ describe("Today home (D01)", () => {
     expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
     expect(mocks.calls.filter(([name, args]) => name === "bookings/guestLinks:todayCustomerLinks" && args !== "skip").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -430,7 +522,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     expect(mocks.calls.filter(([name]) => name === "pos/customerFollowUps:chaseDueCount").at(-1)?.[1]).toEqual({ today });
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(linkCount("/admin/customers?view=chase&filter=dueNow")).toBe("To chase: 3 due now");
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -445,7 +537,7 @@ describe("Today home (D01)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
     const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
-    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} }));
     const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
     await act(async () => root.render(strip()));
     expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
@@ -484,7 +576,7 @@ describe("Today home (D01)", () => {
 
   it("opens Hotel's Today strip on the linked group", async () => {
     mocks.search = "today=arriving";
-    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", say: () => {}, onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Arriving");
   });
 });
@@ -570,3 +662,71 @@ describe("other booking sites on Today", () => {
     expect(mocks.saved[1]).toEqual(["bookings/calendar/siteStays:seen", { stayIds: ["stay-1", "stay-2", "stay-3", "stay-4"] }]);
   });
 });
+
+describe("what is left of the month before", () => {
+  const LEFT = "marketing/monthEnd:left";
+  const row = (key: string, left = 0, more = {}) => ({ key, left, more: false, ...more });
+  const asked = () => mocks.calls.filter(([name, args]) => name === LEFT && args !== "skip");
+  let idle: (() => void) | undefined;
+  const on = async (day: string, access = staffAccessFor("owner")) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${day}T09:00:00+07:00`) });
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => { idle = run; return 1; });
+    vi.stubGlobal("cancelIdleCallback", () => { idle = undefined; });
+    idle = undefined;
+    await show(access);
+  };
+  const settle = () => act(async () => idle?.());
+
+  it("is asked for the owner once the rest of the page is there, and opens its rows on a tap", async () => {
+    mocks.reads[LEFT] = [row("visits", 1, { at: "2026-12-28" }), row("bills", 2, { at: "bill1" }), row("payClosed"), row("payPaid", 1), row("costs", 100, { more: true })];
+    mocks.reads["bookings/admin:listForAdmin"] = undefined;
+    await on("2027-01-01");
+    expect(idle).toBeUndefined();
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show(staffAccessFor("owner"));
+    expect(asked()).toEqual([]);
+    await settle();
+    expect(asked()[0]).toEqual([LEFT, { month: "2026-12" }]);
+    const month = region("Left of December")!;
+    expect(month.querySelectorAll("a")).toHaveLength(0);
+    await tap(button("December: 4 things left", month));
+    expect([...month.querySelectorAll("a")].map((one) => [one.textContent, one.getAttribute("href")])).toEqual([
+      ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"],
+      ["Staff pay not marked as paid", "/admin/staff/pay?month=2026-12"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost&scope=all"],
+    ]);
+    expect(month.textContent).not.toContain("Staff pay closed");
+    await tap(button("1 done", month));
+    expect(month.textContent).toContain("Staff pay closed");
+  });
+
+  it("stays away when everything is done, and after the 20th", async () => {
+    mocks.reads[LEFT] = [row("visits"), row("bills")];
+    await on("2027-01-20");
+    await settle();
+    expect(asked()).not.toEqual([]);
+    expect(region("Left of December")).toBeNull();
+    mocks.calls = [];
+    await act(async () => root.render(null));
+    await on("2027-01-21");
+    await settle();
+    expect(asked()).toEqual([]);
+  });
+
+  it.each(["manager", "cashier"] as const)("asks nothing more for a %s", async (role) => {
+    await on("2027-01-01", staffAccessFor(role));
+    await settle();
+    expect(mocks.calls.filter(([name]) => name === LEFT)).toEqual([]);
+  });
+
+  it("says when it could not be read, and asks again", async () => {
+    mocks.reads[LEFT] = new Error("down");
+    await on("2027-01-02");
+    await settle();
+    expect(host.textContent).toContain("Could not check what is left of December.");
+    mocks.reads[LEFT] = [row("bills", 1)];
+    await tap(host.querySelector<HTMLButtonElement>('button[aria-label="Try again: December"]')!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(button("December: 1 thing left")).toBeTruthy();
+  });
+});
+

@@ -58,13 +58,14 @@ const PAGES: { fixture: string; as: string; from: string; pages: Record<string, 
 
 test.describe("a finger on a link", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // Only what the finger asks: a phone that saves data asks nothing by itself when it is idle (its own tests are below).
+  test.beforeEach(({ page }) => page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } })));
   for (const { fixture, as, from, pages } of PAGES) {
     test(`${fixture.startsWith("stock") ? "stock " : ""}${as}: asks what the page asks, once, and nothing they may not see`, async ({ page }) => {
       test.setTimeout(150_000);
       for (const [to, must] of Object.entries(pages)) {
         await open(page, fixture, as, from);
         const href = await page.evaluate((path) => path.replace(/customers\/(\w+)/, (all, name: string) => `customers/${(window as unknown as Fixture).visitFixture?.customers[name] ?? name}`), to);
-        // Not beside the tab bar's own asking ahead.
         await startReads(page);
         await press(page, href);
         await settled(page);
@@ -84,6 +85,28 @@ test.describe("a finger on a link", () => {
         expect(await refused(page), to).toEqual([]);
       }
     });
+  }
+});
+
+test("a calendar left on another day is asked for that day, once", async ({ page }) => {
+  // Four whole pages of the admin, one after the other.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Ten weeks on, by the resort's day; a tab keeps it until the day is over.
+  const later = new Date(Date.now() + 7 * 3_600_000 + 70 * 86_400_000).toISOString().slice(0, 10);
+  for (const [path, question] of [["/admin/hotel", "bookings/admin:listForAdmin"], ["/admin/staff/calendar", "services/admin:listSchedule"]] as const) {
+    await open(page, VISIT, "owner", `${path}?date=${later}`);
+    await open(page, VISIT, "owner", "/admin/marketing/dashboard");
+    const days = async () => (await asked(page)).filter((read) => read.name === question).map((read) => read.args);
+    await startReads(page);
+    await press(page, path);
+    await settled(page);
+    const early = await days();
+    expect(early.length, `${path} asks early`).toBeGreaterThan(0);
+    await startReads(page);
+    await page.evaluate((to) => (window as unknown as Fixture).fixtureRouter.push(to), path);
+    await settled(page);
+    expect(await days(), `${path} asks for no other days`).toEqual([]);
   }
 });
 

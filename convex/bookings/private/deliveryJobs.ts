@@ -82,6 +82,27 @@ export async function removeGuestEmails(ctx: MutationCtx, sourceId: string) {
 	for (const row of rows) await ctx.db.delete(row._id);
 }
 
+/** Queued by a save that can be taken back, and still unsent. */
+const waitedForUndo = (row: Delivery) => row.state === 'queued' && row.attempts === 0 && row.nextAt > row.createdAt && !askedByStaff(row);
+const stillWaits = (row: Delivery, now: number) => waitedForUndo(row) && row.nextAt - now > 1000;
+
+/** As `holdStayNews` (notifications/model), for the emails of before: what earlier saves would tell waits until this one can't be taken back. */
+export async function holdGuestEmails(ctx: MutationCtx, sourceId: string, until: number, now = Date.now()): Promise<void> {
+	for (const row of await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', sourceId)).take(200)) {
+		if (row.nextAt >= until || !stillWaits(row, now)) continue;
+		await ctx.db.patch(row._id, { nextAt: until });
+		await ctx.scheduler.runAfter(until - now, internal.bookings.guestEmailDelivery.send, { deliveryId: row._id, attempt: 0 });
+	}
+}
+
+/** Takes back the emails a save at `since` queued for a stay. False, and nothing changed, when one of them was tried already. */
+export async function takeBackGuestEmails(ctx: MutationCtx, sourceId: string, since: number): Promise<boolean> {
+	const rows = (await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', sourceId)).take(200)).filter((row) => row.createdAt >= since);
+	if (rows.some((row) => row.state !== 'queued' || row.attempts > 0)) return false;
+	for (const row of rows) await ctx.db.delete(row._id);
+	return true;
+}
+
 type BookingKind = Exclude<GuestEmailKind, 'notification'>;
 /** Why this booking should not get this email now, as a stored code; null when it should. */
 function blocker(kind: BookingKind, recipient: string, booking: Doc<'bookings'>, settings: EffectiveSettings): string | null {
@@ -113,10 +134,10 @@ async function rowBlocker(ctx: QueryCtx, row: Delivery, byStaff: boolean, now: n
 	return blocker(row.kind, row.recipient, booking, await getEffectiveSettings(ctx));
 }
 
-/** Queues one email event once. False when that event was already queued or the booking should not get it. */
+/** Queues one email event once. False when that event was already queued or the booking should not get it. `wait`: how long it stays unsent, while whoever saved can still take it back. */
 export async function queueGuestEmail(
 	ctx: MutationCtx,
-	job: { key: string; kind: BookingKind; booking: Doc<'bookings'>; recipient: string; locale: MessageLanguage },
+	job: { key: string; kind: BookingKind; booking: Doc<'bookings'>; recipient: string; locale: MessageLanguage; wait?: number },
 	actor = 'system',
 	now = Date.now(),
 ): Promise<boolean> {
@@ -124,10 +145,10 @@ export async function queueGuestEmail(
 	if (await erasedGuest(ctx, job.kind, job.booking) || blocker(job.kind, job.recipient, job.booking, await getEffectiveSettings(ctx))) return false;
 	const deliveryId = await ctx.db.insert('guestEmailDeliveries', {
 		key: job.key, kind: job.kind, sourceId: job.booking._id, recipient: job.recipient, locale: job.locale,
-		state: 'queued', attempts: 0, nextAt: now, createdAt: now, sendKey: `guest-email/${job.key}`,
+		state: 'queued', attempts: 0, nextAt: now + (job.wait ?? 0), createdAt: now, sendKey: `guest-email/${job.key}`,
 		audit: [{ at: now, by: actor, action: 'queued' }],
 	});
-	await ctx.scheduler.runAfter(0, internal.bookings.guestEmailDelivery.send, { deliveryId, attempt: 0 });
+	await ctx.scheduler.runAfter(job.wait ?? 0, internal.bookings.guestEmailDelivery.send, { deliveryId, attempt: 0 });
 	return true;
 }
 
@@ -157,13 +178,20 @@ const LIFECYCLE = {
 } as const;
 
 /** Queues a lifecycle email once per event (the marker the booking recorded when it happened). */
-export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'bookings'>, event: keyof typeof LIFECYCLE): Promise<boolean> {
+export async function queueLifecycleGuestEmail(ctx: MutationCtx, bookingId: Id<'bookings'>, event: keyof typeof LIFECYCLE, wait = 0): Promise<boolean> {
 	const booking = await ctx.db.get(bookingId);
 	const recipient = booking?.guestEmail?.trim();
 	const marker = booking && LIFECYCLE[event].marker(booking);
 	if (!booking || !recipient || marker === undefined) return false;
 	const kind = LIFECYCLE[event].kind;
-	return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${marker}`, kind, booking, recipient, locale: bookingLocale(booking) });
+	if (event === 'updated' || event === 'cancellation') {
+		// They haven't heard of the stay yet: its confirmation says how it is by then, and of one cancelled by then nothing goes.
+		const now = Date.now(), first = (await ctx.db.query('guestEmailDeliveries').withIndex('by_sourceId_and_kind', (q) => q.eq('sourceId', bookingId).eq('kind', 'stay_confirmed')).take(20)).filter((row) => stillWaits(row, now));
+		if (first.length && (event === 'cancellation' || first.some((row) => normalizeEmail(row.recipient) === normalizeEmail(recipient)))) return false;
+		// The address was put right meanwhile: the confirmation goes there instead.
+		if (first.length) return await queueGuestEmail(ctx, { key: `stay_confirmed:${booking._id}:${marker}`, kind: 'stay_confirmed', booking, recipient, locale: bookingLocale(booking), wait });
+	}
+	return await queueGuestEmail(ctx, { key: `${kind}:${booking._id}:${marker}`, kind, booking, recipient, locale: bookingLocale(booking), wait });
 }
 
 /** The message for a job's first attempt (with its new My trip link, if any); null when email is not set up. */
@@ -219,7 +247,14 @@ async function failAttempt(ctx: MutationCtx, row: Delivery, issue: string, now: 
 export async function prepareGuestEmail(ctx: MutationCtx, args: GuestEmailAttempt, now = Date.now()): Promise<PreparedGuestEmail | null> {
 	const row = await ctx.db.get(args.deliveryId);
 	if (!row || row.attempts !== args.attempt || (row.state !== 'queued' && row.state !== 'retry')) return null;
+	// A later save put it off: it has a step of its own then.
+	if (stillWaits(row, now)) return null;
 	const problem = await rowBlocker(ctx, row, askedByStaff(row), now);
+	// Nobody was told, and by now there is nothing to tell, or a later email says it: no failure for staff to look at.
+	if (waitedForUndo(row) && (problem === 'stay_ineligible' || problem === 'recipient_changed' || row.kind === 'booking_update' && (await latestGuestEmail(ctx, row.sourceId, row.kind))?._id !== row._id)) {
+		await ctx.db.delete(row._id);
+		return null;
+	}
 	if (problem) return await end(ctx, row, now, { state: 'failed', issue: problem });
 	if (row.firstSendAt !== undefined && now - row.firstSendAt >= SAFE_REPLAY_MS) {
 		// The first send may have gone out: keep its link, and send nothing more without a staff check.

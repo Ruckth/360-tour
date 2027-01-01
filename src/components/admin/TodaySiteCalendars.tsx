@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { stayRange } from "./admin-bookings-shared";
 import { useConfirm } from "./ConfirmDialog";
 import { sourceLabel } from "./labels";
-import { SiteStayName, useMayBook, useWork } from "./SiteStayDetails";
+import { useMayBook } from "./may-book";
+import { SiteStayName, useWork } from "./SiteStayDetails";
 
 type Today = FunctionReturnType<typeof api.bookings.calendar.siteStays.today>;
 type Clash = Today["clashes"][number];

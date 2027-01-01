@@ -10,8 +10,9 @@ import { looksLikePhone } from "convex/shared/phone";
 import { MAX_TOGETHER } from "convex/shared/places";
 import { hasDurations, serviceOption } from "@/lib/service-options";
 import { resortTodayIso } from "convex/shared/time";
+import { formatDate } from "@/shared/format/dates";
 import { guestName, massageAsk } from "./calendar";
-import type { Place, Wanted } from "./places";
+import { TIMES, type Place, type TimeWish, type Wanted } from "./places";
 
 /*
  * What is in the hand: a booking that isn't saved yet. Changing it books nothing; the calendar shows where it fits.
@@ -30,8 +31,8 @@ export type HandGuest =
   | StayGuest
   /** Has been here before and isn't staying here. */
   | Known & { kind: "before"; name: string; contact: FoundGuests["before"][number]["contact"] }
-  /** Of a booking that is there. `again`: it was cancelled, or nobody came, and this one is instead of it. */
-  | { kind: "again"; name: string; contact: Contact; stay?: Stay; again?: Id<"appointments"> }
+  /** Of a booking that is there, or of the waiting list. `again`: it was cancelled, or nobody came, and this one is instead of it. */
+  | { kind: "again"; name: string; contact: Contact; stay?: Stay; again?: Id<"appointments"> } & Partial<Known>
   /** Comes along with people who have a booking at `start`. `name` is empty until somebody says it. */
   | { kind: "joins"; name: string; contact: Contact; stay?: Stay; lead: string; ids: Id<"appointments">[]; start: number };
 type Contact = { phone: string; email: string; language?: MessageLanguage };
@@ -53,8 +54,8 @@ export type HandMassage = {
   answers?: IntakeAnswers;
 };
 
-/** `search`: typed to find the guest, and not chosen yet. */
-export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string };
+/** `search`: typed to find the guest, and not chosen yet. `waitingId`: they are on the waiting list until this is saved. `chat`: where it was agreed. */
+export type HandBooking = { guest: HandGuest | null; people: HandMassage[]; payPlan?: PayPlan; notes: string; search: string; waitingId?: Id<"spaWaiting">; chat?: Id<"conversations"> };
 
 export const and = (names: readonly string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
@@ -110,7 +111,7 @@ export const stayOf = (guest: HandGuest | null): Stay | undefined => guest?.kind
 
 /** Sessions this guest has left for this massage at this length. */
 export const sessionsLeft = (guest: HandGuest | null, { serviceId, durationMin }: Pick<HandMassage, "serviceId" | "durationMin">) =>
-  guest && "sessions" in guest ? guest.sessions.reduce((sum, one) => one.serviceIds.includes(serviceId) && (one.minutes?.includes(durationMin) ?? true) ? sum + one.left : sum, 0) : 0;
+  guest && "sessions" in guest ? (guest.sessions ?? []).reduce((sum, one) => one.serviceIds.includes(serviceId) && (one.minutes?.includes(durationMin) ?? true) ? sum + one.left : sum, 0) : 0;
 
 /** The guest's last massage as a choice for them now: with what is still offered. Nothing when it is no more, or is in the hand already. */
 export function asLastTime(booking: HandBooking, services: ReadonlyMap<string, Service>, addOns: readonly AddOn[], works: (staffId: Id<"staff">) => boolean): Partial<HandMassage> | null {
@@ -151,6 +152,8 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
       const payPlan = plan === "package" && i ? undefined : plan;
       return {
         serviceId: person.serviceId, staffId: place.staffIds[i],
+        // Only what the guest said: whoever the place happens to be with was not asked for.
+        ...(person.staffId ? { askedStaffId: person.staffId } : {}),
         ...(hasDurations(service) ? { durationMin: option.durationMin } : {}),
         ...(chosen.length ? { addOnIds: chosen.map(({ _id }) => _id), expectedAddOns: { minutes: chosen.reduce((sum, one) => sum + one.durationMin, 0), price: chosen.reduce((sum, one) => sum + one.price, 0) } } : {}),
         expectedPrice: option.price, expectedRange: option.rangedPrice ?? null,
@@ -167,7 +170,66 @@ export function bookArgs(booking: HandBooking, place: Pick<Place<Id<"staff">>, "
       };
     }),
     ...(joins ? { joins } : {}),
+    ...(booking.waitingId ? { waitingId: booking.waitingId } : {}),
+    ...(booking.chat ? { chatSessionId: booking.chat } : {}),
   };
+}
+
+export type WaitArgs = Omit<FunctionArgs<typeof api.services.waiting.keepOnList>, "key">;
+/** Whether the waiting list can take them: it needs a name, and somebody who joins others waits for nothing. */
+export const canWait = ({ guest }: HandBooking) => guest?.kind === "joins" ? "no" : !guest || guest.kind === "walkin" || !guest.name.trim() ? "name" : "yes";
+/** What the waiting list keeps of a booking that found no place: one massage for all of them, and the first one's therapist. */
+export function waitArgs(booking: HandBooking, day: string, time: TimeWish): WaitArgs {
+  const { guest, notes, people: [first] } = booking, stay = stayOn(guest, day), contact = guest?.kind === "new" ? guest : guest?.kind === "again" ? guest.contact : undefined;
+  const customerId = guest && "customerId" in guest ? guest.customerId : null;
+  return {
+    guestName: guestName(guest), ...(contact?.phone.trim() ? { guestPhone: contact.phone.trim() } : {}), ...(contact?.email.trim() ? { guestEmail: contact.email.trim() } : {}), ...(contact?.language ? { guestLocale: contact.language } : {}),
+    ...(customerId ? { customerId } : {}), ...(stay ? { bookingId: stay.bookingId } : {}),
+    serviceId: first.serviceId, durationMin: first.durationMin, people: booking.people.length, date: day, ...(time === "any" ? {} : { time }),
+    ...(first.staffId ? { staffId: first.staffId } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}),
+  };
+}
+/** What was chosen and the list has no room for, in words; empty when it keeps everything. */
+export function notKept({ people: [first, ...others], payPlan }: HandBooking): string {
+  const lost = [
+    [first, ...others].some((one) => one.addOnIds.length) && "add-ons", first.pressure && "the pressure", [first, ...others].some((one) => Object.keys(one.answers ?? {}).length) && "the answers", payPlan && "how it’s paid",
+    others.some((one) => one.name.trim()) && "the other names", others.some((one) => one.staffId || one.serviceId !== first.serviceId || one.durationMin !== first.durationMin) && "what the others want",
+  ].filter((one) => typeof one === "string");
+  return lost.length ? `Not kept there: ${and(lost)}.` : "";
+}
+/** "Fri 13 Nov, after 15:00". */
+export const waitsFor = (day: string, time: TimeWish = "any") => `${formatDate(day, { style: "short", weekday: true })}${time === "any" ? "" : `, ${TIMES[time].label.toLowerCase()}`}`;
+
+/** "Thai massage 90 min"; a massage with one length has it in its name. */
+export const massageName = (service: Service | undefined, minutes: number | undefined) => service ? hasDurations(service) ? `${service.name} ${minutes} min` : service.name : "";
+
+export type WaitingRow = FunctionReturnType<typeof api.services.waiting.waitingList>[number];
+type WaitingGuest = NonNullable<FunctionReturnType<typeof api.services.guests.waitingGuest>>;
+/** Somebody from the waiting list in the hand: the same massage for as many people, with the therapist and the note they gave. */
+export function fromWaiting(row: Pick<WaitingRow, "_id" | "people" | "minutes" | "staffId" | "notes">, { name, contact, phone, email, language, stay, ...known }: WaitingGuest, service: Service): HandBooking {
+  const guest: HandGuest = phone || email ? { kind: "again", name, contact: { phone, email, ...(language ? { language } : {}) }, ...(stay ? { stay } : {}), ...known }
+    : stay ? { kind: "stay", name, ...stay, ...known } : known.customerId ? { kind: "before", name, contact, ...known } : { kind: "new", name, phone, email, ...(language ? { language } : {}) };
+  const one = newBooking(service, { durationMin: row.minutes, staffId: row.staffId && service.staffIds.includes(row.staffId) ? row.staffId : undefined });
+  return { ...withPeople(one, row.people), guest, notes: row.notes ?? "", waitingId: row._id };
+}
+
+export type SavedGuest = NonNullable<FunctionReturnType<typeof api.services.guests.savedGuest>>;
+/** A new one for a customer whose page is open: their last massage at its length, where it is still on sale. The bar offers the rest of it in one press. */
+export function forCustomer({ name, contact, ...known }: SavedGuest, services: readonly Service[], other: Service): HandBooking {
+  const last = services.find((service) => service._id === known.last?.serviceId);
+  return { ...newBooking(last ?? other, last && { durationMin: known.last!.minutes }), guest: { kind: "before", name, contact, ...known } };
+}
+
+/** What a guest said yes to in a chat: that massage for as many people, for whom the chat is with. */
+export function fromChat({ durationMin, people, chat, guest }: { durationMin: number; people: number; chat?: Id<"conversations">; guest: Omit<Extract<HandGuest, { kind: "new" }>, "kind"> | null }, service: Service): HandBooking {
+  return { ...withPeople(newBooking(service, { durationMin }), people), guest: guest && (guest.name || guest.phone || guest.email) ? { kind: "new", ...guest } : null, chat };
+}
+
+/** "3 sessions left", else the last massage: what helps to choose, in a few words. */
+export function aboutGuest({ last, sessions }: FoundGuests["before"][number] | FoundGuests["stays"][number]) {
+  const left = sessions.reduce((sum, one) => sum + one.left, 0);
+  if (left) return `${left} ${left === 1 ? "session" : "sessions"} left`;
+  return last ? `${last.service}, ${last.therapist}, ${formatDate(last.start, { style: "short" })}` : "";
 }
 
 /** What was typed to find somebody is the start of who they are. */
@@ -186,8 +248,10 @@ export type HeldForm = {
   notes: string;
   payPlan?: PayPlan;
   sessions: Known["sessions"];
+  waitingId?: Id<"spaWaiting">;
+  chat?: Id<"conversations">;
 };
-export function forForm({ guest: chosen, search, notes, payPlan, people: [massage] }: HandBooking, intakes: Intakes): HeldForm {
+export function forForm({ guest: chosen, search, notes, payPlan, waitingId, chat, people: [massage] }: HandBooking, intakes: Intakes): HeldForm {
   const guest = chosen ?? (search.trim() ? asNew(search.trim()) : null);
   return {
     massage: { ...massage, pressure: pressures(intakes.get(massage.serviceId)).find((one) => one === massage.pressure) },
@@ -196,7 +260,7 @@ export function forForm({ guest: chosen, search, notes, payPlan, people: [massag
     found: guest?.kind === "stay" || guest?.kind === "before",
     customerId: guest && "customerId" in guest ? guest.customerId ?? undefined : undefined,
     stay: stayOf(guest), again: guest?.kind === "again" ? guest.again : undefined,
-    notes, payPlan, sessions: guest && "sessions" in guest ? guest.sessions : [],
+    notes, payPlan, waitingId, chat, sessions: guest && "sessions" in guest ? guest.sessions ?? [] : [],
   };
 }
 
@@ -207,7 +271,7 @@ export function planFor({ guest, people: [first], payPlan }: HandBooking, day: s
 }
 
 /** Everything needed to give a booking back into the hand after Undo, or after the bar was closed by mistake. */
-export type HandSnapshot = { booking: HandBooking; date: string; wanted: Wanted<Id<"staff">> | null };
+export type HandSnapshot = { booking: HandBooking; date: string; wanted: Wanted<Id<"staff">> | null; time?: TimeWish };
 
 type Appointment = Doc<"appointments">;
 const contactOf = ({ guestPhone, guestEmail, guestLocale }: Appointment): Contact => ({ phone: guestPhone, email: guestEmail ?? "", ...(guestLocale ? { language: guestLocale } : {}) });
@@ -215,10 +279,10 @@ const massageOf = (appointment: Appointment, service: Service): Omit<HandMassage
   id: 1, serviceId: service._id, durationMin: serviceMinutes(appointment), addOnIds: (appointment.addOns ?? []).map((addOn) => addOn.addOnId),
 });
 
-/** The same massage once more for the guest of a booking; instead of it, when it was cancelled or nobody came. */
+/** The same massage once more for the guest of a booking, with the therapist they asked for; instead of it, when it was cancelled or nobody came. */
 export const bookAgain = (appointment: Appointment, service: Service, stay?: Stay): HandBooking => ({
   guest: { kind: "again", name: appointment.guestName, contact: contactOf(appointment), stay, ...(canBookAgain(appointment) ? { again: appointment._id } : {}) },
-  people: [{ ...massageOf(appointment, service), name: "" }], notes: "", search: "",
+  people: [{ ...massageOf(appointment, service), name: "", ...(appointment.askedStaffId && service.staffIds.includes(appointment.askedStaffId) ? { staffId: appointment.askedStaffId } : {}) }], notes: "", search: "",
 });
 
 /** Somebody who comes along with these people: the same massage and start, unless it is changed in the bar. */

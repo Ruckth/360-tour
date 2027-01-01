@@ -4,11 +4,14 @@ import { CopyWeekDialog, type CopyResult } from "./RosterCopyWeekDialog";
 import { cellKey, fullDay, plural, weekRange } from "./roster-format";
 import { addDays } from 'convex/shared/dates';
 import { RecordHistoryPanel } from "./RecordHistoryPanel";
+import { RosterTimeUse } from "./RosterTimeUse";
+import { BulkTimeOffDialog } from "./AdminStaffTimeOff";
+import { coverWords, useNeedsCover } from "./cover/use-needs-cover";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
 import { useSearchParams } from "@/platform/navigation";
-import { parseStaffRosterLink } from "@/lib/staff-links";
+import { parseStaffRosterLink, staffCalendarHref } from "@/lib/staff-links";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -49,6 +52,8 @@ import { errorText } from "@/shared/format/errors";
 import { isoWeekdayShort, staffDate, staffTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useViewInAddress } from "@/platform/view-in-address";
+import { isCalendarDate } from "convex/shared/dates";
 
 type Week = FunctionReturnType<typeof api.services.roster.getWeek>;
 type Cell = Week["cells"][number];
@@ -90,8 +95,19 @@ export function StaffRosterView() {
   // A deep link (?date=&staff=) opens that week with that person's day selected.
   const searchParams = useSearchParams();
   const [link] = useState(() => parseStaffRosterLink(searchParams));
-  const [weekStart, setWeekStart] = useState(() => mondayOf(link.date ?? today));
+  // The shown week is in the address (467); this week is left out.
+  const [weekDate, setWeekStart] = useViewInAddress<string>("date", mondayOf(today), isCalendarDate);
+  const weekStart = mondayOf(weekDate);
   const [selected, setSelected] = useState<Set<string>>(() => (link.date && link.staffId ? new Set([cellKey(link.staffId, link.date)]) : new Set()));
+  // Back to another week drops the picked cells, as the week buttons do.
+  const [pickedWeek, setPickedWeek] = useState(weekStart);
+  // Undo of a week change: the week it goes back to gets its picked cells again.
+  const [bringBack, setBringBack] = useState<{ week: string; keys: Set<string> } | null>(null);
+  if (pickedWeek !== weekStart) {
+    setPickedWeek(weekStart);
+    setSelected(bringBack?.week === weekStart ? bringBack.keys : new Set());
+    setBringBack(null);
+  }
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos>({ row: 0, col: 0 });
   const [busy, setBusy] = useState(false);
@@ -102,6 +118,7 @@ export function StaffRosterView() {
   const [conflicts, setConflicts] = useState<ConflictState | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [offOpen, setOffOpen] = useState(false);
   const dayListRef = useRef<HTMLUListElement>(null);
   const previousWeekRef = useRef<HTMLButtonElement>(null);
   const weekMenuButton = useRef<HTMLButtonElement>(null);
@@ -134,6 +151,7 @@ export function StaffRosterView() {
   const [dayCol, setDayCol] = useState(() => (new Date(utcDay(link.date ?? today)).getUTCDay() + 6) % 7);
 
   const data = useQuery(api.services.roster.getWeek, { weekStart });
+  const cover = useNeedsCover(data !== undefined);
   const historyStaff = useQuery(api.services.admin.listStaff, { includeArchived: true }) ?? [];
   const applyCells = useMutation(api.services.roster.applyCells);
   const resetCells = useMutation(api.services.roster.resetCells);
@@ -206,14 +224,13 @@ export function StaffRosterView() {
     setSelected(new Set([...anchorBase.current, ...keys]));
   }
 
-  async function goToWeek(next: string) {
+  function goToWeek(next: string) {
     if (next === weekStart) return;
-    // D24: a pending selection is never dropped silently; nothing in it has been saved.
-    if (selectedKeys.length && !(await confirm({
-      title: `Clear ${plural(selectedKeys.length, "selected cell")}?`,
-      description: `Changing week clears the selection in ${weekRange(weekStart, weekEnd)}. Nothing has been changed yet.`,
-      confirmLabel: "Clear and change week",
-    }))) return;
+    // D24: a pending selection is never dropped silently. Nothing in it has been saved, so it is said, with Undo.
+    if (selectedKeys.length) {
+      const week = weekStart, keys = new Set(selectedKeys);
+      toast.show(`Cleared ${plural(keys.size, "selected cell")}.`, { label: "Undo", run: () => { setBringBack({ week, keys }); setWeekStart(week); } });
+    } else toast.dismiss();
     setWeekStart(next);
     replaceSelection(new Set());
     setWarnings([]);
@@ -417,14 +434,14 @@ export function StaffRosterView() {
   const focusPos = { row: Math.min(focus.row, Math.max(0, staff.length - 1)), col: Math.min(focus.col, 6) };
 
   return (
-    <section className="border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+    <section className="max-sm:-mx-4">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 pb-3 sm:px-0">
         {/* A long week label wraps under the arrows (truncating only past a full line) instead of widening the page. */}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
           <Button ref={previousWeekRef} size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
-          <Button size="sm" variant="outline" onClick={() => goToWeek(mondayOf(today))} disabled={weekStart === mondayOf(today)}>
+          <Button size="sm" variant="ghost" onClick={() => goToWeek(mondayOf(today))} disabled={weekStart === mondayOf(today)}>
             Today
           </Button>
           <Button size="icon" variant="ghost" className="size-9" aria-label="Next week" onClick={() => goToWeek(addDays(weekStart, 7))}>
@@ -441,18 +458,21 @@ export function StaffRosterView() {
             aria-label={`Week of ${weekRange(weekStart, weekEnd)}. Choose another week`}
           />
         </div>
+        {cover.first ? <ButtonLink size="sm" variant="ghost" className={cn("font-semibold max-sm:-ms-3", TONES.warning.text)} href={staffCalendarHref({ date: cover.first, cover: "all" })}>{coverWords(cover.count, cover.more)}</ButtonLink> : null}
         {/* Phones: Day/Week and one ⋯ for the week's own actions share the second row. */}
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:ms-auto">
           {offerDay ? (
-            <div role="group" aria-label="Roster view" className="flex rounded-lg border border-border p-0.5">
+            <div role="group" aria-label="Roster view" className="flex gap-1">
               <Button type="button" size="sm" variant={dayView ? "secondary" : "ghost"} aria-pressed={dayView} onClick={() => setShowWeek(false)}>Day</Button>
               <Button type="button" size="sm" variant={dayView ? "ghost" : "secondary"} aria-pressed={!dayView} onClick={() => setShowWeek(true)}>Week</Button>
             </div>
           ) : null}
-          <Button size="sm" variant="outline" className="max-sm:hidden" disabled={weekActionsOff} onClick={onMakeDefault}>
+          <Button size="sm" variant="ghost" className="max-sm:hidden" disabled={!data || busy} onClick={() => setOffOpen(true)}>Add time off…</Button>
+          <Button size="sm" variant="ghost" className="max-sm:hidden" disabled={weekActionsOff} onClick={onMakeDefault}>
             Make this week the default
           </Button>
-          <Button size="sm" className="max-sm:hidden" disabled={weekActionsOff} onClick={() => setCopyOpen(true)}>
+          {/* The chosen day is the filled one in the day view. */}
+          <Button size="sm" variant={dayView ? "ghost" : "default"} className="max-sm:hidden" disabled={weekActionsOff} onClick={() => setCopyOpen(true)}>
             <Copy aria-hidden className="size-4" />
             Copy this week →
           </Button>
@@ -463,61 +483,10 @@ export function StaffRosterView() {
             items={[
               { label: "Copy this week…", disabled: weekActionsOff, onSelect: () => setCopyOpen(true) },
               { label: "Make this week the default", disabled: weekActionsOff, onSelect: () => void onMakeDefault() },
+              { label: "Add time off…", disabled: !data || busy, onSelect: () => setOffOpen(true) },
             ]}
           />
         </div>
-      </div>
-
-      <div
-        role="toolbar"
-        aria-label="Change selected cells"
-        className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-4 py-3"
-      >
-        <span className="min-w-24 text-sm font-medium" aria-live="polite">
-          {selectedKeys.length ? `${plural(selectedKeys.length, "cell")} selected` : "Select cells"}
-          {selectedElsewhere ? <span className={cn("block text-xs font-normal", TONES.warning.text)}>{selectedElsewhere} not on {shownDay ? fullDay.format(shownDay) : "this day"}</span> : null}
-        </span>
-        {selectedElsewhere ? (
-          <Button size="sm" variant="ghost" onClick={() => replaceSelection(new Set(selectedKeys.filter((key) => key.endsWith(`|${shownDay}`))))}>
-            Keep only this day
-          </Button>
-        ) : null}
-        {PRESETS.map((preset) => (
-          <Button
-            key={preset.id}
-            size="sm"
-            variant="outline"
-            title={preset.hint}
-            disabled={!selectedKeys.length || busy}
-            onClick={() => applyPlan(preset, preset.label)}
-          >
-            <preset.icon aria-hidden className="size-4" />
-            {preset.label}
-            <span className="font-normal text-muted-foreground">{preset.shifts[0].start}–{preset.shifts[0].end}</span>
-          </Button>
-        ))}
-        <Button size="sm" variant="outline" disabled={!selectedKeys.length || busy} onClick={() => setCustomOpen(true)}>
-          <Settings2 aria-hidden className="size-4" />
-          Custom…
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!selectedKeys.length || busy}
-          onClick={() => applyPlan({ shifts: [], breaks: [] }, "Off")}
-        >
-          Off
-        </Button>
-        <Button size="sm" variant="ghost" disabled={!selectedKeys.length || busy} onClick={() => applyPlan("reset", "Reset to default")}>
-          <RotateCcw aria-hidden className="size-4" />
-          Reset to default
-        </Button>
-        {selectedKeys.length ? (
-          <Button size="sm" variant="ghost" className="ms-auto" onClick={() => replaceSelection(new Set())}>
-            <X aria-hidden className="size-4" />
-            Clear selection
-          </Button>
-        ) : null}
       </div>
 
       {error ? (
@@ -526,7 +495,7 @@ export function StaffRosterView() {
         </Alert>
       ) : null}
       {warnings.length || lastBatch ? (
-        <div role="status" className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-border px-4 py-2 text-sm">
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-1 text-sm">
           <div className="min-w-0 flex-1">
             {lastBatch ? <p>Last change: {lastBatch.label}.</p> : null}
             {warnings.map((detail) => (
@@ -538,7 +507,7 @@ export function StaffRosterView() {
           {lastBatch ? (
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               disabled={busy || lastBatch.running || lastBatch.undoing}
               title={lastBatch.label}
               onClick={() => onUndo(lastBatch.batchId)}
@@ -558,8 +527,8 @@ export function StaffRosterView() {
       {dayView && !data ? <div role="status" className="m-4"><span className="sr-only">Loading day roster</span><Skeleton className="h-40" /></div> : null}
       {dayView && data ? (
         // grid-cols-1 (minmax(0, 1fr)) here and on the list: a long name truncates instead of widening the phone layout.
-        <div className="grid grid-cols-1 gap-3 px-4 py-3">
-          <div role="group" aria-label="Day to edit" className="grid grid-cols-7 gap-1">
+        <div className="grid grid-cols-1 gap-2 px-4 pt-2">
+          <div role="group" aria-label="Day to edit" className="grid grid-cols-7 max-sm:-mx-3 sm:gap-1">
             {dates.map((date, col) => {
               const count = selectedOnDate(date);
               return (
@@ -567,10 +536,10 @@ export function StaffRosterView() {
                   key={date}
                   type="button"
                   size="sm"
-                  variant={col === dayCol ? "default" : "outline"}
+                  variant={col === dayCol ? "default" : "ghost"}
                   aria-pressed={col === dayCol}
                   aria-label={count ? `${fullDay.format(date)}, ${count} selected` : fullDay.format(date)}
-                  className="relative h-12 min-w-0 flex-col gap-0 px-0"
+                  className="relative h-12 min-w-0 flex-col gap-0 px-0 pointer-coarse:min-w-0"
                   onClick={() => setDayCol(col)}
                 >
                   <span className="text-[11px] font-medium">{isoWeekdayShort(date)}</span>
@@ -580,7 +549,7 @@ export function StaffRosterView() {
               );
             })}
           </div>
-          <ul ref={dayListRef} aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid grid-cols-1 gap-2">
+          <ul ref={dayListRef} aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="-mx-4 grid grid-cols-1 divide-y divide-border border-t border-border">
             {staff.map((person) => {
               const date = dates[dayCol];
               const key = cellKey(person._id, date);
@@ -596,12 +565,12 @@ export function StaffRosterView() {
                     aria-label={cellLabel(person.name, cell)}
                     onClick={() => toggleKeys([key])}
                     className={cn(
-                      "flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "scroll-mb-[calc(40dvh+var(--admin-tab-bar,0px))] flex min-h-16 w-full flex-wrap items-center gap-x-3 px-4 text-start hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                     )}
                   >
-                    <StaffAvatar staff={person} className="size-8" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{person.name}</span>
+                    <StaffAvatar staff={person} className="my-2 size-8" />
+                    <span className="min-w-0 flex-1 basis-20 truncate text-sm font-semibold">{person.name}</span>
                     <span className="relative min-w-32 max-w-1/2 shrink-0"><CellContent cell={cell} /></span>
                   </button>
                 </li>
@@ -628,7 +597,7 @@ export function StaffRosterView() {
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" className="sticky start-0 z-10 border-b border-border bg-card p-0 text-start">
+              <th scope="col" className="sticky start-0 z-10 border-b border-border bg-background p-0 text-start">
                 <button
                   type="button"
                   className="flex h-12 w-full items-center px-4 text-xs font-semibold text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -698,7 +667,7 @@ export function StaffRosterView() {
               const full = rowKeys.every((key) => selected.has(key));
               return (
                 <tr key={person._id}>
-                  <th scope="row" className="sticky start-0 z-10 border-t border-border bg-card p-0 text-start font-normal">
+                  <th scope="row" className="sticky start-0 z-10 border-t border-border bg-background p-0 text-start font-normal">
                     <button
                       type="button"
                       aria-pressed={full}
@@ -742,7 +711,7 @@ export function StaffRosterView() {
                         onKeyDown={(event) => onCellKeyDown(event, { row, col })}
                         onFocus={() => setFocus({ row, col })}
                         className={cn(
-                          "relative h-20 cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "relative h-20 scroll-mb-[calc(40dvh+var(--admin-tab-bar,0px))] cursor-pointer border-t border-l border-border p-0 align-top select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           date === today && "bg-muted/40",
                           isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
                         )}
@@ -766,19 +735,74 @@ export function StaffRosterView() {
         ) : null}
       </div>
 
+      <div
+        role="toolbar"
+        aria-label="Change selected cells"
+        // Under the grid, so picking cells never moves them; it holds to the bottom of the screen while any are picked.
+        // Never more than 40% of it (large text, small phone): it scrolls inside then, and the next cell stays in reach.
+        className={cn(
+          "flex flex-wrap items-center gap-2 border-t border-border px-4 py-3",
+          selectedKeys.length && "sticky bottom-[var(--admin-tab-bar,0px)] z-20 max-h-[40dvh] overflow-y-auto overscroll-contain bg-background pb-[max(env(safe-area-inset-bottom),0.75rem)]",
+        )}
+      >
+        <span className="min-w-24 text-sm font-medium" aria-live="polite">
+          {selectedKeys.length ? `${plural(selectedKeys.length, "cell")} selected` : "Select cells"}
+          {selectedElsewhere ? <span className={cn("block text-xs font-normal", TONES.warning.text)}>{selectedElsewhere} not on {shownDay ? fullDay.format(shownDay) : "this day"}</span> : null}
+        </span>
+        {selectedElsewhere ? (
+          <Button size="sm" variant="ghost" onClick={() => replaceSelection(new Set(selectedKeys.filter((key) => key.endsWith(`|${shownDay}`))))}>
+            Keep only this day
+          </Button>
+        ) : null}
+        {selectedKeys.length ? <>
+          {PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              size="sm"
+              variant="ghost"
+              title={preset.hint}
+              disabled={busy}
+              onClick={() => applyPlan(preset, preset.label)}
+            >
+              <preset.icon aria-hidden className="size-4" />
+              {preset.label}
+              <span className="font-normal text-muted-foreground max-sm:hidden">{preset.shifts[0].start}–{preset.shifts[0].end}</span>
+            </Button>
+          ))}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setCustomOpen(true)}>
+            <Settings2 aria-hidden className="size-4" />
+            Custom…
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => applyPlan({ shifts: [], breaks: [] }, "Off")}
+          >
+            Off
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => applyPlan("reset", "Reset to default")}>
+            <RotateCcw aria-hidden className="size-4" />
+            Reset to default
+          </Button>
+          {/* Opens on the picked people and days. */}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOffOpen(true)}>Time off…</Button>
+        </> : null}
+        {selectedKeys.length ? (
+          <Button size="sm" variant="ghost" className="ms-auto" onClick={() => replaceSelection(new Set())}>
+            <X aria-hidden className="size-4" />
+            Clear selection
+          </Button>
+        ) : null}
+      </div>
+
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="h-3.5 w-1 rounded-full bg-gold-text" />
           Changed from the weekly default
         </span>
         <span className="flex items-center gap-1.5">
-          <span aria-hidden className="h-3.5 w-1 rounded-full bg-border" />
-          Weekly default
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("rounded px-1", TONES.warning.bg, TONES.warning.text)}>
-            Leave
-          </span>
+          <span aria-hidden className={cn("font-medium", TONES.warning.text)}>Leave</span>
           Time off
         </span>
         <span className="flex items-center gap-1.5">
@@ -790,8 +814,10 @@ export function StaffRosterView() {
         </span>
       </div>
 
-      {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
-      {historyStaff.length ? <div className="space-y-3 border-t border-border pt-4">
+      {data && staff.length && shownDay ? <RosterTimeUse staff={staff} time={data.time} dates={dates} shownDay={shownDay} /> : null}
+
+      {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
+      {historyStaff.length ? <div className="space-y-3 border-t border-border px-4 py-4">
         <label htmlFor="roster-history-person" className="block text-sm font-medium">Roster history for</label>
         <SelectField id="roster-history-person" className="w-fit max-w-full" value={historyPerson || historyStaff[0]._id} onValueChange={setHistoryPerson}
           options={historyStaff.map(person => ({ value: person._id, label: person.name + (person.status === "archived" ? " (archived)" : "") }))}
@@ -808,6 +834,7 @@ export function StaffRosterView() {
           }}
         />
       ) : null}
+      {offOpen ? <BulkTimeOffDialog staff={staff} initial={offFor(selectedKeys, shownDay && dayView ? shownDay : undefined)} onClose={() => setOffOpen(false)} /> : null}
       {copyOpen ? (
         <CopyWeekDialog weekStart={weekStart} returnFocusTo={shownWeekMenu} onClose={() => setCopyOpen(false)} onDone={onCopied} />
       ) : null}
@@ -815,6 +842,13 @@ export function StaffRosterView() {
       <Toast {...toast} />
     </section>
   );
+}
+
+/** Whose time off the picked cells mean: their days as well, when everybody has the same days in a row. */
+function offFor(keys: readonly string[], shownDay?: string) {
+  const picked = keys.map((key) => key.split("|")), staffIds = [...new Set(picked.map(([id]) => id))] as Id<"staff">[], days = [...new Set(picked.map(([, date]) => date))].sort();
+  const whole = days.length > 0 && keys.length === staffIds.length * days.length && addDays(days[0], days.length - 1) === days[days.length - 1];
+  return { staffIds, from: whole ? days[0] : shownDay, to: whole && days.length > 1 ? days[days.length - 1] : undefined };
 }
 
 function planOf(cell: Cell): Plan & { note?: string } {
@@ -856,17 +890,17 @@ function CellContent({ cell }: { cell: Cell }) {
           {cell.breaks.length > 1 ? ` +${cell.breaks.length - 1}` : ""}
         </span>
       ) : null}
-      <span className="mt-auto flex min-w-0 flex-wrap items-center gap-1">
+      <span className="mt-auto flex min-w-0 flex-wrap items-center gap-x-2">
         {cell.timeOff.map((label, i) => (
           <span
             key={`${label}-${i}`}
-            className={cn("max-w-full truncate rounded px-1", TONES.warning.bg, TONES.warning.text)}
+            className={cn("max-w-full truncate font-medium", TONES.warning.text)}
           >
             {label}
           </span>
         ))}
         {cell.appointments ? (
-          <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1 font-medium text-foreground">
+          <span className="inline-flex items-center gap-1 font-medium text-foreground tabular-nums">
             <CalendarDays aria-hidden className="size-3" />
             {cell.appointments}
           </span>
@@ -887,7 +921,7 @@ function ConflictsDialog({ state, busy, onClose }: { state: ConflictState | null
             {state?.retry ? ", or apply the change to the other cells only" : ""}.
           </DialogDescription>
         </DialogHeader>
-        <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border text-sm">
+        <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border text-sm">
           {state?.conflicts.map((c) => (
             <li key={`${c.appointmentId}-${c.date}`} className="flex flex-wrap gap-x-3 px-3 py-2">
               <span className="font-medium">{c.staffName}</span>
@@ -901,7 +935,7 @@ function ConflictsDialog({ state, busy, onClose }: { state: ConflictState | null
           ))}
         </ul>
         <DialogFooter>
-          <Button asChild variant="outline">
+          <Button asChild variant="ghost">
             <Link href={adminStaffTabPath("calendar")}>Open calendar</Link>
           </Button>
           {state?.retry ? (

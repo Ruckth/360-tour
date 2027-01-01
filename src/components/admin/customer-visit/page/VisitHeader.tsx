@@ -109,9 +109,9 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
           </div>
         </div>
         {top.length ? (
-          <div role="group" aria-label={dock ? "Call and book" : "Quick actions"} className={cn("flex justify-end gap-2", dock ? "shrink-0" : "flex-wrap max-sm:w-full max-sm:justify-start")}>
+          <div role="group" aria-label={dock ? "Call and book" : "Quick actions"} className={cn("flex justify-end gap-1", dock ? "-mr-3 shrink-0" : "flex-wrap max-sm:-ml-3 max-sm:w-full max-sm:justify-start")}>
             {top.map(({ key, label, short, icon: Icon, brief, run }) => (
-              <Button key={key} type="button" variant="outline" className={cn("min-h-11 min-w-11", brief && BRIEF)} data-quick="" data-key={key} aria-label={label} title={label} aria-keyshortcuts={brief ? undefined : key} onClick={run}>
+              <Button key={key} type="button" variant="ghost" className={cn("min-h-11 min-w-11", brief && BRIEF)} data-quick="" data-key={key} aria-label={label} title={label} aria-keyshortcuts={brief ? undefined : key} onClick={run}>
                 <Icon aria-hidden className="size-4" /><span className={cn(brief && "@max-4xl:sr-only")}>{short}</span>
               </Button>
             ))}

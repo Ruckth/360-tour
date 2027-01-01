@@ -97,6 +97,8 @@ export const ERASURE_RULES = {
   visitCareEdits: { ...byCustomer, drop: true },
   careReads: { ...byCustomer, drop: true },
   visits: { ...byCustomer, parents: [['appointmentId', 'appointments'], ['bookingId', 'bookings']], drop: true },
+  // Nobody waits for a guest who is erased. One that was typed and not linked is on the owner's list, and a tick takes it off whole.
+  spaWaiting: { ...byCustomer, ...byBooking, drop: true },
   // One of an appointment that isn't over keeps its questions, and so does one they left with their answers on it (apply.ts).
   appointmentIntakeAnswers: { ...byAppointment, drop: true },
   // What is left says only when answers were set aside, which the next customer's still count from.
@@ -150,6 +152,7 @@ export const ERASURE_RULES = {
   staffAssistantWords: { text: ['text'] },
   staffTaskChanges: { text: ['input.args', 'input.undo.reason', 'input.undo.targets[].before', 'card.typedValue', 'card.rows[].value.text', 'card.rows[].before.text', 'refusal', 'cancelReason', 'outcome.reason', 'result.rows[].value.text', 'result.rows[].before.text', 'progress.rows[].value.text', 'progress.rows[].before.text', 'undo.reason', 'undo.targets[].before'] },
   staffDays: { text: ['note', 'breaks[].label'] },
+  cashCounts: { text: ['note'] },
   staffTimeOff: { text: ['label'] },
   businessFacts: { text: ['title', 'body', 'searchText'] },
   commerceAdjustments: { parents: [['targetId', 'sessionGrants'], ['targetId', 'vouchers'], ['targetId', 'orders']], spent: ['fingerprint'], text: ['before', 'after', 'reasonText'], erase: ['consent.evidence'], agreed: { by: 'consent.customerId', text: 'consent.evidence' } },
@@ -168,7 +171,7 @@ export const ERASURE_RULES = {
   commerceSettings: { text: ['stockCosting.changes[].reason'] },
   rosterBatches: { text: ['label'] },
   rosterBatchItems: { text: ['previous.note'] },
-  appointmentSaves: { text: ['rows[].bill.rows[].priceOverride.note'] },
+  appointmentSaves: { text: ['rows[].bill.rows[].priceOverride.note', 'timeOff[].was.label', 'timeOff[].now.label'] },
   appointmentFeeAttempts: { ...byOrder, spent: ['fingerprint'] },
   retailCartAdds: { ...byOrder, spent: ['fingerprint'] },
   serviceCostSchedules: { text: ['reason'] },
@@ -236,19 +239,21 @@ export const ERASURE_RULES = {
   },
 
   appointments: {
-    by: ['createdBy', 'cancelledBy', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest],
+    by: ['createdBy', 'cancelledBy', 'statusStep.actor', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest], text: ['statusStep.bill.rows[].priceOverride.note'],
     erase: ['notes', 'cancellationReason', 'checkoutRequest.guestEmail', 'rangeFinal.condition', 'guestTimeZone'],
   },
-  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
+  bookings: { by: ['createdBy', 'cancelledBy', 'cancellationException.by', 'stayStatusTransition.actor', 'stayStatusTransition.prior.actor', 'whatsappUpdates.by', 'whatsappRefused.by'],
     ...byCustomer, contacts: [guest],
-    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone'],
+    erase: ['adminNotes', 'cancelReason', 'cancellationException.reason', 'priceOverride.reason', 'checkoutRequest.guestEmail', 'stayStatusTransition.reason', 'stayStatusTransition.prior.reason', 'rangeFinal.condition', 'affiliateSnapshot.deviceKey', 'guestTimeZone', 'siteStay.link', 'siteStay.uid'],
+    // An agent is somebody else, unless it is the guest's own name.
+    text: ['agentName'],
     handled: invites,
   },
   orders: { by: ['createdBy'],
     ...byCustomer, parents: [['bookingId', 'bookings'], ['appointmentId', 'appointments']],
     // A corrected payer leaves the first one's name in the snapshot.
     contacts: ['customerSnapshot', 'amendedCustomer'].map(at => ({ name: `${at}.name`, phone: [`${at}.phone`], email: [`${at}.email`] })),
-    erase: ['voidReason', 'discardReason', 'affiliateSnapshot.deviceKey'],
+    erase: ['voidReason', 'discardReason', 'label', 'affiliateSnapshot.deviceKey'],
     handled: invites,
   },
 

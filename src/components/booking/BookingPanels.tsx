@@ -77,12 +77,7 @@ export function GuestCountsPanel({
   // Sits under the dates on the first step, so it stays as compact as the date fields.
   return (
     <section aria-labelledby="booking-guests-title">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h2 id="booking-guests-title" className="text-sm font-medium text-foreground">{t("guests")}</h2>
-        <p className="text-xs text-muted-foreground">
-          {capacity}
-        </p>
-      </div>
+      <h2 id="booking-guests-title" className="text-sm font-medium text-foreground">{t("guests")}</h2>
       <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
         {rows.map((row) => (
           <div key={row.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-1.5">

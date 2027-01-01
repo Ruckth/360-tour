@@ -2,7 +2,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { isRetiredPolicyFixture, RETIRED_POLICY_FACTS } from '../shared/retiredPolicyFacts';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, adminQuery, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
+import { adminMutation, adminQuery, canAccessResortDesk, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
 import { refuse } from '../shared/refuse';
 
 const status = v.union(v.literal('draft'), v.literal('approved'), v.literal('archived'));
@@ -144,6 +144,39 @@ export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; 
     });
     return { facts, noMatch: facts.length === 0 };
 }
+
+/** More than a resort keeps; the newest are read and the picker says when some are left out. */
+const REPLY_FACTS = 100;
+
+/**
+ * “Answer…” in the reply box (363): the approved facts, for whoever may answer chats, asked when the picker opens. In a
+ * villa's chat, that villa's fact stands for the general one of the same title and no other villa's is offered.
+ */
+export const forReply = adminQuery({
+  args: { sessionId: v.id('conversations') },
+  handler: async (ctx, args) => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
+    const session = await ctx.db.get(args.sessionId);
+    const slug = session?.propertySlug;
+    const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
+    const rows = await ctx.db.query('businessFacts').withIndex('by_status_and_updatedAt', q => q.eq('status', 'approved'))
+      .order('desc').take(REPLY_FACTS + 1);
+    const villas = new Map<Id<'properties'>, Doc<'properties'> | null>();
+    for (const id of new Set(rows.flatMap(fact => fact.propertyId ?? []))) villas.set(id, await ctx.db.get(id));
+    // A villa guests can't see gives no facts, as for the AI: not in its own chat, nor in one about another villa or none.
+    const read = rows.slice(0, REPLY_FACTS).filter(fact => !isRetiredPolicyFixture(fact)
+      && (!fact.propertyId || villas.get(fact.propertyId)?.status === 'active' && (!property || fact.propertyId === property._id)));
+    const subject = (fact: Doc<'businessFacts'>) => fact.title.trim().toLowerCase();
+    const own = new Set(read.flatMap(fact => property && fact.propertyId ? [subject(fact)] : []));
+    return {
+      more: rows.length > REPLY_FACTS,
+      facts: read.filter(fact => fact.propertyId || !own.has(subject(fact))).map(fact => ({
+        factId: fact._id, title: fact.title, body: fact.body, terms: fact.searchText,
+        villa: fact.propertyId ? villas.get(fact.propertyId)?.name : undefined
+      }))
+    };
+  }
+});
 
 /** Change a fact's status with a revision check, bumping the revision so stale editors are rejected. */
 export const adminSetStatus = adminMutation({

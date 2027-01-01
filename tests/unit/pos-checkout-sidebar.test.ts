@@ -35,11 +35,12 @@ vi.mock('convex/react', async (importOriginal) => {
     usePaginatedQuery: ((ref, args, options) => (live() ? real.usePaginatedQuery(ref, args, options) : shell.usePaginatedQuery())) as typeof real.usePaginatedQuery,
   };
 });
-vi.mock('@/platform/navigation', () => ({
+vi.mock('@/platform/navigation', async () => ({
+  ...(await import("../browser/navigation-mock")),
   useSettledEntry: () => 0,
   usePathname: () => route.pathname,
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: route.push }),
+  useRouter: () => ({ latestLocation: () => ({ pathname: "/", search: "" }), push: route.push }),
   usePagePathname: () => route.pathname,
   usePageSearchParams: () => new URLSearchParams(),
   useNavigationPending: () => false,

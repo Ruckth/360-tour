@@ -37,6 +37,15 @@ export function stored(store: () => Storage, key: string, create?: () => string)
 const local = () => window.localStorage;
 export const session = () => window.sessionStorage;
 
+/** The payment somebody chose to hand over from the sign-out question: its picker opens by itself. */
+let handOverAsked: string | null = null;
+const handOverListeners = new Set<() => void>();
+export function askHandOver(attemptId: string | null) {
+  handOverAsked = attemptId;
+  for (const fn of handOverListeners) fn();
+}
+export const useHandOverAsked = () => useSyncExternalStore((fn) => { handOverListeners.add(fn); return () => { handOverListeners.delete(fn); }; }, () => handOverAsked, () => null);
+
 /** This browser, kept across reloads and shared by its tabs: the server's till for it is found by this key. */
 export const deviceKey = () => stored(local, DEVICE_KEY, randomKey)!;
 

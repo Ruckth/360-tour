@@ -106,7 +106,7 @@ type AnyDb = { insert: (table: string, row: unknown) => Promise<string>; query: 
 const tableJson = (table: string) => (schema.tables as unknown as Record<string, { validator: { json: Json } }>)[table].validator.json;
 const TABLES = Object.keys(schema.tables);
 /** Tables never about a guest, whatever they point at: shared catalogues, staff, campaigns, and the stock with its suppliers. */
-const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|siteSettings|commerceSettings)$/;
+const SHARED = /^(stock\w*|purchase\w*|supplier\w*|staff|staffGrants|coupons|couponVersions|marketing(Links|Campaigns|Affiliates)|productVariants|products|properties|services|branches|tills|siteSettings|commerceSettings)$/;
 
 /** Every table that holds a customer, a stay, a visit, a bill or a chat of one, at any distance. */
 function tablesAboutCustomers(): ReadonlySet<string> {
@@ -193,6 +193,10 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     await more('notificationJobs', { key: 'arrive:stay:canary', message: 'arrive', audience: 'guest', subjectType: 'stay', subjectId: ids.bookings, version: '2026-12-28', state: 'failed', due: at('27T09:00'), last: at('28T14:00'), nextAt: at('28T14:00'), contactAt: at('27T10:00'), contacted: undefined });
     // In every shape a transfer the guest says is sent, so the list of the waiting ones has something to say.
     await more('guestTransferChecks', { state: 'submitted', attemptKey: 'waiting', bookingId: ids.bookings });
+    // Still waiting for a massage on a day somebody has time; and their therapist is away while they are booked.
+    ids.spaWaiting = await more('spaWaiting', { serviceId: ids.visitService, durationMin: 60, people: 1, date: '2026-12-29', time: undefined, staffId: undefined, bookingId: undefined, goneAt: undefined, booked: undefined });
+    ids.otherStaff = (await ctx.db.query('staff').take(50)).find(row => row._id !== ids.visitStaff && row.status === 'active')!._id;
+    await more('staffTimeOff', { staffId: ids.visitStaff, start: at('24T09:30'), end: at('24T11:30'), label: 'Sick' });
     const details = { guestName: CANARY.name, guestPhone: CANARY.phone, adminNotes: CANARY.words, total: CANARY.money };
     const profile = { name: CANARY.name, phone: CANARY.phone, notes: CANARY.words };
     for (const [entityType, entityId, was] of [['booking', ids.bookings, details], ['customer', ids.customers, profile], ['bookingCustomer', ids.bookings, profile], ['customerOccasions', ids.customers, profile]] as const) {
@@ -387,6 +391,9 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
       key: `canary-visits-${i}`, start: at('23T18:00'), people: [{ serviceId: ids.visitService, staffId: ids.visitStaff, guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, ...(customerId ? { customerId } : {}) }],
     })),
     'services/commands/moveTogether:moveTogether': ids => [{ key: 'canary-move', start: at('23T18:00'), tellGuest: false, people: [{ appointmentId: ids.appointments, expectedRevision: 1, staffId: ids.visitStaff }] }],
+    'services/commands/giveToOthers:giveToOthers': ids => [{ key: 'canary-give', people: [{ appointmentId: ids.appointments, expectedRevision: 1, staffId: ids.otherStaff }] }],
+    'services/commands/setAskedFor:setAskedFor': ids => [ids.visitStaff, null].map(staffId => ({ appointmentId: ids.appointments, expectedRevision: 1, staffId })),
+    'services/waiting:keepOnList': ids => [ids.customers, undefined].map((customerId, i) => ({ key: `canary-wait-${i}`, guestName: CANARY.name, guestPhone: CANARY.phone, serviceId: ids.visitService, durationMin: 60, people: 1, date: '2026-12-29', ...(customerId ? { customerId } : {}) })),
     'services/commands/correctAppointmentStatus:correctAppointmentStatus': ids => [{ appointmentId: ids.cancelledVisit, expectedRevision: 1, status: 'arrived', reason: 'Cancelled by mistake', effectiveAt: at('23T08:00') }],
     'services/commands/rescheduleAppointment:rescheduleAppointment': ids => [{ appointmentId: ids.appointments, expectedRevision: 1, start: at('23T07:00'), staffId: ids.visitStaff, historicalReason: 'Came today' }],
     'services/commands/setAppointmentAttendee:setAppointmentAttendee': ids => [
@@ -420,6 +427,11 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'pos/taxDocuments:saveSettings': ids => [{ branchId: ids.branches, expectedRevision: 0, size: 'a4', language: 'en', invoiceDays: 7, footer: '', payNote: '', operationKey: 'canary-fresh-tap' }],
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],
   'services/guests:guestsToBook': () => ['', 'Quill', CANARY.email].map(query => ({ query, date: '2026-12-29' })),
+  // A day whose therapist is away, one with a booking on it, and time that came free on the day somebody waits for.
+  'services/cover:coverPlan': () => [{ from: '2026-12-24', to: '2026-12-24' }],
+  'services/admin:dayForMove': ids => [{ appointmentId: ids.openVisit, staffId: ids.visitStaff, date: '2026-12-24' }],
+  'services/places:waysOut': ids => [{ people: [{ serviceId: ids.visitService }], date: '2026-12-24', from: at('24T09:00'), to: at('24T20:00'), near: at('24T10:00'), all: true }, { people: [{ appointmentId: ids.appointments }], date: '2026-12-24', from: at('24T09:00'), to: at('24T20:00'), all: true }],
+  'services/waiting:fitsNow': ids => [{ freed: [{ staffId: ids.visitStaff, from: at('29T09:00'), to: at('29T20:00') }] }],
   'bookings/admin:listCleanupCandidates': () => [{ olderThanDays: 2 }],
   'bookings/guestLinks:linkReviewQueue': () => [{ today: '2026-12-23', paginationOpts: page }],
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],

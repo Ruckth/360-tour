@@ -48,7 +48,7 @@ export function InviteLink({ url, expiresAt, locale }: { url: string; expiresAt:
         target="_blank"
         rel="noopener noreferrer"
         size="sm"
-        variant="outline"
+        variant="ghost"
         className="justify-self-start"
       >
         <Share2 className="size-4" aria-hidden="true" />

@@ -95,6 +95,7 @@ export type StockLineDraft = {
   availableQuantity?: number;
   onHand?: number;
   onOrder?: number;
+  reorderPoint?: number;
   revision?: number;
   lotTracked?: boolean;
   /** Order lines: the supplier will confirm the price (issues without a unit cost, prints TBC). */

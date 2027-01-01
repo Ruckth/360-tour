@@ -83,7 +83,7 @@ export function PartnerPortalSection({ affiliateId, locale, canManage }: {
       {canManage && info.enabled ? (
         <div className="flex flex-wrap gap-2">
           {!info.account ? (
-            <Button type="button" size="sm" variant="outline" disabled={busy}
+            <Button type="button" size="sm" variant="ghost" disabled={busy}
               onClick={() => void run(async () => setLink(await invite({ affiliateId })), "Couldn’t make an invite link.")}>
               {invited ? "Resend link" : "Make invite link"}
             </Button>

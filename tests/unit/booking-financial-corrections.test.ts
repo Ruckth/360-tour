@@ -25,6 +25,7 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
 
 const mutations = vi.hoisted(() => ({
+  undoStayStatus: vi.fn(), undoAppointmentStep: vi.fn(),
   updateBooking: vi.fn(), resendBookingEmails: vi.fn(), deleteBooking: vi.fn(), updateNotes: vi.fn(),
   linkRecordedStripeRefund: vi.fn(),
   recordPayment: vi.fn(),
@@ -1127,6 +1128,23 @@ describe("a stay that changes or leaves", () => {
     queries.bookingFinancials.mockReturnValue({ ...financials, money: stay.money, payments: [] });
     return render(createElement(BookingSheet, { bookingId: stay._id, properties: [villa], onClose: vi.fn() }));
   };
+  const filled = () => [...document.querySelectorAll("button")].filter((one) => one.className.split(" ").includes("bg-primary")).map((one) => one.textContent);
+
+  it("has one filled button: Take payment while money is due, else what the day asks for", async () => {
+    const due = { ...staying, villaDue: 50000, spaDue: 0, spaApart: 0, money: { ...paidMoney, owed: 50000 } } as BookingDetail;
+    await open(due);
+    expect(filled()).toEqual(["Take payment"]);
+    await open(staying);
+    expect(filled()).toEqual(["Record check-out"]);
+    await open({ ...staying, stayStatus: undefined, checkIn: today, checkOut: "2026-10-30" } as BookingDetail);
+    expect(filled()).toEqual(["Record check-in"]);
+    // In the middle of their nights, or before them, nothing asks.
+    await open({ ...staying, checkOut: "2026-10-30" } as BookingDetail);
+    expect(filled()).toEqual([]);
+    await open({ ...staying, stayStatus: undefined, checkIn: "2026-10-30", checkOut: "2026-11-02" } as BookingDetail);
+    expect(filled()).toEqual([]);
+  });
+
   const totalBox = () => document.querySelector('[data-testid="edit-booking-fields"]')?.textContent ?? "";
 
   it("takes a check-in tapped by mistake back, with a reason", async () => {

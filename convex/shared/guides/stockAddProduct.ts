@@ -47,7 +47,7 @@ export const stockAddProduct: Guide = {
       do: { en: "To see it in the list, type part of its name in {1}.", th: "อยากเห็นในรายการ พิมพ์บางส่วนของชื่อในช่อง {1}" },
       why: { en: "Press its name there to change it later.", th: "ถ้าต้องแก้ไขภายหลัง กดที่ชื่อสินค้าได้เลย" },
       moves: [{ act: "type", on: { role: "searchbox", name: "Search products by name or SKU" }, text: "scrub" }],
-      expect: { on: { role: "button", name: NAME } },
+      expect: { on: { role: "link", name: NAME } },
     },
   ],
 };

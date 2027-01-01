@@ -1,4 +1,5 @@
 import { useAuth } from "@clerk/tanstack-react-start";
+import { forgetKept } from "@/lib/react/kept-for-tab";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 type Auth = ReturnType<typeof useAuth>;
@@ -20,8 +21,10 @@ const change = (ms?: number) => new Promise<void>((resolve) => {
   const timer = ms === undefined ? undefined : setTimeout(done, ms);
 });
 
-/** Someone who presses Sign out means it: nothing of theirs stays on screen. */
-export const releaseSession = () => set(null);
+/** The page is no longer held. */
+const letGo = () => set(null);
+/** Someone who presses Sign out means it: nothing of theirs stays on screen or kept for this tab. */
+export const releaseSession = () => { forgetKept(); letGo(); };
 
 type HeldAuth = Auth & {
   /** The sign-in ended by itself: the page stays, and a sign-in window comes over it. */
@@ -75,10 +78,10 @@ export function HeldSessionProvider({ children }: { children: ReactNode }) {
 
   const hold = useCallback(() => {
     const { userId, sessionId, orgId, orgRole, sessionClaims } = latest.current;
-    if (!userId) return releaseSession;
+    if (!userId) return letGo;
     // The first session stays the one Convex knows, so signing in again as the same person changes nothing for it.
     set({ userId, sessionId, orgId, orgRole, sessionClaims, ended: false } as Held);
-    return releaseSession;
+    return letGo;
   }, []);
 
   const getToken = useCallback<Auth["getToken"]>(async (options) => {

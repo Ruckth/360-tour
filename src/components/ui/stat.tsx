@@ -38,23 +38,24 @@ export type StatStripItem = {
 /**
  * The Stat variant for several numbers on one surface: one hairline-split strip instead of a card each.
  * Side by side once the strip itself is `@sm` wide; label-and-value rows when it is narrower (a phone,
- * a side column). A description list, so each value is read with its label.
+ * a side column), or always with `rows`, for amounts too long for a third of the page. `plain` leaves the box
+ * out and keeps the lines between. A description list, so each value is read with its label.
  */
-export function StatStrip({ items, className }: { items: StatStripItem[]; className?: string }) {
+export function StatStrip({ items, rows = false, plain = false, className }: { items: StatStripItem[]; rows?: boolean; plain?: boolean; className?: string }) {
   return (
-    <div data-slot="stat-strip" className={cn("@container", className)}>
+    <div data-slot="stat-strip" className={cn(!rows && "@container", className)}>
       <dl
-        className="grid divide-y divide-border rounded-lg border border-border bg-card @sm:grid-cols-[repeat(var(--stat-count),minmax(0,1fr))] @sm:divide-x @sm:divide-y-0"
+        className={cn("grid divide-y divide-border @sm:grid-cols-[repeat(var(--stat-count),minmax(0,1fr))] @sm:divide-x @sm:divide-y-0", !plain && "rounded-lg border border-border bg-card")}
         style={{ "--stat-count": items.length } as CSSProperties}
       >
         {items.map((item) => (
-          <div key={item.label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-3 py-2 @sm:block">
+          <div key={item.label} className={cn("flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 px-3 py-2 @sm:block", plain && "px-0 @sm:px-3 @sm:first:ps-0")}>
             <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <span className="min-w-0 truncate">{item.label}</span>
+              <span className="min-w-0 @sm:truncate">{item.label}</span>
               {item.info ? <InfoTip label={item.infoLabel ?? `About ${item.label.toLowerCase()}`}>{item.info}</InfoTip> : null}
             </dt>
             <dd className="text-lg font-semibold leading-tight tabular-nums">{item.value}</dd>
-            {item.hint ? <dd className="col-span-2 truncate text-[11px] text-muted-foreground" title={item.hint}>{item.hint}</dd> : null}
+            {item.hint ? <dd className="basis-full truncate text-[0.6875rem] text-muted-foreground" title={item.hint}>{item.hint}</dd> : null}
           </div>
         ))}
       </dl>

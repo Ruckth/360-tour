@@ -431,8 +431,7 @@ export function bookingHoldExpiresAt(booking: Doc<'bookings'>): number {
 	);
 }
 
-/** Until when an unpaid online booking keeps its nights for the guest. Null when nothing frees them by itself. */
-export function unpaidHoldUntil(booking: Doc<'bookings'>): number | null {
-	return booking.status === 'pending' && booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId
-		? bookingHoldExpiresAt(booking) : null;
-}
+/** Rows of the setup list a resort may not need: "We don't use this". */
+export const OPTIONAL_SETUP = ['map', 'reviews', 'calendar', 'spa', 'therapist', 'products', 'bank', 'stripe', 'images', 'meta-app',
+  'channel-line', 'channel-whatsapp', 'channel-facebook', 'channel-instagram'] as const;
+export type OptionalSetup = (typeof OPTIONAL_SETUP)[number];

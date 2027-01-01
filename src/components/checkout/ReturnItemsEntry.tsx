@@ -22,7 +22,7 @@ export function MovedToReturns({ view, line, code }: { view: OrderView; line: Or
   return (
     <>
       <p role="alert" className="text-sm text-destructive">{t(code === "USE_RETURN_ITEMS" ? "returns.refusals.useReturnItems" : "refusals.returnInProgress")}</p>
-      <Button type="button" variant="outline" className="h-11" onClick={() => setOpen(true)}>{t("buttons.returnItems")}</Button>
+      <Button type="button" variant="secondary" className="h-11" onClick={() => setOpen(true)}>{t("buttons.returnItems")}</Button>
       {open ? <LazyReturnItemsSheet view={view} lineId={line._id} onClose={() => setOpen(false)} /> : null}
     </>
   );
@@ -52,7 +52,7 @@ function ReturnItemsButton({ view, line, eligible, open, onOpenChange: setOpen, 
     <div data-screen-only="" className="mt-1 flex flex-wrap items-center gap-2 font-sans print:hidden">
       {eligible ? (
         <Button type="button" variant="ghost" size="sm" data-return-trigger={line._id} aria-label={`${t("buttons.returnItems")} · ${line.name}`}
-          onClick={() => setOpen(true)} className="h-11 px-3 font-sans text-sm text-foreground">
+          onClick={() => setOpen(true)} className="-ml-3 h-11 px-3 font-sans text-sm text-foreground">
           {t("buttons.returnItems")}
         </Button>
       ) : null}

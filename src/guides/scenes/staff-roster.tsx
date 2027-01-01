@@ -2,6 +2,8 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import { addDays } from "convex/shared/dates";
+import { planWorking, type Range } from "convex/shared/schedule";
+import { timeUse } from "convex/shared/timeUse";
 import { resortDateTime } from "convex/shared/time";
 import { HowTo } from "@/components/admin/how-to/HowTo";
 import { StaffRosterView } from "@/components/admin/StaffRosterView";
@@ -34,9 +36,17 @@ export const staffRoster: SceneMaker = () => {
     appointments: person.name === "Narin" && date === FRIDAY ? 1 : 0, timeOff: [],
   })));
   let lastBatch: Week["lastBatch"] = null;
+  /** Each one's booked and free time, counted from the cells as the server does. */
+  const time = (): Week["time"] => staff.map((person) => {
+    const theirs = cells.filter((cell) => cell.staffId === person._id);
+    const at = (date: string, rows: readonly { start: string; end: string }[]) => rows.map(({ start, end }): Range => [resortDateTime(date, start), resortDateTime(date, end)]);
+    const booked = theirs.filter((cell) => cell.appointments).map(({ date }) => ({ start: resortDateTime(date, "15:00"), end: resortDateTime(date, "16:00"), blockedUntil: resortDateTime(date, "16:15") }));
+    return { staffId: person._id, ...timeUse([resortDateTime(MONDAY, "00:00"), resortDateTime(addDays(MONDAY, 7), "00:00")], theirs.flatMap(({ date, shifts, breaks }) => planWorking(date, { shifts, breaks })), theirs.flatMap((cell) => at(cell.date, cell.breaks)), booked) };
+  });
   const client = createFakeConvex([
-    answer(api.services.roster.getWeek)(() => ({ dates, staff, cells, lastBatch })),
+    answer(api.services.roster.getWeek)(() => ({ dates, staff, cells, lastBatch, time: time() })),
     answer(api.services.admin.listStaff)(() => []),
+    answer(api.services.cover.needsCover)(() => ({ rows: [], more: false })),
   ], [
     write(api.services.roster.applyCells)(({ cells: chosen, shifts, breaks }) => {
       const hit = (cell: Week["cells"][number]) => chosen.some(({ staffId, date }) => staffId === cell.staffId && date === cell.date);

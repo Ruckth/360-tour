@@ -2,7 +2,7 @@ import { resortDateTime, resortLocalParts } from "convex/shared/time";
 import { api } from "convex/_generated/api";
 import { SelectField } from "@/components/ui/select-field";
 import { useMutation, usePaginatedQuery } from "convex/react";
-import { CheckCheck, CheckCircle2, RotateCcw } from "lucide-react";
+import { CheckCheck, CheckCircle2, Hand, RotateCcw } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import type { AdminSession, AdminSessionStatus } from "@/components/admin/admin-chat-types";
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { errorText } from "@/shared/format/errors";
+import { CHAT_TOOL } from "./chat-tool";
 
 const CLOSES_FOLLOW_UP = ["session"];
 
@@ -163,18 +164,18 @@ export function AdminSessionActions({
         <Button
           type="button"
           size="sm"
-          variant="outline"
+          variant="ghost"
           disabled={pending || session.inboxReason === "sending"}
           title="No reply needed (e)"
           aria-label="No reply needed"
-          className="h-9 whitespace-nowrap px-2 text-[13px] pointer-coarse:text-sm sm:px-3"
+          className={CHAT_TOOL}
           onClick={() => void run(() => changeStatus("resolved"))}
         >
           <CheckCheck aria-hidden="true" className="size-4" />
           <span>No reply needed</span>
         </Button>
       ) : (
-        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void run(() => changeStatus("open"))}>
+        <Button type="button" size="sm" variant="ghost" className={CHAT_TOOL} disabled={pending} onClick={() => void run(() => changeStatus("open"))}>
           <RotateCcw aria-hidden="true" className="size-4" />
           {session.resolutionSource && session.resolutionSource !== "manual" ? "Undo" : "Reopen"}
         </Button>
@@ -182,8 +183,9 @@ export function AdminSessionActions({
     </div>
   );
   const handoff = !staffOnly && status === "open" && !session.aiPaused ? (
-    <Button type="button" size="sm" variant="outline" disabled={pending || session.inboxReason === "sending"}
+    <Button type="button" size="sm" variant="ghost" className={CHAT_TOOL} disabled={pending || session.inboxReason === "sending"}
       onClick={() => void run(() => setAiPaused({ sessionId, paused: true, expectedPaused: false }))}>
+      <Hand aria-hidden="true" className="size-4" />
       Take over from AI
     </Button>
   ) : null;
@@ -260,7 +262,7 @@ export function AdminSessionActions({
               onChange={event => setDueTime(event.target.value)} disabled={pending} />
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={pending} onClick={() => void closeTask()}>Cancel</Button>
+              <Button type="button" variant="ghost" disabled={pending} onClick={() => void closeTask()}>Cancel</Button>
               <Button type="submit" disabled={pending || !task.trim()}>Save</Button>
             </div>
           </form>

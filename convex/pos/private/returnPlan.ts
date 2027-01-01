@@ -3,11 +3,11 @@ import type { Doc, Id, TableNames } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { quoteReturn, type VisitReturn } from '../../services/model';
 import {
-  apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
+  apportionMoney, COMMERCE_LIMITS, incrementalShare, quotePackageVoucherReturn,
   isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, splitExternalRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
+import { refundableSessions } from '../../shared/commerce/returns';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
-import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
 import { activeLineLink } from './lineLinks';
 import { isCommerceReceipt, readOrderProjection, receiptGivenBack, voucherOrderPayments } from './orderLifecycle';
@@ -16,6 +16,7 @@ import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
 import type { returnPart } from '../validators';
 import { refundablePickupDeposit } from './retailRange';
+import { grantEnded, unusedRefundRuns } from './sessionDesk';
 import { creditHolder } from './customerCredit';
 import { readReturnMovementLots, packedReturnLots, remainingReturnLots, selectReturnLots, type LotAllocation, type ReturnLot, type ReturnLotState } from './returnLots';
 
@@ -297,9 +298,7 @@ export async function planReturnParts(
     if (explicitlySelected.some(key => !snapshot.contents.some(content => content.contentKey === key))) {
       returnError('RETURN_INVALID_PART', 'Select a content item sold on this receipt.');
     }
-    const protectedUnused = whole && isProtectedUnusedRefund({
-      soldOn: resortTodayIso(order.paidAt!), cancelOn: resortTodayIso(now), unused: true,
-    }, { unusedRefundDays: before.terms.unusedFullRefundDays });
+    const protectedUnused = whole && unusedRefundRuns(before.terms, order.paidAt!, now);
     for (const [index, content] of snapshot.contents.entries()) {
       const requested: UnitSelection[] = lineSelection ? lineSelections : selections.flatMap(item =>
         item.kind === 'content' && item.contentKey === content.contentKey ? [item] : []);
@@ -315,9 +314,7 @@ export async function planReturnParts(
         if (grants.length >= returnLimits.affectedGrants) returnError('RETURN_GRANT_LIMIT', 'Return these in two parts.');
         const grant = await originalGrant(ctx, line, content, existing);
         if (requested.some(item => item.disposition)) returnError('RETURN_INVALID_PART', 'Sessions have no stock disposition.');
-        const expired = !grant.pause && now >= grant.expiresAt;
-        const available = expired && !grant.terms.preserveExpiredPackageValue && !(protectedUnused && grant.used === 0)
-          ? 0 : grant.paidUnits;
+        const available = refundableSessions({ paid: grant.paidUnits, ended: grantEnded(grant, now), keepsValue: grant.terms.preserveExpiredPackageValue, protectedUnused: protectedUnused && grant.used === 0 });
         const units = part?.units ?? available;
         if (units > available) returnError('RETURN_UNITS_EXCEEDED', 'There are fewer unused paid sessions left.');
         const giftUnits = whole ? grant.goodwillUnits : 0;

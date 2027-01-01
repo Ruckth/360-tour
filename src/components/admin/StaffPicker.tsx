@@ -41,7 +41,7 @@ export function StaffPicker({ id, label, labelledBy, value, onValueChange, optio
       // Tapping the chosen person again keeps them: there is always one choice once made.
       onValueChange={(next) => { if (next) onValueChange(next); }}
       disabled={disabled}
-      className="-mx-1 flex flex-wrap"
+      className="flex flex-wrap"
     >
       {options.map((option) => (
         <ToggleGroupPrimitive.Item
@@ -64,7 +64,7 @@ export function StaffPicker({ id, label, labelledBy, value, onValueChange, optio
             </span>
           </span>
           <span className="w-full truncate text-xs font-medium">{option.label}</span>
-          {option.note ? <span className="w-full truncate text-[11px] leading-tight text-muted-foreground">{option.note}</span> : null}
+          {option.note ? <span className="w-full text-[0.6875rem] leading-tight text-muted-foreground [overflow-wrap:anywhere]">{option.note}</span> : null}
         </ToggleGroupPrimitive.Item>
       ))}
     </ToggleGroupPrimitive.Root>

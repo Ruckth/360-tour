@@ -3,6 +3,7 @@ import { census } from "./helpers/screen-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
 import { DESK_NOW, DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
 import { openForm } from "./helpers/in-hand";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /*
  * P5 bookings and the round-2 desk pass: the desk journeys, counted on the desk fixture
@@ -122,7 +123,7 @@ test("books spa from a searched stay after resolving unsaved notes", async ({ pa
   const search = page.getByRole("searchbox", { name: "Search bookings" });
   await search.click();
   await search.fill("CONF-2026-MAYA");
-  await page.getByRole("button", { name: /Maya Lin.*CONF-2026-MAYA/ }).click();
+  await page.getByRole("link", { name: /Maya Lin.*CONF-2026-MAYA/ }).click();
   const stay = page.getByRole("dialog", { name: "Maya Lin" });
   const notes = stay.getByLabel("Notes (staff only)");
   const bookSpa = stay.getByRole("button", { name: "Book spa" });
@@ -182,17 +183,18 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(anna).toBeVisible();
     });
 
-    test("stay popover: Take payment · Book spa · Details, the rest in ⋯", async ({ page }) => {
+    test("stay popover: Take payment, then Move · Book spa · Details, the rest in ⋯", async ({ page }) => {
       await openDeskWithMonthView(page);
       await chip(page, "Anna Schmidt").click();
       const pop = popover(page, "Anna Schmidt");
-      await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Book spa", "Details", ""]);
+      await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Move", "Book spa", "Details", "", /^1 more night/]);
       await pop.getByRole("button", { name: "More stay actions" }).click();
-      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference"]);
+      await expect(page.getByRole("menu", { name: "More stay actions" }).getByRole("menuitem")).toHaveText(["Record payment…", "Copy reference", /^Block nights…/]);
       // Anna is in the villa: she can leave early, never be cancelled. A guest still to come can.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await chip(page, "Maya Lin").click();
+      await expect(popover(page, "Maya Lin").getByRole("button")).toHaveText(["Take payment ฿8,500", "Move", "Book spa", "Details", "", /^1 more night/]);
       await popover(page, "Maya Lin").getByRole("button", { name: "More stay actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Cancel stay" })).toBeVisible();
     });
@@ -237,7 +239,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(dialog).toContainText("Received now");
       await expect(dialog.getByLabel("Time (Bangkok)")).toHaveCount(0);
       await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
-      expect(await controls(page, dialog)).toBeLessThanOrEqual(9);
+      // The amount box with 30% and 50% beside it are three of them.
+      expect(await controls(page, dialog)).toBeLessThanOrEqual(11);
       await t.tap(page.getByRole("button", { name: "Record ฿8,500" }), "Record ฿8,500");
       await expect(page.getByTestId("toast")).toContainText("Maya Lin: Payment recorded.");
       expect(t.summary()).toMatchObject({ taps: 4, typed: 0, scrolls: 0 });
@@ -272,11 +275,11 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(today.getByRole("button", { name: /Balance due/ })).toContainText("฿47,000");
       await t.tap(today.getByRole("button", { name: /Arriving/ }), "Arriving");
       const list = today.getByRole("list", { name: "Arriving" });
-      await expect(list.getByRole("button")).toHaveText([/Ken Tanaka.*฿11,000 due/, /Maya Lin.*฿8,500 due/]);
-      await t.tap(list.getByRole("button", { name: /Ken Tanaka/ }), "Ken");
+      await expect(list.getByRole("link")).toHaveText([/Ken Tanaka.*฿11,000 due/, /Maya Lin.*฿8,500 due/]);
+      await t.tap(list.getByRole("link", { name: /Ken Tanaka/ }), "Ken");
       await expect(popover(page, "Ken Tanaka")).toBeVisible();
       await page.keyboard.press("Escape");
-      await t.tap(list.getByRole("button", { name: /Maya Lin/ }), "Maya");
+      await t.tap(list.getByRole("link", { name: /Maya Lin/ }), "Maya");
       await expect(popover(page, "Maya Lin")).toBeVisible();
       expect(t.summary()).toMatchObject({ taps: 3, typed: 0, scrolls: 0 });
     });
@@ -436,8 +439,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("guest counts stay between 1 and the villa's maximum in New and Edit booking", async ({ page }) => {
       await openDesk(page);
-      await page.getByRole("button", { name: "New booking", exact: true }).first().click();
-      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const dialog = await openBookingForm(page);
       const guests = dialog.getByLabel(/^Guests/);
       const add = dialog.getByRole("button", { name: "Add a guest" });
       const remove = dialog.getByRole("button", { name: "Remove a guest" });
@@ -579,8 +581,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
 
     test("new booking: no description, no email note, no Clear on required dates, sticky Create", async ({ page }) => {
       await openDesk(page);
-      await page.getByRole("button", { name: "New booking" }).click();
-      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const dialog = await openBookingForm(page);
       await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
       await expect(dialog).not.toContainText("Holds the dates now");
       await expect(dialog).not.toContainText("Manual bookings never expire");
@@ -596,15 +597,18 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(checkIn!.y).toBe(checkOut!.y);
       await expect(dialog).toContainText("3 nights");
       if (size === "ipad") {
-        // The two Price fields fit together on iPad without clipping the coupon input.
-        expect(await inView(dialog.getByLabel("Coupon code"))).toBe(true);
+        // "Booked through" stands above the price, so the price is a short scroll away; its two fields still fit together.
         await dialog.getByLabel("Coupon code").scrollIntoViewIfNeeded();
+        expect(await inView(dialog.getByLabel("Coupon code"))).toBe(true);
+        expect(await inView(dialog.getByRole("switch", { name: "Custom price" }))).toBe(true);
         expect(await inView(dialog.getByRole("button", { name: "Create booking" }))).toBe(true);
       }
       await expectAtMostSentences(dialog, 1);
       const create = dialog.getByRole("button", { name: "Create booking" });
       const box = await create.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+      // On a phone the rest of the form is one tap away.
+      if (size === "phone") await dialog.locator("[aria-controls=nb-more]").click();
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
       const customPrice = dialog.getByRole("switch", { name: "Custom price" });
       await customPrice.press("Control+Enter");
@@ -706,8 +710,7 @@ test.describe("a question over a dialog, on a phone", () => {
   test.use({ viewport: DESK_VIEWPORTS.phone, hasTouch: true, isMobile: true });
   test("answering it is not also a tap outside the dialog behind it", async ({ page }) => {
     await openDesk(page);
-    await page.getByRole("button", { name: "New booking", exact: true }).tap();
-    const dialog = page.getByRole("dialog", { name: "New booking", exact: true });
+    const dialog = await openBookingForm(page);
     const name = dialog.getByLabel("Guest name", { exact: true });
     await name.fill("New Guest");
     const question = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
@@ -723,8 +726,7 @@ test.describe("a question over a dialog, on a phone", () => {
 test("new booking explains disabled Create and focuses an incomplete phone number", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.phone);
   await openDesk(page);
-  await page.getByRole("button", { name: "New booking", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New booking", exact: true });
+  const dialog = await openBookingForm(page);
   await expect(dialog.getByRole("button", { name: "Create booking", exact: true })).toBeDisabled();
   await expect(dialog.getByText("Choose check-in and check-out dates.")).toBeVisible();
   await page.getByTestId("booking-check-in").click();
@@ -789,7 +791,7 @@ test("a phone opens a linked resort stay with a secondary working branch, and de
 test("N opens New booking and New appointment from a keyboard, but not while typing or with a dialog open", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openDesk(page);
-  const newBooking = page.getByRole("dialog", { name: "New booking" });
+  const newBooking = page.getByTestId("stay-hand");
   await expect(page.getByRole("button", { name: "New booking", exact: true }).first()).toHaveAttribute("aria-keyshortcuts", "N");
   // Typing an n in the search box is just typing.
   await page.getByRole("searchbox", { name: "Search bookings" }).pressSequentially("n");
@@ -804,10 +806,11 @@ test("N opens New booking and New appointment from a keyboard, but not while typ
   await expect(popover(page, "Maya Lin")).toHaveCount(0);
   await page.keyboard.press("n");
   await expect(newBooking).toBeVisible();
-  // Inside the dialog an n goes into the field, and no second form opens.
-  await newBooking.getByLabel("Guest name", { exact: true }).pressSequentially("Nan");
-  await expect(newBooking.getByLabel("Guest name", { exact: true })).toHaveValue("Nan");
-  await expect(page.getByRole("dialog")).toHaveCount(1);
+  // It is a stay in the hand (stay-hand.spec.ts): an n goes to the guest, and no second one starts.
+  await page.getByRole("searchbox", { name: "Name, phone or villa" }).pressSequentially("Nan");
+  await expect(page.getByRole("searchbox", { name: "Name, phone or villa" })).toHaveValue("Nan");
+  await expect(newBooking).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
   await openDesk(page, "?view=staff");
   await page.keyboard.press("n");
   // On the day it is a booking in the hand (in-hand.spec.ts), and typing goes to the guest.
@@ -827,7 +830,7 @@ test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ 
   // A plain n in the note is text, not the New booking shortcut.
   await notes.fill("Late arrival, around 22:00");
   await notes.press("n");
-  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  await expect(page.getByTestId("stay-hand")).toHaveCount(0);
   await page.keyboard.down("Control");
   await page.keyboard.down("Enter");
   // Holding the keys repeats keydown; only the first one saves.
@@ -867,9 +870,9 @@ test("resource and agenda appointment shortcuts work independently of the opener
   }
 });
 
-// Finding 154: the villa view's hour column is pinned over the columns beside it, and no further.
+// Finding 154: what the villa view pins (its dates) stays over its own rows, and no further.
 for (const { width, text } of [{ width: 320, text: 100 }, { width: 390, text: 100 }, { width: 430, text: 100 }, { width: 320, text: 200 }, { width: 430, text: 200 }]) {
-  test(`the villa view's hour column stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
+  test(`the villa view stays under the phone tab bar at ${width}px, text ${text}%`, async ({ browser }) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
     try {

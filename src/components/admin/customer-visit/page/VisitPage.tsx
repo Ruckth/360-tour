@@ -137,8 +137,8 @@ function Pages({ id, asked, visit, doc, hash, permissions, children }: Pick<Visi
             <div role="alert" className="mx-auto grid w-full max-w-6xl justify-items-start gap-3 px-4 text-sm sm:px-6">
               <p className="text-destructive">Couldn&apos;t open this visit. It may belong to someone else now; you can open customers who have a visit today.</p>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={retry}>Try again</Button>
-                <ButtonLink href="/admin/customers" variant="outline">Back to customers</ButtonLink>
+                <Button type="button" variant="ghost" onClick={retry}>Try again</Button>
+                <ButtonLink href="/admin/customers" variant="ghost">Back to customers</ButtonLink>
               </div>
             </div>
           )}>

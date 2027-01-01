@@ -239,7 +239,7 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     c.screen("orders");
     const dialog = page.getByRole("dialog", { name: "Orders" });
     await c.tap(dialog.getByRole("radio", { name: "Paid", exact: true }), "Paid");
-    await c.tap(dialog.getByRole("button", { name: /^Order #1043/ }), "Order #1043");
+    await c.tap(dialog.getByRole("link", { name: /^Order #1043/ }), "Order #1043");
     c.screen("receipt");
     const print = page.getByRole("button", { name: "Print", exact: true });
     // The button says what it does at every width; the paper width is in its description.

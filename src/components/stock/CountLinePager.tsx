@@ -88,7 +88,7 @@ function Pager({ t, branchId, sessionId, status, listKey, rows, ahead, onPages, 
   if (lines.status !== "CanLoadMore" && lines.status !== "LoadingMore") return null;
   return (
     <div ref={strip} className="flex justify-center">
-      <Button type="button" variant="outline" className="min-h-11" disabled={lines.status === "LoadingMore"} onClick={load}>{t("sheet.loadMore")}</Button>
+      <Button type="button" variant="ghost" className="min-h-11" disabled={lines.status === "LoadingMore"} onClick={load}>{t("sheet.loadMore")}</Button>
     </div>
   );
 }
@@ -108,7 +108,7 @@ function LoadFailed({ t, listKey, reach, onPages, onRetry }: { t: CountCopy; lis
       action={(
         // A count box in use keeps the focus: Next's wait goes on, the keyboard stays and nothing moves under the tap.
         <Button
-          type="button" size="sm" variant="outline" className="min-h-11" onClick={onRetry}
+          type="button" size="sm" variant="ghost" className="min-h-11" onClick={onRetry}
           onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
         >
           {t("save.retry")}

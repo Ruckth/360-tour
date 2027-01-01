@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DESK_NOW, openDesk } from "./helpers/desk-taps";
+import { openBookingForm } from "./helpers/stay-hand";
 
 /* Other booking sites, as staff see them: Today's rows and the Calendar links dialog (site-calendars-fixture.tsx). */
 test.use({ timezoneId: "Asia/Bangkok" });
@@ -81,21 +82,25 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     expect((await calls(page)).map((call) => call.name)).toEqual(["addSource", "syncSource"]);
   });
 
-  test("the hotel calendar shows a stay from another site, with a link to it and a name staff add", async ({ page }) => {
+  const openSiteStay = async (page: Page) => {
     await openDesk(page, `?otherSites&prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}`);
-    const stay = page.locator("[data-slot=event-calendar-event]", { hasText: "Airbnb" }).first();
-    await stay.click();
-    const dialog = page.getByRole("dialog", { name: /Airbnb/ });
+    await page.locator("[data-slot=event-calendar-event]", { hasText: "Airbnb" }).first().click();
+    return page.getByRole("dialog", { name: /Airbnb/ });
+  };
+
+  test("the hotel calendar shows a stay from another site, with a link to it and a guest staff add", async ({ page }) => {
+    const dialog = await openSiteStay(page);
     await expect(dialog.getByRole("link", { name: "Open on Airbnb" })).toHaveAttribute("target", "_blank");
+    await dialog.getByRole("button", { name: "Add guest" }).click();
     await dialog.getByLabel("Guest name").fill("Ada Quist");
     await shot(page, `stay-${size}`, false);
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await dialog.getByRole("button", { name: "Add guest" }).click();
     await expect(page.locator("[data-slot=event-calendar-event]", { hasText: "Ada Quist" }).first()).toBeVisible();
     await shot(page, `calendar-${size}`, false);
+  });
 
-    // Its nights can be opened by hand, though the site still lists them.
-    await page.locator("[data-slot=event-calendar-event]", { hasText: "Ada Quist" }).first().click();
+  test("the nights of a stay from another site can be opened by hand, though the site still lists them", async ({ page }) => {
+    const dialog = await openSiteStay(page);
     await dialog.getByRole("button", { name: "Open the nights" }).click();
     await shot(page, `open-by-hand-${size}`, false);
     await page.getByRole("alertdialog").getByRole("button", { name: "Open the nights" }).click();
@@ -104,7 +109,7 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
 
   test("the New booking picker: passed days grey, today ringed, no phone needed", async ({ page }) => {
     await openDesk(page);
-    await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+    await openBookingForm(page);
     await page.getByTestId("booking-check-in").click();
     await expect(page.locator('[data-day="2026-11-11"]')).toHaveAttribute("data-disabled", "true");
     await shot(page, `picker-${size}`, false);

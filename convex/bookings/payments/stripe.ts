@@ -10,6 +10,7 @@ import { bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { stayMoney } from '../../shared/stayMoney';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { holdsMoney, keepsNights, onlyNoted } from '../../shared/stayHold';
 import { checkoutBalance, isPayable } from '../private/stays';
 import { gatewayTender } from '../../shared/financeValidators';
 import type { Doc } from '../../_generated/dataModel';
@@ -113,9 +114,10 @@ export const expireCheckout = internalMutation({
     if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) return;
     // W1a-2: Stripe never confirmed a processing payment within its webhook window: staff check it.
     if (booking.stripeCheckoutProcessingAt) await reviewProcessing(ctx, args.sessionId);
-    if (booking.status === 'confirmed' || (booking.source === 'admin' && !booking.rangeOffer)) {
-      // Unconfirmed admin stays only hold nights while checkout is active.
-      if (booking.status === 'pending') await releaseBookingDates(ctx, booking);
+    // Only the card page is over: a deposit taken at the desk keeps a stay that isn't confirmed yet.
+    if (booking.status === 'confirmed' || onlyNoted(booking) || holdsMoney(booking)) {
+      // Unconfirmed admin stays nobody paid anything on only hold nights while checkout is active.
+      if (!keepsNights(booking)) await releaseBookingDates(ctx, booking);
       const expired = await writeBooking(ctx, booking, {
         stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutAmount: undefined,
         stripeCheckoutMethod: undefined, stripeCheckoutProcessingAt: undefined, checkoutRequest: undefined,

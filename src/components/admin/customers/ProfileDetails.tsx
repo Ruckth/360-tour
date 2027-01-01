@@ -47,7 +47,7 @@ function Notes({ profile, readOnly, onEdit }: { profile: CustomerDetail; readOnl
 function History({ customerId }: { customerId: CustomerId }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="outline" className="justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide history" : "Show history"}</Button>
+    <Button variant="ghost" className="-ml-4 justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide history" : "Show history"}</Button>
     {open ? (
       <InlineErrorBoundary resetKey={customerId} message="Couldn't load customer history. Try again.">
         <CustomerHistory customerId={customerId} heading="h4" />
@@ -108,7 +108,7 @@ export function ProfileDetails({ profile, lens, wide, merged, archived, toast, p
           {!merged && lens.merge ? (
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>
-              <Button variant="outline" disabled={pending} onClick={onMerge}>Merge into another profile</Button>
+              <Button variant="ghost" className="h-auto min-h-10 max-w-full whitespace-normal" disabled={pending} onClick={onMerge}>Merge into another profile</Button>
             </div>
           ) : null}
           {lens.contact ? <History customerId={id} /> : null}

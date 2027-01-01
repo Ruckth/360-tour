@@ -53,7 +53,7 @@ export function DeskBookingRangePicker({
       nightsBetweenIso(checkIn, dateToIso(date)) < minNights);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-4">
         {(["checkIn", "checkOut"] as const).map((field) => {
           const id = `booking-${field === "checkIn" ? "check-in" : "check-out"}`;
           const label = field === "checkIn" ? "Check-in" : "Check-out";
@@ -67,7 +67,7 @@ export function DeskBookingRangePicker({
                   data-testid={id}
                   data-selected-date={value}
                   variant="outline"
-                  className="h-12 justify-start px-2 text-[13px] font-normal pointer-coarse:text-sm"
+                  className="h-12 justify-start px-2 text-[0.8125rem] font-normal pointer-coarse:text-sm"
                   onClick={() => {
                     setActive(field);
                     onMonthChange(dateForField(field));

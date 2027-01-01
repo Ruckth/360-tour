@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarRange, SlidersHorizontal } from 'lucide-react';
 import { useRouter as useStartRouter, useRouterState } from '@tanstack/react-router';
 import { Overview } from './ProfitOverview';
 import { Details } from './ProfitRecords';
+import { VisitDayDiagram } from './ProfitVisuals';
 import { box, financeEntryMonth, path, type Href, type Report, type Request } from './report-model';
 import { useConvex, useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
@@ -40,6 +41,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
   const today = resortTodayIso(),
     from = params.get('from') || today.slice(0, 8) + '01',
     to = params.get('to') || today;
+  const [explained, setExplained] = useState(false);
   const [dateDraft, setDateDraft] = useState({
     from,
     to,
@@ -357,7 +359,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           )}
           {!detailPage && canWrite && (
             <Button
-              variant="outline"
+              variant="ghost"
+              size="sm"
               aria-expanded={Boolean(financeEntry)}
               onClick={() => {
                 if (financeEntry) void financeInputs.current?.changeContext(() => setFinanceEntry(null));
@@ -385,7 +388,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           />
         </section>
       )}
-      <section className={box + ' grid gap-3 p-3 sm:flex sm:flex-wrap sm:items-end sm:p-4 [&>*]:min-w-0'} aria-label="Report filters">
+      <section className="grid gap-3 border-b border-border pb-4 sm:flex sm:flex-wrap sm:items-end [&>*]:min-w-0" aria-label="Report filters">
         {!detailPage && (
           <p role="status" className={dates.start !== from || dates.end !== to ? 'text-sm sm:basis-full' : 'sr-only'}>
             {(dates.start !== from || dates.end !== to) && `Showing ${from} – ${to}${draftInvalid ? '' : ' · Apply to update'}`}
@@ -451,7 +454,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             <span aria-hidden="true" className="hidden sm:-mt-3 sm:block sm:basis-full lg:hidden" />
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="col-span-3 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
               onClick={() => {
                 setDateDraft({ from, to, start: from, end: to });
@@ -464,7 +467,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             </Button>
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="col-span-3 max-sm:h-auto max-sm:min-h-10 max-sm:whitespace-normal max-sm:px-2 max-sm:leading-tight"
               onClick={() => {
                 setDateDraft({ from, to, start: from, end: to });
@@ -482,7 +485,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="w-fit"
               onClick={() =>
                 update({
@@ -515,7 +518,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       )}
       {valid && !invalidRules && notReady && (
         <div className={box}>
-          <EmptyState action={<Button size="sm" variant="outline" onClick={() => setRevision((n) => n + 1)}>Check again</Button>}>
+          <EmptyState action={<Button size="sm" variant="ghost" onClick={() => setRevision((n) => n + 1)}>Check again</Button>}>
             <strong className="font-medium text-foreground">{notReadyNote(VISITS).title}.</strong> {notReadyNote(VISITS).text}
           </EmptyState>
         </div>
@@ -523,7 +526,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       {(sourceError || preparationError || (view?.key === viewKey && view.error) || (state?.key === key && state.error)) && (
         <div role="alert" className={box + ' p-4'}>
           {sourceError || preparationError || (view?.key === viewKey && view.error) || (state?.key === key && state.error)}{' '}
-          <Button size="sm" variant="outline" onClick={() => {
+          <Button size="sm" variant="ghost" onClick={() => {
             if (preparationError && viewId && !preparationError.includes('view expired'))
               setPreparationRevision((n) => n + 1);
             else setRevision((n) => n + 1);
@@ -590,28 +593,9 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           )}
         </div>
       )}
-      <details className="text-sm text-muted-foreground">
+      <details className="border-t border-border pt-3 text-sm text-muted-foreground" onToggle={(event) => setExplained(event.currentTarget.open)}>
         <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11 pointer-coarse:content-center">How the figures are calculated</summary>
-        <div className="mt-2 grid max-w-prose gap-2">
-          <p>
-            Revenue is earned on the completed appointment’s end date. Prepaid sessions earn their share on
-            delivery. Refunds reduce revenue on their effective day, or on delivery if earlier. Service COGS
-            includes staff time and commission, materials consumed and per-use equipment costs. Cost schedules
-            estimate these amounts per delivery.
-          </p>
-          <p>
-            LTV uses the full recorded service history of matching identified attendees through the last
-            selected day. Customer merges take effect on their recorded date. Finance corrections to the
-            attendee apply on the delivery date. CAC uses the first paid delivery recorded for each attendee
-            and the acquisition campaigns finance selected for the service business. Anonymous services still
-            count toward revenue.
-          </p>
-          <p>
-            Net profit requires complete service costs and monthly accounts. Monthly overhead, other expenses,
-            tax, other income and campaign spend apply to the entire service business. CAC and net profit are
-            available for the unfiltered period.
-          </p>
-        </div>
+        {explained ? <VisitDayDiagram missingMonths={shown?.missingMonths} /> : null}
       </details>
     </section>
   );

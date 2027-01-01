@@ -4,7 +4,7 @@ import { resortDateTime } from "convex/shared/time";
 import type { IntakeField } from "convex/shared/intakeRules";
 import { firstMassage, firstQuestion } from "@/components/admin/in-hand/first";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { allSame, and, asLastTime, bookArgs, forForm, handPrice, newBooking, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
+import { allSame, and, asLastTime, bookAgain, bookArgs, canWait, forCustomer, forForm, fromChat, fromWaiting, handPrice, massageName, newBooking, notKept, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, waitArgs, waitsFor, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
 
 const id = <T extends "services" | "staff" | "serviceAddOns" | "bookings">(text: string) => text as Id<T>;
 const service = (name: string, fields: Partial<Doc<"services">> = {}) => ({ _id: id<"services">(name), name, durationMin: 60, bufferMin: 15, price: 1200_00, currency: "THB", staffIds: [], status: "active", category: "Massage", ...fields }) as unknown as Doc<"services">;
@@ -145,6 +145,55 @@ describe("what is in the hand", () => {
   });
 });
 
+describe("the therapist who was asked for", () => {
+  const nok = id<"staff">("nok"), ploy = id<"staff">("ploy");
+  test("is sent only for the one who asked, never for whoever the place is with", () => {
+    const two = withPerson(withPeople(newBooking(thai), 2), 2, { staffId: ploy });
+    expect(bookArgs(two, { start: 0, staffIds: [nok, ploy] }, services, addOns, new Map()).people.map((person) => [person.staffId, person.askedStaffId, "askedStaffId" in person])).toEqual([["nok", undefined, false], ["ploy", "ploy", true]]);
+  });
+  test("comes along when the same is booked again, unless they no longer do this massage; not being known is never a wish", () => {
+    const before = { _id: "a1", guestName: "Maya", guestPhone: "+66", serviceId: thai._id, staffId: ploy, start: 0, end: 60 * 60_000, blockEnd: 75 * 60_000, status: "completed" } as unknown as Doc<"appointments">;
+    const wish = (asked: Id<"staff"> | undefined, staffIds: Id<"staff">[]) => bookAgain({ ...before, askedStaffId: asked }, { ...thai, staffIds }).people[0].staffId;
+    expect([wish(nok, [nok, ploy]), wish(nok, [ploy]), wish(undefined, [nok, ploy])]).toEqual(["nok", undefined, undefined]);
+  });
+});
+
+describe("the waiting list", () => {
+  const nok = id<"staff">("nok"), offered = { ...thai, staffIds: [nok] };
+  const noa = { kind: "new", name: " Noa ", phone: " +66 81 000 0000 ", email: "", language: "de" } as const;
+  test("needs a name, and takes nobody who joins others", () => {
+    const of = (guest: Parameters<typeof canWait>[0]["guest"]) => canWait({ ...newBooking(thai), guest });
+    expect([of(null), of({ kind: "walkin" }), of({ ...noa, name: " " }), of(noa), of(stay), of({ kind: "joins", name: "", lead: "Maya", ids: ["a1" as never], contact: { phone: "", email: "" }, start: 0 })]).toEqual(["name", "name", "name", "yes", "yes", "no"]);
+  });
+  test("keeps who, what, how many, when and with whom; a stay only on its own nights", () => {
+    const booking = { ...withPeople(newBooking(thai, { durationMin: 90, staffId: nok }), 2), guest: noa, notes: " Left knee " };
+    expect(waitArgs(booking, "2026-11-13", "after12")).toEqual({ guestName: "Noa", guestPhone: "+66 81 000 0000", guestLocale: "de", serviceId: "thai", durationMin: 90, people: 2, date: "2026-11-13", time: "after12", staffId: "nok", notes: "Left knee" });
+    expect(waitArgs({ ...newBooking(thai), guest: stay }, "2026-11-13", "any")).toEqual({ guestName: "Maya Lin", customerId: "c1", bookingId: "b1", serviceId: "thai", durationMin: 60, people: 1, date: "2026-11-13" });
+    expect(waitArgs({ ...newBooking(thai), guest: stay }, "2026-12-01", "any").bookingId).toBeUndefined();
+  });
+  test("says what it has no room for, and nothing when it keeps everything", () => {
+    const two = withPeople(newBooking(thai), 2);
+    expect([notKept(two), notKept(withPerson(two, 1, { staffId: nok, name: "Noa" }))]).toEqual(["", ""]);
+    expect(notKept({ ...withPerson(withPerson(two, 1, { addOnIds: [scrub._id], pressure: "Firm" }), 2, { name: "Leo", serviceId: foot._id }), payPlan: "villa_bill" })).toBe("Not kept there: add-ons, the pressure, how it’s paid, the other names and what the others want.");
+  });
+  test("gives back the same booking, and stays on it until that is saved", () => {
+    const row = { _id: "w1" as Id<"spaWaiting">, people: 2, minutes: 90, staffId: nok, notes: "Left knee" };
+    const known = { customerId: null, last: null, sessions: [], contact: { kind: "none" }, name: "Noa", phone: "", email: "", stay: null } as unknown as Parameters<typeof fromWaiting>[1];
+    const back = fromWaiting(row, { ...known, phone: "+66 81 000 0000", language: "de" }, offered);
+    expect(back).toMatchObject({ waitingId: "w1", notes: "Left knee", guest: { kind: "again", name: "Noa", contact: { phone: "+66 81 000 0000", language: "de" } }, people: [{ serviceId: "thai", durationMin: 90, staffId: "nok" }, { durationMin: 90, staffId: undefined }] });
+    expect(bookArgs(back, { start: 0, staffIds: [nok, id<"staff">("ploy")] }, services, addOns, new Map())).toMatchObject({ waitingId: "w1", people: [{ guestName: "Noa", guestPhone: "+66 81 000 0000", askedStaffId: "nok" }, { guestName: "Noa +1" }] });
+    expect(forForm(back, new Map()).waitingId).toBe("w1");
+    // Whoever no longer does this massage isn't asked for, and a phone that may not be seen isn't there to be sent.
+    expect(fromWaiting(row, known, thai).people[0].staffId).toBeUndefined();
+    expect(fromWaiting(row, known, offered).guest).toMatchObject({ kind: "new", name: "Noa", phone: "" });
+    expect(fromWaiting(row, { ...known, stay: { bookingId: stay.bookingId, villaName: "Garden Villa", checkIn: "2026-11-12", checkOut: "2026-11-15" } }, offered).guest).toMatchObject({ kind: "stay", bookingId: "b1" });
+  });
+  test("in words", () => {
+    expect([waitsFor("2026-11-13"), waitsFor("2026-11-13", "after12")]).toEqual(["Fri 13 Nov", "Fri 13 Nov, after 12:00"]);
+    expect([massageName(thai, 90), massageName(foot, 45), massageName(undefined, 45)]).toEqual(["thai 90 min", "foot", ""]);
+  });
+});
+
 describe("the places asked for while the bar's code is on its way", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
   const nok = id<"staff">("nok"), rub = service("rub", { staffIds: [nok] });
@@ -192,4 +241,32 @@ describe("what the form with every field takes over", () => {
     expect(withGuest(null, { people }).massage.pressure).toBe("Firm");
     expect(forForm({ ...newBooking(thai), people }, new Map([["thai", intake([pressure], false)]])).massage.pressure).toBeUndefined();
   });
+});
+
+describe("agreed in a chat", () => {
+  const chat = "chat1" as Id<"conversations">, guest = { name: "Maya Lin", phone: "+66810000021", email: "", language: "de" as const };
+  test("that massage for as many people, for whom the chat is with; Save says which chat", () => {
+    const booking = fromChat({ durationMin: 90, people: 2, chat, guest }, thai);
+    expect(booking).toMatchObject({ guest: { kind: "new", ...guest }, people: [{ serviceId: "thai", durationMin: 90 }, { serviceId: "thai", durationMin: 90 }], chat });
+    const place = { start: noon("2026-11-12"), staffIds: [id<"staff">("nok"), id<"staff">("dao")] };
+    expect(bookArgs(booking, place, services, addOns)).toMatchObject({ chatSessionId: chat, people: [{ guestName: "Maya Lin", guestPhone: "+66810000021" }, {}] });
+    expect(bookArgs({ ...booking, chat: undefined }, place, services, addOns)).not.toHaveProperty("chatSessionId");
+    // The full form, opened from the bar, keeps it too.
+    expect(forForm(booking, new Map())).toMatchObject({ chat, name: "Maya Lin" });
+  });
+  test("a chat that says nothing of them, and a length that isn't on sale any more", () => {
+    expect(fromChat({ durationMin: 90, people: 1, chat, guest: null }, thai).guest).toBeNull();
+    expect(fromChat({ durationMin: 90, people: 1, chat, guest: { name: "", phone: "", email: "" } }, thai).guest).toBeNull();
+    expect(fromChat({ durationMin: 75, people: 9, chat, guest: null }, thai).people.map((person) => person.durationMin)).toEqual([60, 60, 60, 60]);
+  });
+});
+
+test("opened from a customer's page: their last massage at its length, and the rest of it in one press", () => {
+  const anna = { name: "Anna Sample", contact: { kind: "phone" as const, last4: "0041" }, customerId: "c1" as StayGuest["customerId"], last: { ...last, serviceId: thai._id, minutes: 90, addOnIds: [] }, sessions: [] };
+  const booking = forCustomer(anna, [foot, thai], foot);
+  expect(booking).toMatchObject({ guest: { kind: "before", name: "Anna Sample", customerId: "c1" }, people: [{ serviceId: "thai", durationMin: 90, staffId: undefined }] });
+  expect(asLastTime(booking, new Map([[thai._id as string, { ...thai, staffIds: [id<"staff">("nok")] }]]), [], () => true)).toMatchObject({ staffId: "nok" });
+  // Never here, or that massage is no longer on sale: the usual one.
+  expect(forCustomer({ ...anna, last: null }, [foot, thai], foot).people[0].serviceId).toBe("foot");
+  expect(forCustomer(anna, [foot], foot).people[0]).toMatchObject({ serviceId: "foot", durationMin: 45 });
 });

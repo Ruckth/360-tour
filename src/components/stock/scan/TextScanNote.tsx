@@ -7,7 +7,7 @@ export function TextScanNote({ field, action, onAction }: { field: string; actio
   return (
     <>
       <p className="[overflow-wrap:anywhere]">{t("intoText", { field })}</p>
-      <Button type="button" variant="outline" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={onAction}>
+      <Button type="button" variant="ghost" className="h-auto min-h-11 justify-self-start whitespace-normal" onClick={onAction}>
         {t(action)}
       </Button>
     </>

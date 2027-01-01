@@ -24,7 +24,7 @@ export function refusalText(err: unknown): string {
     case "STALE_ADJUSTMENT_REVISION": return t("refusals.staleRevision");
     case "PAYMENTS_STILL_OPEN": return t("tills.paymentsStillOpen");
     case "ADJUSTMENT_KEY_CONFLICT": return t("refusals.keyConflict");
-    case "INVALID_CHECKOUT_TERMS": case "INVALID_ADJUSTMENT_REASON": case "SETTINGS_UNCHANGED": case "TILL_NOT_RETIREABLE":
+    case "INVALID_CHECKOUT_TERMS": case "INVALID_ADJUSTMENT_REASON": case "SETTINGS_UNCHANGED": case "TILL_NOT_RETIREABLE": case "TILL_NAME_TOO_LONG": case "TILL_NOT_FOUND":
       return refusal(err)?.message ?? t("rules.couldNotSave");
     default: return t("rules.couldNotSave");
   }

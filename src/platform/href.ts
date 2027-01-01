@@ -1,5 +1,6 @@
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { Locale } from "@/i18n/routing";
+import type { MouseEvent } from "react";
 
 /**
  * A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names
@@ -43,4 +44,16 @@ export function withSearch(href: AppHref, search: URLSearchParams | string): App
   const [base, hash] = hashAt === -1 ? [href, ""] : [href.slice(0, hashAt), href.slice(hashAt)];
   // More search params keep an app href an app href.
   return `${base}${base.includes("?") ? "&" : "?"}${query}${hash}` as AppHref;
+}
+
+/**
+ * For a link that opens its record where the list is (469): a plain click calls `open` without a page load, while Cmd, Ctrl,
+ * Shift or a middle click stay the browser's, so the record can be opened in a new tab.
+ */
+export function opensInPlace(open: (link: HTMLAnchorElement) => void) {
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open(event.currentTarget);
+  };
 }
