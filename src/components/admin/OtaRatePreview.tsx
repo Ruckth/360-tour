@@ -3,9 +3,20 @@ import { shownPrice } from "convex/shared/pricing";
 import type { ComponentProps } from "react";
 import { IntlProvider } from "use-intl";
 import { OtaRateComparison } from "@/components/pricing/OtaRateComparison";
-// The guest card's English words only: admin pages don't load the guest messages.
-import { Pricing } from "../../../messages/en.json";
 import { sourceLabel } from "./labels";
+
+/**
+ * The guest card's English words, written down here because a page must never load a whole guest dictionary
+ * (locale-payloads.test.ts). ota-rate-preview.test.ts holds them to messages/en.json.
+ */
+export const PREVIEW_WORDS = {
+  compareTitle: "Book direct vs OTAs",
+  perNight: "Per night",
+  directLabel: "Direct on our site",
+  save: "Save {amount}",
+  youSave: "You save up to {amount} by booking direct",
+  ratesChecked: "Prices as listed on each site, last checked {date}. Their rates and fees can change.",
+};
 
 /** The guest's price comparison with the rate being typed in it, before it is saved. */
 export function OtaRatePreview({ property, platform, rates }: {
@@ -18,7 +29,7 @@ export function OtaRatePreview({ property, platform, rates }: {
   return (
     <div className="grid gap-2">
       <p className="text-muted-foreground"><strong className="font-medium text-foreground">Preview.</strong> The {sourceLabel(platform)} price is not saved yet.</p>
-      <IntlProvider locale="en" messages={{ Pricing }} timeZone="Asia/Bangkok">
+      <IntlProvider locale="en" messages={{ Pricing: PREVIEW_WORDS }} timeZone="Asia/Bangkok">
         <OtaRateComparison rates={rates} currency={property.currency} directTotal={shownPrice(property).price} />
       </IntlProvider>
     </div>

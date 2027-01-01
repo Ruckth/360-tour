@@ -2,7 +2,7 @@ import { SignInButton, SignOutButton } from "@clerk/tanstack-react-start";
 import { api } from "convex/_generated/api";
 import { useConvexAuth, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, LogOut } from "lucide-react";
+import { ArrowLeft, ChevronRight, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { adminNavFor, MY_SERVICES } from "@/components/admin/admin-access";
 import { useForToday } from "@/components/admin/customers/use-for-today";
@@ -21,7 +21,7 @@ function TopBar() {
   const home = access && adminNavFor(access)[0];
   return (
     <nav aria-label="My account" className="flex min-h-11 flex-wrap items-center gap-2">
-      {home ? <ButtonLink href={home.href} variant="outline" className="min-h-11"><ArrowLeft aria-hidden className="size-4" /> {home.label}</ButtonLink> : null}
+      {home ? <ButtonLink href={home.href} variant="ghost" className="-ms-3 min-h-11"><ArrowLeft aria-hidden className="size-4" /> {home.label}</ButtonLink> : null}
       <span className="ml-auto flex flex-wrap items-center gap-2">
         {myPay ? <ButtonLink href="/my-pay" variant="ghost" className="min-h-11">My pay</ButtonLink> : null}
         <SignOutButton redirectUrl="/admin"><Button variant="ghost" className="min-h-11"><LogOut aria-hidden className="size-4" /> Sign out</Button></SignOutButton>
@@ -52,7 +52,7 @@ type Assigned = NonNullable<FunctionReturnType<typeof api.services.intake.listAs
 function Visit({ visit, day }: { visit: Assigned; day?: boolean }) {
   return (
     <li>
-      <ButtonLink href={`/service-fulfillment/${visit.id}`} variant="outline" className="h-auto w-full items-start justify-start gap-3 py-2 text-left whitespace-normal">
+      <ButtonLink href={`/service-fulfillment/${visit.id}`} variant="ghost" className="h-auto min-h-11 w-full items-start justify-start gap-4 rounded-none px-0 py-3 text-start whitespace-normal">
         <span className="grid shrink-0 justify-items-start">
           <time dateTime={new Date(visit.start).toISOString()} className="text-2xl font-semibold tabular-nums">{staffTime(visit.start)}</time>
           {day ? <span className="text-xs text-muted-foreground">{staffDate(visit.start)}</span> : null}
@@ -62,6 +62,7 @@ function Visit({ visit, day }: { visit: Assigned; day?: boolean }) {
           <span className="[overflow-wrap:anywhere]">{visit.service}</span>
           <StatusBadge {...appointmentStatus(visit.status)} />
         </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />
       </ButtonLink>
     </li>
   );
@@ -81,14 +82,14 @@ function Days({ visits }: { visits: Assigned[] }) {
       <section aria-label="Today" className="grid gap-2">
         <h2 className="text-sm font-semibold">Today</h2>
         {now.length
-          ? <ul className="grid gap-2">{now.map((visit) => <Visit key={visit.id} visit={visit} day={resortTodayIso(visit.start) < today} />)}</ul>
+          ? <ul className="divide-y divide-border border-y border-border">{now.map((visit) => <Visit key={visit.id} visit={visit} day={resortTodayIso(visit.start) < today} />)}</ul>
           : <p className="text-sm text-muted-foreground">Nothing today.</p>}
       </section>
       {later.size ? (
         <div>
           {[...later].map(([day, rows]) => (
             <Disclosure key={day} label={`${staffDate(rows[0].start, { weekday: true })} · ${rows.length}`} className="border-t border-border">
-              <ul className="grid gap-2">{rows.map((visit) => <Visit key={visit.id} visit={visit} />)}</ul>
+              <ul className="divide-y divide-border">{rows.map((visit) => <Visit key={visit.id} visit={visit} />)}</ul>
             </Disclosure>
           ))}
         </div>
@@ -123,7 +124,7 @@ export function MyService({ appointmentId }: { appointmentId: string }) {
               {forWhom(service) ? <p className="text-lg font-semibold [overflow-wrap:anywhere]">{forWhom(service)}</p> : null}
               <p>{staffDateTime(service.start)}</p>
               {service.answers.length ? (
-                <dl className="divide-y rounded-md border px-4">
+                <dl className="divide-y divide-border border-y border-border">
                   {service.answers.map(({ key, label, value }) => (
                     <div key={key} className="grid grid-cols-2 gap-3 py-3">
                       <dt>{label}</dt><dd>{typeof value === "boolean" ? (value ? "Yes" : "No") : value}</dd>
