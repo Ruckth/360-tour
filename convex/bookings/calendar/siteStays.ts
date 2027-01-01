@@ -8,6 +8,7 @@ import { capacityFor } from '../../shared/guestCapacity';
 import { refuse } from '../../shared/refuse';
 import { isItsStay } from '../../shared/siteGuest';
 import { guestDates, isReservation, onlyTonight, siteLink } from '../../shared/siteStays';
+import { holdsMoney } from '../../shared/stayHold';
 import { resortTodayIso } from '../../shared/time';
 import { createDateBlock } from '../private/dateBlockWrites';
 import { askedAbout, datesAfterMove, guestsOf } from '../private/siteGuests';
@@ -65,7 +66,7 @@ export const today = adminQuery({
 				...(siteStay.to ? { to: siteStay.to, /** The booking's dates once it follows. */ becomes: { start: moved.checkIn, end: moved.checkOut } } : {}),
 				...(siteLink(siteStay.site, siteStay.link) ? { link: siteLink(siteStay.site, siteStay.link) } : {}),
 				/** In the villa, or paid something here: cancelling is not one press. */
-				open: booking.stayStatus !== undefined || booking.amountPaid > booking.amountRefunded
+				open: booking.stayStatus !== undefined || holdsMoney(booking)
 			};
 		}));
 		const gone = (await ctx.db.query('icalStays').withIndex('by_left_and_end', q => q.eq('left', true).gt('end', day)).take(TODAY_ROWS))
