@@ -59,7 +59,7 @@ export default function ToPay({ customerId, unpaid, papers, taxOn, busy, onTake,
       {unpaid === undefined ? <SkeletonRows label="Loading what is to pay" rows={1} />
         : empty ? <p className="text-sm text-muted-foreground">{unpaid.mayBeMore ? "There may be more to pay. Check Checkout and the bookings." : "Nothing to pay."}</p>
         : (
-          <ul className="grid divide-y divide-border border-y border-border">
+          <ul className="grid divide-y divide-border border-t border-border">
             {bills.map((bill) => {
               const invoice = bill.own ? invoiceOf(bill._id) : undefined;
               const blocked = BLOCKED[bill.state as Bill["state"]];
