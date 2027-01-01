@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../../_generated/server';
 import { fill } from '../../../bookings/model';
 import type { MessageLanguage } from '../../../shared/guestProfileOptions';
 import { sameGuest, stayGuest } from '../../../shared/notifications/appointment';
+import type { LineCard } from '../../../shared/notifications/lineCard';
 import { LINE_EXTERNAL_BROWSER_PARAM, LINE_TEXT_MAX } from '../../../shared/lineQuota';
 import { appointmentStay, coveredNow, finishTry, jobAppointment, jobStay } from '../../model';
 import { handOverRefusal } from '../handOver';
@@ -12,6 +13,7 @@ import type { Content } from '../content';
 import { APPOINTMENT_COPY, STAY_COPY } from '../copy';
 import { queue, type StaffSend } from '../staff/queue';
 import { stopOf } from '../stops';
+import { asText, lineCard, type Line } from './card';
 import { bookingLink, contactChangedSince, lineAccountReady, sameContact } from './links';
 
 type Read = Pick<QueryCtx, 'db'>;
@@ -98,29 +100,38 @@ export function flightAsk(message: Job['message'], { locale, values }: Content):
  * The same message as the email, short: its subject, the facts that matter for it and the link. No greeting
  * or names, and nothing anyone wrote in a note or a health answer.
  */
-export function lineText(message: Job['message'], content: Content): string {
-	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines = [subject, ...(values.changed ? [values.changed] : [])];
+function messageLines(message: Job['message'], content: Content): Line[] {
+	const { locale, subject, blocks, values, link } = content, own = STAY_COPY[locale], lines: Line[] = [subject, ...(values.changed ? [values.changed] : [])].map((text) => ({ text }));
+	const say = (...words: string[]) => lines.push(...words.map((text) => ({ text }))), open = (url: string, text = '') => lines.push({ text, url: external(url) });
 	if (values.checkIn) {
-		lines.push(`${values.villa} · ${values.checkIn} – ${values.checkOut}`);
-		if (values.reference) lines.push(`${own.reference}: ${values.reference}`);
+		lines.push({ text: values.villa, dates: `${values.checkIn} – ${values.checkOut}` });
+		if (values.reference) say(`${own.reference}: ${values.reference}`);
 		const booked = message === 'confirmed' || message === 'changed';
-		if (booked || message === 'before' || message === 'arrive') lines.push(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
-		if (booked || message === 'leave') lines.push(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
-		if (message === 'leave' && values.lateCheckOutTime) lines.push(fill(own.leave.late, { time: values.lateCheckOutTime }));
-		if (booked || message === 'arrive') lines.push(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
-		if (values.money) lines.push(values.money, ...((values.amountPaid || message === 'receipt') && values.payLink ? [external(values.payLink)] : []));
-		if (message === 'pay' && values.amountDue) lines.push(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }), ...(values.payLink ? [external(values.payLink)] : []));
-		if (message === 'before' && values.arrivalCard) lines.push(own.card.text, external(values.arrivalCard));
-	} else lines.push(...appointmentLines(locale, blocks));
+		if (booked || message === 'before' || message === 'arrive') say(fill(own.checkIn, { time: values.checkInTime, date: values.checkIn }));
+		if (booked || message === 'leave') say(fill(own.leave.lead, { time: values.checkOutTime, date: values.checkOut }));
+		if (message === 'leave' && values.lateCheckOutTime) say(fill(own.leave.late, { time: values.lateCheckOutTime }));
+		if (booked || message === 'arrive') say(...[[own.arrive.address, values.address], [own.arrive.contact, values.contact]].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`));
+		if (values.money) say(values.money);
+		if (values.money && (values.amountPaid || message === 'receipt') && values.payLink) open(values.payLink);
+		if (message === 'pay' && values.amountDue) say(fill(own.pay.lead, { amount: values.amountDue, villa: values.villa }));
+		if (message === 'pay' && values.amountDue && values.payLink) open(values.payLink);
+		if (message === 'before' && values.arrivalCard) say(own.card.text);
+		if (message === 'before' && values.arrivalCard) open(values.arrivalCard);
+	} else say(...appointmentLines(locale, blocks));
 	const ask = flightAsk(message, content);
-	if (ask) lines.push(ask);
-	if (message === 'after') lines.push(own.chat.afterStay);
-	if (message === 'thanks') lines.push(own.chat.afterVisit);
-	if (message === 'cancelled' || message === 'dropped') lines.push(own.chat.help);
-	if (values.directions) lines.push(`${own.directions}: ${external(values.directions)}`);
-	if (link) lines.push(external(link));
-	return lines.join('\n').slice(0, LINE_TEXT_MAX);
+	if (ask) say(ask);
+	if (message === 'after') say(own.chat.afterStay);
+	if (message === 'thanks') say(own.chat.afterVisit);
+	if (message === 'cancelled' || message === 'dropped') say(own.chat.help);
+	if (values.directions) open(values.directions, own.directions);
+	if (link) open(link);
+	return lines;
 }
+
+export const lineText = (message: Job['message'], content: Content): string => asText(messageLines(message, content)).slice(0, LINE_TEXT_MAX);
+
+/** The message as a picture card; null when it goes as its text. */
+export const guestCard = (message: Job['message'], content: Content): LineCard | null => lineCard(messageLines(message, content), content, external);
 
 /** Service, day and time of each appointment, and where: read off the email's tables, leaving names out. */
 function appointmentLines(locale: MessageLanguage, blocks: Content['blocks']): string[] {
@@ -140,7 +151,8 @@ export async function startGuestLine(ctx: MutationCtx, job: Job, to: string, con
 	if (!line.ok) return { code: line.code };
 	// What we asked is kept with the booking's message: their answer goes to staff (reply.ts).
 	await ctx.db.patch(job._id, { lineAsked: flightAsk(job.message, content) ? {} : undefined });
-	await queue(ctx, { jobId: job._id, tryIndex: job.tries.length - 1, app: 'line', to, text: lineText(job.message, content), ...(line.accountId ? { accountId: line.accountId } : {}) });
+	const card = guestCard(job.message, content);
+	await queue(ctx, { jobId: job._id, tryIndex: job.tries.length - 1, app: 'line', to, text: lineText(job.message, content), ...(card ? { card } : {}), ...(line.accountId ? { accountId: line.accountId } : {}) });
 }
 
 /** Why a guest's push must not go out now; everything is read again before every attempt. */

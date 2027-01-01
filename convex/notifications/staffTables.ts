@@ -1,6 +1,7 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { lineCardValidator } from '../shared/notifications/lineCard';
 import { lineOwnerType, linkPurpose } from '../shared/notifications/staff';
 
 // Owned by notifications; assembled through tables.ts.
@@ -48,6 +49,8 @@ export const staffNotificationTables = {
 		subject: v.optional(v.string()),
 		text: v.string(),
 		html: v.optional(v.string()),
+		/** The same message as a picture card, when it can be one. `text` stands in where it can't show. */
+		card: v.optional(lineCardValidator),
 		/** LINE's retry key: the same one on every attempt, so a lost answer never sends twice. */
 		retryKey: v.string(),
 		state: v.union(v.literal('queued'), v.literal('sending')),

@@ -1,3 +1,4 @@
+import { LINE_CARD_GREEN } from './notifications/lineCard';
 import { cardText, type ReplyCard, type ReplyCardAction, type ReplyCardItem } from './replyCards';
 import { buildLineQuickReplyItems, normalizeQuickAnswerLocale, type LineQuickReplyItem } from './conciergeCopy';
 
@@ -176,7 +177,7 @@ function bubble(item: ReplyCardItem) {
       ...item.lines.map(text => ({ type: 'text', text, size: 'sm', color: '#555555', wrap: true })),
     ] },
     ...(item.actions.length ? { footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents:
-      item.actions.map((action, index) => ({ type: 'button', style: index === 0 ? 'primary' : 'link', color: '#16756C', action: lineAction(action) })) } } : {}),
+      item.actions.map((action, index) => ({ type: 'button', style: index === 0 ? 'primary' : 'link', color: LINE_CARD_GREEN, action: lineAction(action) })) } } : {}),
   };
 }
 

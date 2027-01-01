@@ -1,6 +1,7 @@
 import { api } from "convex/_generated/api";
 import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
+import { LINE_CARD_GREEN } from "convex/shared/notifications/lineCard";
 import type { Plan } from "convex/shared/notifications/rules";
 import type { App, MessageId, MessageSetting, NotificationConfig } from "convex/shared/notifications/types";
 import { useAction, useQuery } from "convex/react";
@@ -21,6 +22,21 @@ type Testable = Exclude<MessageId, "newb" | "help" | "transfer" | "approval" | "
 function previewApps(plan: Plan<App>, allowed: NotificationConfig["allowed"], ready: Ready): App[] {
   const { every, turn } = usedApps(plan, allowed, ready), used = [...every, ...turn], meant = plan.order.filter((app) => plan.use[app] !== "never");
   return used.length ? used : meant.length ? meant : plan.order;
+}
+
+/** The picture card as LINE draws it. */
+function LineBubble({ card }: { card: { photo: string; title: string; facts: { text: string; large?: true }[]; buttons: string[] } }) {
+  return (
+    <div data-testid="line-card" className="grid gap-2.5 overflow-hidden rounded-2xl rounded-tl-sm bg-card pb-3 shadow-xs">
+      {/* eslint-disable-next-line react-app/no-raw-img */}
+      <img src={card.photo} alt="" className="aspect-[20/13] w-full bg-muted object-cover" />
+      <p className="px-3 font-semibold">{card.title}</p>
+      {card.facts.map(({ text, large }, index) => <p key={index} className={large ? "px-3 text-lg font-semibold" : "px-3 text-muted-foreground"}>{text}</p>)}
+      {card.buttons.map((label, index) => (
+        <p key={index} className="mx-3 rounded-md px-3 py-2 text-center font-medium" style={index === 0 ? { background: LINE_CARD_GREEN, color: "white" } : { color: LINE_CARD_GREEN }}>{label}</p>
+      ))}
+    </div>
+  );
 }
 
 /** What the guest reads on each app, in the words and the form the server sends, with the day and time it comes. Nothing in it opens. */
@@ -107,7 +123,7 @@ export function MessagePreview({
               </p>
             )
           ) : app === "line" ? (
-            <p className="rounded-2xl rounded-tl-sm bg-card p-3 whitespace-pre-line shadow-xs">{content.line}</p>
+            content.lineCard ? <LineBubble card={content.lineCard} /> : <p className="rounded-2xl rounded-tl-sm bg-card p-3 whitespace-pre-line shadow-xs">{content.line}</p>
           ) : (
             <div className="grid gap-2 rounded-xl bg-card p-3 shadow-xs">
               <p className="font-semibold">{content.subject}</p>

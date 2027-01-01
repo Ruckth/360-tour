@@ -485,6 +485,22 @@ test.describe("LINE", () => {
     await expect(line(page).getByTestId("line-quota")).toHaveText("No free messages left this month. Messages go by the next app.");
   });
 
+  test("a message shows as the card LINE draws, and as plain text without a picture of the villa", async ({ page }) => {
+    const preview = page.getByTestId("message-preview");
+    await open(page, "&state=on&line=on");
+    await messageRow(page, "Before arrival").click();
+    await page.getByRole("tab", { name: "LINE", exact: true }).click();
+    await expect(preview.getByTestId("line-card")).toContainText("Fri 8 Jan – Wed 13 Jan");
+    await expect(preview).not.toContainText("https://");
+    // A drawing: nothing in it can be pressed.
+    await expect(preview.getByRole("button")).toHaveCount(0);
+    await open(page, "&state=on&line=on&nophoto=1");
+    await messageRow(page, "Before arrival").click();
+    await page.getByRole("tab", { name: "LINE", exact: true }).click();
+    await expect(preview).toContainText("https://resort.example/trip/sample");
+    await expect(preview.getByTestId("line-card")).toHaveCount(0);
+  });
+
   test("its switch is in General rules, and the card follows the page's one Save", async ({ page }) => {
     await open(page, "&state=on&line=ready");
     await expect(line(page)).toContainText("Set up, turned off.");
