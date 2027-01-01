@@ -61,6 +61,8 @@ describe('undo of a spa step', () => {
     await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: id, status: 'completed', expectedRevision: 2 });
     await expect(undo(id, 2)).rejects.toThrow('Can’t undo');
     expect((await get(id)).status).toBe('completed');
+    // Nor is who tapped kept on it: every read of the visit would carry it for good.
+    expect((await get(id)).statusStep).toBeUndefined();
   });
 
   it('puts a no-show back on the unpaid bill it came off, or changes nothing', async () => {

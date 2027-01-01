@@ -144,6 +144,8 @@ export async function bulkVisit(t: TestConvex<typeof schema>, nicha: Id<"custome
       const start = day.start + 8 * 3_600_000 + i * 120_000;
       await copy(ctx, "appointments", booked, {
         attendeeId: customerId, guestName: `Guest ${i}`, status: ["booked", "arrived", "completed"][i % 3], start, end: start + 3_600_000,
+        // Only an arrived one still has its tap to undo.
+        statusStep: i % 3 === 1 ? booked.statusStep : undefined,
         accessToken: `day-${i}`, confirmationCode: `DAY-${i}`,
       });
     }
