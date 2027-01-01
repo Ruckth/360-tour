@@ -149,7 +149,7 @@ export function OpenBooking({ appointment, cancelling = false, waits, mates, ser
   return (
     <>
       <Frame
-        label={`Booking of ${appointment.guestName || "an unnamed guest"}`} testid="open-booking" wide escapes={tray === null && dialog === null} main={main} busy={busy} closeLabel="Close" closeRef={close} onClose={onClose} onSize={onSize}
+        label={`Booking of ${appointment.guestName || "an unnamed guest"}`} testid="open-booking" wide main={main} busy={busy} closeLabel="Close" closeRef={close} onClose={onClose} onSize={onSize}
         who={<>
           <p className="text-base leading-tight font-semibold break-words">{appointment.guestName || "Unnamed guest"}</p>
           <p className="text-sm text-muted-foreground tabular-nums">

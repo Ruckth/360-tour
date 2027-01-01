@@ -24,6 +24,8 @@ export type MoreMenuProps = {
   buttonRef?: RefObject<HTMLButtonElement | null>;
   /** Accessible name of the trigger. */
   label?: string;
+  /** Said under the items to whoever has a mouse, e.g. which keys do the same. */
+  note?: string;
   disabled?: boolean;
   /** Called as the menu opens, e.g. to fetch what its items open. */
   onOpen?: () => void;
@@ -35,7 +37,7 @@ const itemClass =
   "flex min-h-11 w-full cursor-default items-center rounded-md px-3 text-left text-sm font-medium outline-none select-none data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45";
 
 /** The "⋯ More" overflow menu for rare actions. Renders nothing when every item is hidden. */
-export function MoreMenu({ items, buttonRef, label = "More actions", disabled = false, onOpen, align = "end", className }: MoreMenuProps) {
+export function MoreMenu({ items, buttonRef, label = "More actions", note, disabled = false, onOpen, align = "end", className }: MoreMenuProps) {
   // Inside a dialog or sheet the menu renders in it, so the dialog's focus trap and outside-click
   // handling treat it as part of the dialog.
   const { container, ref: triggerRef } = useDialogContainer(buttonRef);
@@ -107,6 +109,7 @@ export function MoreMenu({ items, buttonRef, label = "More actions", disabled = 
               <Menu.Separator className="my-1 h-px bg-border" />
             ) : null}
             {destructive.map(renderItem)}
+            {note ? <p className="mt-1 max-w-64 border-t border-border px-3 pt-2 pb-1 text-xs text-muted-foreground pointer-coarse:hidden">{note}</p> : null}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

@@ -123,7 +123,7 @@ export function MoveStayHand({ start, store, given: { villas, shown, standing },
   const kept = keptPrice(stay, nights), coupon = here && couponNote(here, stay.promotion?.code);
   return (
     <Frame
-      label="Move a stay" testid="move-stay" escapes main={main} busy={saving} closeLabel="Close without moving" onClose={onClose}
+      label="Move a stay" testid="move-stay" main={main} busy={saving} closeLabel="Close without moving" onClose={onClose}
       who={<>
         <p className="text-base leading-tight font-semibold">{stay.guestName}</p>
         <p className="text-xs text-muted-foreground">{nightsText(nights)}{nights === had ? "" : `, was ${had}`} · {stay.guests} {stay.guests === 1 ? "guest" : "guests"}</p>

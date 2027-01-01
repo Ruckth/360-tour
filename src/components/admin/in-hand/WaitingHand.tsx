@@ -81,7 +81,7 @@ export function WaitingHand({ fits = [], next, staff, serviceById, onBook, onAdd
   const days = [...new Set((rows ?? []).map((row) => row.date))];
   return (
     <Frame
-      label="Waiting list" testid="waiting-hand" list escapes main={null} busy={busy} closeLabel="Close the waiting list" onClose={onClose}
+      label="Waiting list" testid="waiting-hand" list main={null} busy={busy} closeLabel="Close the waiting list" onClose={onClose}
       who={<>
         <p className="text-base leading-tight font-semibold">Waiting list</p>
         <p role="status" className="text-xs text-muted-foreground">{busy ? "One moment…" : rows ? waitingWords(rows.length) : "Looking who is waiting…"}</p>

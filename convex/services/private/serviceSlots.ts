@@ -229,7 +229,7 @@ export type RailBlock = { start: number; end: number; label: string };
  * and what already fills it (gaps between shifts, breaks, time off and bookings with their turnaround),
  * each labelled. Null when they don't work that date.
  */
-export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: string): Promise<{ workStart: number; workEnd: number; blocks: RailBlock[] } | null> {
+export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: string, moving?: Id<'appointments'>): Promise<{ workStart: number; workEnd: number; blocks: RailBlock[] } | null> {
 	const [dayStart, dayEnd] = localDayRange(date);
 	const plan = (await scheduleDays(ctx, staff, dayStart, dayEnd))[0]?.plan;
 	const shifts = plan ? planWorking(date, plan) : [];
@@ -244,7 +244,7 @@ export async function staffDayRail(ctx: ReadCtx, staff: Doc<'staff'>, date: stri
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', workStart - APPOINTMENT_LOOKBACK).lt('start', workEnd)
 	))) {
-		if (row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
+		if (row._id !== moving && row.blockedUntil > workStart && blocksStaffTime(row, workEnd, now)) blocks.push({ start: row.start, end: row.blockedUntil, label: 'Booked' });
 	}
 	// Time off over several days and a late booking's turnaround stop at the working day's edges.
 	const clamped = blocks.filter(block => block.start < workEnd && block.end > workStart)

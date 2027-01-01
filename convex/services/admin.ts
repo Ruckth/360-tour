@@ -645,6 +645,18 @@ export const listTimeOffPage = adminQuery({
 	}
 });
 
+/** A therapist's day for an appointment that is moved: their hours and what else is in them, in minutes from midnight. Null when they don't work that date. */
+export const dayForMove = adminQuery({
+	args: { appointmentId: v.id('appointments'), staffId: v.id('staff'), date: v.string() },
+	handler: async (ctx, { appointmentId, staffId, date }) => {
+		const { _id } = await loadAppointment(ctx, appointmentId), person = await ctx.db.get(staffId);
+		const rail = person && await staffDayRail(ctx, person, date, _id);
+		if (!rail) return null;
+		const [dayStart] = localDayRange(date), minutes = (at: number) => Math.round((at - dayStart) / MINUTE);
+		return { workStartMin: minutes(rail.workStart), workEndMin: minutes(rail.workEnd), busyBlocks: rail.blocks.map(block => ({ startMin: minutes(block.start), endMin: minutes(block.end), label: block.label })) };
+	}
+});
+
 /**
  * Open start times for moving this appointment, keeping its length and turnaround; it doesn't block itself.
  * Today and later offer only times from now, with the people who do the service (and whoever holds it).

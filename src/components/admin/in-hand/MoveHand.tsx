@@ -141,7 +141,7 @@ export function MoveHand({ people: picked, only, onOnly, away = false, store, da
   const stay = only && others.length ? ` ${and(others.map((one) => firstName(one.guestName) || "The other guest"))} ${others.length > 1 ? "stay" : "stays"} at ${resortTime24(own.start)}.` : "";
   return (
     <Frame
-      label="Move a booking" testid="move-hand" escapes main={main} busy={saving} closeLabel="Close without moving" onClose={onClose}
+      label="Move a booking" testid="move-hand" main={main} busy={saving} closeLabel="Close without moving" onClose={onClose}
       who={<>
         <p className="text-base leading-tight font-semibold">{and(names)}</p>
         <p className="text-xs text-muted-foreground">{people.length > 1 ? `${people.length} people, together` : appointmentServiceLabel(service, people[0])}</p>

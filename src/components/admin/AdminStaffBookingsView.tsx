@@ -60,7 +60,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { visitCost } from "convex/shared/serviceAddOns";
 import { addDaysIso } from "convex/shared/dates";
 import { formatMoney } from "@/shared/format";
-import { useNewShortcut } from "@/components/admin/use-new-shortcut";
+import { CALENDAR_KEYS, useCalendarKeys } from "@/components/admin/calendar-keys";
 import { useOpenNewFromLink } from "@/components/admin/use-open-from-link";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
@@ -884,7 +884,7 @@ function StaffCalendar() {
   const startNew = () => {
     if (!holding) take(newStart());
   };
-  useNewShortcut(startNew, Boolean(data) && activeServices.length > 0 && mayBook);
+  useCalendarKeys(data && activeServices.length > 0 && mayBook ? startNew : undefined, toast);
   useOpenNewFromLink(Boolean(data) && activeServices.length > 0 && mayBook, () => {
     // A free time pressed on the roster: that therapist, from then.
     if (!holding && link.date && link.bookAt) take({ date: link.date, wanted: { start: localDateTimeUtc(link.date, link.bookAt), staffId: link.staffId as Id<"staff"> | undefined } });
@@ -1023,7 +1023,7 @@ function StaffCalendar() {
             ]}
           />
           {customize}
-          <MoreMenu label="More for the calendar" className="size-9 pointer-coarse:size-11" onOpen={() => { if (mayBook) { wantHand(); setAsksWaiting(true); } }} items={[
+          <MoreMenu label="More for the calendar" note={CALENDAR_KEYS} className="size-9 pointer-coarse:size-11" onOpen={() => { if (mayBook) { wantHand(); setAsksWaiting(true); } }} items={[
             { label: "Waiting list", description: waiting && waitingWords(waiting.length), hidden: !mayBook, disabled: !data, onSelect: () => { toast.dismiss(); show({ kind: "waiting" }); } },
             { label: "Add time off…", disabled: !data, onSelect: () => setAddingOff([]) },
           ]} />

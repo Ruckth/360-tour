@@ -150,6 +150,21 @@ describe('appointment changes', () => {
 		expect(who('13:45')).toEqual([maliId]); // Nok is booked 13:30–14:45
 	});
 
+	it('shows a therapist’s day for a booking that moves: their hours and everything in them but the booking itself', async () => {
+		const { t, admin, maliId, nokId, book } = await setup();
+		const id = await book('10:00'), other = await book('16:00');
+		await book('13:30', nokId);
+		await t.run(ctx => ctx.db.patch(other, { guestName: 'Somebody Else' }));
+		const day = (staffId: typeof maliId, on = date) => admin.query(api.services.admin.dayForMove, { appointmentId: id, staffId, date: on });
+		const mine = (await day(maliId))!;
+		expect(mine.busyBlocks.map(block => [block.startMin, block.endMin, block.label])).toEqual([[720, 780, 'Lunch'], [900, 915, 'Tea'], [960, 1035, 'Booked']]);
+		expect((await day(nokId))!.busyBlocks).toContainEqual({ startMin: 810, endMin: 885, label: 'Booked' });
+		// Who the others are isn't said.
+		expect(JSON.stringify(mine)).not.toContain('Somebody');
+		await t.run(ctx => ctx.db.insert('staffDays', { staffId: maliId, date: addDays(date, 1), shifts: [], breaks: [], updatedAt: Date.now() }));
+		expect(await day(maliId, addDays(date, 1))).toBeNull();
+	});
+
 	it('resolves a linked appointment by ID after its date changes and requires operations access', async () => {
 		const { t, admin, book, nokId } = await setup();
 		const id = await book('09:00');
@@ -262,6 +277,7 @@ describe('appointment changes', () => {
 			await expect(caller.mutation(api.services.commands.updateAppointmentTurnaround.updateAppointmentTurnaround, { appointmentId: id, expectedRevision: 0, turnaroundMin: 30 })).rejects.toThrow(reason);
 			await expect(caller.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: id, expectedRevision: 0 })).rejects.toThrow(reason);
 			await expect(caller.query(api.services.admin.rescheduleOptions, { appointmentId: id, date })).rejects.toThrow(reason);
+			await expect(caller.query(api.services.admin.dayForMove, { appointmentId: id, staffId: maliId, date })).rejects.toThrow(reason);
 			await expect(caller.query(api.services.admin.previewAppointmentTurnaround, { appointmentId: id, turnaroundMin: 30 })).rejects.toThrow(reason);
 			await expect(caller.query(api.services.admin.listAppointmentHistoryPage, { appointmentId: id, paginationOpts: { numItems: 100, cursor: null } })).rejects.toThrow(reason);
 			const change = { staffId: maliId, date, scope: 'day' as const, original: lunch, next: null, expectedPlan: patternPlan };

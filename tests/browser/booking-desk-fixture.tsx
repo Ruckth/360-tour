@@ -496,6 +496,10 @@ registerFixtureFunctions({
       const svc = services.find((s) => s._id === a.serviceId)!;
       return { staff: staff.filter((p) => svc.staffIds.includes(p._id)).map(({ _id, name }) => ({ _id, name })), slots: openSlots({ serviceId: svc._id, date }) };
     },
+    "services/admin:dayForMove": ({ appointmentId, staffId, date }: { appointmentId: string; staffId: string; date: string }) => {
+      const midnight = at(date, "00:00"), minute = (time: number) => Math.round((time - midnight) / 60_000);
+      return { workStartMin: minute(at(date, spa.hours.from)), workEndMin: minute(at(date, spa.hours.to)), busyBlocks: desk.appointments.filter((one) => one._id !== appointmentId && one.staffId === staffId && one.status !== "cancelled" && one.status !== "no_show" && one.start >= midnight && one.start < midnight + DAY_MS).map((one) => ({ startMin: minute(one.start), endMin: minute(one.blockedUntil), label: "Booked" })) };
+    },
     "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
     "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({
       limited: false,
