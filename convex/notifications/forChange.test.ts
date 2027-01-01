@@ -113,6 +113,14 @@ describe('a stay', () => {
 		expect(await admin.query(beforeStayChange, { bookingId: stay, message: 'changed', email: '', phone: '+66810000009' })).toMatchObject({ apps: [], nothing: 'no_app' });
 	});
 
+	it('answers whoever may change stays: a cashier with Bookings switched on in Team, and no cashier without it', async () => {
+		const { book, staff } = await resort({});
+		const stay = await book({ status: 'confirmed' }), change = { bookingId: stay, message: 'cancelled' as const };
+		expect(await (await staff('cashier', ['today', 'bookings'])).query(beforeStayChange, change)).toMatchObject({ apps: ['email'], nothing: null });
+		const other = await resort({});
+		await expect((await other.staff('cashier')).query(beforeStayChange, { ...change, bookingId: await other.book({ status: 'confirmed' }) })).rejects.toThrow();
+	});
+
 	it('a message the owner switched off says so; sending paused says it waits', async () => {
 		const { book, admin, pause } = await resort({});
 		const stay = await book({ status: 'confirmed' });

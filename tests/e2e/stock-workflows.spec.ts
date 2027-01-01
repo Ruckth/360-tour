@@ -10,6 +10,14 @@ const stock = api.commerce.stock;
 const purchasing = api.commerce.purchasing;
 const firstPage = { cursor: null, numItems: 25 };
 
+/** Picks from a row's ⋯. A list still answering what was typed takes an open menu with it, so it is opened again. */
+async function fromRowMenu(row: import('@playwright/test').Locator, name: string) {
+  await expect(async () => {
+    await row.getByRole('button', { name: /^More actions/ }).click({ timeout: 2_000 });
+    await row.page().getByRole('menuitem', { name, exact: true }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 const isStalePolicy = (error: unknown) => (error as { data?: { code?: unknown } } | null)?.data?.code === 'STALE_STOCK_POLICY';
 
 /**
@@ -149,8 +157,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
-  await row.getByRole('button', { name: /^More actions/ }).click();
-  await page.getByRole('menuitem', { name: 'Open lots', exact: true }).click();
+  await fromRowMenu(row, 'Open lots');
   await expect(page.getByRole('tab', { name: 'Lots', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(`LOT-${token}`, { exact: true })).toBeVisible();
   const lot = page.getByRole('row').filter({ hasText: `LOT-${token}` });
@@ -192,8 +199,7 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   await expect(row).toBeVisible();
 
   // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
-  await row.getByRole('button', { name: /^More actions/ }).click();
-  await page.getByRole('menuitem', { name: 'Write off', exact: true }).click();
+  await fromRowMenu(row, 'Write off');
   const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
   await expect(writeOffDialog).toBeVisible();
   const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });
