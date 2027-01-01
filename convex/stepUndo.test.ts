@@ -93,7 +93,7 @@ describe('undo of check-in and check-out', () => {
       bedrooms: 2, bathrooms: 2, area: 180, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
     }));
     const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, {
-      propertySlug: 'pool-villa', guestName: 'Ann', guestPhone: '66956823432', checkIn: '2026-11-02', checkOut: '2026-11-04', guests: 2, confirmed: true,
+      propertySlug: 'pool-villa', guestName: 'Ann', guestPhone: '66800000000', checkIn: '2026-11-02', checkOut: '2026-11-04', guests: 2, confirmed: true,
     });
     const get = async () => (await t.run(ctx => ctx.db.get(bookingId)))!;
     const record = async (status: 'checked_in' | 'checked_out') =>

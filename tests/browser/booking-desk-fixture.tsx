@@ -390,6 +390,8 @@ if (params.has("register")) {
   access.capabilities.guestRegistration = true;
   maya.guests = 4;
 }
+/** What each visit was before its last step, for that step's Undo. */
+const lastStep = new Map<string, string>();
 const register = params.has("register") ? guestRegister(maya, Number(params.get("register")), write, params.has("closed")) : null;
 
 registerFixtureFunctions({
@@ -682,8 +684,16 @@ registerFixtureFunctions({
     "services/commands/updateAppointmentStatus:updateAppointmentStatus": (args: { appointmentId: string; status: Doc<"appointments">["status"] }) => {
       write("updateAppointmentStatus", args);
       const a = desk.appointments.find((row) => row._id === args.appointmentId)! as { status: string; revision?: number };
+      lastStep.set(args.appointmentId, a.status);
       a.status = args.status;
       a.revision = (a.revision ?? 0) + 1;
+      return { undo: args.status !== "completed" };
+    },
+    "services/commands/undoAppointmentStep:undoAppointmentStep": (args: { appointmentId: string; expectedRevision: number }) => {
+      write("undoAppointmentStep", args);
+      const a = desk.appointments.find((row) => row._id === args.appointmentId)! as { status: string; revision?: number };
+      if ((a.revision ?? 0) !== args.expectedRevision) throw new Error("It changed since, so it can’t be undone here. Change the status by hand.");
+      Object.assign(a, { status: lastStep.get(args.appointmentId), revision: args.expectedRevision + 1 });
       return null;
     },
   },

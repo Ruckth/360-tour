@@ -437,7 +437,7 @@ function HotelBookings() {
       <StripeCaptureReviews />
       <StripePaymentIssues />
       <DidNotArrive />
-      <TodayStrip villaName={villaName} oneVilla={villa !== "all"} onOpen={openQuick} />
+      <TodayStrip villaName={villaName} oneVilla={villa !== "all"} onOpen={openQuick} say={toast.show} />
 
       {phone && villa !== "all" ? <Button variant="outline" onClick={() => setVilla("all")} aria-label={`Showing ${villaName(villa)} only. Show all villas`}>{villaName(villa)}<XIcon aria-hidden className="size-4" /></Button> : null}
       {/* On a phone the calendar runs edge to edge, not in a card. */}

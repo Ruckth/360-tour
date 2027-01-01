@@ -302,7 +302,9 @@ test("on a phone, Share hands the link and the page to the phone's own share men
     Object.assign(navigator, { canShare: () => true, share: async ({ files, ...rest }: ShareData) => { sent.push({ ...rest, ...(files ? { files: files.map(({ name, type }) => `${name} ${type}`) } : {}) }); } });
   });
   await page.goto("/admin/how-to/stock.count");
-  await page.getByRole("button", { name: "Share" }).click();
+  // On a phone the player comes first; the language, the screen and Share are behind one button.
+  await page.getByRole("button", { name: "ไทย · Share" }).click();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Share this guide" });
   await sheet.getByRole("button", { name: "Send link" }).click();
   await sheet.getByRole("button", { name: "Send page" }).click();
@@ -310,6 +312,17 @@ test("on a phone, Share hands the link and the page to the phone's own share men
   expect(await page.evaluate(() => (window as unknown as { sent: unknown[] }).sent)).toEqual([
     { text: "Count stock", url: expect.stringContaining("/admin/how-to/stock.count") }, { files: ["stock-count-en.jpg image/jpeg"] },
   ]);
+});
+
+test("on a phone, the player is on the screen when a guide's page opens", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/how-to/stock.count");
+  const next = page.getByRole("button", { name: "Back" });
+  await expect(next).toBeVisible();
+  const box = (await next.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  await expect(page.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
 });
 
 test("no accessibility faults in the guide window, the list and Share", async ({ page }) => {

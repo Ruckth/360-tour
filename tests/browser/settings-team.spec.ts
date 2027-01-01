@@ -55,7 +55,8 @@ test("compact Team and Branches open above setup tasks", async ({ page }) => {
 
   await open(page, "?view=settings&incompleteSetup");
   await expect(page.getByText("Finish setting up", { exact: true })).toBeVisible();
-  const completed = page.getByTestId("setup-checklist-completed");
+  // The sign-in row is with what the person who looks after the website does.
+  const completed = page.getByTestId("setup-checklist-developer");
   const team = completed.getByRole("link", { name: "Team", exact: true });
   await expect(team).toBeHidden();
   await completed.locator("summary").press("Enter");
@@ -440,9 +441,10 @@ test("Channels explains an unavailable setup check without hiding observed deliv
   await expect(rows.nth(3)).toContainText("Not checked");
   setupReady = true;
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByText("Technical details", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Request failed (404)", { exact: true })).toHaveCount(0);
   await expect(rows.nth(3)).toContainText("Not set up");
-  await expect(rows.nth(3)).not.toContainText("INSTAGRAM_APP_SECRET");
+  // The server's name for what is missing stays folded under Technical details.
+  await expect(rows.nth(3).getByText(/INSTAGRAM_APP_SECRET/)).not.toBeVisible();
 });
 
 test("Team role saves return focus to Change, final removal moves focus, and expired invites renew", async ({ page }) => {
