@@ -124,3 +124,23 @@ for (const [width, height, size] of [[390, 844, 100], [390, 844, 200], [320, 568
   await bar.getByRole("button", { name: "Clear selection" }).click();
   await expect(bar).toContainText("Select cells");
 });
+
+// With large text the seven days stay side by side, and the hours go under the name instead of in its place.
+for (const [width, size] of [[320, 100], [390, 200]] as const) test.describe(`touch, ${width} px, ${size}% text`, () => {
+  test.use({ viewport: { width, height: 844 }, hasTouch: true });
+
+  test("every day and every name is in sight", async ({ page }) => {
+    await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/roster&date=2026-11-09");
+    await page.locator("[data-fixture-ready]").waitFor();
+    await page.addStyleTag({ content: `html { font-size: ${size}% !important }` });
+    const days = page.getByRole("group", { name: "Day to edit" }).getByRole("button");
+    await expect(days).toHaveCount(7);
+    await expect.poll(() => days.evaluateAll((all) => all.every((day, at) => {
+      const box = day.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && (!at || box.left >= all[at - 1].getBoundingClientRect().right - 1);
+    }))).toBe(true);
+    const names = page.locator("li button[data-staff-id] .truncate.font-semibold");
+    expect(await names.evaluateAll((all) => Math.min(...all.map((name) => name.getBoundingClientRect().width)))).toBeGreaterThan(size);
+    await expectNoHorizontalPan(page);
+  });
+});
