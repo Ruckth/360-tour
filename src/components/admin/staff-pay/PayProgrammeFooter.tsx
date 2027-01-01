@@ -155,7 +155,7 @@ function PayProgrammeHistoryList({ programme }: { programme: PayProgramme }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{entry.savedByEmail}</span>
                 <span className="text-xs text-muted-foreground">{staffDate(entry.savedAt)}</span>
-                {badge ? <StatusBadge tone={badge.tone} label={badge.label} /> : null}
+                {badge ? <StatusBadge plain tone={badge.tone} label={badge.label} /> : null}
               </div>
               {entry.reason ? <p className="text-xs text-muted-foreground">{entry.reason}</p> : null}
               <ul className="grid gap-0.5 text-xs text-muted-foreground">

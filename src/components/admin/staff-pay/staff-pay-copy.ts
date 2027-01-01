@@ -23,8 +23,8 @@ import { resortTodayIso } from "convex/shared/time";
 import { formatDate } from "@/shared/format/dates";
 import { errorText, refusalData } from "@/shared/format/errors";
 
-/** Shared list container for divided Row lists. */
-export const LIST = "divide-y divide-border border-t border-border";
+/** Shared list container for divided Row lists. A row is padded by as much, so its words stand under the heading. */
+export const LIST = "-mx-3 divide-y divide-border border-t border-border sm:-mx-4";
 
 export const baht = bahtText;
 export { percentText };

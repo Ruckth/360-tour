@@ -196,30 +196,33 @@ export function RuleEditor({
           const meta = METRIC_META[condition.metric];
           const bounds = metricStepperBounds(condition.metric);
           return (
-            <li key={condition.metric} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+            <li key={condition.metric} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm sm:px-4">
               <span className="min-w-0 flex-1 font-medium">{meta.label}</span>
-              <ToggleGroup<"gte" | "lte">
-                variant="segmented"
-                tone="subtle"
-                sizing="fit"
-                value={condition.op}
-                onValueChange={(op) => updateCondition(index, { op })}
-                aria-label={`Comparison for ${meta.label}`}
-              >
-                <ToggleGroupItem value="gte">≥</ToggleGroupItem>
-                <ToggleGroupItem value="lte">≤</ToggleGroupItem>
-              </ToggleGroup>
-              <QuantityStepper
-                value={condition.value}
-                min={bounds.min}
-                max={bounds.max}
-                step={bounds.step}
-                formatValue={bounds.format}
-                onChange={(value) => updateCondition(index, { value })}
-                decreaseLabel={`Lower ${meta.label}`}
-                increaseLabel={`Raise ${meta.label}`}
-                limitMessage={bounds.limitMessage}
-              />
+              {/* A phone: the name with its ×, then the comparison in one line under it. */}
+              <div className="flex flex-wrap items-center gap-2 max-sm:order-1 max-sm:basis-full">
+                <ToggleGroup<"gte" | "lte">
+                  variant="segmented"
+                  tone="subtle"
+                  sizing="fit"
+                  value={condition.op}
+                  onValueChange={(op) => updateCondition(index, { op })}
+                  aria-label={`Comparison for ${meta.label}`}
+                >
+                  <ToggleGroupItem value="gte">≥</ToggleGroupItem>
+                  <ToggleGroupItem value="lte">≤</ToggleGroupItem>
+                </ToggleGroup>
+                <QuantityStepper
+                  value={condition.value}
+                  min={bounds.min}
+                  max={bounds.max}
+                  step={bounds.step}
+                  formatValue={bounds.format}
+                  onChange={(value) => updateCondition(index, { value })}
+                  decreaseLabel={`Lower ${meta.label}`}
+                  increaseLabel={`Raise ${meta.label}`}
+                  limitMessage={bounds.limitMessage}
+                />
+              </div>
               <Button
                 type="button"
                 size="icon"
@@ -244,7 +247,7 @@ export function RuleEditor({
               key={metricId}
               type="button"
               onClick={() => addMetric(metricId)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-muted px-3 text-xs font-semibold hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-8 items-center gap-1 rounded-full bg-muted px-3 text-xs font-semibold hover:bg-muted/80 pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus aria-hidden className="size-3.5" />
               <span>{METRIC_META[metricId].label}</span>
@@ -272,7 +275,7 @@ export function RuleEditor({
               onValueChange={(groupChange) => onChange({ ...rule, groupChange })}
               aria-label="Commission group change"
             >
-              <ToggleGroupItem value="auto">From the 1st, automatically</ToggleGroupItem>
+              <ToggleGroupItem value="auto" className="h-auto whitespace-normal">From the 1st, automatically</ToggleGroupItem>
               <ToggleGroupItem value="ask">Ask me first</ToggleGroupItem>
             </ToggleGroup>
           </div>
@@ -281,7 +284,7 @@ export function RuleEditor({
             <span className="text-muted-foreground">
               Suggest {toLevel ? baht(toLevel.salary) : "—"}
             </span>
-            <StatusBadge tone="warning" label="Always asks you" />
+            <StatusBadge plain tone="warning" label="Always asks you" />
             <InfoTip label="Why salary always asks">
               Fixed pay is part of the employment terms, so a person approves every change. The app only ever suggests a raise; it never lowers salary (in Thailand a pay cut needs the employee’s written consent).
             </InfoTip>

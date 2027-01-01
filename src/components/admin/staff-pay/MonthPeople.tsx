@@ -44,7 +44,7 @@ export function MonthPeople({ report, notify }: { report: MonthReport; notify: N
   const heading = report.month === report.currentMonth ? `By person · ${label} so far` : `By person · ${label}`;
   if (!report.people.length) {
     return (
-      <section aria-labelledby="pay-by-person" className="grid gap-2 rounded-lg border border-dashed border-border p-4">
+      <section aria-labelledby="pay-by-person" className="grid gap-2 border-t border-dashed border-border pt-4">
         <h3 id="pay-by-person" className="text-sm font-semibold">No pay plans yet</h3>
         <p className="text-sm text-muted-foreground">
           Add levels and groups, then set each person’s pay plan on their profile.{" "}
@@ -63,7 +63,7 @@ export function MonthPeople({ report, notify }: { report: MonthReport; notify: N
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="pay-by-person" tabIndex={-1} className="text-sm font-semibold outline-none">{adding ? `Bonus or deduction · ${label}` : heading}</h3>
         {state === "open" && !adding && report.people.length > 1 ? (
-          <Button size="sm" variant="ghost" onClick={() => setSeveral(true)}>
+          <Button size="sm" variant="ghost" className="-me-3" onClick={() => setSeveral(true)}>
             <Plus aria-hidden className="size-4" />
             Bonus for several
           </Button>
@@ -232,9 +232,9 @@ function PersonDetail({ person, report, notify }: { person: MonthPerson; report:
         <AdjustmentForm staffId={person.staffId} month={report.month} name={first} onSaved={(message) => { setAdding(false); notify(message); }} />
       ) : null}
       {person.paid ? <p className="text-xs text-muted-foreground">{paidText(person, "medium")}</p> : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="-ms-3 flex flex-wrap gap-2">
         {editable && !adding ? (
-          <Button size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="ghost" className="h-auto min-h-9 max-w-full whitespace-normal py-1" onClick={() => setAdding(true)}>
             <Plus aria-hidden className="size-4" />
             Add bonus or deduction
           </Button>
@@ -282,12 +282,12 @@ function LineItem({ line, removable, notify }: { line: Line; removable: boolean;
         ) : null}
       </div>
       {reason !== null ? (
-        <div className="grid gap-2 rounded-md border border-border p-3">
+        <div className="grid gap-2 border-t border-dashed border-border pt-3">
           <p className="text-sm">Remove “{line.label}”?</p>
           <ReasonField value={reason} onChange={setReason} chips={REMOVE_CHIPS} maxLength={PAY_REASON_MAX} disabled={saving} compact />
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={saving} onClick={() => void confirm()}>Remove</Button>
+            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={saving} onClick={() => void confirm()}>Remove</Button>
             <Button size="sm" variant="ghost" disabled={saving} onClick={() => { setReason(null); setError(""); }}>Keep it</Button>
           </div>
         </div>

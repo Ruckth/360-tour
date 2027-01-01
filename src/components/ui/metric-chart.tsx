@@ -193,7 +193,7 @@ export function MetricChart({ label, segments, data, against, events = [], perio
         </div>
       )}
 
-      <p className={cn("text-3xl font-semibold tracking-tight", !against && "mt-2")}>
+      <p className={cn("text-3xl font-semibold tracking-tight", against ? "text-[length:min(1.875rem,10vw)] leading-9" : "mt-2")}>
         {against ? <span className="tabular-nums">{formatted}</span> : (
           <>
             <span className="sr-only">{formatted}</span>

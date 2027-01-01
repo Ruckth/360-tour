@@ -75,7 +75,7 @@ export function ProfileEarnings({ staffId }: { staffId: Id<"staff"> }) {
     .map((type) => ({ key: type, amount: month.commission[type], color: SALE_TYPE_COLOR[type], taken: month.commission[type] < 0 }));
   return (
     <>
-      <StatStrip items={[
+      <StatStrip plain items={[
         { label: "Pay so far", value: baht(month.paySoFar), hint: monthToDateText(view.today),
           info: `Salary for the month, commission earned so far, and bonuses or deductions. Final once ${monthName} is closed.` },
         { label: "Salary", value: salary.value, hint: salary.hint, info: "From the pay plan. Daily and hourly rates aren’t added to month totals." },
@@ -113,7 +113,7 @@ export function ProfileEarnings({ staffId }: { staffId: Id<"staff"> }) {
                   title={SALE_TYPE_META[type].label}
                   subtitle={`${subtitles[type]} · ${rateText(rates.rates[type])}`}
                   meta={
-                    <span className="flex items-baseline justify-end gap-3 tabular-nums whitespace-nowrap">
+                    <span className="flex flex-wrap items-baseline justify-end gap-x-3 tabular-nums *:whitespace-nowrap">
                       {parts.length > 1 && shares[index] ? <span className="text-xs text-muted-foreground">{shares[index]}</span> : null}
                       <span className="text-sm font-semibold">{baht(month.commission[type])}</span>
                     </span>

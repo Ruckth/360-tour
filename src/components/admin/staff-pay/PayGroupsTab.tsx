@@ -416,7 +416,7 @@ export function PayGroupsTab() {
               title={
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{group.name}</span>
-                  {group.system ? <StatusBadge tone="muted" label="New staff start here" /> : null}
+                  {group.system ? <StatusBadge plain tone="muted" label="New staff start here" /> : null}
                 </span>
               }
               subtitle={groupRatesSummary(group)}
@@ -489,31 +489,30 @@ export function PayGroupsTab() {
                           {currentOverrides.map((override, index) => (
                             <li
                               key={`${override.saleType}|${override.scope}|${override.refId}`}
-                              className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
+                              className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm sm:px-4"
                             >
-                              <StatusBadge
-                                tone={override.scope === "item" ? "info" : "accent"}
-                                label={override.scope === "item" ? "Item" : "Category"}
-                              />
                               <span className="min-w-0 flex-1">
                                 <span className="font-medium">{override.label}</span>{" "}
-                                <span className="text-xs text-muted-foreground">· {SALE_TYPE_META[override.saleType].short}</span>
+                                <span className="text-xs text-muted-foreground">· {SALE_TYPE_META[override.saleType].short} · {override.scope === "item" ? "Item" : "Category"}</span>
                               </span>
-                              <RateEditor
-                                rate={override.rate}
-                                label={override.label}
-                                onChange={(rate) =>
-                                  setDraft((prev) =>
-                                    prev && prev.groupId === group.id
-                                      ? {
-                                          ...prev,
-                                          overrides: prev.overrides.map((item, i) => (i === index ? { ...item, rate } : item)),
-                                          error: null,
-                                        }
-                                      : prev,
-                                  )
-                                }
-                              />
+                              {/* A phone: the name with its ×, then the rate in one line under it. */}
+                              <div className="max-sm:order-1 max-sm:basis-full">
+                                <RateEditor
+                                  rate={override.rate}
+                                  label={override.label}
+                                  onChange={(rate) =>
+                                    setDraft((prev) =>
+                                      prev && prev.groupId === group.id
+                                        ? {
+                                            ...prev,
+                                            overrides: prev.overrides.map((item, i) => (i === index ? { ...item, rate } : item)),
+                                            error: null,
+                                          }
+                                        : prev,
+                                    )
+                                  }
+                                />
+                              </div>
                               <Button
                                 type="button"
                                 size="icon"
@@ -557,6 +556,7 @@ export function PayGroupsTab() {
                             type="button"
                             size="sm"
                             variant="ghost"
+                            className="-ms-3"
                             disabled={currentOverrides.length >= 50}
                             onClick={() => setAddingOverrideFor(group.id)}
                           >
@@ -653,7 +653,7 @@ export function PayGroupsTab() {
                           size="sm"
                           variant="ghost"
                           disabled={removeReason !== null || ratesDirty}
-                          aria-label={`Remove ${group.name}`}
+                          aria-label={`Remove group ${group.name}`}
                           onClick={() => handleRemoveGroupClick(group)}
                         >
                           <Trash2 aria-hidden className="size-4" />
@@ -715,6 +715,7 @@ export function PayGroupsTab() {
             type="button"
             size="sm"
             variant="ghost"
+            className="-ms-3"
             disabled={programme.groups.length >= 20 || ratesDirty || Boolean(removeConfirm)}
             onClick={() => setAddingGroup({ name: "", error: null })}
           >

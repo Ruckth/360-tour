@@ -12,6 +12,7 @@ import { useRouter } from "@/platform/navigation";
 import { formatMoney } from "@/shared/format";
 import { formatDate } from "@/shared/format/dates";
 import { ApproveLevelSheet, type PendingPayRequestItem } from "./ApproveLevelSheet";
+import { LIST } from "./staff-pay-copy";
 
 function rowTitle(item: PendingPayRequestItem): string {
   const name = firstNameOf(item.staff.name);
@@ -99,7 +100,7 @@ export function PayRequests({ children }: { children?: ReactNode }) {
           </h3>
           <ul
             aria-label="Needs you"
-            className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background"
+            className={LIST}
           >
             {requests.map((item) => (
               <Row
@@ -119,7 +120,7 @@ export function PayRequests({ children }: { children?: ReactNode }) {
                 title={rowTitle(item)}
                 subtitle={rowSubtitle(item)}
                 meta={
-                  <Button size="sm" asChild>
+                  <Button size="sm" variant="ghost" asChild>
                     <span>Review</span>
                   </Button>
                 }

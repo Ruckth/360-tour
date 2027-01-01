@@ -159,7 +159,7 @@ function MyPayMonth({ me, seenOn }: { me: Summary; seenOn: string }) {
         </div>
       ) : null}
 
-      <StatStrip rows items={[
+      <StatStrip rows plain items={[
         { label: month.status === "open" ? "So far" : "Total", value: baht(month.paySoFar), hint: totalHint(month, me.payLines),
           info: month.status === "open" ? `Your salary for the month, commission, and any bonus or deduction. Final once ${monthName} is closed by the owner.` : `What ${monthName} came to when the owner closed it. It doesn’t change after that: a later correction counts in the month it’s made.` },
         { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? countText(month.counts.service, "service") : "By day paid" },

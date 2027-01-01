@@ -20,7 +20,7 @@ export function PayScreen() {
       <PaneHeader
         level="page"
         title="Pay"
-        badge={<StatusBadge tone="muted" label="Owner only" />}
+        badge={<StatusBadge plain tone="muted" label="Owner only" />}
         description="Salary, commission and levels for the spa team. Staff see only their own."
       />
       <SegmentedTabs

@@ -510,7 +510,7 @@ export function PayLevelsTab() {
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             onClick={() => setGroupDraft(null)}
                           >
                             Discard
@@ -523,7 +523,7 @@ export function PayLevelsTab() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         disabled={index === 0}
                         aria-label={`Move ${level.name} up`}
                         onClick={() => reorderLevel(level.id, level.name, -1)}
@@ -534,7 +534,7 @@ export function PayLevelsTab() {
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         disabled={index === programme.levels.length - 1}
                         aria-label={`Move ${level.name} down`}
                         onClick={() => reorderLevel(level.id, level.name, 1)}
@@ -639,7 +639,7 @@ export function PayLevelsTab() {
                 <Button type="button" size="sm" disabled={!adding.name.trim() || savingNew} onClick={() => void saveNewLevel()}>
                   {savingNew ? "Saving…" : "Save level"}
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={savingNew} onClick={() => setAdding(null)}>
+                <Button type="button" size="sm" variant="ghost" disabled={savingNew} onClick={() => setAdding(null)}>
                   Cancel
                 </Button>
               </div>
@@ -657,7 +657,8 @@ export function PayLevelsTab() {
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="-ms-3"
             disabled={programme.levels.length >= 12}
             onClick={startAdding}
           >
