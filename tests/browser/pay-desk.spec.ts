@@ -31,6 +31,8 @@ async function order(page: Page, taps: Taps) {
   return page.getByRole("dialog");
 }
 
+/** The panel's two calls: start and arm, then record the last part and settle. */
+const START_ARM = "pos/commands/oneCallPayment:startAndArm", RECORD_SETTLE = "pos/commands/oneCallPayment:recordAndSettle";
 const CAPTURE_SHOTS = process.env.CAPTURE_SCREENSHOTS === "1";
 
 async function shot(page: Page, name: string) {
@@ -94,6 +96,64 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(width, () => {
   });
 });
 
+for (const width of ["phone", "desktop"] as const) test(`a barcode scanned into Cash received never becomes the amount, at ${width}`, async ({ page }) => {
+  // On the real clock: what tells a scanner from a person is the time between keys.
+  await page.setViewportSize(WIDTHS[width]);
+  await page.goto("/tests/browser/pay-desk.html");
+  await page.locator("[data-fixture-ready]").waitFor();
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: /^Cash/ }).first(), "Cash");
+  const cash = panel.getByLabel("Cash received");
+  const ignored = panel.getByText("Barcode ignored. The amount has not changed.");
+  await expect(cash).toHaveValue("1200");
+  const scan = async (code: string) => { await cash.focus(); await page.keyboard.type(code, { delay: 8 }); await page.keyboard.press("Enter"); };
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1200");
+  await expect(panel.getByTestId("cash-change")).toHaveCount(0);
+  // Typed by a person: the amount, as before, and the word goes. A practised hand on the number pad is quick.
+  const clear = async () => { await page.keyboard.press("ControlOrMeta+a"); await page.keyboard.press("Backspace"); };
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1800", { delay: 90 });
+  await expect(cash).toHaveValue("1800");
+  // A keypad with a 000 key sends three zeros at once.
+  for (const end of ["Enter", null]) {
+    await cash.focus();
+    await clear();
+    await page.keyboard.type("120", { delay: 120 });
+    await page.keyboard.type("000", { delay: 2 });
+    if (end) await page.keyboard.press(end);
+    await page.waitForTimeout(1200);
+    await expect(cash).toHaveValue("120000");
+    await expect(ignored).toHaveCount(0);
+  }
+  await cash.focus();
+  await clear();
+  await page.keyboard.type("1500", { delay: 35 });
+  await expect(cash).toHaveValue("1500");
+  await expect(ignored).toHaveCount(0);
+  await expect(panel.getByTestId("cash-change")).toHaveText("฿300");
+  // A scan after it leaves what was typed. Within a second of quick typing the two would read as one code.
+  await page.waitForTimeout(1000);
+  await scan("8850123456789");
+  await expect(ignored).toBeVisible();
+  await expect(cash).toHaveValue("1500");
+  await expect(page.getByTestId("receipt-screen")).toHaveCount(0);
+  // Interrupted: the check asks for the same amount, and a scan can't change it there either.
+  await page.reload();
+  await page.locator("[data-fixture-ready]").waitFor();
+  const again = await order(page, taps);
+  const checked = again.getByTestId("check-previous").getByLabel("Cash received");
+  await expect(checked).toHaveValue("1500");
+  await checked.focus();
+  await page.keyboard.type("8850123456789", { delay: 8 });
+  await page.keyboard.press("Enter");
+  await expect(again.getByText("Barcode ignored. The amount has not changed.")).toBeVisible();
+  await expect(checked).toHaveValue("1500");
+});
+
 test("reload after the terminal approved shows Check previous payment, never a second charge", async ({ page }) => {
   await open(page, "landscape", "");
   const taps = new Taps(page);
@@ -118,11 +178,24 @@ test("a lost answer after Confirm, then a reload, settles the same payment once"
   const taps = new Taps(page);
   const panel = await order(page, taps);
   await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+  // The money is on record and nothing more: the call that also saves never arrives, and the part alone gets no answer back.
+  await cutOff(page, RECORD_SETTLE);
   await page.evaluate(() => (window as unknown as { payDesk: { loseNextAnswer(name: string): void } }).payDesk.loseNextAnswer("pos/commands/recordPaymentLeg:recordPaymentLeg"));
   await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
   await expect(panel.getByTestId("pay-offline")).toContainText("No answer from the server");
   await page.reload();
   await page.locator("[data-fixture-ready]").waitFor();
+  await expect(page.getByTestId("receipt-screen")).toBeVisible();
+  expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+});
+
+test("a sale saved without an answer opens its receipt by itself, once", async ({ page }) => {
+  await open(page, "landscape", "");
+  const taps = new Taps(page);
+  const panel = await order(page, taps);
+  await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+  await page.evaluate((name) => (window as unknown as { payDesk: { loseNextAnswer(name: string): void } }).payDesk.loseNextAnswer(name), RECORD_SETTLE);
+  await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
   await expect(page.getByTestId("receipt-screen")).toBeVisible();
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
 });
@@ -136,6 +209,7 @@ test("offline: the banner shows, nothing is lost, and Retry sends the same step"
   await context.setOffline(true);
   await expect(panel.getByTestId("pay-offline")).toContainText("Offline");
   await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm");
+  await expect(panel.getByTestId("pay-offline")).toContainText("Retry once the connection is back");
   await shot(page, "offline");
   await context.setOffline(false);
   await taps.tap(panel.getByRole("button", { name: "Retry" }), "Retry");
@@ -217,9 +291,9 @@ test("another till's payment locks the order and shows who is taking it", async 
 });
 
 /** Answers the page's requests to one function with no connection until released. */
-async function cutOff(page: Page, name: string) {
+async function cutOff(page: Page, ...names: string[]) {
   let off = true;
-  await page.route("**/__checkout-fixture", (route) => off && (route.request().postData() ?? "").includes(`"${name}"`) ? route.abort() : route.continue());
+  await page.route("**/__checkout-fixture", (route) => off && names.some((name) => (route.request().postData() ?? "").includes(`"${name}"`)) ? route.abort() : route.continue());
   return () => { off = false; };
 }
 const tillId = (page: Page) => page.evaluate(() => localStorage.getItem("checkout.tillId"));
@@ -254,7 +328,6 @@ test("a till retired in Settings can't take payment, and a reload doesn't change
 });
 
 // ─── Audit round 1 (PR #92): astra B2, M4, M5, M6, m7, m8 and sol B1 ────────────────────────────
-const ARM = "pos/commands/armPaymentLeg:armPaymentLeg";
 const reopen = async (page: Page, taps: Taps) => {
   await page.reload();
   await page.locator("[data-fixture-ready]").waitFor();
@@ -292,6 +365,31 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await expect(panel.getByText("Nothing was taken")).toHaveCount(0);
     await shot(page, "r1-given-back");
     expect(await payments(page)).toHaveLength(0);
+  });
+
+  test(`a card part that is out survives a stray tap, and Add or change ends it first, at ${width}`, async ({ page }) => {
+    await open(page, width, "");
+    const taps = new Taps(page);
+    const panel = await order(page, taps);
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    // Below 1024 px the order is a sheet: a tap beside it or Escape used to close it with the part out.
+    if (WIDTHS[width].width < 1024) await page.mouse.click(20, 12);
+    await page.keyboard.press("Escape");
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    expect(await targets(panel.getByTestId("pay-panel"))).toEqual([]);
+    await shot(page, "a05-card-out");
+    await taps.tap(panel.getByRole("button", { name: "Not taken, add or change" }), "Not taken, add or change");
+    await expect(panel.getByText(/on the terminal/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeVisible();
+    expect(await payments(page)).toHaveLength(0);
+    // Paid the second time: the receipt takes the focus, so a screen reader reads it.
+    await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card again");
+    await taps.tap(panel.getByRole("button", { name: "Confirm ฿1,200" }), "Confirm ฿1,200");
+    await expect(page.getByTestId("receipt-screen")).toBeVisible();
+    await expect(page.getByTestId("receipt-screen").getByRole("heading").first()).toBeFocused();
+    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+    await shot(page, "a05-receipt-focus");
   });
 
   test(`a split reloads exactly as planned and the rest can change method, at ${width}`, async ({ page }) => {
@@ -360,7 +458,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 1 at ${
     await context.setOffline(true);
     await expect(panel.getByTestId("pay-offline-order")).toContainText("Offline");
     await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeDisabled();
-    await expect(page.getByText("This view could not load")).toHaveCount(0);
+    await expect(page.getByText("This page didn’t open")).toHaveCount(0);
     await shot(page, "r1-offline-before-start");
     await context.setOffline(false);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
@@ -379,7 +477,7 @@ test("a second tab's Charge on the same part shows Check previous payment, not a
   await taps.tap(panel.getByLabel("Payment 1 method").getByText("Card", { exact: true }), "part 1 Card");
   await taps.type(panel.getByLabel("Payment 1 amount"), "3000", "part 1 amount");
   // Another tab on this till tapped the same Charge a moment earlier: the server instructs it, not this one.
-  await page.evaluate((name) => (window as unknown as { payDesk: { raceNextCall(n: string): void } }).payDesk.raceNextCall(name), ARM);
+  await page.evaluate((name) => (window as unknown as { payDesk: { raceNextCall(n: string): void } }).payDesk.raceNextCall(name), START_ARM);
   await taps.tap(panel.getByRole("button", { name: "Charge ฿3,000" }), "Charge ฿3,000");
   await expect(panel.getByTestId("check-previous")).toContainText(/Card ฿3,000 · \d\d:\d\d/);
   await expect(panel.getByText("Charge ฿3,000 on the terminal")).toHaveCount(0);
@@ -499,14 +597,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     for (const tender of await tenders.getByRole("button").all()) await expect(tender).toBeDisabled();
     await expect(panel.getByRole("button", { name: "Order", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
-    if (WIDTHS[width].width >= 1024) await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
-    else {
-      // Below 1024 px Escape closes the order sheet, as its Close does. The payment stays out, and the sheet asks about it.
-      await expect(panel).toHaveCount(0);
-      await order(page, taps);
-      await expect(panel.getByTestId("check-previous")).toBeVisible();
-      await expect(panel.getByText("Charge ฿1,200 on the terminal")).toHaveCount(0);
-    }
+    await expect(panel.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
     await expect.poll(() => liveAttempt(page)).toMatchObject({ status: "collecting" });
     await shot(page, "r3-card-held");
     // Nothing was taken: every method opens again, and leaving gives the order back to all tills.
@@ -543,6 +634,49 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     expect(await payments(page)).toMatchObject([{ method: "cash", amount: 500000, received: 560000 }]);
   });
 
+});
+
+test.describe("the phone's order sheet", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  const back = (page: Page) => page.evaluate(() => history.back());
+  async function card(page: Page, query: string) {
+    await page.goto("/tests/browser/index.html");
+    await open(page, "phone", `back=1&${query}`);
+    const sheet = await order(page, new Taps(page));
+    await sheet.getByRole("button", { name: "Card", exact: true }).tap();
+    await expect(sheet.getByText("Charge ฿1,200 on the terminal")).toBeVisible({ timeout: 15_000 });
+    return sheet;
+  }
+
+  for (const [how, stages] of [["in one call", ["confirming"]], ["one step at a time", ["confirming", "settling"]]] as const) test(`nothing closes it while a payment is confirmed and saved, ${how}`, async ({ page }) => {
+    const sheet = await card(page, "net=1200");
+    if (stages.length > 1) await cutOff(page, RECORD_SETTLE);
+    await sheet.getByRole("button", { name: "Confirm ฿1,200" }).tap();
+    // While the card's answer is saved, and while the order is settled where that takes a call of its own.
+    for (const doing of stages) {
+      if (doing === "settling") await expect(sheet.getByText("Saving the sale…")).toBeVisible();
+      await expect(sheet.getByRole("button", { name: "Close order" })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await page.touchscreen.tap(195, 4);
+      await back(page);
+      await page.waitForTimeout(250);
+      await expect(sheet, doing).toBeVisible();
+    }
+    await expect(page.getByTestId("receipt-screen")).toBeVisible({ timeout: 15_000 });
+    expect(await payments(page)).toMatchObject([{ method: "card", amount: 120000 }]);
+  });
+
+  test("Back closes it while the terminal is waited for, and the same instruction shows when it is opened again", async ({ page }) => {
+    const sheet = await card(page, "");
+    await page.waitForTimeout(150);
+    await back(page);
+    await expect(sheet).toHaveCount(0);
+    expect(page.url()).toContain("/pay-desk.html");
+    await order(page, new Taps(page));
+    await expect(sheet.getByText("Charge ฿1,200 on the terminal")).toBeVisible();
+    await expect(sheet.getByTestId("check-previous")).toHaveCount(0);
+    expect(await payments(page)).toEqual([]);
+  });
 });
 
 test("Escape leaves the panel only while nothing is out", async ({ page }) => {
@@ -747,7 +881,8 @@ test("the instruction waits for the server: no answer shows none, and one that n
   await open(page, "landscape", "");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
   await expect(panel.getByRole("button", { name: "Card", exact: true })).toBeEnabled();
-  const restore = await cutOff(page, ARM);
+  // The call that starts and arms, and starting alone, which is sent when that one fails.
+  const restore = await cutOff(page, START_ARM, "pos/commands/startPaymentAttempt:startPaymentAttempt");
   await panel.getByRole("button", { name: "Card", exact: true }).click();
   await expect(panel.getByTestId("pay-offline")).toContainText("No answer from the server");
   await expect(panel.getByTestId("pay-instruction")).toHaveCount(0);
@@ -812,4 +947,16 @@ test("reviews a Thai product deposit and collects it with a fixed product", asyn
   await expect(receipt).toContainText(terms);
   await expect(receipt).toContainText(policy);
   expect(await payments(page)).toMatchObject([{ method: "card", amount: 35000 }]);
+});
+
+for (const width of ["phone", "desktop"] as const) test(`an empty list under Orders says what to do next, at ${width}`, async ({ page }) => {
+  await open(page, width, "scenario=shop&role=manager");
+  await page.getByRole("button", { name: /^(Orders|Open orders)/ }).first().click();
+  const orders = page.getByRole("dialog");
+  await orders.getByText("Paid", { exact: true }).click();
+  await expect(orders.getByText("No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid.")).toBeVisible();
+  await orders.getByText("Returned", { exact: true }).click();
+  await expect(orders.getByText("No returned orders yet.")).toBeVisible();
+  await orders.getByText("Discarded", { exact: true }).click();
+  await expect(orders.getByText("No discarded orders.")).toBeVisible();
 });

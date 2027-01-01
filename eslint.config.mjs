@@ -33,6 +33,10 @@ const config = [
     rules: { "architecture/ownership": "error", "architecture/raw-html-sink": "error" },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "architecture/raw-error-text": "error" },
+  },
+  {
     files: ["convex/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
     ignores: ["convex/auth/model.ts", "convex/**/*.test.*"],
     rules: {
@@ -83,7 +87,7 @@ const config = [
   },
   {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
-    ignores: ["src/shared/format/dates.ts"],
+    ignores: ["src/shared/format/dates.ts", "src/shared/format/resort-date.ts"],
     plugins: { architecture },
     rules: { "architecture/no-date-intl": "error" },
   },

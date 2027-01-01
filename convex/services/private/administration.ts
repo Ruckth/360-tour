@@ -10,7 +10,9 @@ import { assertNotOnOpenOrder } from '../../pos/model';
 import { requireAppointmentAddOns } from './addOns';
 import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleTypes';
 import { initializeWeeklyPattern } from './rosterHistory';
-import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges } from './serviceSlots';
+import { assertBedsFreeFor } from './beds';
+import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges, type SlotAsk } from './serviceSlots';
+import { usesBed } from '../../shared/beds';
 import { assertValidTime, blocksTime, localDayRange } from '../../shared/schedule';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
 import { assertRangedPrice, sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
@@ -124,7 +126,7 @@ export const appointmentCount = (n: number) => (n === 1 ? '1 upcoming appointmen
 
 export const staffSnapshot = (row: Doc<'staff'>) => ({ name: row.name, role: row.role, color: row.color, status: row.status, workingHours: row.workingHours, breaks: row.breaks, archivedServiceIds: row.archivedServiceIds ?? [], hasPhoto: Boolean(row.avatarUrl) });
 
-export const serviceSnapshot = (row: Doc<'services'>) => ({ slug: row.slug, name: row.name, description: row.description, category: row.category, durationMin: row.durationMin, bufferMin: row.bufferMin, price: row.price, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}), options: serviceOptions(row), currency: row.currency, staffIds: row.staffIds, status: row.status, hasPhoto: Boolean(row.imageUrl) });
+export const serviceSnapshot = (row: Doc<'services'>) => ({ slug: row.slug, name: row.name, description: row.description, category: row.category, durationMin: row.durationMin, bufferMin: row.bufferMin, usesBed: usesBed(row), price: row.price, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}), options: serviceOptions(row), currency: row.currency, staffIds: row.staffIds, status: row.status, hasPhoto: Boolean(row.imageUrl) });
 
 export const timeOffSnapshot = (row: Doc<'staffTimeOff'>) => ({ staffId: row.staffId, start: row.start, end: row.end, label: row.label });
 
@@ -237,12 +239,13 @@ export async function boundedStaff(ctx: QueryCtx | MutationCtx) {
 }
 
 /** Admin-only slot list: past slots are evidence entry, future slots still require availability. */
-export async function adminStarts(ctx: QueryCtx | MutationCtx, people: Doc<'staff'>[], date: string, occupyMs: number, ignoreId?: Id<'appointments'>, nonBlocking = false) {
+export async function adminStarts(ctx: QueryCtx | MutationCtx, people: Doc<'staff'>[], date: string, ask: SlotAsk & { nonBlocking?: boolean }) {
+	const { occupyMs, nonBlocking = false, since = Date.now() } = ask;
 	const [from, to] = localDayRange(date);
-	const future = nonBlocking ? [] : await openStarts(ctx, people.filter(p => p.status === 'active'), date, occupyMs, ignoreId);
+	const future = nonBlocking ? [] : await openStarts(ctx, people.filter(p => p.status === 'active'), date, { ...ask, since });
 	const slots = [...future];
 	for (let start = from; start < to; start += 15 * MINUTE) {
-		if (start + occupyMs <= Date.now() || (nonBlocking && start >= Date.now())) slots.push({ start, staffIds: people.map(p => p._id) });
+		if (start + occupyMs <= Date.now() || (nonBlocking && start >= since)) slots.push({ start, staffIds: people.map(p => p._id) });
 	}
 	return slots.sort((a, b) => a.start - b.start);
 }
@@ -316,6 +319,7 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
 		refuse('refused', `${staff.name} isn't free for the full ${blockMinutes(bookedMin, service.bufferMin)} minutes this service needs`);
 	}
+	await assertBedsFreeFor(ctx, appointment, { start: appointment.start, blockedUntil, serviceId: service._id });
 	const rangeOffer = option.rangedPrice
 		? buildServiceRangeOffer({
 			serviceId: service._id,
@@ -360,6 +364,7 @@ export async function addOnsChange(ctx: MutationCtx, appointment: Doc<'appointme
 		if (!staff || staff.status !== 'active' || (await staffBusyRanges(ctx, staff, appointment.blockedUntil, window.blockedUntil, appointment._id)).length) {
 			refuse('refused', notFreeForExtra(staff?.name ?? 'This staff member', (window.blockedUntil - appointment.blockedUntil) / MINUTE));
 		}
+		await assertBedsFreeFor(ctx, appointment, window);
 	}
 	return { addOns: addOns.length ? addOns : undefined, end: window.end, blockedUntil: window.blockedUntil, serviceDurationMin: serviceMin };
 }

@@ -14,6 +14,7 @@ import { openSources } from './private/customerScope';
 import { attachContacts, contactBookings, findSources } from './private/sourceModel';
 import { assertReceiptCorrectionSupported } from './private/orderLifecycle';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, requireCashierAction } from './private/checkoutAccess';
+import { visitCost } from '../shared/serviceAddOns';
 
 async function attachmentOrder(ctx: QueryCtx, actor: StaffActor, orderId?: Id<'orders'>) {
 	if (!orderId) return null;
@@ -77,7 +78,7 @@ export const listAttachable = staffQuery({
 				name: await bookedServiceName(ctx, appointment),
 				detail: `${date} ${time} · ${appointment.confirmationCode}`,
 				guestName: appointment.guestName,
-				price: appointment.price,
+				price: visitCost(appointment),
 				currency: appointment.currency,
 				deposit: 0,
 				...await charging({ appointmentId: appointment._id }, null),
@@ -116,7 +117,7 @@ export const linkCandidates = staffQuery({
 				const { date, time } = resortLocalParts(appointment.start);
 				rows.push({
 					kind: 'appointment', id: appointment._id, name: await bookedServiceName(ctx, appointment), detail: `${date} ${time} · ${appointment.confirmationCode}`, reference: appointment.confirmationCode,
-					guestName: appointment.guestName, price: appointment.price, owed: appointmentMoney(appointment).owed, currency: appointment.currency,
+					guestName: appointment.guestName, price: visitCost(appointment), owed: appointmentMoney(appointment).owed, currency: appointment.currency,
 					date, revision: appointment.revision ?? 0, problem: await appointmentLinkProblem(ctx, line, appointment)
 				});
 			}

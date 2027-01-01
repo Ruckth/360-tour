@@ -23,7 +23,6 @@ export function useBookingCouponState({
   checkIn,
   checkOut,
   nights,
-  isRange,
   quote,
   setError,
   setPriceRaise,
@@ -34,7 +33,6 @@ export function useBookingCouponState({
   checkIn: string;
   checkOut: string;
   nights: number;
-  isRange: boolean;
   quote: { subtotal: number; discountAmount: number };
   setError: (value: string) => void;
   setPriceRaise: (value: { code: string; detail: string } | null) => void;
@@ -64,7 +62,7 @@ export function useBookingCouponState({
 
   const activeCouponCode = couponCode;
   const couponStay =
-    property.source === "live" && nights > 0 && !isRange
+    property.source === "live" && nights > 0
       ? { propertySlug: property.slug, checkIn, checkOut }
       : null;
   const { preview: couponPreview, retry: retryCoupon, reportRefusal } = useCouponPreview(liveClient, activeCouponCode, couponStay);
@@ -87,7 +85,7 @@ export function useBookingCouponState({
   useEffect(() => {
     if (viaInvite && phase.kind === "rejected") clearInvite();
   }, [viaInvite, phase.kind]);
-  const couponChecking = !isRange && phase.kind === "checking";
+  const couponChecking = phase.kind === "checking";
 
   function applyCoupon() {
     const code = normalizeCouponCode(couponDraft);

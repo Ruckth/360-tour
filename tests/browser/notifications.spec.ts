@@ -345,11 +345,11 @@ test.describe("desktop", () => {
     await expect(saveBar(page)).toHaveCount(0);
   });
 
-  test("keyboard only: switch a message off and reorder the apps", async ({ page }) => {
+  test("keyboard only: switch a message on and reorder the apps", async ({ page }) => {
     await open(page);
     await page.getByRole("switch", { name: "Send Before they fly" }).focus();
     await page.keyboard.press("Space");
-    await expect(page.getByRole("switch", { name: "Send Before they fly" })).not.toBeChecked();
+    await expect(page.getByRole("switch", { name: "Send Before they fly" })).toBeChecked();
     await page.locator("summary", { hasText: "General rules" }).focus();
     await page.keyboard.press("Enter");
     const order = page.getByRole("list", { name: "Usual app order for guests" });
@@ -368,7 +368,7 @@ test.describe("desktop", () => {
     await page.keyboard.press("Enter");
     await expect(saveBar(page)).toHaveCount(0);
     const saved = (await server(page)).config;
-    expect([saved.usual.guest.order, saved.messages.trip.on]).toEqual([["whatsapp", "line", "email"], false]);
+    expect([saved.usual.guest.order, saved.messages.trip.on]).toEqual([["whatsapp", "line", "email"], true]);
   });
 
   test("apps can be dragged into another order", async ({ page }) => {

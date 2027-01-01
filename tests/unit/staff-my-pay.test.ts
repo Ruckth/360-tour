@@ -18,7 +18,9 @@ vi.mock("convex/react", () => ({
     return state.results[name];
   },
   useConvexAuth: () => state.auth,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
+  useConvex: () => ahead.client,
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({
   SignInButton: ({ children }: { children: ReactNode }) => children,
@@ -29,6 +31,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
 }));
 
+import { askedAhead } from "../support/asked-ahead";
 import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { MyPay } from "@/components/staff-pay/MyPay";
 import { Route as MyPayRoute } from "@/start-app/routes/my-pay";
@@ -62,6 +65,7 @@ const SUMMARY = {
   partial: false,
 };
 
+const ahead = askedAhead();
 let root: Root;
 let animate: ReturnType<typeof vi.fn>;
 const originalAnimate = HTMLElement.prototype.animate;
@@ -73,6 +77,7 @@ beforeEach(() => {
   vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList));
   state.results = { "services/pay/me:available": true, "services/pay/me:summary": SUMMARY };
   state.calls = [];
+  ahead.asked.length = 0;
   state.auth = { isAuthenticated: true, isLoading: false };
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -90,6 +95,13 @@ const flips = () => animate.mock.calls.filter(([keyframes]) => JSON.stringify(ke
 const routeComponent = () => (MyPayRoute as unknown as { options: { component: () => ReactNode } }).options.component;
 
 describe("My pay", () => {
+  it("asks for the numbers together with whether it is on, in one wait", async () => {
+    delete state.results["services/pay/me:available"];
+    await render(createElement(MyPay));
+    expect(state.calls.map((call) => call.name)).toEqual(["services/pay/me:available"]);
+    expect(ahead.asked).toEqual([["services/pay/me:summary", {}]]);
+  });
+
   it("says when My pay isn't turned on, and asks a signed-out visitor to sign in", async () => {
     state.results["services/pay/me:available"] = false;
     await render(createElement(MyPay));

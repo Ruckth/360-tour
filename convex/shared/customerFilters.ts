@@ -111,3 +111,7 @@ export function isConsentChannel(value: string): value is ConsentChannel {
 export function isFilterTier(value: string): value is Tier {
 	return (FILTER_TIERS as readonly string[]).includes(value);
 }
+
+/** "Not back in" 3, 6 or 12 months, in days without a visit and with nothing booked. 12 is the directory's old "Lapsed". */
+export const QUIET_DAYS = { 3: 90, 6: 180, 12: 365 } as const;
+export type QuietMonths = keyof typeof QUIET_DAYS;

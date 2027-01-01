@@ -9,8 +9,9 @@ export type { ScanDoubt };
 /**
  * `from`: the box the code was typed in. `doubt`: nothing matches, and a box was left with digits of it.
  * `searched`: no end key, in the page's own search box, which keeps the code: a search, so nothing may open over it.
+ * `steady`: every key came as fast as a scanner sends, so it is not a person whose keypad has a 000 key.
  */
-export type ScanRead = { from: ScanField | null; doubt?: ScanDoubt; searched?: boolean };
+export type ScanRead = { from: ScanField | null; doubt?: ScanDoubt; searched?: boolean; steady?: boolean };
 
 export type ScanTarget = {
   /** A code was scanned while this page or sheet is in front. Absent: the keys are only guarded. */
@@ -124,7 +125,7 @@ function listen() {
     const { take, covered, notice } = pick(field);
     const target = take ?? covered;
     const say = (code: string, doubt?: ScanDoubt) => {
-      if (take?.onScan) return take.onScan(code, { from: field, doubt });
+      if (take?.onScan) return take.onScan(code, { from: field, doubt, steady: past.fast });
       // No screen here goes on to another box, so this one is left.
       leaveBox(field, target);
       if (doubt && notice?.onDoubt) return notice.onDoubt(doubt);
@@ -234,7 +235,7 @@ function listen() {
       history = [];
       return typedIntoText(field, step.code, textBefore ?? "", [...(joined?.restores ?? []), ...(done?.restores ?? [])]);
     }
-    const past: Past = { chars: step.code, at: done?.last ?? 0, scan: true, byKey: step.byKey, fast: true, touched: [], restores: [] };
+    const past: Past = { chars: step.code, at: done?.last ?? 0, scan: true, byKey: step.byKey, fast: step.steady, touched: [], restores: [] };
     const before = openParts(history);
     history.push(past);
     if (step.byKey || whole(step.code)) return dispatch(past, before, field);

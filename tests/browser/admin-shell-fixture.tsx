@@ -1,8 +1,10 @@
+import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { IntlProvider } from "use-intl";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { AdminSessionActions } from "@/components/admin/AdminSessionActions";
 import { AdminSessionDetail } from "@/components/admin/AdminSessionDetail";
@@ -14,6 +16,8 @@ import type { OrderId } from "@/components/checkout/types";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "./checkout-transport";
 import en from "../../messages/en.json";
+import { HeldSessionProvider } from "@/lib/react/held-session";
+import { setSignIn } from "./clerk-mock";
 import { registerFixtureFunctions } from "./convex-mock";
 import { playScenario, press, typeText, waitFor } from "./scenario-play";
 import "@/app.css";
@@ -23,8 +27,12 @@ import "@/app.css";
  * Query parameters:
  *   role=owner|manager|cashier   who is signed in (manager by default)
  *   path=/admin/chats            the page: Chats (a reply draft) or /admin/checkout (the till)
+ *   therapist=1                 their sign-in is linked to a therapist: My services shows
  *   scope=other                 give desk roles only a non-resort branch
  *   pending=0|1|2                cashier requests waiting (1 by default): a 15% discount, then ฿100 off
+ *   slowAnswer=800               an approval's answer comes this many ms after its request left the list
+ *   signin=1                    the whole shell with its sign-in, which `window.setSignIn` ends and starts; the page
+ *                               shows a guest, and has a panel outside the page's own root
  *   scenario=marketing-search   the owner (marketing admin) types "new" in sidebar search: a coupon, a link
  *                               and a campaign match, with "New coupon" and "New link" under Create
  */
@@ -44,6 +52,7 @@ const operations = role !== "cashier";
 const access: StaffAccessView = {
   email: EMAILS[role], role, pendingInvitation: null, companyScope: role === "owner", branches: role === "owner" ? [] : [deskBranch], marketingInvitation: null,
   marketingRole: scenario === "marketing-search" && role === "owner" ? "admin" : null, cashierRules: DEFAULT_CASHIER_RULES,
+  ...(params.has("therapist") ? { therapist: true as const } : {}),
   capabilities: {
     checkout: true, approve: operations, operations, manageTeam: role === "owner", settings: role === "owner",
     bookings: operations, services: operations, customers: operations, orders: operations, chats: operations,
@@ -152,6 +161,26 @@ async function main() {
   }
   const backend = await createFixtureBackend({ staff: { role, email: EMAILS[role], rules: DEFAULT_CASHIER_RULES } });
   const orderId = await seed(backend);
+  if (params.has("slowAnswer")) backend.intercept(api.pos.staffApprovals.approve, async (args, next) => {
+    const result = await next(args);
+    await new Promise((done) => setTimeout(done, Number(params.get("slowAnswer"))));
+    return result;
+  });
+  if (params.has("signin")) {
+    registerFixtureFunctions({ queries: { "auth/staffAccess:myAccess": () => access } });
+    Object.assign(window, { setSignIn });
+    createRoot(document.getElementById("root")!).render(
+      <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+        <HeldSessionProvider>
+          <AdminShell>
+            <ChatsPage />
+            {createPortal(<aside style={{ position: "fixed", bottom: 0 }}><p style={{ visibility: "visible" }}>Guest in a panel</p><input aria-label="Panel note" /></aside>, document.body)}
+          </AdminShell>
+        </HeldSessionProvider>
+      </IntlProvider>,
+    );
+    return;
+  }
   createRoot(document.getElementById("root")!).render(
     <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
       <StaffAccessProvider access={access}>
@@ -172,7 +201,7 @@ if (scenario === "marketing-search") {
   // Sidebar search for "new": the New Year coupon, its link and campaign; no stays, chats or treatments match.
   registerFixtureFunctions({
     queries: {
-      "bookings/admin:searchBookings": () => [],
+      "bookings/admin:findStays": () => ({ stays: [], more: false, older: false }),
       "messaging/adminChat:listSessions": () => ({ sessions: [], continueCursor: "", isDone: true }),
       "services/admin:searchAppointments": () => ({ results: [] }),
       "marketing/touchpoints:search": () => ({

@@ -11,6 +11,7 @@ import { matchesStayIdentity } from './guestSession';
 import { readProgram } from './loyaltyQueue';
 import { recordAt } from '../../audit/model';
 import { serviceCompletion, stayCompletion } from './saleCompletion';
+import { visitReceived } from '../../shared/serviceAddOns';
 
 /**
  * The points ledger (shared/loyalty for the rules). Every change is an entry in `pointsEntries` and
@@ -197,8 +198,8 @@ export async function reconcileSource(ctx: MutationCtx, program: Program, target
 	return written;
 }
 
-/** How far back the hourly sweep re-checks finished work by date; later changes come through `schedulePointsSource` (loyaltyQueue). */
-export const LOOKBACK_DAYS = 30;
+/** How far back finished work is re-checked by date, hourly and nightly; later changes come through `schedulePointsSource` (loyaltyQueue). */
+export const LOOKBACK_DAYS = { hourly: 2, nightly: 30 };
 
 /** The kept customer a stay or service belongs to, or null (unlinked, broken or archived). */
 async function owner(ctx: QueryCtx, customerId: Id<'customers'> | undefined) {
@@ -232,7 +233,7 @@ export async function stayTarget(ctx: QueryCtx, booking: Doc<'bookings'>, today:
 export async function serviceTarget(ctx: QueryCtx, appointment: Doc<'appointments'>, now: number): Promise<SourceTarget> {
 	return {
 		sourceKey: `service:${appointment._id}`, label: appointment.serviceNameSnapshot, customerId: await owner(ctx, appointment.attendeeId),
-		amount: Math.max(0, appointment.amountPaid - appointment.amountRefunded), currency: appointment.currency, appointmentId: appointment._id, bookingId: appointment.bookingId,
+		amount: Math.max(0, visitReceived(appointment).net), currency: appointment.currency, appointmentId: appointment._id, bookingId: appointment.bookingId,
 		...serviceCompletion(appointment, now),
 	};
 }

@@ -1,4 +1,5 @@
 import { MESSAGE_LANGUAGE_NAMES, type MessageLanguage } from "convex/shared/guestProfileOptions";
+import { PAY_PLANS, PAY_PLAN_TITLE, type PayPlan } from "convex/shared/payPlan";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { staffDateTime } from "@/shared/format/dates";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -45,6 +46,7 @@ const FIELD_LABELS: Record<string, string> = {
   guestEmail: "Email",
   notes: "Notes",
   rebookedAs: "New appointment",
+  payPlan: PAY_PLAN_TITLE,
   guestLocale: "Language", whatsappUpdates: "WhatsApp updates",
   addOns: "Add-ons",
   addOnsMinutes: "Add-on minutes",
@@ -76,6 +78,7 @@ export function AppointmentHistory({
     }
     if (field === "staffId") return staffName(value);
     if (field === "guestLocale") return MESSAGE_LANGUAGE_NAMES[value as MessageLanguage] ?? value;
+    if (field === "payPlan") return PAY_PLANS[value as PayPlan] ?? value;
     if (field === "serviceId") return serviceName(value);
     if (field === "status") return appointmentLabels[value] ?? value;
     if (field === "paymentStatus") return paymentLabels[value] ?? value;

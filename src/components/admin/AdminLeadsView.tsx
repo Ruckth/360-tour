@@ -106,7 +106,7 @@ export function AdminLeadsView() {
       await navigator.clipboard.writeText(address);
       setNotice("Email copied.");
     } catch {
-      setError("Couldn’t copy the email address.");
+      setError("Couldn’t copy the email address. Select it and copy it by hand.");
     }
   }
 

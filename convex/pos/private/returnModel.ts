@@ -12,6 +12,7 @@ import { cashierRules } from '../../settings/model';
 import { COMMERCE_LIMITS, isCredit, refundDueOn, type ExternalTender } from '../../shared/commerce';
 import { addDays } from '../../shared/dates';
 import { excludesAffiliateCredit } from '../../shared/tenderProjection';
+import { orderTitle } from '../../shared/orderMath';
 import { sha256 } from '../../shared/displayTokens';
 import { assertMoney, roundRatio } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
@@ -51,8 +52,9 @@ type RecordPayout = Control & {
 };
 type Retry = Control & { destinationKey: string; method?: Claim['method']; reason: string };
 
+/** Someone who decides on refunds themselves ("Approve refunds and discounts"). */
 function manager(actor: StaffActor) {
-  return actor.role === 'owner' || actor.role === 'manager';
+  return actor.capabilities.approve;
 }
 
 function boundedText(value: string, min: number, max: number, label: string) {
@@ -184,6 +186,29 @@ export async function readReturn(
   return active && manager(actor) ? await returnView(ctx, active, actor, args.tillId) : null;
 }
 
+/** Open returns looked at for the list of refunds to pay; a resort has a handful at a time. */
+const OPEN_RETURNS = 100;
+
+/**
+ * Returns with money still to give back, the first promised day first. The same people as an open return itself:
+ * a cashier sees those they are paying out, a manager each one of their branches.
+ */
+export async function refundsToPay(ctx: QueryCtx, actor: StaffActor) {
+  const open = await ctx.db.query('orderReturns').withIndex('by_status', q => q.eq('status', 'authorized')).take(OPEN_RETURNS + 1);
+  const rows = await Promise.all(open.slice(0, OPEN_RETURNS).map(async row => {
+    if (row.operator !== actor.tokenIdentifier && !manager(actor)) return [];
+    const owed = row.claims.filter(item => item.state !== 'given' && item.state !== 'cancelled');
+    const order = owed.length ? await ctx.db.get(row.orderId) : null;
+    if (!order || !canAccessCheckoutOrderBranch(actor, order)) return [];
+    return [{
+      returnId: row._id, orderId: order._id, title: orderTitle(order.orderNumber), receiptNumber: order.receiptNumber ?? null,
+      amount: owed.reduce((sum, item) => sum + item.amount, 0), methods: owed.map(({ method, amount }) => ({ method, amount })),
+      dueAt: Math.min(...owed.map(item => item.dueAt)),
+    }];
+  }));
+  return { rows: rows.flat().sort((a, b) => a.dueAt - b.dueAt), more: open.length > OPEN_RETURNS };
+}
+
 type LotLookupPart = { lineId: Id<'orderLines'>; contentKey?: string };
 type LotLookupResult = Awaited<ReturnType<typeof readReturnMovementLots>> & { unavailable?: true };
 const unavailableLots: LotLookupResult = { tracked: false, lots: [], unavailable: true };
@@ -277,8 +302,7 @@ function assertHolderAgreed(args: ReturnInput, parts: Awaited<ReturnType<typeof 
 
 async function pendingPayoutSummary(ctx: ReadCtx, order: Order, money: Awaited<ReturnType<typeof planReturnMoney>>) {
   const payouts: NonNullable<Approval['payoutSummary']> = [];
-  if (money.external) {
-    const { method, amount } = money.external;
+  for (const { method, amount } of money.externals) {
     let destinationMask: string | undefined;
     // A corrected tender or multiple card legs cannot identify a single original card.
     if (method === 'card' && order.amendedTenders === undefined) {
@@ -327,9 +351,13 @@ export async function previewReturn(ctx: ReadCtx, actor: StaffActor, input: Retu
     /** Who has to agree first: the holders of passed-on packages, by name where this person may see it. */
     consentFrom: await Promise.all(passedOnTo(parts).map(async id => (await reachedProfile(ctx, reach, id))?.name ?? null)),
     amount, external: money.external,
+    /** How the external sum goes back unless a manager changes it: as it was paid. */
+    externals: money.externals,
+    /** Each way the receipt was paid, vouchers and credit apart: what the split is drawn from. */
+    paid: money.paid,
     rows: parts.rows.map(row => ({ lineId: row.line._id, label: row.snapshot.label, amount: row.amount, parts: row.parts })),
     voucherCredits, creditReturns,
-    destinations: payoutDestinations(money.external ? [money.external] : [], voucherCredits, creditReturns),
+    destinations: payoutDestinations(money.externals, voucherCredits, creditReturns),
   };
 }
 
@@ -362,7 +390,7 @@ async function startReturn(
 ) {
   const { parts, stock, money } = prepared;
   assertHolderAgreed(args, parts);
-  const methods = destinations ?? (money.external ? [money.external] : []);
+  const methods = destinations ?? money.externals;
   if (methods.length > COMMERCE_LIMITS.sale.paymentRows) returnError('RETURN_DESTINATION_TOTAL', 'Choose at most three payout destinations.');
   for (const { amount } of methods) assertMoney(amount, 'External payout');
   if (methods.reduce((sum, item) => sum + item.amount, 0) !== (money.external?.amount ?? 0)) {
@@ -429,8 +457,7 @@ async function startReturn(
 }
 
 export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input: ReturnInput & { destinations?: ExternalTender[] }) {
-  if (!manager(actor) && (actor.role !== 'cashier' ||
-      cashierRulesOf(await readOrderProjection(ctx, () => cashierRules(ctx)), actor).refund !== 'cashier')) {
+  if (!manager(actor) && cashierRulesOf(await readOrderProjection(ctx, () => cashierRules(ctx)), actor).refund !== 'cashier') {
     returnError('RETURN_MANAGER_REQUIRED', 'Ask a manager to authorize this return.');
   }
   const args = validateInput(input);
@@ -498,7 +525,7 @@ function approvalInput(request: Approval): ReturnInput | null {
 }
 
 export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, input: ReturnInput) {
-  if (actor.role !== 'cashier') returnError('RETURN_CASHIER_REQUIRED', 'Cashier access is required to request approval.');
+  if (manager(actor)) returnError('RETURN_CASHIER_REQUIRED', 'You can refund this yourself: you approve refunds and discounts.');
   const args = validateInput(input);
   const order = await returnOrder(ctx, args.orderId, actor);
   const payloadFingerprint = await fingerprint(args, undefined);
@@ -530,7 +557,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
   const [prepared, rules, requester] = await Promise.all([
     prepare(ctx, order, args, now, actor), readOrderProjection(ctx, () => cashierRules(ctx)), requesterFingerprint(ctx, actor.tokenIdentifier),
   ]);
-  if (requester.role !== 'cashier') returnError('RETURN_CASHIER_REQUIRED', 'Cashier access changed.');
+  if (!requester.asks) returnError('RETURN_CASHIER_REQUIRED', 'Cashier access changed.');
   assertHolderAgreed(args, prepared.parts);
   const payoutSummary = await pendingPayoutSummary(ctx, order, prepared.money);
   const expiresAt = now + APPROVAL_TTL_MS;
@@ -543,6 +570,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
     payload: { kind: 'returnItems', parts: args.parts, idempotencyKey: approvalKey(args), ...(args.consent ? { consent: args.consent } : {}) },
   });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
+  await ctx.scheduler.runAfter(0, internal.notifications.staff.approvalAsked, { requestId });
   return { requestId, status: 'pending' as const, expiresAt };
 }
 
@@ -555,7 +583,7 @@ export async function decideReturnApproval(
     if (request.requesterTokenIdentifier !== actor.tokenIdentifier) returnError('RETURN_APPROVAL_NOT_FOUND', 'Return approval not found.');
   } else {
     if (isOwnApproval(actor, request)) returnError('RETURN_SELF_APPROVAL', 'You cannot approve your own request.');
-    if (!manager(actor) || !actor.capabilities.approve) returnError('RETURN_MANAGER_REQUIRED', 'Manager access is required.');
+    if (!manager(actor)) returnError('RETURN_MANAGER_REQUIRED', 'Only someone who approves refunds can decide this. Ask a manager.');
   }
   const order = await returnOrder(ctx, request.orderId, actor);
   const args = approvalInput(request);
@@ -576,11 +604,11 @@ export async function decideReturnApproval(
     readOrderProjection(ctx, () => cashierRules(ctx)), requesterFingerprint(ctx, request.requesterTokenIdentifier),
   ]);
   const operator: StaffActor = {
-    role: 'cashier', companyScope: false, branchIds: access.branchIds, capabilities: staffCapabilities('cashier'),
+    role: access.role, companyScope: false, branchIds: access.branchIds, capabilities: { ...staffCapabilities(access.role), approve: false },
     tokenIdentifier: request.requesterTokenIdentifier,
     email: request.requesterEmail, pendingInvitation: null,
   };
-  if (access.role !== 'cashier' || access.fingerprint !== request.requesterAccessFingerprint ||
+  if (!access.asks || access.fingerprint !== request.requesterAccessFingerprint ||
       rules.revision !== request.rulesRevision || rulesFingerprint(rules) !== request.rulesFingerprint || !canReadCheckoutOrder(operator, order)) {
     return await resolve('stale');
   }
@@ -685,8 +713,9 @@ export async function retryReturn(ctx: MutationCtx, actor: StaffActor, args: Ret
   assertControl(row, args);
   const { claim, index } = locateClaim(row, args.destinationKey);
   if (activeInstruction(row)) returnError('RETURN_CHECK_PREVIOUS', 'Check the previous refund before retrying.');
-  if (claim.state !== 'failed') returnError('RETURN_NOT_VERIFIED', 'Verify that money was not given before retrying.');
   const method = args.method ?? claim.method;
+  // A payout nobody was told to give yet has nothing to verify: a manager may still choose another way for it.
+  if (claim.state !== 'failed' && !(claim.state === 'owed' && method !== claim.method)) returnError('RETURN_NOT_VERIFIED', 'Verify that money was not given before retrying.');
   if (method !== claim.method && !manager(actor)) returnError('RETURN_MANAGER_REQUIRED', 'A manager must change the payout method.');
   const reason = boundedText(args.reason, 1, 500, 'retry reason');
   const claims = [...row.claims];

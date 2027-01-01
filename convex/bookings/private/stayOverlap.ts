@@ -1,12 +1,14 @@
 import { blocksNewBookings, staysOverlap } from '../../shared/overlap';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { nightsBetween } from '../../shared/dates';
+import { nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { refuse } from '../../shared/refuse';
 
-/** Rows read from each side of an overlap scan before refusing to answer. */
+/** Rows read from each side of an overlap scan in step before refusing to answer. */
 export const OVERLAP_SCAN_LIMIT = 1000;
+/** Rows its later side reads alone first: more than a villa usually has from any day on. */
+const READ_ALONE = 40;
 
 /** Availability rows one night can reasonably hold: a booking hold, a host block and one per OTA feed. */
 export const MAX_ROWS_PER_NIGHT = 20;
@@ -20,6 +22,11 @@ export const OVERLAP_INCOMPLETE_ERROR =
 
 export const NIGHT_ROWS_ERROR = 'Too many availability records on these dates to check them safely.';
 
+/**
+ * Everything overlapping a window is on both sides: it starts before the window ends and ends after it starts. So
+ * whichever side ends first has it all, however long the other one is. The side that ends after the window's start goes
+ * first, alone: usually it ends within `READ_ALONE` rows, and nothing is read twice. Past them both are read in step.
+ */
 async function lockstepOverlap<T extends { _id: string }>(
 	startsBefore: AsyncIterator<T>,
 	endsAfter: AsyncIterator<T>,
@@ -29,17 +36,18 @@ async function lockstepOverlap<T extends { _id: string }>(
 ): Promise<{ rows: T[]; complete: boolean }> {
 	const found = new Map<string, T>();
 	try {
-		if (!budget.range() || !budget.range()) return { rows: [], complete: false };
-		for (let read = 0; read < OVERLAP_SCAN_LIMIT; read++) {
-			const [before, after] = await Promise.all([startsBefore.next(), endsAfter.next()]);
-			for (const step of [before, after]) {
+		if (!budget.range()) return { rows: [], complete: false };
+		for (let read = 0; read < READ_ALONE + OVERLAP_SCAN_LIMIT; read++) {
+			if (read === READ_ALONE && !budget.range()) break;
+			const steps = await Promise.all(read < READ_ALONE ? [endsAfter.next()] : [startsBefore.next(), endsAfter.next()]);
+			for (const step of steps) {
 				if (step.done) continue;
 				if (!budget.document(step.value)) return { rows: [...found.values()], complete: false };
 				if (!overlaps(step.value)) continue;
 				found.set(step.value._id, step.value);
 				if (stopWhen?.(step.value)) return { rows: [...found.values()], complete: true };
 			}
-			if (before.done || after.done) return { rows: [...found.values()], complete: true };
+			if (steps.some(step => step.done)) return { rows: [...found.values()], complete: true };
 		}
 	} finally {
 		await Promise.all([startsBefore.return?.(), endsAfter.return?.()]);
@@ -124,10 +132,22 @@ export async function assertNoBookingOverlap(
 	if (overlapping.some(conflicts)) refuse('refused', STAY_TAKEN_ERROR);
 }
 
+/** An imported night that is, or may be, our own sent back; one sold there since (`again`) is not. */
+export const isOurs = (row: Pick<Doc<'availability'>, 'echo'>) => row.echo === 'sure' || row.echo === 'unsure';
+
+/**
+ * Nights other sites were told about for this stay. One of them closing such a night (`isOurs`) says nothing
+ * new, so it never stops the stay itself from being confirmed, paid or shortened. A cancelled stay has none.
+ */
+export function toldFor(booking: Pick<Doc<'bookings'>, 'status' | 'checkIn' | 'checkOut'> | null): ReadonlySet<string> {
+	return new Set(booking && booking.status !== 'cancelled' ? stayDates(booking.checkIn, booking.checkOut) : []);
+}
+
 /**
  * First availability row in [checkIn, checkOut) that blocks the stay. Reads every row of the
  * range (a night can have several: one per OTA feed, a host block, a booking), refusing ranges
- * with more rows than `MAX_ROWS_PER_NIGHT` per night. `ignoreBookingId` skips the booking's own hold.
+ * with more rows than `MAX_ROWS_PER_NIGHT` per night. `ignoreBookingId` skips the booking's own hold,
+ * and its nights coming back from other sites.
  */
 export async function findBlockingNight(
 	ctx: Pick<QueryCtx, 'db'>,
@@ -139,6 +159,7 @@ export async function findBlockingNight(
 	const budget = readBudget(ctx);
 	const maxRows = Math.max(1, nightsBetween(checkIn, checkOut)) * MAX_ROWS_PER_NIGHT;
 	if (!budget.range()) throw new ReadBudgetExceeded();
+	const told = toldFor(ignoreBookingId ? await ctx.db.get(ignoreBookingId) : null);
 	let read = 0;
 	for await (const row of ctx.db
 		.query('availability')
@@ -148,7 +169,7 @@ export async function findBlockingNight(
 		if (++read > maxRows) refuse('refused', NIGHT_ROWS_ERROR);
 		if (!budget.document(row)) throw new ReadBudgetExceeded();
 		if (row.status === 'available') continue;
-		if (ignoreBookingId && row.bookingId === ignoreBookingId) continue;
+		if (ignoreBookingId && (row.bookingId === ignoreBookingId || (isOurs(row) && told.has(row.date)))) continue;
 		return row;
 	}
 	return null;

@@ -1,6 +1,6 @@
-import type { MutationCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { appendRecordHistory } from '../../audit/model';
-import { getSiteSettingsRow, resolveGuestPayments, type EmbeddedPromptPayProof, type GuestPaymentSettings } from '../../settings/model';
+import { getSiteSettingsRow, readGuestPayments, resolveGuestPayments, type EmbeddedPromptPayProof, type GuestPaymentSettings } from '../../settings/model';
 import { readEnv } from '../../lib/env';
 
 // Stripe and Thai QR (PromptPay) configuration: the pinned API version, the server's Stripe keys and
@@ -25,6 +25,66 @@ export async function stripeConfigKey(): Promise<string | null> {
   if (!key || !stripeConfigured()) return null;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`stripe-config:v1:${key}`));
   return Array.from(new Uint8Array(digest).slice(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** A Stripe test key takes cards that move no money. */
+export function stripeTestMode() {
+  return /^(sk|rk)_test_/.test(readEnv('STRIPE_SECRET_KEY')?.trim() ?? '');
+}
+
+/**
+ * False only when SITE_URL is a place no real guest can reach: this computer, or a name kept for
+ * examples and tests (RFC 2606). Anything else, a missing address too, counts as the live site.
+ */
+export function onLiveSite() {
+  const url = readEnv('SITE_URL')?.trim();
+  if (!url || !URL.canParse(url)) return true;
+  const host = new URL(url).hostname;
+  return !(host === '[::1]' || /^127\./.test(host) || /(^|\.)(localhost|test|example|invalid|example\.(com|net|org))$/.test(host));
+}
+
+/**
+ * The key guests may pay with: `stripeConfigKey`, except that a test key on the live site offers
+ * guests nothing, the owner's own trial included, since anyone could book with the owner's email.
+ */
+export async function guestStripeKey(): Promise<string | null> {
+  return stripeTestMode() && onLiveSite() ? null : await stripeConfigKey();
+}
+
+/**
+ * Card on Stripe's page for guests, like Thai QR below: off until the owner switches it on, then only
+ * the owner's own stays see it until one real card payment and its full refund on this key are confirmed.
+ */
+export function cardReadiness(settings: GuestPaymentSettings, configKey: string | null): PromptPayReadiness {
+  if (!configKey) return 'needs_stripe';
+  if (!settings.stripeHostedCard) return 'off';
+  return currentCardProof(settings, configKey)?.confirmedAt ? 'on' : 'trial';
+}
+
+/** The card proof for the current Stripe key, if any. */
+export function currentCardProof(settings: GuestPaymentSettings, configKey: string | null) {
+  const proof = settings.stripeCardProof;
+  return proof && configKey && proof.configKey === configKey ? proof : null;
+}
+
+/** Whether the guest with this (normalized) email is offered card now: a stay, an appointment or a bill. */
+export async function cardOfferedTo(ctx: QueryCtx, email: string | null | undefined) {
+  const settings = await readGuestPayments(ctx);
+  const readiness = cardReadiness(settings, await guestStripeKey());
+  return readiness === 'on' || (readiness === 'trial' && Boolean(email) && email === settings.stripeCardTrialEmail);
+}
+
+/** A trial stay's card payment was refunded in full: kept for this key until the owner confirms it. */
+export async function noteCardProof(ctx: MutationCtx, evidence: { guestEmail: string | undefined; paymentIntentId: string; amountMinor: number }) {
+  const row = await getSiteSettingsRow(ctx);
+  const settings = resolveGuestPayments(row);
+  const configKey = await guestStripeKey();
+  if (!row?.guestPaymentConfig || !configKey || cardReadiness(settings, configKey) !== 'trial' || currentCardProof(settings, configKey)) return;
+  if (!evidence.guestEmail || evidence.guestEmail !== settings.stripeCardTrialEmail) return;
+  const guestPaymentConfig = { ...row.guestPaymentConfig, revision: settings.revision + 1,
+    stripeCardProof: { configKey, paymentIntentId: evidence.paymentIntentId, amountMinor: evidence.amountMinor, provedAt: Date.now() } };
+  await ctx.db.patch(row._id, { guestPaymentConfig });
+  await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: 'system:stripe', kind: 'card_proof_recorded', before: settings, after: resolveGuestPayments({ guestPaymentConfig }) });
 }
 
 /**

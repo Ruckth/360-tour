@@ -1,13 +1,12 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { canAccessGuestRegistration, canAccessResortDesk, type CustomerActor } from '../../auth/model';
-import { stayRegisterState } from '../../bookings/model';
+import { stayDue, stayRegisterState } from '../../bookings/model';
 import { readPreferences } from '../../pos/model';
-import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../services/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
-import { checkoutBalance, stayMoney, unpaidStaySpa } from '../../shared/stayMoney';
+import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { refuse } from '../../shared/refuse';
-import { resortDayRange, resortTodayIso } from '../../shared/time';
+import { resortDayRange } from '../../shared/time';
 import { stayRideRows } from './stayRide';
 import { sourceKey, appointmentSource } from './visits';
 import type { VisitSubject } from './visits';
@@ -51,8 +50,6 @@ export async function stayDetails(ctx: QueryCtx, subject: VisitSubject) {
     checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights, guests: booking.guests,
     status: booking.status === 'cancelled' ? 'cancelled' as const : booking.stayStatus ?? 'booked' as const,
     bookingRevision: booking.revision ?? 0,
-    /** Check-in on another day than the booked one needs a reason (recordStayStatusChange). */
-    needsReason: resortTodayIso() !== booking.checkIn,
     canEdit: await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings'),
     car, preferences: saved,
   };
@@ -70,18 +67,17 @@ export async function stayRegistration(ctx: QueryCtx, subject: VisitSubject) {
   };
 }
 
-/** What the stay has to pay now: the booking page's "Balance due" (stay owed and unpaid spa) and a price-range deposit. */
+/** What the stay has to pay now: the booking page's "Balance due" (stay owed, unpaid spa and extras) and a price-range deposit. */
 async function amountsNow(ctx: QueryCtx, booking: Doc<'bookings'>) {
-  const rows = await readStayAppointments(ctx, booking._id);
-  const money = stayMoney(booking);
+  const { villa, spa, extras, due, apart: onVisits, extrasApart, complete, stillBooked } = await stayDue(ctx, booking, { ahead: true });
+  const money = stayMoney(booking), apart = onVisits + extrasApart;
   const cancelled = booking.status === 'cancelled';
   const failed = !cancelled && booking.paymentStatus === 'failed';
   const chargeable = !cancelled && !failed;
-  const spa = chargeable ? unpaidStaySpa(rows.slice(0, MAX_STAY_APPOINTMENTS), booking.currency).total : 0;
   const pending = chargeable && Boolean(booking.rangeOffer) && !booking.rangeFinal;
   return {
-    money, cancelled, failed, chargeable, spa, pending, due: chargeable ? money.owed + spa : 0,
-    deposit: pending ? checkoutBalance(booking) : 0, complete: rows.length <= MAX_STAY_APPOINTMENTS,
+    money, cancelled, failed, villa, spa, extras, extrasApart, pending, due, apart, stillBooked,
+    deposit: pending ? checkoutBalance(booking) : 0, complete,
   };
 }
 
@@ -94,16 +90,20 @@ export async function stayHasToCollect(ctx: QueryCtx, booking: Doc<'bookings'>):
 /** The booking page's figures for a stay, for the Balance card. */
 export async function stayBalance(ctx: QueryCtx, subject: VisitSubject) {
   const booking = stayOf(subject);
-  const { money, cancelled, failed, chargeable, spa, pending, due, deposit, complete } = await amountsNow(ctx, booking);
+  const { money, cancelled, failed, villa, spa, extras, extrasApart, pending, due, apart, stillBooked, deposit, complete } = await amountsNow(ctx, booking);
   const state = cancelled ? 'cancelled' as const : failed ? 'failed' as const
     : pending ? money.net > 0 ? 'deposit_paid' as const : 'deposit' as const
       : due > 0 ? 'due' as const : money.credit > 0 ? 'credit' as const : 'paid' as const;
   const amounts = { cancelled: money.net, failed: money.owed, deposit, deposit_paid: money.net, due, credit: money.credit, paid: money.net };
   return {
     bookingId: booking._id, currency: money.currency, state, amount: amounts[state],
-    total: money.total, paid: money.net, stayOwed: chargeable ? money.owed : 0, spa,
-    /** Checkout opens the stay with its unpaid spa; it refuses a stay with more appointments than it can read. */
-    collect: due > 0 && complete ? due : null,
+    total: money.total, paid: money.net, stayOwed: villa, spa, extras, extrasApart,
+    /** What Checkout takes for the stay, its spa and the extras on its bill; it refuses a stay with more appointments than it can read. */
+    collect: due > apart && complete ? due - apart : null,
+    ahead: await Promise.all(stillBooked.filter(({ counted }) => !counted).map(async ({ visit, due: amount }) => ({
+      serviceName: visit.serviceNameSnapshot ?? (await ctx.db.get(visit.serviceId))?.name ?? 'Spa', start: visit.start, due: amount,
+    }))),
+    complete,
     /** Money on its way: a bank transfer waiting to be checked, or an online payment running. */
     locked: booking.activeTransferCheckId ? 'transfer' as const : checkoutExpiresAt(booking) > Date.now() ? 'online' as const : null,
   };

@@ -4,15 +4,17 @@ import type { FunctionReturnType } from "convex/server";
 import { nightsBetween } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { Link2Off, Mail, MessageCircle } from "lucide-react";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { LineUpdates } from "@/components/booking/LineUpdates";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
-import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { formatDate } from "@/shared/format";
 import { useLocale, useTranslations } from "use-intl";
 import { stageAt, useMinute } from "./trip-stage";
+import { TripAddOns } from "./TripAddOns";
 import { TripHelp } from "./TripHelp";
 import { TripReceipts } from "./TripReceipts";
 import { TripStayCard } from "./TripStayCard";
@@ -67,11 +69,12 @@ function TripOverview({ view: answer, token }: { view: TripStay; token: string }
     <>
       <TripHeading title={title} copy={copy} />
       <TripStayCard view={view} />
+      {view.stage === "before" || view.stage === "during" ? <InlineErrorBoundary message="" renderFallback={() => null}><TripAddOns /></InlineErrorBoundary> : null}
       <TripReceipts receipts={view.receipts} />
       {view.stage === "cancelled" ? null : <LineUpdates page={{ token }} className="mt-6" />}
       {/* Times and the FAQ link only: TripHelp prints the stay's own terms, and the stay is already being paid. */}
       <GoodToKnow cancellationTerms={{ saved: false }} paymentMethods={[]} plainLinks className="mt-6" />
-      <TripHelp terms={view.terms} />
+      <TripHelp terms={view.terms} reference={view.reference} stage={view.stage} />
     </>
   );
 }
@@ -92,7 +95,7 @@ function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts
         {view.reference ? <p className="mt-1 text-xs text-muted-foreground">{stayT("reference", { reference: view.reference })}</p> : null}
       </section>
       <TripReceipts receipts={view.receipts} />
-      <TripHelp />
+      <TripHelp reference={view.reference} />
     </>
   );
 }
@@ -119,7 +122,8 @@ function TripUnavailable() {
   const t = useTranslations("Trip");
   const locale = useLocale();
   const findTrip = useQuery(api.bookings.tripRecovery.status, {});
-  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
+  const { email } = useResortContact();
+  const mail = `mailto:${email}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
   return (
     <section data-testid="trip-unavailable" className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
       <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold/10">

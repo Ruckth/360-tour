@@ -7,6 +7,9 @@ import { api, internal } from './_generated/api';
 import schema from './schema';
 import { BOOKING_RULE_DEFAULTS, publicBookingRules, type BookingRules } from './shared/siteSettings';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5); // Noon in Bangkok.
 const minute = 60_000;
@@ -99,6 +102,8 @@ describe('booking rule settings', () => {
 		// Booking-rate limits stay off the public profile.
 		expect(published).not.toHaveProperty('guestBookingsPerHour');
 		expect(published).not.toHaveProperty('siteBookingsPerHour');
+		// Nor how the spa fills its day.
+		for (const key of ['beds', 'whenBedsFull', 'firstPlace']) expect(published).not.toHaveProperty(key);
 	});
 	it.each([
 		{ unpaidHoldMinutes: 9 },
@@ -119,6 +124,11 @@ describe('booking rule settings', () => {
 		{ guestBookingsPerHour: 2.5 },
 		{ siteBookingsPerHour: 9 },
 		{ siteBookingsPerHour: 5001 },
+		{ beds: -1 },
+		{ beds: 100 },
+		{ beds: 2.5 },
+		{ whenBedsFull: 'sometimes' as never },
+		{ firstPlace: 'random' as never },
 		{ sameDayCutoff: '24:00' },
 		{ sameDayCutoff: '9:00' },
 		{ sameDayCutoff: '12:60' },
@@ -152,6 +162,21 @@ describe('booking rule settings', () => {
 			expectedRevision: 2
 		});
 		expect(restored).toMatchObject({ revision: 3, bookingRules: { minNights: 3, sameDayCutoff: '18:00' } });
+	});
+	it('keeps the massage rules in history, and gives an entry from before them their defaults', async () => {
+		const massage = { beds: 6, whenBedsFull: 'never', firstPlace: 'fair_turns' } as const;
+		const { t, admin } = await setup(massage);
+		const entries = () => t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).collect());
+		const [entry] = await entries();
+		expect([entry.before, entry.after]).toMatchObject([{ bookingRules: { beds: 0, whenBedsFull: 'warn', firstPlace: 'soonest' } }, { bookingRules: massage }]);
+		await admin.mutation(api.settings.settings.update, { bookingRules: { beds: 0, firstPlace: 'soonest' } });
+		expect((await admin.query(api.settings.settings.get, {})).bookingRules).toMatchObject({ ...massage, beds: 0, firstPlace: 'soonest' });
+		expect(await admin.mutation(api.settings.settings.restore, { historyId: entry._id, side: 'after', expectedRevision: 2 })).toMatchObject({ bookingRules: massage });
+		// Saved before anybody could count beds.
+		const older = structuredClone(entry.after) as { bookingRules: Record<string, unknown> };
+		for (const key of Object.keys(massage)) delete older.bookingRules[key];
+		await t.run(ctx => ctx.db.patch(entry._id, { after: older }));
+		expect(await admin.mutation(api.settings.settings.restore, { historyId: entry._id, side: 'after', expectedRevision: 3 })).toMatchObject({ bookingRules: { beds: 0, whenBedsFull: 'warn', firstPlace: 'soonest' } });
 	});
 });
 
@@ -700,8 +725,9 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 			createdAt: now
 		};
 		const result = [];
+		await ctx.db.insert('reviewRequestStart', { key: 'default', since: 0 });
 		for (const offset of [-8, -7, -4, -3, -2, -1, 0, 1, 2, 5, 6])
-			result.push(await insertFixture(ctx, 'bookings', { ...base, checkIn: day(offset), checkOut: day(offset) }));
+			result.push(await insertFixture(ctx, 'bookings', { ...base, checkIn: day(offset), checkOut: day(offset), ...(offset < 0 ? { stayStatus: 'checked_out' as const } : {}) }));
 		return result;
 	});
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(3);
@@ -732,7 +758,8 @@ it('each claimed pre-arrival and review email goes into the outbox once, never t
 		};
 		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(2), checkOut: day(3) });
 		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(3), checkOut: day(4), guestEmailsOff: true });
-		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(-5), checkOut: day(-4) });
+		await ctx.db.insert('reviewRequestStart', { key: 'default', since: 0 });
+		await insertFixture(ctx, 'bookings', { ...base, checkIn: day(-5), checkOut: day(-4), stayStatus: 'checked_out' });
 	});
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival', today: day(0) })).toBe(2);
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(1);
@@ -752,7 +779,7 @@ describe('guest booking recovery', () => {
     expect(await recover(retryCredential)).toEqual({ ...original, quotedTotal: 18500 });
     expect(await recover('y'.repeat(43))).toBeNull();
     expect(await t.mutation(api.bookings.bookings.create, { ...args, quotedTotal: 21000 })).toEqual(original);
-    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
+    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('already sent with other details');
     expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
     vi.setSystemTime(now + 11 * minute);
     expect(await recover(retryCredential)).toBe('closed');

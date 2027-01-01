@@ -8,16 +8,18 @@ import { MAX_DESK_EXTRA_GUESTS } from '../shared/guestCapacity';
 import { toPublicProperty, type PublicProperty } from './model';
 import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
 import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
+import { dropLighterCopies } from './private/lighterCopies';
 import { propertyRooms, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 import { refuse } from '../shared/refuse';
+import { publishBlocker } from '../shared/villaPublish';
 import { configurationWriter, appendRecordHistory } from '../audit/model';
 
 const otaPlatform = v.union(v.literal('booking_com'), v.literal('agoda'), v.literal('airbnb'), v.literal('expedia'));
 const MAX_NIGHTLY_RATE = 1_000_000_000;
 
 export const deliverVillaInvalidation = internalAction({
-	args: { slugs: v.array(v.string()), services: v.optional(v.boolean()), attempt: v.number() },
+	args: { slugs: v.array(v.string()), services: v.optional(v.boolean()), contacts: v.optional(v.boolean()), attempt: v.number() },
 	handler: deliverVillaCacheInvalidation
 });
 
@@ -51,7 +53,12 @@ export const getTourRooms = publicQuery({
 		if (!property || property.status !== 'active') return null;
 		const rooms = await propertyRooms(ctx, property._id);
 		return sortTourRooms(rooms, property.tourRoomIds)
-			.map(({ slug, name, imagePath, hotspots }) => ({ slug, name, imagePath, hotspots }));
+			.map(({ slug, name, imagePath, hotspots, lighter }) => ({
+				slug, name, imagePath, hotspots,
+				...(lighter?.of === imagePath
+					? { lighter: { width: lighter.width, ...(lighter.at2048 && { at2048: lighter.at2048.url }), ...(lighter.at4096 && { at4096: lighter.at4096.url }) } }
+					: {}),
+			}));
 	}
 });
 
@@ -164,6 +171,7 @@ function textList(values: string[], label: string, maxItems: number): string[] {
 }
 
 export const adminList = adminQuery({
+	right: ['operations', 'bookings'],
 	args: {},
 	handler: async (ctx) => {
 		return await ctx.db.query('properties').take(100);
@@ -225,7 +233,11 @@ export const update = adminMutation({
 		if (args.directDiscountPercent !== undefined) {
 			changes.directDiscountPercent = amount(args.directDiscountPercent, 'Direct discount', { integer: true, max: 10000 });
 		}
-		if (args.status !== undefined) changes.status = args.status;
+		if (args.status !== undefined) {
+			changes.status = args.status;
+			const blocker = args.status === 'active' && existing.status !== 'active' ? publishBlocker({ ...existing, ...changes }) : null;
+			if (blocker) refuse('refused', blocker);
+		}
 		await savePropertyEdit(ctx, existing, changes, admin.email, expectedRevision);
 	}
 });
@@ -267,5 +279,6 @@ export const updateRoom = adminMutation({
 			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})
 		};
 		await history.patchRoom(room, patch);
+		if (patch.imagePath !== undefined && patch.imagePath !== room.imagePath) await dropLighterCopies(ctx, room);
 	}
 });

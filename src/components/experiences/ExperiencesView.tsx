@@ -111,7 +111,7 @@ export function ExperiencesView({
 
   return (
     <>
-      <section className="relative overflow-hidden bg-navy pt-16 text-white md:pt-28">
+      <section className="relative overflow-hidden bg-navy pt-20 text-white md:pt-28">
         <Image
           src={experienceHeroImage}
           alt={messages.heroAlt}

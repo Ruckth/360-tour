@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { BASIS_POINTS, percentageOf, roundRatio } from '../money';
 import { includedVat, lineBalance, lineNet, lineVatBase, type LineKind } from '../orderMath';
 import { includedServiceVat } from '../serviceVat';
-import { visitNet } from './metrics';
+import { addOnsNet, visitNet } from './metrics';
 import type { Rate, SaleType } from './programme';
 
 export const commissionReason = v.union(
@@ -28,14 +28,15 @@ export function appointmentTarget(visit: Visit, use?: Pick<Doc<'sessionUses'>, '
   if (visit.coverage) {
     if (use?.kind !== 'use') return null;
     const price = visit.coverage.priceBefore ?? 0;
-    const base = price - includedServiceVat(price);
-    return { saleType: 'session' as const, paidAt: use.createdAt, base, originalBase: base, units: 1, qty: 1 };
+    // Add-ons the session doesn't cover were sold and done with it.
+    const session = price - includedServiceVat(price);
+    return { saleType: 'session' as const, paidAt: use.createdAt, base: session + addOnsNet(visit), originalBase: session + addOnsNet({ ...visit, addOnsRefunded: 0 }), units: 1, qty: 1 };
   }
   if (visit.paidAt === undefined) return null;
   const base = visitNet(visit);
   if (!base) return null;
   return { saleType: 'service' as const, paidAt: visit.paidAt, base,
-    originalBase: visitNet({ ...visit, amountRefunded: 0 }), units: 1, qty: 1 };
+    originalBase: visitNet({ ...visit, amountRefunded: 0, addOnsRefunded: 0 }), units: 1, qty: 1 };
 }
 
 type SoldRow = { paidShare: number; vatBase?: number; contents?: readonly { vatProfile: 'standard' | 'exempt'; paidShare: number; vatBase: number }[] };

@@ -1,4 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import { wasUndone } from '../appointmentWindow';
 import { monthOf, shiftMonth } from '../calendar';
 import { isCalendarDate } from '../dates';
 import { BASIS_POINTS, roundRatio } from '../money';
@@ -34,7 +35,7 @@ export const METRICS_FINAL_DAY = 3;
 
 /** The appointment fields the metrics read. */
 export type MetricAppointment = Pick<Doc<'appointments'>,
-  'staffId' | 'status' | 'start' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage' | 'cancelledAt' | 'cancelledBy'>;
+  'staffId' | 'status' | 'start' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus' | 'attendeeId' | 'addOns' | 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'coverage' | 'cancelledAt' | 'cancelledBy' | 'undone'>;
 
 /** `[from, to)`: resort midnight on the month's 1st up to resort midnight on the next month's 1st. */
 export function monthWindow(month: string): { from: number; to: number } {
@@ -48,10 +49,20 @@ export function shareBps(part: number, whole: number): number {
 
 /**
  * What a completed visit earned the shop, excluding VAT: the money still kept after refunds, less its
- * share of the receipt's VAT (or the included service VAT when the receipt share is unknown). A visit
- * covered by a package session adds nothing here.
+ * share of the receipt's VAT (or the included service VAT when the receipt share is unknown). Its add-ons
+ * count with it. Of a visit covered by a package session only those are money taken here.
  */
-export function visitNet(visit: Pick<MetricAppointment, 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'coverage' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus'>): number {
+export function visitNet(visit: Pick<MetricAppointment, 'amountPaid' | 'amountRefunded' | 'receiptVatShare' | 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat' | 'coverage' | 'price' | 'rangeOffer' | 'rangeFinal' | 'paymentStatus'>): number {
+  return massageNet(visit) + addOnsNet(visit);
+}
+
+/** What the add-ons' rows on its bill kept, excluding VAT. Add-ons taken on the appointment itself are in its own payment. */
+export function addOnsNet(visit: Pick<Doc<'appointments'>, 'addOnsBilled' | 'addOnsRefunded' | 'addOnsVat'>): number {
+  const billed = visit.addOnsBilled ?? 0;
+  return revenueRemaining(Math.max(0, billed - (visit.addOnsRefunded ?? 0)), billed, visit.addOnsVat ?? includedServiceVat(billed));
+}
+
+function massageNet(visit: Parameters<typeof visitNet>[0]): number {
   if (visit.coverage || (visit.rangeOffer && (!visit.rangeFinal || visit.paymentStatus === 'unpaid'))) return 0;
   const collected = Math.max(0, visit.amountPaid - visit.amountRefunded);
   if (collected === 0) return 0;
@@ -68,14 +79,14 @@ export function addOnRate(visits: readonly Pick<MetricAppointment, 'addOns'>[]):
   return shareBps(visits.filter(visit => (visit.addOns?.length ?? 0) > 0).length, visits.length);
 }
 
-/** Cancelled by the team: not the guest (chat `guest`, account `guest-account:<email>`) and not the system (`system:expiry`, `system:stripe`). */
+/** Cancelled by the team: not the guest (`guest`, `guest:chat`, account `guest-account:<email>`) and not the system (`system:expiry`, `system:stripe`). */
 export function isStaffCancel(cancelledBy: string | undefined): boolean {
-  return !!cancelledBy && cancelledBy !== 'guest' && !cancelledBy.startsWith('guest-account:') && !cancelledBy.startsWith('system:');
+  return !!cancelledBy && cancelledBy !== 'guest' && !cancelledBy.startsWith('guest:') && !cancelledBy.startsWith('guest-account:') && !cancelledBy.startsWith('system:');
 }
 
-/** A cancellation by the team less than `lateCancelHours` before the appointment's start. */
-export function isLateCancel(appointment: Pick<MetricAppointment, 'status' | 'start' | 'cancelledAt' | 'cancelledBy'>, lateCancelHours: number): boolean {
-  return appointment.status === 'cancelled' && appointment.cancelledAt !== undefined && isStaffCancel(appointment.cancelledBy)
+/** A cancellation by the team less than `lateCancelHours` before the appointment's start. A booking taken back with Undo never was one. */
+export function isLateCancel(appointment: Pick<MetricAppointment, 'status' | 'start' | 'cancelledAt' | 'cancelledBy' | 'undone'>, lateCancelHours: number): boolean {
+  return appointment.status === 'cancelled' && appointment.cancelledAt !== undefined && isStaffCancel(appointment.cancelledBy) && !wasUndone(appointment)
     && appointment.start - appointment.cancelledAt < lateCancelHours * 3_600_000;
 }
 

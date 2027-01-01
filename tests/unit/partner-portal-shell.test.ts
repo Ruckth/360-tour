@@ -6,6 +6,8 @@ import { ConvexError } from "convex/values";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { firstPage } from "@/shared/convex/first-page";
+import { askedAhead } from "../support/asked-ahead";
 import th from "../../messages/partners/th.json";
 import en from "../../messages/partners/en.json";
 import zh from "../../messages/partners/zh-CN.json";
@@ -15,6 +17,7 @@ const backend = vi.hoisted(() => ({
   auth: { isLoading: false, isAuthenticated: true },
   results: new Map<string, unknown>(),
   queried: [] as string[],
+  opened: [] as [string, unknown][],
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   pathname: "/partners",
   search: "",
@@ -28,6 +31,7 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     const name = nameOf(ref);
     backend.queried.push(name);
+    backend.opened.push([name, args]);
     return backend.results.get(name);
   },
   useMutation: (ref: unknown) => {
@@ -35,6 +39,11 @@ vi.mock("convex/react", () => ({
     if (!backend.mutations.has(name)) backend.mutations.set(name, vi.fn().mockResolvedValue(null));
     return backend.mutations.get(name);
   },
+  usePaginatedQuery: (ref: unknown, args: object, { initialNumItems }: { initialNumItems: number }) => {
+    backend.opened.push([nameOf(ref), firstPage(args, initialNumItems)]);
+    return { results: [], status: "LoadingFirstPage", loadMore: vi.fn() };
+  },
+  useConvex: () => ahead.client,
 }));
 vi.mock("@clerk/tanstack-react-start", () => ({
   useAuth: () => ({ isLoaded: true, signOut: backend.signOut }),
@@ -47,6 +56,7 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
 }));
 
+const ahead = askedAhead();
 const { IntlProvider } = await import("use-intl");
 const { PartnerShell } = await import("@/components/partners/PartnerShell");
 const { PartnerJoin } = await import("@/components/partners/PartnerJoin");
@@ -72,6 +82,9 @@ beforeEach(() => {
   backend.auth = { isLoading: false, isAuthenticated: true };
   backend.results.clear();
   backend.queried = [];
+  backend.opened = [];
+  ahead.asked.length = 0;
+  localStorage.clear();
   backend.mutations.clear();
   backend.pathname = "/partners";
   backend.search = "";
@@ -132,6 +145,53 @@ describe("partner portal gate", () => {
     await click(byText('[role="radio"]', "English"));
     expect(document.cookie).toContain(`${PARTNER_LOCALE_COOKIE}=en`);
     expect(onLocaleChange).toHaveBeenCalledWith("en");
+  });
+});
+
+describe("one wait for the whole portal", () => {
+  const PAGES = {
+    "/partners": () => import("@/components/partners/PortalHome").then((page) => page.PortalHome),
+    "/partners/earnings": () => import("@/components/partners/PortalEarnings").then((page) => page.PortalEarnings),
+    "/partners/customers": () => import("@/components/partners/PortalCustomers").then((page) => page.PortalCustomers),
+    "/partners/settings": () => import("@/components/partners/PortalSettings").then((page) => page.PortalSettings),
+    "/partners/payouts": () => import("@/components/partners/PortalPayouts").then((page) => page.PortalPayouts),
+    "/partners/media-kit": () => import("@/components/partners/PortalMediaKit").then((page) => page.PortalMediaKit),
+  };
+  for (const [path, load] of Object.entries(PAGES)) {
+    it(`${path}: with the first question goes everything the page reads, word for word`, async () => {
+      const Page = await load();
+      backend.pathname = path;
+      localStorage.setItem("partnerHomeSeenAt", "1700000000000");
+      backend.results.delete(AVAILABLE);
+      await show(shell(createElement(Page)));
+      // Nothing has been answered yet, and nothing of the page is on screen.
+      expect(backend.queried).toEqual([AVAILABLE]);
+      const asked = ahead.asked.map((question) => JSON.stringify(question));
+
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      backend.results.set(AVAILABLE, true);
+      backend.results.set(STATUS, { state: "linked", partnerName: "Somchai Driver" });
+      backend.results.set(ME, me());
+      backend.opened = [];
+      await show(shell(createElement(Page)));
+      const read = new Set(backend.opened.map((question) => JSON.stringify(question)));
+      read.delete(JSON.stringify([AVAILABLE, {}]));
+      // The link list is under the page's own answer, which this test never gives.
+      const inside = path === "/partners" ? [JSON.stringify(["marketing/portal:links", {}])] : [];
+      expect(asked.sort()).toEqual([...read, ...inside].sort());
+    });
+  }
+
+  it("asks nothing private before the sign-in, or while the portal is off", async () => {
+    backend.auth = { isLoading: true, isAuthenticated: false };
+    await show(shell());
+    backend.auth = { isLoading: false, isAuthenticated: false };
+    await show(shell());
+    backend.auth = { isLoading: false, isAuthenticated: true };
+    backend.results.set(AVAILABLE, false);
+    await show(shell());
+    expect(ahead.asked).toEqual([]);
   });
 });
 

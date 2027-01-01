@@ -7,6 +7,7 @@ import { loadBooking } from '../private/stays';
 
 /** Staff record that the guest said yes to booking updates on WhatsApp, or take that yes away. */
 export const setWhatsappUpdates = adminMutation({
+	right: 'bookings',
 	args: { bookingId: v.id('bookings'), on: v.boolean() },
 	returns: v.null(),
 	handler: async (ctx, args) => {

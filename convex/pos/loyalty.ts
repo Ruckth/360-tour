@@ -61,12 +61,12 @@ const PAGE = 100;
 const phase = v.union(v.literal('stays'), v.literal('services'), v.literal('expiry'));
 
 /**
- * Hourly: re-checks stays checked out and services finished within the last 30 days (work finishing
- * by date has no change hook), then ends balances whose last day has passed. Older changes arrive
+ * Hourly: re-checks stays checked out and services finished within the last 2 days (work finishing
+ * by date has no change hook), and with `full`, once a night, within the last 30; then ends balances whose last day has passed. Older changes arrive
  * through `reconcileChangedSource`. One page per call; the next page or phase is scheduled.
  */
 export const sweep = internalMutation({
-	args: { phase, cursor: v.union(v.string(), v.null()), sweepAt: v.optional(v.number()) },
+	args: { phase, cursor: v.union(v.string(), v.null()), sweepAt: v.optional(v.number()), full: v.optional(v.boolean()) },
 	returns: v.null(),
 	handler: async (ctx, args) => {
 		const program = await readProgram(ctx);
@@ -76,7 +76,7 @@ export const sweep = internalMutation({
 		const next = async (cursor: string | null, done: boolean) => {
 			const order = ['stays', 'services', 'expiry'] as const;
 			const following = done ? order[order.indexOf(args.phase) + 1] : args.phase;
-			if (following) await ctx.scheduler.runAfter(0, internal.pos.loyalty.sweep, { phase: following, cursor: done ? null : cursor, sweepAt: dates.now });
+			if (following) await ctx.scheduler.runAfter(0, internal.pos.loyalty.sweep, { phase: following, cursor: done ? null : cursor, sweepAt: dates.now, full: args.full });
 		};
 		if (args.phase === 'expiry') {
 			const due = await ctx.db.query('pointsAccounts').withIndex('by_expiresOn', q => q.gte('expiresOn', '').lt('expiresOn', dates.today)).take(PAGE);
@@ -88,7 +88,8 @@ export const sweep = internalMutation({
 			await next(null, true);
 			return null;
 		}
-		const from = addDays(dates.today, -LOOKBACK_DAYS);
+		const days = args.full ? LOOKBACK_DAYS.nightly : LOOKBACK_DAYS.hourly;
+		const from = addDays(dates.today, -days);
 		if (args.phase === 'stays') {
 			const page = await ctx.db.query('bookings').withIndex('by_checkOut', q => q.gt('checkOut', from).lte('checkOut', dates.today))
 				.paginate({ numItems: PAGE, cursor: args.cursor });
@@ -96,7 +97,7 @@ export const sweep = internalMutation({
 			await next(page.continueCursor, page.isDone);
 			return null;
 		}
-		const page = await ctx.db.query('appointments').withIndex('by_status_and_end', q => q.eq('status', 'completed').gte('end', dates.now - LOOKBACK_DAYS * 86_400_000).lte('end', dates.now))
+		const page = await ctx.db.query('appointments').withIndex('by_status_and_end', q => q.eq('status', 'completed').gte('end', dates.now - days * 86_400_000).lte('end', dates.now))
 			.paginate({ numItems: PAGE, cursor: args.cursor });
 		for (const appointment of page.page) await reconcileSource(ctx, program, await serviceTarget(ctx, appointment, dates.now), dates);
 		await next(page.continueCursor, page.isDone);

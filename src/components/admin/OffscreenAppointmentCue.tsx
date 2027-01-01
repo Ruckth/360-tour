@@ -27,9 +27,9 @@ export function OffscreenAppointmentCue({ resourceId, appointments }: { resource
       }).sort((a, b) => a.start - b.start).find(a => a.top > windowRect.bottom - 24 || a.top < windowRect.top);
       setCue(offscreen ? { start: offscreen.start, direction: offscreen.top < windowRect.top ? '↑' : '↓' } : null);
     };
-    update();
     viewport.addEventListener('scroll', update, { passive: true });
     // The column grows and shrinks with the zoom while the viewport keeps its size.
+    // Reports once by itself after the first layout, so no column asks for one of its own while the day is drawn.
     const observer = new ResizeObserver(update); observer.observe(viewport); observer.observe(column);
     return () => { viewport.removeEventListener('scroll', update); observer.disconnect(); };
   }, [resourceId, appointments]);

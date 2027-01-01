@@ -4,9 +4,12 @@ import { isSlowEffectiveType, shouldLoadHeroVideo } from "@/components/home/hero
 describe("shouldLoadHeroVideo", () => {
   it("loads video on a fast, unconstrained connection", () => {
     expect(shouldLoadHeroVideo({ effectiveType: "4g" })).toBe(true);
-    expect(shouldLoadHeroVideo({ effectiveType: "3g" })).toBe(true);
     expect(shouldLoadHeroVideo({})).toBe(true);
     expect(shouldLoadHeroVideo()).toBe(true);
+  });
+
+  it("shows poster only on a narrow screen", () => {
+    expect(shouldLoadHeroVideo({ narrow: true, effectiveType: "4g" })).toBe(false);
   });
 
   it("shows poster only when the guest prefers reduced motion", () => {
@@ -18,6 +21,7 @@ describe("shouldLoadHeroVideo", () => {
   });
 
   it("shows poster only on a slow effective connection", () => {
+    expect(shouldLoadHeroVideo({ effectiveType: "3g" })).toBe(false);
     expect(shouldLoadHeroVideo({ effectiveType: "2g" })).toBe(false);
     expect(shouldLoadHeroVideo({ effectiveType: "slow-2g" })).toBe(false);
   });
@@ -27,10 +31,10 @@ describe("shouldLoadHeroVideo", () => {
     expect(shouldLoadHeroVideo({ effectiveType: undefined })).toBe(true);
   });
 
-  it("isSlowEffectiveType recognizes only 2g and slow-2g", () => {
+  it("isSlowEffectiveType recognizes 3g and below", () => {
     expect(isSlowEffectiveType("slow-2g")).toBe(true);
     expect(isSlowEffectiveType("2g")).toBe(true);
-    expect(isSlowEffectiveType("3g")).toBe(false);
+    expect(isSlowEffectiveType("3g")).toBe(true);
     expect(isSlowEffectiveType("4g")).toBe(false);
     expect(isSlowEffectiveType(null)).toBe(false);
     expect(isSlowEffectiveType(undefined)).toBe(false);

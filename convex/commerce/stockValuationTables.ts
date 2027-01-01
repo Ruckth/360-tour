@@ -76,6 +76,8 @@ export const stockValuationTables = {
     .index('by_scope_and_branchId_and_variantId_and_open_and_cost', ['scope', 'branchId', 'variantId', 'open', 'cost'])
     .index('by_scope_and_branchId_and_variantId_and_listed', ['scope', 'branchId', 'variantId', 'listed'])
     .index('by_branchId_and_kind_and_createdAt', ['branchId', 'kind', 'createdAt'])
+    // Rows written since a month ended, for the value at its end.
+    .index('by_createdAt', ['createdAt'])
     .index('by_transferLineId', ['transferLineId'])
     .index('by_scope_and_open', ['scope', 'open'])
     // Needs a cost, oldest first: every branch, or one.
@@ -127,7 +129,10 @@ export const stockValuationTables = {
     revision: v.number(),
   })
     .index('by_branchId_and_variantId', ['branchId', 'variantId'])
-    .index('by_branchId_and_needsCost', ['branchId', 'needsCost']),
+    // The item list, most value first: a branch's, those needing a cost, or every branch's.
+    .index('by_branchId_and_value', ['branchId', 'value'])
+    .index('by_branchId_and_needsCost_and_value', ['branchId', 'needsCost', 'value'])
+    .index('by_value', ['value']),
 
   /** The one-time backfill: items up to `throughCreationTime` (productVariants creation order) are valued. */
   stockValuationBackfill: defineTable({

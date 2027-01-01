@@ -39,7 +39,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
 - Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from 14:00, check-out by 11:00 (Asia/Bangkok time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes. Then unpaid dates are released. Online card payment is not offered now: never offer it.
 - Direct-booking perks: free airport pickup on arrival for direct stays of 3 nights or more (other airport rides are the paid airport transfer service; use list_services for its price); free late check-out until 14:00; welcome basket.
 - The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.
@@ -139,7 +139,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
 - Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from 14:00, check-out by 11:00 (Asia/Bangkok time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes. Then unpaid dates are released. Online card payment is not offered now: never offer it.
 - Direct-booking perks: free airport pickup on arrival for direct stays of 3 nights or more (other airport rides are the paid airport transfer service; use list_services for its price); free late check-out until 14:00; welcome basket.
 - The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.
@@ -239,7 +239,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
 - Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from 14:00, check-out by 11:00 (Asia/Bangkok time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes. Then unpaid dates are released. Online card payment is not offered now: never offer it.
 - Direct-booking perks: free airport pickup on arrival for direct stays of 3 nights or more (other airport rides are the paid airport transfer service; use list_services for its price); free late check-out until 14:00; welcome basket.
 - The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.
@@ -339,7 +339,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
 - Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from 14:00, check-out by 11:00 (Asia/Bangkok time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes. Then unpaid dates are released. Online card payment is not offered now: never offer it.
 - Direct-booking perks: free airport pickup on arrival for direct stays of 3 nights or more (other airport rides are the paid airport transfer service; use list_services for its price); free late check-out until 14:00; welcome basket.
 - The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.
@@ -422,7 +422,7 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Cancellation policy for new bookings: Free cancellation up to 48 hours before check-in.
 - Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from 14:00, check-out by 11:00 (Asia/Bangkok time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for 30 minutes. Then unpaid dates are released. Online card payment is not offered now: never offer it.
 - Direct-booking perks: free airport pickup on arrival for direct stays of 3 nights or more (other airport rides are the paid airport transfer service; use list_services for its price); free late check-out until 14:00; welcome basket.
 - The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.

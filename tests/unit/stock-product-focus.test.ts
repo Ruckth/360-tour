@@ -31,6 +31,10 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (ref: FunctionReference<"query">) => mockConvex.paginated(getFunctionName(ref)),
 }));
 
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePageSearchParams: () => new URLSearchParams(),
+}));
+
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({ current: { id: "branch_1", name: "Koh Samui" } }),
 }));

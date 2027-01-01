@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { PHONE_LIST } from "./phone-list";
 
 export type ExpiredLotsReview = FunctionReturnType<typeof api.commerce.stockLots.expiredLotsReview>;
 type ExpiredLotSummary = ExpiredLotsReview["lots"][number];
@@ -80,7 +81,7 @@ export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: Expi
   const count = lots.length;
   if (count === 0) {
     return (
-      <Card data-testid="expired-lots-tile" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
+      <Card data-testid="expired-lots-tile" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm", PHONE_LIST)}>
         <CalendarX2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="font-medium text-foreground">{t("tile")}</span>
         <span className="font-mono tabular-nums">0</span>
@@ -90,10 +91,10 @@ export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: Expi
   }
   const hidden = count - ROWS_SHOWN;
   return (
-    <Card data-testid="expired-lots-card" className={cn("grid gap-3 px-4 py-3 max-sm:gap-2 max-sm:py-2", TONES.warning.border)}>
-      <div className="flex items-center gap-x-3 sm:items-start">
+    <Card data-testid="expired-lots-card" className={cn("grid gap-3 px-4 py-3 max-sm:gap-2 max-sm:py-0.5", PHONE_LIST)}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:items-start">
         <CalendarX2 aria-hidden className={cn("size-4 shrink-0 sm:mt-0.5", TONES.warning.text)} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-24 flex-1 sm:min-w-0">
           <p className="font-medium text-foreground">
             <span className="sm:hidden">{t("tile")} <span className="font-mono tabular-nums">{count}</span></span>
             <span className="max-sm:hidden">{t("cardTitle", { count })}</span>
@@ -101,9 +102,9 @@ export function ExpiredLotsCard({ review, onReview, reviewNear }: { review: Expi
           <p className="text-sm text-muted-foreground max-sm:hidden">{canWriteOff ? t("cardLead") : t("cardReceiver")}</p>
         </div>
         {canWriteOff ? (
-          <Button type="button" size="sm" className="min-h-11 sm:min-h-9" {...reviewNear} onClick={onReview}>{t("review", { count })}</Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-9" {...reviewNear} onClick={onReview}>{t("review", { count })}</Button>
         ) : (
-          <Button type="button" size="sm" variant="outline" className="min-h-11 sm:hidden" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:hidden" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
             {open ? t("showLess") : t("showLots", { count })}
           </Button>
         )}

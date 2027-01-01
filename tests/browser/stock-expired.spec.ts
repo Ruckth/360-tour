@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readingTheSheet } from "./helpers/opened-sheet";
+import { rowAction } from "./helpers/row-menu";
 
 /*
  * Expired lots on Balances, on the app's own server functions (stock-fixture.tsx): the resort day has three expired
@@ -54,7 +55,7 @@ test.describe("on a phone", () => {
     test.setTimeout(90_000);
     await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/stock/balances?q=RET-DIF-100", as: "lead", scenario: "day" })}`);
     await page.locator("[data-signed-in=lead]").waitFor({ timeout: 60_000 });
-    await page.getByRole("row").filter({ hasText: "RET-DIF-100" }).getByRole("button", { name: "Write off" }).tap();
+    await rowAction(page.getByRole("row").filter({ hasText: "RET-DIF-100" }), "Write off");
     const adjust = page.getByRole("dialog", { name: /^Write off/ });
     await adjust.getByText("Damaged", { exact: true }).tap();
     await readingTheSheet(adjust.getByRole("button", { name: "Write off 1", exact: true }));

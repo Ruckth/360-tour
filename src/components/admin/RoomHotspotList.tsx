@@ -7,6 +7,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HOTSPOT_RADIUS, SPHERE_RADIUS } from "@/lib/tour-geometry";
+import { mergeHotspots, sameHotspots } from "convex/shared/hotspots";
+import { ConflictNotice } from "./ConflictNotice";
 import { SaveBar, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
@@ -14,36 +16,44 @@ type Draft = { id?: string; label: string; targetRoomSlug: string; position: [st
 
 const AXES = ["x", "y", "z"] as const;
 
+const toDrafts = (hotspots: Room["hotspots"]): Draft[] =>
+  hotspots.map(({ id, label, targetRoomSlug, position }) => ({
+    id,
+    label,
+    targetRoomSlug,
+    position: [0, 1, 2].map((axis) => String(position[axis] ?? 0)) as Draft["position"],
+  }));
+const toArrows = (drafts: Draft[]) =>
+  drafts.map(({ id, label, targetRoomSlug, position }) => ({ id: id!, label, targetRoomSlug, position: position.map(Number) }));
+
 /** Hotspots as an editable list with exact positions; the visual editor is `HotspotEditorDialog`. */
 export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) {
   const setHotspots = useMutation(api.catalog.adminProperties.setHotspots);
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
-  const [drafts, setDrafts] = useState<Draft[]>(() =>
-    room.hotspots.map(({ id, label, targetRoomSlug, position }) => ({
-      id,
-      label,
-      targetRoomSlug,
-      position: [0, 1, 2].map((axis) => String(position[axis] ?? 0)) as Draft["position"],
-    })),
-  );
+  // `base` is what these drafts were started from. Once somebody types, the list is theirs until it is saved or reloaded.
+  const [{ base, drafts, touched, adopt }, setState] = useState(() => ({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false }));
+  const setDrafts = (next: (current: Draft[]) => Draft[]) => setState((current) => ({ ...current, drafts: next(current.drafts), touched: true }));
+  const moved = !sameHotspots(base, room.hotspots);
+  // Adjusted while rendering: untouched drafts show the colleague's arrows at once.
+  if (moved && !touched) setState({ base: room.hotspots, drafts: toDrafts(room.hotspots), touched: false, adopt: false });
+  // Typed during a save: what was just stored is what these drafts now start from.
+  else if (adopt) setState((current) => ({ ...current, base: room.hotspots, adopt: false }));
 
   const change = (index: number, patch: Partial<Draft>) =>
     setDrafts((current) => current.map((draft, i) => (i === index ? { ...draft, ...patch } : draft)));
 
+  function reload() {
+    const merged = mergeHotspots(base, toArrows(drafts), room.hotspots);
+    setState({ base: room.hotspots, drafts: toDrafts(merged), touched: !sameHotspots(merged, room.hotspots), adopt: false });
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    void save.run(() =>
-      setHotspots({
-        roomId: room._id,
-        hotspots: drafts.map(({ id, label, targetRoomSlug, position }) => ({
-          id,
-          label,
-          targetRoomSlug,
-          position: position.map(Number),
-        })),
-      }),
-    );
+    void save.run(async () => {
+      await setHotspots({ roomId: room._id, hotspots: toArrows(drafts).map((arrow) => ({ ...arrow, id: arrow.id || undefined })), expected: base });
+      setState((current) => ({ ...current, touched: current.drafts !== drafts, adopt: current.drafts !== drafts }));
+    });
   }
 
   if (!targets.length) {
@@ -53,9 +63,10 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-lg bg-muted/40 p-3">
       <p className="text-xs text-muted-foreground">
-        Position is x, y, z from the viewer, with y pointing up; hotspots placed visually sit {HOTSPOT_RADIUS} away, inside the
-        panorama sphere (radius {SPHERE_RADIUS}).
+        Position is x, y, z from the viewer: y points up, and in the first view x grows to the left. Hotspots placed
+        visually sit {HOTSPOT_RADIUS} away, inside the panorama sphere (radius {SPHERE_RADIUS}).
       </p>
+      {moved && touched && !save.saving ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
       {drafts.map((draft, index) => (
         <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_repeat(3,5rem)_auto] sm:items-center">
           <Input aria-label="Hotspot label" placeholder="Label, e.g. Pool" value={draft.label} onChange={(event) => change(index, { label: event.target.value })} required />

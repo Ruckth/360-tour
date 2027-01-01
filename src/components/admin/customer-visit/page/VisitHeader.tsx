@@ -118,7 +118,7 @@ export default function VisitHeader({ customer, visit, warnings, permissions, pa
           </div>
         ) : null}
         {dock && below.length ? createPortal(
-          <div role="group" aria-label="Quick actions" className="flex gap-1">
+          <div role="group" aria-label="Quick actions" className="flex flex-wrap gap-1">
             {below.map(({ key, label, short, icon: Icon, run }) => (
               <Button key={key} type="button" variant="ghost" className="h-auto min-h-11 min-w-12 flex-col gap-0.5 px-1 py-1 text-xs" data-quick="" data-key={key} aria-label={label} onClick={run}>
                 <Icon aria-hidden className="size-5" /><span>{short}</span>
@@ -178,7 +178,7 @@ function SlimBar({ header, name, customerId }: { header: HTMLElement | null; nam
   }, []);
   if (!away) return null;
   return createPortal(
-    <div ref={room} aria-hidden data-slim-header="" className="fixed inset-x-0 top-0 z-30 grid gap-0.5 border-b border-border bg-background px-4 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-2 md:hidden">
+    <div ref={room} aria-hidden data-slim-header="" className="fixed inset-x-0 top-0 z-30 grid gap-0.5 border-b border-border bg-background px-4 pt-[calc(var(--admin-top)+0.5rem)] pb-2 md:hidden">
       <p className="line-clamp-1 text-sm font-semibold [overflow-wrap:anywhere]">{name}</p>
       {customerId ? <InlineErrorBoundary message="Couldn't show the warnings." resetKey={customerId}><SlimWarnings customerId={customerId} /></InlineErrorBoundary> : null}
     </div>, document.body);

@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CreditCard } from "lucide-react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
@@ -6,12 +6,19 @@ import type { CustomerId } from "@/components/checkout/types";
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { canOpenResortDesk } from "@/components/admin/admin-access";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { staffCalendarHref } from "@/lib/staff-links";
+import { resortTodayIso } from "convex/shared/time";
+import { resortDateLabel } from "./customer-value";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
-import { billText, type Unpaid } from "./customer-history";
+import { billText, type Unbilled, type Unpaid } from "./customer-history";
+import { bookingPath } from "./customer-stays";
 import { TOUCH } from "./customer-ui";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const FIRST_BILL = { numItems: 1, cursor: null };
 
@@ -20,7 +27,7 @@ const FIRST_BILL = { numItems: 1, cursor: null };
  * is complete; a failed read throws to the nearest boundary, which offers a retry, never a new bill.
  */
 function useHasOpenBills(customerId: CustomerId) {
-  const bills = useQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILL });
+  const bills = useKeptQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILL });
   return bills === undefined ? undefined : bills.page.length > 0 || !bills.isDone;
 }
 
@@ -63,11 +70,34 @@ export function OpenBills({ customerId, canStart }: { customerId: CustomerId; ca
   );
 }
 
-/** Each open bill with what it still owes, linking to it in Checkout. */
+/** Where an unpaid stay or visit is paid: its own page, for staff who can open it. */
+export function useDebtHref() {
+  const access = useStaffAccess();
+  return (item: Unbilled) =>
+    item.kind === "stay" ? (item.bookingId && canOpenResortDesk(access, "bookings") ? bookingPath(item.bookingId) : null)
+      : item.appointmentId && access.capabilities.services ? staffCalendarHref({ date: resortTodayIso(item.at), appointmentId: item.appointmentId }) : null;
+}
+
+const DEBT_ROW = "flex items-center justify-between gap-2 px-1 text-sm";
+
+/** Each stay and visit on no bill, by name, then each open bill, with what it still owes and a link to where it is paid. */
 export function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: () => void }) {
+  const debtHref = useDebtHref();
   return (
     <div className="grid gap-1">
-      <ul aria-label="Open bills" className="grid max-h-48 divide-y divide-border overflow-y-auto">
+      <ul aria-label="Unpaid stays, visits and bills" className="grid max-h-48 divide-y divide-border overflow-y-auto">
+        {unpaid.unbilled.map((item) => {
+          const href = debtHref(item);
+          const line = <>
+            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{item.title} <span className="font-normal text-muted-foreground">· {item.checkIn && item.checkOut ? `${resortDateLabel(item.checkIn)} → ${resortDateLabel(item.checkOut)}` : staffDate(item.at)}</span></span>
+            <span className="tabular-nums">{formatMoney(item.owed, item.currency)}</span>
+          </>;
+          return (
+            <li key={item.key}>
+              {href ? <Link href={href} className={cn(DEBT_ROW, "hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-10")}>{line}</Link> : <p className={cn(DEBT_ROW, "min-h-10")}>{line}</p>}
+            </li>
+          );
+        })}
         {unpaid.bills.map((bill) => {
           const text = billText(bill);
           return (
@@ -80,7 +110,7 @@ export function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: ()
           );
         })}
       </ul>
-      <Button variant="link" className={cn("h-auto justify-self-start p-0 text-xs", TOUCH)} onClick={onChoose}>Choose open bill</Button>
+      {unpaid.bills.length ? <Button variant="link" className={cn("h-auto justify-self-start p-0 text-xs", TOUCH)} onClick={onChoose}>Choose open bill</Button> : null}
     </div>
   );
 }

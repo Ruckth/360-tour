@@ -17,10 +17,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatStrip } from "@/components/ui/stat";
 import { metricText, monthToDateText } from "@/lib/staff-pay/format";
 import { cn } from "@/lib/utils";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { formatDate } from "@/shared/format/dates";
 import { SALE_TYPE_ICON } from "./sale-types";
 
 type Summary = FunctionReturnType<typeof api.services.pay.me.summary>;
+
+/** Asked with "is it on for me?": the server gives it only to the person themselves, and only while it is on. */
+const askSummary = (ask: AskEarly) => ask(api.services.pay.me.summary, {});
 
 /**
  * My pay: the signed-in person's own level, pay so far, last month, commission by sale type, rates, road to the next
@@ -29,6 +33,7 @@ type Summary = FunctionReturnType<typeof api.services.pay.me.summary>;
  */
 export function MyPay() {
   const available = useQuery(api.services.pay.me.available, {});
+  useAskAlongside(askSummary);
   if (available === undefined) return <LoadingBlock label="Loading My pay" />;
   if (!available) {
     return (
@@ -92,7 +97,7 @@ function MyPaySummary() {
       <StatStrip items={[
         { label: "So far", value: baht(month.paySoFar), hint: soFarHint(month),
           info: `Your salary for the month, commission, and any bonus or deduction. Final once ${monthName} is closed by the owner.` },
-        { label: "Commission", value: baht(month.commissionTotal), hint: month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : undefined },
+        { label: "Commission", value: baht(month.commissionTotal), hint: [month.counts.service ? `${month.counts.service} ${UNIT_NOUN.service}` : "", "by day paid"].filter(Boolean).join(" · ") },
         { label: "Last month", value: baht(lastMonth.total), hint: `${monthOnlyLabel(lastMonth.month)}, ${lastMonthHint(lastMonth.status)}` },
       ]} />
       {me.partial ? <p className="text-[13px] text-muted-foreground">Some lines couldn’t be read, so these totals may be low.</p> : null}

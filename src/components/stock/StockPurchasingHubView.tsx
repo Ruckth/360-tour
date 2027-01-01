@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -6,7 +6,7 @@ import { ArrowLeft, Filter, PackageCheck, Plus, X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
-import { resortTodayIso } from "convex/shared/time";
+import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import { EmptyState, SkeletonRows, useDebounced } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
 import { withSearch } from "@/platform/href";
 import Link from "@/platform/link";
@@ -43,10 +43,14 @@ import type { StockLineDraft } from "./stock-types";
 import { useResolvedStockVariants } from "./StockFormGuard";
 import { SupplierPickerField, SuppliersManagementPanel } from "./SupplierPicker";
 
-import { ageLabel, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { PHONE_LIST } from "./phone-list";
+import { SplitBar } from "./SplitBar";
+import { ageLabel, deliveryWords, itemSummaryLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { useMayReadStock } from "./use-may-read-stock";
 import { ItemFilterPicker, nearby, OrderEditorSheet, ReceiveDeliverySheet, RequestEditorSheet } from "./lazy-sheets";
-
+import { firstPage } from "@/shared/convex/first-page";
+import { askPurchasingLists, suppliersArgs } from "./ask-stock-pages";
+import { useAskBeforePage, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type HoldRow = FunctionReturnType<typeof api.commerce.purchasing.holds>["page"][number];
 type OrderRow = FunctionReturnType<typeof api.commerce.purchasing.orders>["page"][number];
@@ -92,7 +96,7 @@ export function StockPurchasingHubView() {
   // A link without a tab opens where this person has work. The URL then says so, so Back and links return to it.
   const plain = opensPlain(linked);
   const [remembered, setRemembered] = useState(rememberedTab);
-  const jobs = useQuery(api.commerce.stockToday.summary, branch && plain && remembered?.day !== today ? { branchId: branch.id, today } : "skip");
+  const jobs = useKeptQuery(api.commerce.stockToday.summary, branch && plain && remembered?.day !== today ? { branchId: branch.id, today } : "skip");
   const start = plain ? startingTab(remembered, today, jobs) : undefined;
   const opening = plain && !start;
   const queue = start ? { ...linked, ...start } : linked;
@@ -126,14 +130,27 @@ export function StockPurchasingHubView() {
   const detailHref = (path: `${"requests" | "orders" | "receipts"}/${string}`) => purchasingDetailHref(`${PURCHASING_HUB_PATH}/${path}`, searchParams);
 
   const { notice, show, clear } = useNotice();
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchWideRequests = Boolean(access?.approver || access?.buyer || access?.lead);
-  // Orders and receipts are asked alongside `access`. Requests wait for it: the default view depends on the role.
+  // Orders, receipts and suppliers are asked alongside `access`. The default list of requests waits for it: which one
+  // that is depends on the role. The other lists of requests anyone who reads stock may see are not held back.
   const mayRead = useMayReadStock(branch?.id, access);
+  const askEarly = useAskBeforePage();
+  const askFor = mayRead ? branch?.id : undefined;
+  const fallback = remembered?.tab ?? "orders";
+  useEffect(() => {
+    // Which queue has work is still on its way: its list comes with the answer, not after it.
+    if (askFor && opening) askPurchasingLists(askEarly(), askFor, access, fallback, today);
+  }, [askEarly, askFor, opening, access, fallback, today]);
+  const suppliersFor = tab === "suppliers" && !access ? askFor : undefined;
+  useEffect(() => {
+    if (suppliersFor) askEarly()(api.commerce.purchasing.suppliers, firstPage(suppliersArgs(suppliersFor), STOCK_PAGE_SIZE));
+  }, [askEarly, suppliersFor]);
 
   const requestFilter = queue.requestFilter ?? "default";
   const reqFilterMode = !branchWideRequests && (requestFilter === "approved" || requestFilter === "fully_ordered" || requestFilter === "all" || requestFilter === "awaiting_approval")
     ? "default" : requestFilter;
+  const anyonesRequests = ["mine", "needs_changes", "draft", "declined", "closed"].includes(reqFilterMode);
   const orderFilterMode = queue.orderFilter ?? (queue.variantId ? "item" : "open");
   const orderItemOpenOnly = queue.allItemOrders !== "1";
   const holdStatusFilter = queue.holdStatus ?? "open";
@@ -296,7 +313,7 @@ export function StockPurchasingHubView() {
     }
   }
 
-  const requestCounts = useQuery(api.commerce.purchasing.myRequestCountsAt,
+  const requestCounts = useKeptQuery(api.commerce.purchasing.myRequestCountsAt,
     branch && mayRead && tab === "requests" ? { branchId: branch.id } : "skip");
   const changesCount = requestCounts?.needsChanges;
   const changesLabel = changesCount === undefined ? "" : changesCount >= 100 ? " (100+)" : ` (${changesCount})`;
@@ -338,9 +355,9 @@ export function StockPurchasingHubView() {
     results: requestRows,
     status: reqStatus,
     loadMore: loadMoreRequests,
-  } = usePaginatedQuery(
+  } = useKeptPaginatedQuery(
     api.commerce.purchasing.requests,
-    branch && access?.read && !opening && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
+    branch && (access ? access.read : mayRead && anyonesRequests) && !opening && tab === "requests" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedRequestView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -348,7 +365,7 @@ export function StockPurchasingHubView() {
     results: orderRows,
     status: orderStatus,
     loadMore: loadMoreOrders,
-  } = usePaginatedQuery(
+  } = useKeptPaginatedQuery(
     api.commerce.purchasing.orders,
     branch && mayRead && !opening && tab === "orders" && !searchingPurchases && !filterPending ? { branchId: branch.id, view: resolvedOrderView } : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
@@ -362,14 +379,14 @@ export function StockPurchasingHubView() {
   const receiptSearchArgs = branch && mayRead && tab === "receipts" && (!rawSupplier || filter?.supplier)
     ? { branchId: branch.id, supplierId: rawSupplier ? filter?.supplier?.id : undefined, ...(receiptExceptions ? { exceptionsOnly: true } : {}) } : null;
   const searchingReceipts = !rawSupplier && !receiptExceptions && receiptTerm.trim() !== "";
-  const receiptList = usePaginatedQuery(
+  const receiptList = useKeptPaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs
       ? { ...receiptSearchArgs, match: searchingReceipts ? { kind: "delivery", reference: receiptTerm } : undefined }
       : "skip",
     { initialNumItems: STOCK_PAGE_SIZE },
   );
-  const receiptByReference = usePaginatedQuery(
+  const receiptByReference = useKeptPaginatedQuery(
     api.commerce.purchasing.receipts,
     receiptSearchArgs && searchingReceipts
       ? { ...receiptSearchArgs, match: { kind: "receipt", reference: receiptTerm } }
@@ -794,9 +811,13 @@ export function StockPurchasingHubView() {
               <Button variant="outline" size="sm" onClick={() => updateSearch({ supplierId: undefined })}>Clear supplier</Button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {receiptExceptions ? null : (
+                <Input type="search" aria-label="Receipt or delivery reference" placeholder="Receipt or delivery no." className="h-11 min-w-0 flex-1 basis-40 sm:max-w-72 lg:h-10" value={receiptReference} maxLength={64}
+                  onChange={(event) => updateSearch({ receiptReference: event.target.value })} />
+              )}
               <Select value={queue.receiptFilter ?? "all"} onValueChange={(v) => updateSearch({ receiptFilter: v === "all" ? undefined : v })}>
-                <SelectTrigger aria-label="Receipt filter" className="w-52">
+                <SelectTrigger aria-label="Receipt filter" className="max-w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -804,16 +825,9 @@ export function StockPurchasingHubView() {
                   <SelectItem value="exceptions">Has rejections or holds</SelectItem>
                 </SelectContent>
               </Select>
-              {receiptExceptions ? null : (
-                <Label className="grid max-w-sm gap-1.5">
-                  Receipt or delivery reference
-                  <Input type="search" value={receiptReference} maxLength={64}
-                    onChange={(event) => updateSearch({ receiptReference: event.target.value })} />
-                </Label>
-              )}
             </div>
           )}
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {receiptsLoading || (receiptAhead && !rawSupplier && !receiptExceptions && receiptRows.length === 0) ? (
               <SkeletonRows label="Loading posted receipts" rows={5} />
             ) : receiptRows.length === 0 ? (
@@ -821,34 +835,23 @@ export function StockPurchasingHubView() {
             ) : (
               <ul className="divide-y divide-border">
                 {receiptRows.map((receipt) => (
-                  <li key={receipt._id} className="flex flex-wrap items-start justify-between gap-2 p-4">
-                    <div className="grid gap-1">
-                      <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
-                        {receipt.reference}
-                      </Link>
-                      <span className="text-sm">
-                        {receipt.supplier?.name ?? "No supplier"}{receipt.deliveryReference ? ` · ${receipt.deliveryReference}` : ""}
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        <span title="Accepted">A {receipt.acceptedUnits}</span>
-                        {" · "}
-                        <span title="Rejected" className={receipt.rejectedUnits > 0 ? "text-destructive" : undefined}>R {receipt.rejectedUnits}</span>
-                        {" · "}
-                        <span title="Held" className={receipt.heldUnits > 0 ? "text-amber-700 dark:text-amber-400" : undefined}>H {receipt.heldUnits}</span>
-                        {receipt.orderId ? (
-                          <>
-                            {" · "}
-                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center" href={detailHref(`orders/${receipt.orderId}`)}>
-                              {receipt.orderReference ?? "Order"}
-                            </Link>
-                          </>
-                        ) : null}
-                      </span>
-                    </div>
-                    <div className="grid gap-1 text-xs text-muted-foreground">
-                      <StatusBadge {...RECEIPT_KIND_META[receipt.kind]} />
-                      <span>{staffDateTime(receipt.createdAt)}</span>
-                    </div>
+                  <li key={receipt._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-sm">
+                    <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
+                      {receipt.reference}
+                    </Link>
+                    <span className="text-xs text-muted-foreground">{staffDateTime(receipt.createdAt)}</span>
+                    <span className="col-span-2 flex flex-wrap items-center gap-x-2">
+                      <span className="wrap-anywhere">{[receipt.supplier?.name, receipt.deliveryReference, receipt.kind === "direct" ? RECEIPT_KIND_META.direct.label : ""].filter(Boolean).join(" · ")}</span>
+                      {receipt.rejectedUnits > 0 || receipt.heldUnits > 0 ? (
+                        <SplitBar className="w-20" parts={[{ units: receipt.acceptedUnits, tone: "done" }, { units: receipt.heldUnits, tone: "held" }, { units: receipt.rejectedUnits, tone: "bad" }]} />
+                      ) : null}
+                      <span className="text-xs text-muted-foreground">{deliveryWords(receipt)}</span>
+                      {receipt.orderId ? (
+                        <Link className="text-xs text-muted-foreground underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
+                          {receipt.orderReference ?? "Order"}
+                        </Link>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -1017,7 +1020,7 @@ function ExpectedCell({ expectedDate, open }: { expectedDate?: string; open: boo
   const relative = relativeDate(expectedDate);
   return (
     <span className="grid gap-0.5">
-      <time dateTime={expectedDate}>{expectedDate}</time>
+      <time dateTime={expectedDate}>{staffDate(resortMidnight(expectedDate))}</time>
       {open ? (
         relative.urgency === "overdue" ? (
           <span className="inline-block w-fit rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">

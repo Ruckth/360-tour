@@ -2,7 +2,7 @@ import { settingsPublicProfileResult } from './validators';
 import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { bookingRulesValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
+import { bookingRulesValidator, channelAiValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
 import { calendarPreferenceFields, guestPaymentConfigValidator, howToCounts } from './validators';
 import { googleReviewSettings } from '../shared/googleReviews';
 
@@ -48,6 +48,8 @@ export const settingsTables = {
 		key: v.literal('default'),
 		bookingRules: v.optional(bookingRulesValidator),
 		chatReplyLimits: v.optional(chatReplyLimitsValidator),
+		/** Whether the AI answers on each connected chat app (settings.ts `setChannelAi`); missing: model.ts `channelAiOn`. */
+		channelAi: v.optional(channelAiValidator),
 		revision: v.optional(v.number()),
 		businessName: v.optional(settingsPublicProfileResult.fields.businessName),
 		tagline: v.optional(settingsPublicProfileResult.fields.tagline),
@@ -57,6 +59,7 @@ export const settingsTables = {
 		lineId: v.optional(settingsPublicProfileResult.fields.lineId),
 		lineUrl: v.optional(settingsPublicProfileResult.fields.lineUrl),
 		address: v.optional(settingsPublicProfileResult.fields.address),
+		mapsUrl: v.optional(settingsPublicProfileResult.fields.mapsUrl),
 		currency: v.optional(settingsPublicProfileResult.fields.currency),
 		timezone: v.optional(settingsPublicProfileResult.fields.timezone),
 		checkInTime: v.optional(settingsPublicProfileResult.fields.checkInTime),

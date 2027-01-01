@@ -3,6 +3,7 @@ import { act, createElement, useEffect, type ComponentProps, type ReactNode } fr
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
+import { currentRetry } from "@/components/booking/booking-funnel-helpers";
 import { bookingFunnelProps } from "@/lib/booking/page-params";
 import { guestSearch } from "@/start-app/guest/guest-route";
 import { getFunctionName } from "convex/server";
@@ -34,10 +35,22 @@ const fixture = vi.hoisted(() => ({
     };
     return includeSlug === "villa-101" ? [villa, { ...villa, _id: "p101", slug: "villa-101", name: "Villa 101" }] : [villa];
   }),
+  // A signed-in guest's own profile (null: signed in, not linked; undefined: nobody signed in).
+  account: undefined as undefined | null | { name: string; email: string; phone: string | null },
+  // History entries under this one, and the browser's Back.
+  below: [] as unknown[],
+  back: () => {},
   terms: { version: "2026-11-12.abc", cancellationPolicy: "Free cancellation up to 48 hours before check-in." },
   createBooking: null as unknown as Mock<(client: unknown, args: { marketing?: unknown }) => Promise<{ bookingId: string; accessToken: string }>>,
 }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
+vi.mock("@/platform/navigation", () => ({
+  usePathname: () => "/booking", useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({
+    prefetch: () => {}, push: () => {}, replaceSearch: () => {},
+    pushStep: (state: object) => { fixture.below.push(window.history.state); window.history.pushState({ ...window.history.state, ...state }, ""); },
+  }),
+  goBack: () => fixture.back(),
+}));
 vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => fixture.t }));
 vi.mock("@/components/booking/BookingDatePicker", () => ({ BookingRangePicker: () => null }));
 vi.mock("@/platform/link", () => ({ default: "a" }));
@@ -62,10 +75,12 @@ vi.mock("convex/react", () => {
     if (name === "bookings/bookings:getBookingTerms") return fixture.terms;
     if (name === "settings/guestPayments:publicSwitches") return fixture.switches;
     if (name === "settings/settings:publicProfile") return fixture.profile;
+    if (name === "pos/guestAccount:profile") return fixture.account;
     return fixture.queryInventory(args);
   };
   return {
     useConvex: () => client,
+    useConvexAuth: () => ({ isLoading: false, isAuthenticated: fixture.account !== undefined }),
     useQuery: answer,
     useQueries: (requests: Record<string, { query: unknown; args: { includeSlug?: string } }>) =>
       Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, answer(request.query, request.args)])),
@@ -120,6 +135,13 @@ async function openBookingLink(initialProperty: string, coupon = "") {
   await act(async () => root.render(booking));
 }
 
+/** Pay can be pressed (it says what is missing), but it sends nothing. */
+async function payHeld() {
+  const sent = fixture.createBooking.mock.calls.length;
+  await act(async () => button("continueToPay").click());
+  expect(fixture.createBooking.mock.calls).toHaveLength(sent);
+}
+
 const agree = () => act(async () => document.querySelector<HTMLInputElement>("#booking-terms-agree")!.click());
 
 async function book(initialCoupon = "", initialProperty = "pool-villa") {
@@ -142,6 +164,13 @@ beforeEach(() => {
   fixture.profile = undefined;
   fixture.typeDetails = true;
   fixture.details = null;
+  fixture.account = undefined;
+  fixture.below = [];
+  // The browser's Back: the entry below is shown again, and popstate says so.
+  fixture.back = () => {
+    window.history.replaceState(fixture.below.pop() ?? null, "");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+  };
   fixture.resume.mockReset().mockResolvedValue(null);
   fixture.queryInventory.mockClear();
   fixture.createBooking = vi.fn().mockResolvedValue({ bookingId: "b1", accessToken: "t" });
@@ -242,11 +271,11 @@ describe("booking terms", () => {
     await openBookingLink("pool-villa");
     await act(async () => button("continue").click());
     expect(document.querySelector('[data-testid="booking-terms"]')?.textContent).toContain(fixture.terms.cancellationPolicy);
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
     await agree();
     expect(button("continueToPay").disabled).toBe(false);
     await agree();
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
     expect(fixture.createBooking).not.toHaveBeenCalled();
   });
 
@@ -255,7 +284,7 @@ describe("booking terms", () => {
     await book();
     expect(document.body.textContent).toContain("termsChanged");
     expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
   });
 });
 
@@ -290,7 +319,7 @@ describe("the reviewed policy revision", () => {
     fixture.profile = profileAt(5, { newStayHoldMinutes: 45, checkInLocal: "15:00", checkOutLocal: "10:00" });
     await openBookingLink("pool-villa");
     expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
     expect(document.body.textContent).toContain("termsChanged");
     expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(15:00,10:00)");
     await agree();
@@ -307,7 +336,7 @@ describe("the reviewed policy revision", () => {
     await book();
     expect(document.body.textContent).toContain("termsChanged");
     expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
     expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(14:00,11:00)");
     // A coded refusal writes nothing: the retry credential is dropped and no earlier booking is looked up.
     expect(window.history.state.guestBookingRetry).toBeNull();
@@ -326,7 +355,7 @@ describe("the reviewed policy revision", () => {
     fixture.profile = profileAt(5, { newStayHoldMinutes: 45 });
     await openBookingLink("pool-villa");
     expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(14:00,11:00)");
-    expect(button("continueToPay").disabled).toBe(true);
+    await payHeld();
   });
 });
 
@@ -443,6 +472,185 @@ describe("remember me on this device", () => {
   });
 });
 
+// 108: a refresh is a new page on the same history entry (`history.state` stays), in the same tab.
+describe("a refresh and Back on the booking form", () => {
+  const refresh = async (unit = "pool-villa") => {
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    fixture.typeDetails = false;
+    await openBookingLink(unit);
+  };
+  const back = () => act(async () => fixture.back());
+  const onDetails = () => button("continueToPay") !== undefined;
+
+  it("keeps the step, the villa and the typed contact, and still asks for the terms again", async () => {
+    await openBookingLink("villa-101");
+    await act(async () => button("pool-villa").click());
+    await act(async () => button("continue").click());
+    await agree();
+    await refresh("villa-101");
+    expect(onDetails()).toBe(true);
+    expect(fixture.details).toEqual({ name: "Anna Lee", email: "anna@example.com", phone: { country: "TH", text: "+66812345678" } });
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking.mock.calls[0][1]).toMatchObject({ propertySlug: "pool-villa", guestName: "Anna Lee", checkIn: "2030-01-10", checkOut: "2030-01-12" });
+    // Nothing the guest typed is in the address, and nothing but the stay and the three fields is kept.
+    expect(window.location.href).not.toMatch(/anna|812345678/i);
+  });
+
+  it("Back goes from the details to the stay, once, and the page's own Back and Continue leave no steps behind", async () => {
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    expect(fixture.below).toHaveLength(1);
+    await back();
+    expect(onDetails()).toBe(false);
+    await act(async () => button("continue").click());
+    await act(async () => button("back").click());
+    expect(onDetails()).toBe(false);
+    expect(fixture.below).toHaveLength(0);
+  });
+
+  it("carries the booking being sent over Back, so an unclear answer is asked about and never booked twice", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline"));
+    await book();
+    const { credential } = window.history.state.guestBookingRetry;
+    await back();
+    expect(window.history.state.guestBookingRetry).toMatchObject({ credential });
+    await act(async () => button("continue").click());
+    expect(window.history.state.guestBookingRetry).toMatchObject({ credential });
+    fixture.resume.mockResolvedValue({ bookingId: "original", accessToken: "private", quotedTotal: 720000 });
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("a[data-testid=booking-pay-link]")).not.toBeNull();
+  });
+
+  it("carries it over Back after a refresh too", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline"));
+    await book();
+    const { credential } = window.history.state.guestBookingRetry;
+    // A new page knows only what its history entry holds.
+    const { state } = window.history;
+    window.history.replaceState(null, "");
+    currentRetry();
+    window.history.replaceState(state, "");
+    await refresh();
+    expect(onDetails()).toBe(true);
+    await back();
+    expect(window.history.state.guestBookingRetry).toMatchObject({ credential });
+  });
+
+  it("a hold that was let go stays forgotten on the entry below too", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline"));
+    await book();
+    await back();
+    await act(async () => button("continue").click());
+    fixture.resume.mockResolvedValueOnce("closed");
+    await act(async () => button("continueToPay").click());
+    await back();
+    expect(window.history.state.guestBookingRetry ?? null).toBeNull();
+  });
+
+  it("clears what it kept once the booking is written", async () => {
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    expect(window.sessionStorage.getItem("booking-draft:v1")).toContain("Anna Lee");
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(window.sessionStorage.getItem("booking-draft:v1")).toBeNull();
+  });
+
+  it("a new visit from another link takes that link's stay and starts with an empty contact", async () => {
+    await openBookingLink("villa-101");
+    await act(async () => button("pool-villa").click());
+    await act(async () => button("continue").click());
+    window.history.pushState(null, "", "/booking");
+    await refresh("villa-101");
+    expect(onDetails()).toBe(false);
+    await act(async () => button("continue").click());
+    // On a shared browser this may be somebody else.
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    await act(async () => button("back").click());
+    fixture.typeDetails = true;
+    await act(async () => button("continue").click());
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking.mock.calls[0][1]).toMatchObject({ propertySlug: "villa-101" });
+  });
+
+  it("forgets it after two hours, and reads nothing that isn't its own", async () => {
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    const kept = window.sessionStorage.getItem("booking-draft:v1")!;
+    vi.mocked(Date.now).mockReturnValue(Date.parse("2030-01-01T07:00:01Z"));
+    await refresh();
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    expect(window.sessionStorage.getItem("booking-draft:v1")).toBeNull();
+    window.sessionStorage.setItem("booking-draft:v1", kept.replace('"TH"', '"XX"').replace(/"savedAt":\d+/, `"savedAt":${Date.now()}`));
+    await refresh();
+    expect(fixture.details).toMatchObject({ name: "", phone: { country: "TH", text: "" } });
+  });
+});
+
+describe("a signed-in guest's own details", () => {
+  const nok = { name: "Nok Dee", email: "nok@example.com", phone: "+66812345678" };
+  const open = async () => {
+    fixture.typeDetails = false;
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+  };
+
+  it("fill the three fields once, and stay editable", async () => {
+    fixture.account = nok;
+    await open();
+    expect(fixture.details).toEqual({ name: "Nok Dee", email: "nok@example.com", phone: { country: "TH", text: "+66 81 234 5678" } });
+    await act(async () => fixture.editName!(""));
+    expect(fixture.details).toMatchObject({ name: "", email: "nok@example.com" });
+  });
+
+  it("never mix with what is typed, and an account without a profile fills nothing", async () => {
+    fixture.account = null;
+    await open();
+    expect(fixture.details).toMatchObject({ name: "", email: "" });
+    await act(async () => fixture.editName!("Ann"));
+    fixture.account = nok;
+    await openBookingLink("pool-villa");
+    expect(fixture.details).toMatchObject({ name: "Ann", email: "" });
+  });
+
+  it("come before what this device remembers of somebody", async () => {
+    rememberGuest({ name: "Mia Chen", email: "mia@example.com", phone: "+66899999999" });
+    fixture.switches = { rememberGuestDetails: true };
+    fixture.account = { ...nok, phone: null };
+    await open();
+    expect(fixture.details).toEqual({ name: "Nok Dee", email: "nok@example.com", phone: { country: "TH", text: "" } });
+    expect(button("consent.forgetMe")).toBeUndefined();
+  });
+});
+
+// 106: Pay is never grey without a word.
+describe("Pay with something missing", () => {
+  it("goes to the first missing thing and marks it, and books nothing", async () => {
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    const box = document.querySelector<HTMLInputElement>("#booking-terms-agree")!;
+    expect(button("continueToPay").disabled).toBe(false);
+    expect(box.getAttribute("aria-invalid")).toBe("false");
+    await act(async () => button("continueToPay").click());
+    expect(document.activeElement).toBe(box);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("agreeFirst");
+    expect(fixture.createBooking).not.toHaveBeenCalled();
+    await agree();
+    expect(box.getAttribute("aria-invalid")).toBe("false");
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("direct villa booking links", () => {
   it("submits the linked villa outside the default picker", async () => {
     await book("", "villa-101");
@@ -486,7 +694,8 @@ describe("direct villa booking links", () => {
     fixture.phone = { country: "TH", text: "12345" };
     await openBookingLink("pool-villa");
     await act(async () => button("continue").click());
-    expect(button("continueToPay").disabled).toBe(true);
+    await agree();
+    await act(async () => button("continueToPay").click());
     expect(fixture.createBooking).not.toHaveBeenCalled();
   });
 

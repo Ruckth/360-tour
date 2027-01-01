@@ -13,6 +13,9 @@ import { dateToIso, isoToDate, nightsBetweenIso } from "@/lib/booking/dates";
 import { displayDate, serverTodayIso } from "./admin-bookings-shared";
 
 type Range = { checkIn: string; checkOut: string };
+/** From this day of the month on, a new stay is most likely in the next one. */
+const LATE_IN_MONTH = "25";
+
 /** Desk dates use the same short date as sheets. Availability remains owned by the caller. */
 export function DeskBookingRangePicker({
   checkIn,
@@ -21,7 +24,10 @@ export function DeskBookingRangePicker({
   isDateDisabled,
   unavailableDates,
   onMonthChange,
+  past = false,
 }: Range & {
+  /** Recording a stay that already began: days before today can be chosen. */
+  past?: boolean;
   onChange: (range: Range) => void;
   isDateDisabled: (date: Date) => boolean;
   unavailableDates: string[];
@@ -29,14 +35,18 @@ export function DeskBookingRangePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<keyof Range>("checkIn");
+  const today = serverTodayIso();
   function dateForField(field: keyof Range) {
-    const value = field === "checkIn" ? checkIn : checkOut;
-    return isoToDate(value || checkIn || checkOut || serverTodayIso())!;
+    const value = (field === "checkIn" ? checkIn : checkOut) || checkIn || checkOut;
+    if (value) return isoToDate(value)!;
+    const now = isoToDate(today)!;
+    return !past && today.slice(8) >= LATE_IN_MONTH ? new Date(now.getFullYear(), now.getMonth() + 1, 1) : now;
   }
   const unavailable = new Set(unavailableDates);
   const minNights = BOOKING_RULE_DEFAULTS.minNights;
   const disabled = (date: Date) =>
     isDateDisabled(date) ||
+    (!past && dateToIso(date) < today) ||
     (active === "checkOut" &&
       Boolean(checkIn) &&
       dateToIso(date) > checkIn &&
@@ -95,8 +105,10 @@ export function DeskBookingRangePicker({
           onMonthChange={onMonthChange}
           modifiers={{
             unavailable: (date) => unavailable.has(dateToIso(date)),
+            today: (date) => dateToIso(date) === today,
           }}
           modifiersClassNames={{
+            today: "rounded-md font-semibold ring-1 ring-inset ring-foreground/60",
             unavailable:
               "rounded-md bg-destructive/10 text-destructive !opacity-100 line-through [&>button]:!text-destructive [&>button]:!opacity-100",
           }}

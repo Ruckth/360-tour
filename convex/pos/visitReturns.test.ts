@@ -11,7 +11,7 @@ import schema from '../schema';
 import { recordReturnDestination } from '../services/model';
 import { profitLinesOf } from '../marketing/private/profitFacts';
 import { calculateProfit } from '../shared/profitability';
-import { resortTodayIso } from '../shared/time';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { projectTender } from '../shared/tenderProjection';
 import { reportsOn } from '../testing/reports.test-support';
 import { termsOf } from './private/paymentCommerce';
@@ -153,7 +153,7 @@ it('confirms a physical lot on the receipt, preserves it through approval, and r
   const { t, owner } = await setup();
   const cashier = t.withIdentity({ tokenIdentifier: 'lot-cashier', email: 'lot-cashier@example.com', emailVerified: true });
   const otherBranch = t.withIdentity({ tokenIdentifier: 'other-cashier', email: 'other-cashier@example.com', emailVerified: true });
-  const expiry = now + 60_000;
+  const expiry = resortMidnight(resortTodayIso(now));
   const { orderId, lineId, branchId, variantId, movementId } = await t.run(async ctx => {
     const branchId = await seedTestBranch(ctx);
     const otherBranchId = await seedTestBranch(ctx, 'phuket');
@@ -217,7 +217,14 @@ it('confirms a physical lot on the receipt, preserves it through approval, and r
   const returnId = decision.returnId;
   expect(await t.run(ctx => ctx.db.get(returnId))).toMatchObject({ status: 'authorized', parts: [selected] });
 
-  vi.spyOn(Date, 'now').mockReturnValue(expiry + 1);
+  // The lot's printed day passes before the payout: its date is now yesterday's.
+  await t.run(async ctx => {
+    for (const table of ['stockLots', 'stockLotBalances'] as const) {
+      for (const row of await ctx.db.query(table).collect()) {
+        if (row.expiresAt === expiry) await ctx.db.patch(row._id, { expiresAt: expiry - day });
+      }
+    }
+  });
   const held = await cashier.query(command.get, { orderId, returnId, tillId });
   if (!held) throw new Error('Expected a pending return.');
   const armed = await cashier.mutation(command.arm, destination(held));
@@ -358,6 +365,25 @@ async function coveredVisit(
   await ctx.db.patch(lineId, { coverage: { grantId, useId, priceBefore: price, attendeeId: ownerId } });
   return { appointmentId, grantId, useId, serviceProjection, part: { kind: 'restoreSession' as const, lineId, useId } };
 }
+
+it('names the package session a visit was paid with, and gives it back after the visit is cancelled', async () => {
+  const { t, owner } = await setup();
+  const saved = await t.run(async ctx => {
+    const orderId = await receipt(ctx, 1, 0);
+    const covered = await coveredVisit(ctx, orderId);
+    await ctx.db.patch(covered.appointmentId, { status: 'booked' });
+    return { orderId, ...covered };
+  });
+  const session = async () => (await owner.query(api.services.admin.getAppointmentFinancials, { appointmentId: saved.appointmentId })).session;
+  expect(await session()).toEqual({ packageName: 'Thai', total: 1, left: 0, orderId: saved.orderId });
+  const visit = (await t.run(ctx => ctx.db.get(saved.appointmentId)))!;
+  await owner.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: visit._id, expectedRevision: visit.revision ?? 0 });
+  expect(await session()).toMatchObject({ left: 0 });
+  await owner.mutation(command.authorize, selection(saved.orderId, [saved.part]));
+  expect(await t.run(ctx => ctx.db.get(saved.grantId))).toMatchObject({ paidUnits: 1, used: 0 });
+  expect(await t.run(ctx => ctx.db.get(saved.appointmentId))).toMatchObject({ status: 'cancelled' });
+  expect(await session()).toBeNull();
+});
 
 it('reverses both a restored session and a returned product once in the commission ledger', async () => {
   vi.useFakeTimers();

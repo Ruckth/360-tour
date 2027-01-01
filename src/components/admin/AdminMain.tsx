@@ -92,6 +92,25 @@ function focusHeading(main: HTMLElement) {
   heading.focus({ preventScroll: true });
 }
 
+/**
+ * First stop of Tab on an admin page, and seen only then: past the menu, on to what the page holds. It moves
+ * focus and nothing else, so Back has no step of it.
+ */
+export function SkipToContent() {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const main = document.querySelector("main");
+        if (main) focusHeading(main);
+      }}
+      className="sr-only rounded-lg bg-primary text-sm font-semibold text-primary-foreground focus-visible:not-sr-only focus-visible:fixed focus-visible:left-3 focus-visible:top-[calc(env(safe-area-inset-top)+0.75rem)] focus-visible:z-[70] focus-visible:min-h-11 focus-visible:px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      Skip to content
+    </button>
+  );
+}
+
 type Phase = "hidden" | "loading" | "done";
 
 /** The top bar: "loading" while the next page loads and at least NAV_PROGRESS_MIN_MS, then "done" while it fades. */

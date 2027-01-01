@@ -25,7 +25,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
   customerId: Id<"customers">; name: string; canAdd: boolean; className?: string; onSaved: (message: string) => void;
   id?: string;
   /** "View ledger" opens Balances on the profile tabs; without it the item links to the page's #packages. */
-  onViewLedger?: () => void;
+  onViewLedger?: (section: "unpaid" | "packages") => void;
 }) {
   const today = useResortBusinessDate();
   const chase = useQuery(api.pos.customerFollowUps.customerChase, { customerId, today });
@@ -48,7 +48,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
   );
 }
 
-function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void; onViewLedger?: () => void }) {
+function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: ChaseCardData | null; customerId: Id<"customers">; name: string; onSaved: (message: string) => void; onViewLedger?: (section: "unpaid" | "packages") => void }) {
   const visitPage = useContext(ProfileTabsOnly) !== null;
   // On the visit page, no row at all means nothing is queued to work it out: it isn't on its way.
   if (!data && visitPage) return <p className="text-sm text-muted-foreground">Not worked out for this customer yet.</p>;
@@ -73,7 +73,7 @@ function ChaseList({ data, customerId, name, onSaved, onViewLedger }: { data: Ch
                 {outcome ? <span className="text-xs text-muted-foreground">Last: {outcome}</span> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {action.label === "View ledger" && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={onViewLedger}>{action.label}</Button>
+                {(action.label === "View ledger" || action.label === "See unpaid") && onViewLedger ? <Button variant="link" className={cn("h-auto p-0 font-medium", TOUCH)} onClick={() => onViewLedger(action.label === "See unpaid" ? "unpaid" : "packages")}>{action.label}</Button>
                   : action.href ? <Link href={action.href} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{action.label}</Link> : null}
                 <ChaseShareAction item={item} name={name} onCopied={onSaved} />
                 <ChaseItemActions customerId={customerId} item={item} name={name} onSaved={onSaved} outcomeButton={!action.href} />

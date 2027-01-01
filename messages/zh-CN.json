@@ -18,7 +18,9 @@
     "book": "预订",
     "language": "语言",
     "services": "服务",
-    "account": "我的账户"
+    "account": "我的账户",
+    "copyAddress": "复制地址",
+    "addressCopied": "地址已复制"
   },
   "Home": {
     "welcome": "欢迎",
@@ -28,7 +30,8 @@
     "villasIntro": "三种独特体验，每一处都配有沉浸式 360° 虚拟导览。",
     "experience": "体验",
     "amenitiesTitle": "度假村设施",
-    "amenitiesIntro": "每间别墅都包含难忘假期所需的一切。",
+    "amenityFrom": "{price} 起",
+    "amenityPickup": "住 {nights} 晚及以上，免费接机",
     "location": "位置",
     "locationCopy": "{resortName} 坐落在俯瞰泰国湾的山坡上，距离纯净海滩、世界级潜水点和热闹本地市场仅数分钟路程。进入我们的院落后，喧嚣便自然退去。",
     "beginStay": "开启您的入住",
@@ -36,7 +39,7 @@
     "contactUs": "联系我们",
     "viewVillas": "查看别墅",
     "openInMaps": "在 Google 地图中打开",
-    "showInteractiveMap": "显示交互式地图"
+    "fromPrice": "每晚 {price} 起"
   },
   "Experiences": {
     "eyebrow": "体验",
@@ -131,14 +134,14 @@
     "directRate": "直接预订价",
     "bookDirect": "直接预订",
     "explore360First": "先看 360°",
-    "directBenefits": "直接预订礼遇",
     "unavailableTitle": "暂时无法加载别墅详情",
     "unavailableDetail": "目前无法连接别墅目录，请稍后重试。",
     "loadErrorTitle": "出现问题",
     "loadErrorDetail": "目前无法加载此别墅，请重试。",
     "tryAgain": "重试",
     "pageUnavailableTitle": "页面暂时不可用",
-    "pageUnavailableDetail": "请重试。"
+    "pageUnavailableDetail": "请重试。",
+    "pageTitle": "{name} — 苏梅岛别墅"
   },
   "Booking": {
     "confirmAndPay": "确认并付款",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "取消政策",
     "loadingTerms": "正在加载预订条款…",
     "agreeTerms": "我已阅读并同意<link>预订条款</link>及上述取消政策。",
+    "agreeFirst": "请勾选此项以继续付款。",
     "termsChanged": "预订条款或取消政策刚刚更新。请查看后再次同意。",
     "holdAfterConfirm": "确认后，日期将为您保留{minutes}分钟。开始付款后，保留时间将延长至付款会话过期。",
     "holdUntil": "您的日期将保留至{time}。",
@@ -185,15 +189,13 @@
     "email": "电子邮箱",
     "phone": "电话 / WhatsApp",
     "required": "必填",
-    "guestDetailsIntro": "请输入房东用于此预订联系您的信息。",
-    "fullNameHint": "请使用入住时会使用的姓名。例如：Maya Chen。",
     "fullNameExample": "Maya Chen",
     "fullNameError": "请输入至少 2 个字符。",
     "emailExample": "maya@example.com",
     "emailError": "请输入有效的电子邮箱地址。",
+    "emailSlip": "您是指 {domain} 吗？",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "请输入所选国家的有效电话或 WhatsApp 号码，或加上 + 和国家代码。",
-    "livePaymentNote": "接下来，我们会为您保留日期，并在付款前显示应付金额。",
     "payLinkReady": "您的预订已保存，日期已为您保留。请继续付款以完成预订。",
     "datesBlocked": "日期不可订",
     "notAvailable": "{propertyName} 在此入住时段的部分日期不可订。请选择其他别墅或日期。",
@@ -229,7 +231,7 @@
     "missingConfirmationToken": "此确认链接缺少安全访问令牌。",
     "bookingNotFound": "未找到预订。",
     "unableToVerify": "无法验证此预订。",
-    "paymentCouldNotConfirm": "无法确认付款。",
+    "paymentCouldNotConfirm": "无法确认付款。再次付款前，请先刷新此页面。",
     "verifyingBooking": "正在验证预订",
     "bookingConfirmed": "预订已确认",
     "bookingNotConfirmed": "预订未确认",
@@ -255,11 +257,13 @@
     "paySettled": "此预订已付款，无需再次付款。",
     "payHoldExpired": "这些日期的保留已结束。请重新预订。",
     "payClosed": "此预订已无法在线付款。如需帮助，请联系我们。",
+    "noOnlinePay": "目前无法在线付款。请联系我们，我们会帮助您付款。",
     "viewConfirmation": "查看确认信息",
     "stayAcceptUpdatedOffer": "接受修订后的报价",
     "stayPriceRange": "住宿价格范围：{range}",
     "stayDeposit": "订金：{amount}",
-    "stayCouponLater": "最终价格确定时将核验优惠券 {code}。",
+    "stayCouponLater": "确定最终价格时将扣减优惠券 {code}（届时仍可使用的话）。",
+    "includesTax": "已含增值税和服务费",
     "stayDepositPaid": "已支付订金：{amount}",
     "stayDepositTermsUnavailable": "此笔付款的条款未保存。",
     "stayDepositHistoryTruncated": "请联系度假村查询其余订金支付记录。",
@@ -271,7 +275,21 @@
     "proposalHoldExpired": "这些日期的保留已结束。请在聊天中索取新的摘要。",
     "proposalSettled": "此预订已付款，无需再次付款。",
     "proposalUnavailable": "此付款链接不可用。请打开您收到的最新链接，或重新预订。",
-    "viewInAccount": "在我的账户中查看预订"
+    "viewInAccount": "在我的账户中查看预订",
+    "share": "分享",
+    "linkCopied": "链接已复制",
+    "continueStay": "继续：{villa}，{dates}",
+    "linkDatesPast": "此链接中的日期已过，请重新选择。",
+    "linkDatesFar": "此链接中的日期尚未开放预订，请选择更早的日期。",
+    "changeVilla": "更换",
+    "needMoreRoom": "需要更多空间？完成本次预订后可再订一栋别墅。",
+    "needMoreRoomTaken": "需要更多空间？这几晚其他别墅已订满。",
+    "bookAnotherVilla": "为这些日期再订一栋别墅",
+    "anotherVillaTaken": "这几晚其他别墅已订满。",
+    "stepHeld": "日期保留{duration}",
+    "stepPay": "支付 {amount}",
+    "stepConfirmed": "付款核实后确认",
+    "nextSteps": "接下来"
   },
   "Coupon": {
     "haveCode": "有优惠码吗？",
@@ -342,6 +360,7 @@
     "allowEmailFollowUp": "可以就本次对话通过电子邮件联系我。",
     "sendRateLimited": "聊天已达到每小时消息上限。您的消息尚未发送。请稍后重试或通过电子邮件联系我们。",
     "sendFailed": "无法确认您的消息是否已发送。请重试，您的草稿已保存。",
+    "messageTooLong": "您的消息超出了 {over} 个字符。请缩短，或分两次发送。",
     "propertyTitle": "{propertyName} 礼宾",
     "open": "打开礼宾聊天",
     "close": "关闭聊天",
@@ -412,6 +431,9 @@
     "suggestionAirport": "可以安排机场接送吗？",
     "suggestionAmenitiesIncluded": "别墅包含哪些设施？",
     "suggestionLocation": "离海滩和餐厅有多近？",
+    "suggestionSpa": "按摩项目和价格",
+    "suggestionTimes": "入住和退房时间",
+    "suggestionDirections": "怎么去你们那里？",
     "restartConfirmTitle": "要重新开始这段对话吗？",
     "restartConfirmBody": "您的消息和未发送的文字将被清除。",
     "restartKeep": "继续聊天",
@@ -456,7 +478,6 @@
     "tagline": "海洋与宁静相遇之处",
     "description": "Auralis Cove Retreat 是 Koh Samui 山坡上的精品豪华别墅系列，拥有泰国湾全景、私人泳池，以及让假期成为回忆的从容服务。",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 航拍景观",
     "amenities": {
       "infinityPool": "无边泳池",
       "spaWellness": "水疗与康养",
@@ -481,7 +502,6 @@
     "pool-villa": {
       "tagline": "带无边泳池的私人天堂",
       "description": "宽敞的 Tideglass Pool Residence 配有私人无边泳池、开放式起居区和葱郁热带花园。落地窗将户外景致引入室内，每个房间都有迷人视野。",
-      "storyTagline": "清晨从露天私人泳池开始",
       "amenities": {
         "privatePool": "私人泳池",
         "wifi": "WiFi",
@@ -494,7 +514,6 @@
     "garden-suite": {
       "tagline": "被自然环绕的宁静休憩地",
       "description": "Mossbell Garden Suite 隐于热带花园之中，拥有宽敞卧室、现代浴室和私人露台。伴着鸟鸣和鸡蛋花香醒来。",
-      "storyTagline": "岛上一处被绿意包围的安静角落",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "空调",
@@ -506,7 +525,6 @@
     "penthouse": {
       "tagline": "被树梢窗景包围的波西米亚阁楼",
       "description": "Canopy Halo Loft 是明亮的阁楼式别墅，拥有高大的格窗、温暖木质、柔和中性色织物和轻松的波西米亚细节。睡眠平台、休闲角和小厨房构成树上隐居感。",
-      "storyTagline": "在柔光、温木与树梢窗边醒来",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "空调",
@@ -573,7 +591,7 @@
     "leadBody": "获取直接预订链接，并保存您刚刚探索过的别墅提醒。",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "请输入有效的电子邮箱。",
-    "saveError": "无法保存此邮箱。",
+    "saveError": "无法保存此邮箱。请重试。",
     "save": "保存",
     "viewerLabel": "{propertyName} 360° 全景导览",
     "emailLabel": "电子邮箱",
@@ -647,7 +665,7 @@
       "holdTitle": "报价、保留日期与付款",
       "holdQuote": "预订表单或聊天中显示的价格摘要只是报价，不会为您保留日期。",
       "holdMinutes": "确认预订后，我们会在您付款期间为您保留日期{minutes}分钟。您的预订页面会显示保留结束的确切时间。",
-      "holdPay": "开始银行卡付款后，日期会一直保留到该付款页面过期。如果在付款前保留结束，日期将被释放，您可以重新预订。",
+      "holdPay": "打开安全付款页面后，日期会一直保留到该页面过期。如果在付款前保留结束，日期将被释放，您可以重新预订。",
       "holdConfirmed": "付款经核实或我们的团队确认后，您的预订即告确认。",
       "arrivalTitle": "抵达与离开",
       "arrivalTimes": "入住时间为{checkIn}起，退房时间为{checkOut}前，以度假村当地时间（苏梅岛）为准。",
@@ -678,6 +696,12 @@
       "none": "您预订时未设定取消条款。付款前请咨询我们的团队。",
       "unavailable": "此预订保存的取消条款无法在此显示。请咨询我们的团队。",
       "noPolicySet": "此预订未设定取消政策。"
+    },
+    "payBy": "支持{methods}支付",
+    "payWith": {
+      "card": "银行卡",
+      "promptpay": "泰国二维码（PromptPay）",
+      "transfer": "银行转账"
     }
   },
   "ServiceCatalog": {
@@ -746,6 +770,10 @@
     "stripe": "Stripe",
     "other": "其他"
   },
+  "Connection": {
+    "saving": "网络已断开。尚未保存，请不要关闭此页面。",
+    "shown": "网络已断开。显示的是 {time} 加载的内容。"
+  },
   "Consent": {
     "label": "统计选项",
     "message": "我们可以统计页面浏览量，并在 30 天内记住您的访问，以了解我们的哪些链接和二维码有效吗？我们不会与广告商分享任何信息，在您同意之前此功能保持关闭。",
@@ -754,7 +782,7 @@
     "accept": "允许"
   },
   "Legal": {
-    "lastUpdated": "最后更新：2026 年 12 月 8 日",
+    "lastUpdated": "最后更新：2026 年 12 月 30 日",
     "returnHome": "返回首页",
     "contactTitle": "联系我们",
     "privacy": {
@@ -1225,8 +1253,9 @@
     "transferHint": "用您的银行 App 付款。款项到账后我们会尽快确认。",
     "payByCard": "改用银行卡付款",
     "tryAgain": "重试",
-    "error": "操作未成功。请重试，或用银行卡付款。",
+    "error": "操作未成功。请重试，或选择其他付款方式。",
     "sentError": "我们未能记录您已转账。请重试。如果您已经转账，请不要重复付款：点按下方的“联系”，告诉我们参考号。",
+    "anotherWaiting": "我们仍在核对您的另一笔银行转账。请等我们答复后再转账，或联系我们，例如您这笔也已转出时。",
     "loadError": "无法加载银行转账信息。请重新加载页面后重试。",
     "reload": "重新加载页面",
     "copy": "复制",
@@ -1244,6 +1273,8 @@
     "sendBy": "请在 {time} 前转账，并点按“我已转账”。",
     "sent": "我已转账",
     "checking": "正在等待我们核对您的转账。我们会在 {time} 前完成核对。",
+    "checkingStay": "谢谢。我们正在银行账户中核对您的转账。在我们答复之前，您的日期会一直保留，您无需再做任何操作。",
+    "partPaid": "我们已收到 {received}，还需支付 {left}。",
     "confirmed": "已收到转账。您的收据编号是 {receipt}。",
     "closed": {
       "not_found": "我们没有找到您的转账。如果您已转账，请点按下方的“联系”，告诉我们参考号，以便我们核对。",
@@ -1356,7 +1387,14 @@
     "call": "致电 {phone}",
     "termsTitle": "取消政策",
     "termsNone": "此次入住未设置取消政策。如有疑问，请联系我们。",
-    "termsUnknown": "请向我们咨询此次入住的取消政策。"
+    "termsUnknown": "请向我们咨询此次入住的取消政策。",
+    "addMassage": "加订按摩",
+    "aboutBooking": "关于预订 {reference}：",
+    "changeDates": "更改日期",
+    "askCancel": "申请取消",
+    "changeDatesMessage": "我想更改日期。",
+    "askCancelMessage": "我想取消预订。",
+    "staffDecide": "这会给我们发送消息。在团队回复前不会有任何变动。"
   },
   "FindTrip": {
     "pageTitle": "查找我的行程",
@@ -1386,8 +1424,8 @@
     "opening": "正在打开泰国二维码…",
     "refundNote": "如果这笔付款被退款，Stripe 会发邮件向你索取付款所用的银行账户，然后把钱退到该账户。",
     "processing": "我们正在确认你的付款。完成后此页面会自动更新。",
-    "unavailable": "此预订无法使用泰国二维码。请用银行卡或银行转账付款。",
-    "error": "无法打开泰国二维码。请重试，或用银行卡或银行转账付款。"
+    "unavailable": "此预订无法使用泰国二维码。请选择其他付款方式。",
+    "error": "无法打开泰国二维码。请重试，或选择其他付款方式。"
   },
   "GoodToKnow": {
     "title": "入住须知",
@@ -1606,7 +1644,13 @@
     "paperAsk": "如需正确的单据，请联系前台。",
     "paperShow": "查看明细",
     "paperHidden": "点按之前不会显示具体项目。",
-    "paperKeep": "此链接有效期为一年。如需保存更久，请存为 PDF。"
+    "paperKeep": "此链接有效期为一年。如需保存更久，请存为 PDF。",
+    "helpTitle": "需要帮助？",
+    "chat": "在线咨询",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "电子邮件",
+    "call": "致电 {phone}"
   },
   "Invite": {
     "title": "邀请好友",

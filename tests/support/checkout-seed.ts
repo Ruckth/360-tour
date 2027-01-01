@@ -29,7 +29,6 @@ export async function checkoutSeed(
     bind(row._id, properties[i]);
     await ctx.db.patch(properties[i], {
       name: row.name,
-      tagline: row.tagline,
       pricePerNight: row.price,
       maxGuests: row.maxGuests,
       images: row.imageUrl ? [row.imageUrl] : [],
@@ -60,7 +59,7 @@ export async function checkoutSeed(
         ...clean(row),
         name: row.name,
         category: row.category,
-        description: row.description ?? "",
+        description: "",
         slug: row._id,
         price: row.price,
         durationMin: row.durationMin,

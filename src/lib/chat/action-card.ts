@@ -47,6 +47,9 @@ const STATIC_SUGGESTION_ACTIONS: Record<ChatSuggestionId, ChatActionHint> = {
   airport: "none",
   amenitiesIncluded: "none",
   location: "none",
+  spa: "none",
+  times: "none",
+  directions: "none",
 };
 
 const RANKED_TOPIC_ACTIONS: Record<string, ChatActionHint> = {

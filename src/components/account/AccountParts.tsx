@@ -89,7 +89,7 @@ export function SectionBoundary({ children, resetKey }: { children: ReactNode; r
 }
 
 /** Text inputs and selects on account forms: 44px tall, error border from aria-invalid. */
-export const fieldClass = "min-h-11 w-full rounded-md border border-border bg-background px-3 text-[15px] text-foreground aria-[invalid=true]:border-destructive";
+export const fieldClass = "min-h-11 w-full rounded-md border border-border bg-background px-3 text-base text-foreground aria-[invalid=true]:border-destructive";
 
 export function Notice({ tone = "info", children, role }: { tone?: "info" | "warn"; children: ReactNode; role?: "status" | "alert" }) {
   return (

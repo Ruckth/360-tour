@@ -5,6 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { api, internal } from '../_generated/api';
 import schema from '../schema';
 import { resortTodayIso } from '../shared/time';
+import { insertFixture } from '../testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { holdForTransferCheck } from '../testing/transferCheck.test-support';
 import {
@@ -13,6 +14,9 @@ import {
 import { finishPaidOrder, type PaymentActor } from './private/finalizeOrderPayment';
 import { issueGuestPayGrant, payTokenHash } from './guestPay';
 import { takePayment } from '../testing/takePayment.test-support';
+
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('../bookings/payments/config', async original => ({ ...await original<typeof import('../bookings/payments/config')>(), cardOfferedTo: async () => true }));
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const CARD: GuestPayChoice = { method: 'card', providerId: 'stripe', mode: 'hosted' };
@@ -807,4 +811,23 @@ it('W1b-3: blocks stay/room bills, revokes >5 provider_return grants, re-enables
   });
   const tillPaidView = await f.t.query(api.pos.guestPay.view, { token: freshGrant.token });
   expect(tillPaidView).toMatchObject({ state: 'ok', phase: 'paid', paid: { receiptNumber: 'R-000077', method: null } });
+});
+
+it('posts a massage and its add-ons once when their transfer is found', async () => {
+  const f = await transferFixture();
+  const id = await f.t.run(async ctx => {
+    const serviceId = await ctx.db.insert('services', { slug: 'm', name: 'Massage', description: '', category: 'W', durationMin: 60, bufferMin: 0, price: 120050, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const staffId = await ctx.db.insert('staff', { name: 'T', role: 'T', color: '#abc', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const addOnId = await ctx.db.insert('serviceAddOns', { name: 'Stones', price: 30025, currency: 'THB', durationMin: 15, categories: ['W'], serviceIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+    const start = Date.now() + 3600000;
+    return await insertFixture(ctx, 'appointments', { serviceId, staffId, start, end: start + 1, blockedUntil: start + 1, guestName: 'O', guestPhone: '0800000000', price: 120050, currency: 'THB', addOns: [{ addOnId, name: 'Stones', minutes: 15, price: 30025 }], status: 'booked', paymentStatus: 'unpaid', source: 'admin', confirmationCode: 'V', accessToken: 'v', createdAt: 1 });
+  });
+  await f.owner.mutation(api.pos.commands.attach.attach, { orderId: f.orderId, appointmentId: id });
+  const all = 60000 + 120050 + 30025, view = await f.begin(); expect(view.amountMinor).toBe(all);
+  await f.sent(); const c = await f.check(view.checkId);
+  const confirm = () => f.owner.mutation(api.pos.commands.settleOrder.settleTransferCheck, { checkId: view.checkId, expectedBookingRevision: c.bookingRevision, amountMinor: all, creditReference: 'FT 2612-0105-0009', receivedAt: Date.now() });
+  await expect(confirm()).resolves.toMatchObject({ status: 'confirmed', replayed: false });
+  await expect(confirm()).resolves.toMatchObject({ replayed: true });
+  expect(await f.t.run(ctx => ctx.db.query('orderPayments').collect())).toMatchObject([{ amount: all }]);
+  expect(await f.t.run(ctx => ctx.db.get(id))).toMatchObject({ paymentStatus: 'paid', amountPaid: 120050, addOnsBilled: 30025 });
 });

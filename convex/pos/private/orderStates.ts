@@ -48,6 +48,8 @@ export function closedOrderMessage(status: OrderStatus) {
 export const ORDER_COMMANDS = {
 	'addAppointmentFee.addAppointmentFee': 'edit',
 	'addItem.addItem': 'edit',
+	// A bill of its own, made with the fee on it.
+	'addStayFee.addStayFee': 'none',
 	'adjust.adjust': 'receipt',
 	'amendOrderPayment.amendOrderPayment': 'receipt',
 	'applyOrderCoupon.applyOrderCoupon': 'edit',
@@ -64,6 +66,9 @@ export const ORDER_COMMANDS = {
 	'linkCustomer.linkCustomer': 'edit',
 	'linkPaidLine.linkPaidLine': 'receipt',
 	'linkTripStay.linkTripStay': 'edit',
+	// Two of the commands here in one call; each keeps its own guard.
+	'oneCallPayment.recordAndSettle': 'pay',
+	'oneCallPayment.startAndArm': 'pay',
 	'openOrderForLink.openOrderForLink': 'none',
 	'openStayCheckout.openStayCheckout': 'edit',
 	'overrideLinePrice.overrideLinePrice': 'edit',

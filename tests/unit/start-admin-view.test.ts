@@ -65,7 +65,7 @@ describe("Start admin boundary components", () => {
     });
 
     const alert = host.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("This view could not load");
+    expect(alert?.textContent).toContain("This page didn’t open");
     expect(alert?.textContent).toContain("Not authorized for operations");
 
     await act(async () => {
@@ -76,7 +76,18 @@ describe("Start admin boundary components", () => {
     const fallbackHtml = renderToStaticMarkup(
       React.createElement(AdminViewErrorCard, { error: new Error(""), onRetry }),
     );
-    expect(fallbackHtml).toContain("Check admin authorization and try again.");
+    expect(fallbackHtml).toContain("Try again. If it still doesn’t open, tell the owner.");
+    expect(fallbackHtml).not.toContain("Back to");
+  });
+
+  it("never shows a computer's own words on a stopped page, and names the way back", () => {
+    const html = renderToStaticMarkup(React.createElement(AdminViewErrorCard, {
+      error: new Error("[CONVEX Q(commerce/purchasing:order)] [Request ID: 1] Server Error\n  Called by client"), onRetry: () => undefined, pathname: "/admin/stock/purchasing/orders/gone",
+    }));
+    expect(html).toContain("It may have been removed, or the connection dropped.");
+    expect(html).toContain("Back to Stock");
+    expect(html).toContain('href="/admin/stock/balances"');
+    expect(html).not.toMatch(/CONVEX|Server Error|Request ID/);
   });
 
   it("renders StartAdminNotFound with standard 404 boundary copy and a link back to /admin/chats", () => {

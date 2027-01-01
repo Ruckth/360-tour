@@ -20,8 +20,8 @@ describe('checkout application errors through the installed Convex client', () =
   });
 
   it('uses the caller fallback for application errors without a readable message', () => {
-    expect(errorText(new ConvexError({ code: 'UNKNOWN' }), 'Could not save')).toBe('Could not save');
-    expect(errorText(null, 'Could not save')).toBe('Could not save');
+    expect(errorText(new ConvexError({ code: 'UNKNOWN' }), 'Could not save')).toBe('Could not save. Try again.');
+    expect(errorText(null, 'Could not save')).toBe('Could not save. Try again.');
   });
 
   it('keeps legacy development errors readable during rollout', () => {

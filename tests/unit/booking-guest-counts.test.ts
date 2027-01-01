@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   dateProps: null as null | { checkIn: string; checkOut: string; onChange: (range: { checkIn: string; checkOut: string }) => void },
   months: { blockedDates: [] as string[], pendingMonths: [], failedMonths: [], retry: () => {} },
 }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
+vi.mock("@/platform/navigation", () => ({ usePathname: () => "/booking", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ prefetch: () => {}, push: () => {}, replaceSearch: () => {} }), goBack: () => {} }));
 vi.mock("use-intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/components/booking/BookingDatePicker", () => ({
   BookingRangePicker: (props: typeof fixture.dateProps) => {
@@ -23,10 +23,11 @@ vi.mock("@/components/booking/BookingDatePicker", () => ({
 }));
 vi.mock('convex/react', () => ({
   useConvex: () => fixture.client,
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
   useMutation: () => async () => null,
   // The remember-me switch stays unanswered here.
   useQueries: () => ({}),
-  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "bookings/bookings:getBookingTerms"
+  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "pos/guestAccount:profile" ? undefined : getFunctionName(ref) === "bookings/bookings:getBookingTerms"
     ? { version: "test-version", cancellationPolicy: "Free cancellation." }
     : [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],
 }));
@@ -84,6 +85,9 @@ describe("booking progression", () => {
 describe("booking link party size", () => {
   let root: Root | undefined;
   beforeEach(() => {
+    // Each test is a new tab.
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "");
     fixture.client.query.mockReset().mockResolvedValue({ bookingRules: BOOKING_RULE_DEFAULTS });
     // Already March 1 at the resort, though still February 28 in UTC.
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-02-28T18:00:00Z"));

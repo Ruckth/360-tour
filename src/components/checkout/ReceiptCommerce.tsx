@@ -150,7 +150,7 @@ export function RowHistory({ line, extras, receipt, slips = false }: { line: Ord
       <ul className="mt-1 grid gap-1 font-sans">
         {targets.map((item) => (
           <li key={`${item.target.targetType}:${item.target.targetId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {targets.length > 1 ? <span className="min-w-0 flex-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.title.slice(line.name.length + 3)}</span> : null}
+            {targets.length > 1 ? <span className="min-w-0 basis-full text-xs text-muted-foreground [overflow-wrap:anywhere] sm:flex-1 sm:basis-48">{item.title.slice(line.name.length + 3)}</span> : null}
             {item.target.targetType === "voucher" && slips && !extras.returned && !item.usedUp ? (
               <Button type="button" variant="outline" size="sm" className="h-11 shrink-0 px-3 text-sm" aria-label={`${copy.t("buttons.giftSlip")}: ${item.title}`} onClick={() => setOpen({ ...item, showSlip: true })}>
                 <Ticket aria-hidden className="size-4" />{copy.t("buttons.giftSlip")}

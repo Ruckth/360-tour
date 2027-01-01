@@ -10,7 +10,9 @@ import { ADMIN_NAV, ADMIN_TAB_BAR } from '@/components/admin/admin-routes';
 const route = vi.hoisted(() => ({ pathname: '/admin/chats' }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
-  UserButton: () => null,
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: 'user_1' }),
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
 }));
 vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), useConvex: () => ({}), useConvexAuth: () => ({ isAuthEnabled: true, isAuthenticated: true }), ...await (async () => (await import('./admin-shell-convex')).shellConvex({ role: 'owner' }))() }));

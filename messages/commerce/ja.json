@@ -160,6 +160,8 @@
       "shareToPhone": "スマートフォンに送る",
       "print": "印刷",
       "showCodeAtCheckout": "お会計時にこのコードをご提示ください",
+      "notForStays": "宿泊料金には使えません",
+      "slipNeedsManager": "このスリップを開けるのは、コードを発行した当日だけです。マネージャーに開いてもらってください。",
       "newCodeFromReturn": "新しいギフト券 {code} · {amount} · 90日間有効",
       "noExpiry": "有効期限なし",
       "use": "ギフト券を使う",
@@ -180,6 +182,7 @@
       "validDays": "有効期間 {days}日",
       "amountRule": "{min}～{max}の整数で入力してください。",
       "nameHint": "名前を入力するか、下からゲストを選んでください。",
+      "moreMatches": "他にも候補があります。続けて入力してください",
       "chooseGuest": "{name}を選ぶ",
       "loading": "ギフト券を読み込み中…",
       "loadFailed": "ギフト券を読み込めませんでした。接続を確認してもう一度お試しください。",
@@ -281,6 +284,7 @@
       "notTaken": "受領なし",
       "short": "{amount} 不足",
       "cashReceived": "お預かり現金",
+      "scanIgnored": "バーコードは無視されました。金額は変わっていません。",
       "exact": "ちょうど",
       "notesHandedOver": "お預かりした紙幣",
       "takePaymentBy": "支払い方法",
@@ -334,6 +338,12 @@
       "nothingTaken": "受領したものはありません。注文を確認してから、もう一度お支払いください。",
       "payRestBy": "残りの支払い方法",
       "saving": "販売を保存中…",
+      "savingPayment": "保存中…",
+      "addOrChange": "追加・変更",
+      "notTakenChange": "未受領：追加・変更",
+      "moneyArrived": "入金はありましたか？",
+      "moneyReturned": "お客様に返金されましたか？",
+      "unknownBankHint": "銀行を確認するまでロックされたままです。",
       "reload": "再読み込み",
       "reloadBody": "このレジは支払いの準備ができませんでした。注文はそのまま残ります。",
       "anotherTill": "別のレジ",
@@ -1042,7 +1052,7 @@
         "nothingLeft": "確認するものはもうありません",
         "nothingLeftBody": "{branch} では他に期限切れはありません。",
         "emptyTitle": "期限切れはありません",
-        "emptyBody": "ロットは期限日の午前 0 時からここに表示されます。",
+        "emptyBody": "ロットは期限日の翌日からここに表示されます。",
         "staleTitle": "{product} · {code} は確認中に変更されました。",
         "staleBody": "何も廃棄していません。",
         "reload": "再読み込みしてもう一度確認",
@@ -1174,7 +1184,7 @@
           "shelfHint": "{code} を棚の手前に置いてください。レジは次にこのロットから販売します。"
         },
         "receiving": {
-          "expiresSoon": "このロットはあと{count, plural, other {#日}}で期限切れになります。箱の日付を確認してください。正しければ、そのまま入荷できます。",
+          "expiresSoon": "このロットは{count, plural, =0 {今日で期限切れになります} other {あと#日で期限切れになります}}。箱の日付を確認してください。正しければ、そのまま入荷できます。",
           "alreadyExpired": "このロットはすでに期限切れです。箱の日付を確認してください。"
         },
         "off": {
@@ -1197,7 +1207,9 @@
           "none": "この支店に「{code}」で始まるロットはありません。大文字と小文字を確認してください。",
           "more": "ほかにも一致するロットがあります。コードをさらに入力してください。",
           "tooMany": "「{code}」で始まるロットが多すぎて、すべては検索できません。コードをさらに入力するか、下で商品を選んでください。"
-        }
+        },
+        "free": "空き {count}、チェックすると廃棄します",
+        "moveBins": "移動"
       },
       "mode": {
         "off": "オフ",
@@ -1214,7 +1226,6 @@
           "warn": "レジ担当が商品の存在を確認した後に販売し、「要確認」に追加します。",
           "block": "販売可能数を超えて販売できません。"
         },
-        "asOf": "{time} 時点",
         "offline": "接続が切れました。{time} に読み込んだ内容を表示しています。変更はオンラインに戻るまで保留されます。",
         "offlineSheet": "接続が切れました。オンラインに戻ると保存できます。",
         "ownerOnly": "在庫モードを変更できるのはオーナーのみです。",
@@ -1729,7 +1740,14 @@
           "back": "戻る",
           "confirm": "承認して在庫を調整",
           "confirmSelf": "自己承認する",
-          "confirmPartial": "一部として承認"
+          "confirmPartial": "一部として承認",
+          "dateTitle": "計上する月",
+          "dateCounted": "{month}（数えた日の日付）",
+          "dateToday": "{month}（今日の日付：{date}）",
+          "dateSomeToday": "{count, plural, other {数えた後に変動した#件の品目は今日の日付になります。}}",
+          "dateAnyChanged": "数えた後に変動した品目は今日の日付になります。",
+          "dateClosed": "{month}は締め済みのため、この棚卸は今日（{date}）の日付になります。",
+          "dateAllToday": "この棚卸の後に在庫が変動したため、今日（{date}）の日付になります。"
         },
         "sales": {
           "title": "棚卸中の販売",
@@ -1940,11 +1958,6 @@
           "aboutBelowZero": "マイナス在庫の品目について",
           "valueSoFar": "現時点の在庫評価額"
         },
-        "partial": {
-          "title": "合計が不完全です",
-          "all": "全店舗で{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。正確な合計を見るには店舗を1つ選んでください。",
-          "branch": "この店舗は{max, number}品目を超えているため、この合計は先頭の{max, number}品目分です。"
-        },
         "views": {
           "label": "評価の表示",
           "items": "品目",
@@ -1956,7 +1969,8 @@
           "filterLabel": "原価で絞り込む",
           "filters": {
             "all": "すべての品目",
-            "belowZero": "マイナス在庫"
+            "belowZero": "マイナス在庫",
+            "idle": "90日間使用なし"
           },
           "loading": "評価済みの品目を読み込み中",
           "clear": "絞り込みを解除",
@@ -1972,7 +1986,10 @@
             "unitCost": "単価原価",
             "value": "評価額",
             "flags": "フラグ"
-          }
+          },
+          "heading": "在庫のある商品 {count, number} 件",
+          "lastUsed": "最終使用 {date}",
+          "neverUsed": "使用の記録なし"
         },
         "needsCost": {
           "intro": "これらの原価を入力してください。販売済みの分は元の原価のままです。",
@@ -2049,7 +2066,37 @@
           "incomplete": "集計中",
           "notFinal": "未確定（原価なし・見積りあり）",
           "loadFailed": "読み込めませんでした",
-          "reload": "ページを再読み込みしてもう一度お試しください。"
+          "reload": "ページを再読み込みしてもう一度お試しください。",
+          "counting": "集計中…",
+          "countedSoFar": "これまでに{count, plural, other {#行}}を集計",
+          "valueAt": "{date}時点の評価額"
+        },
+        "monthEnd": {
+          "counting": "まだ集計中です。これまでに{count, plural, other {#行}}を読み込みました。",
+          "valuing": "既存在庫をまだ評価しています。月末の評価額は完了後に表示されます。",
+          "laterTitle": "後から登録された原価",
+          "later": "{date}より前の商品の原価{amount}が、その後に登録されました。この金額には含まれず、登録した月に計上されます。",
+          "unknownTitle": "一部の品目は不明です",
+          "unknown": "{count, plural, other {#件の品目}}は履歴から再現できないため、{date}の評価額は不明で合計に含まれません。",
+          "unconfirmedTitle": "未確定の原価があります",
+          "unconfirmed": "{count, plural, other {原価が確定していない品目が#件あります。}} 今入力した原価は今月に計上され、{date}の金額は変わりません。",
+          "lines": "{count, plural, other {#品目}}",
+          "inTransit": "輸送中: {amount}",
+          "download": "CSVをダウンロード",
+          "none": "{date}時点の在庫評価額はありません。",
+          "notKnown": "不明",
+          "total": "合計評価額",
+          "notFinal": "未確定",
+          "note": "備考"
+        },
+        "picture": {
+          "own": "{item} の直近2回の価格による例",
+          "sample": "例",
+          "first": "先に届いた分",
+          "second": "後に届いた分",
+          "each": "{count}個、各 {price}",
+          "sell": "{count}個販売：使った原価",
+          "left": "残り{count}個：在庫金額"
         }
       },
       "costQuality": {
@@ -2281,7 +2328,8 @@
           "value": "入荷済みは入荷時の原価、未納分は現在の価格で計算します。",
           "valueMore": "訂正すると、その入荷の原価で金額を差し引きます。仕入先への返品では、入荷済みの金額は変わりません。",
           "valueAbout": "発注金額について",
-          "priceTbc": "価格は後で確定"
+          "priceTbc": "価格は後で確定",
+          "tbcAll": "{count}件すべて価格未定"
         },
         "receipt": {
           "correctOrReturn": "数量の訂正: 記録ミス（未納に戻ります）。返品: 現物を送り返した場合。"
@@ -2344,7 +2392,8 @@
           "lots": "商品のロットから訂正してください。",
           "correction": "これは訂正です。在庫をさらに変えるには、在庫一覧で商品を調整するか数えてください。",
           "corrected": "すでに全数訂正済みです。"
-        }
+        },
+        "posted": "記帳 {date}"
       },
       "products": {
         "more": "その他",
@@ -2419,7 +2468,11 @@
           "request": "追加を依頼",
           "activity": "履歴",
           "order": "発注書を作成",
-          "bins": "保管場所"
+          "bins": "保管場所",
+          "reorderAt": "発注点 {quantity}",
+          "orderNow": "発注",
+          "requestNow": "依頼",
+          "requested": "依頼済み"
         },
         "movements": {
           "title": "在庫 · {quantity}",
@@ -2440,7 +2493,10 @@
           "stale": "ほかの人が発注点を変更しました",
           "staleNone": "現在は空欄です。",
           "staleNow": "現在は {quantity} です。",
-          "review": "新しい値を使う"
+          "review": "新しい値を使う",
+          "used": "{days}日間で{used, number}個使用。",
+          "notUsed": "{days}日間使用なし。",
+          "useSuggested": "{quantity}に設定（{cover}日分）"
         },
         "count": {
           "title": "在庫を数える · {branch}",
@@ -2544,7 +2600,26 @@
           "reorderSet": "{item} の発注点を {quantity} にしました",
           "reorderCleared": "{item} の発注点を消しました",
           "requestNext": "残り{count}件を依頼",
-          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。"
+          "requestedAll": "{count}件を依頼しました。ここで依頼するものはもうありません。",
+          "orderLow": "{count, plural, other {在庫の少ない#件を発注}}",
+          "orderThese": "{count, plural, other {表示中の少ない#件を発注}}",
+          "held": "{count, plural, other {#件の品目はすでに下書き注文にあるか、依頼済みです。}}"
+        },
+        "lowOrder": {
+          "title": "少ない品目を発注",
+          "description": "仕入先ごとに下書きを1件保存します。何も送信されません。",
+          "loading": "仕入先を確認中…",
+          "noSupplier": "{count, plural, other {仕入先の記録がない品目 #件}}",
+          "leftOut": "仕入先を選ばない場合は含まれません。",
+          "alreadyDrafted": "下書きの発注に含まれています",
+          "saved": "{count, plural, other {下書きを#件保存しました。何も送信していません。}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, other {#品目}}",
+          "close": "閉じる",
+          "saving": "下書きを保存中",
+          "save": "{count, plural, other {下書きを#件保存}}",
+          "failed": "下書きを保存できませんでした。",
+          "requested": "依頼済み",
+          "onOrder": "注文済み"
         }
       },
       "scan": {

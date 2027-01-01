@@ -33,15 +33,15 @@ test("@smoke home villa 360 opens the tour overlay without leaving home", async 
   });
 });
 
-test("home villa actions preserve the locale and book the selected villa directly", async ({ page }) => {
+test("a home villa opens its page in the guest's language, and booking from there keeps it", async ({ page }) => {
   await page.goto("/th");
   const card = page.getByRole("article").filter({ has: page.locator('a[href="/th/rooms/pool-villa"]') });
   const villaName = await card.getByRole("heading").innerText();
-  const book = card.locator('a[href="/th/booking?unit=pool-villa"]');
-  await expect(book).toBeVisible();
-  await book.click();
-  await expect(page).toHaveURL(/\/th\/booking\?unit=pool-villa$/);
-  await expect(page.getByRole("button", { pressed: true })).toContainText(villaName);
+  await card.locator('a[href="/th/rooms/pool-villa"]').click();
+  await expect(page).toHaveURL(/\/th\/rooms\/pool-villa$/);
+  await page.locator('aside a[href^="/th/booking?unit=pool-villa"]').click();
+  await expect(page).toHaveURL((url) => url.pathname === "/th/booking");
+  await expect(page.getByTestId("booking-villa-row")).toContainText(villaName);
 });
 
 test("mobile villa chat trigger targets the property chat page", async ({ page }) => {
@@ -65,6 +65,41 @@ test("mobile villa chat trigger targets the property chat page", async ({ page }
   await expect(page.getByRole("button", { name: /Restart chat - Tideglass Pool Residence concierge/i })).toBeVisible();
 });
 
+
+// The name takes two or three lines on phones, and large text puts the buttons below it.
+for (const [width, text] of [[320, 100], [360, 100], [390, 100], [390, 150], [390, 200], [320, 200], [1280, 200]]) {
+  test(`the header leaves room above the first line of guest pages at ${width}px with ${text}% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/rooms/pool-villa", "/services", "/experiences", "/booking", "/trip", "/privacy", "/account"]) {
+      await page.goto(path);
+      await page.addStyleTag({ content: `html { font-size: ${text}% !important }` });
+      const room = () => page.evaluate(() => {
+        const main = document.querySelector("main")!, words = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        const tops: number[] = [];
+        while (words.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(words.currentNode);
+          const { top, width, height } = range.getBoundingClientRect();
+          if (words.currentNode.textContent!.trim() && width > 1 && height > 1) tops.push(top);
+        }
+        return Math.min(...tops) - document.querySelector("header")!.getBoundingClientRect().bottom;
+      });
+      await expect.poll(room, { message: path }).toBeGreaterThanOrEqual(4);
+      await expect.poll(room, { message: path }).toBeLessThan(400);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test("opening the menu on a phone moves nothing on the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/rooms/pool-villa");
+  const title = page.getByRole("heading", { level: 1 });
+  const before = (await title.boundingBox())!.y;
+  await page.getByRole("banner").getByRole("button", { name: "Toggle menu" }).click();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Experiences", exact: true })).toBeVisible();
+  expect((await title.boundingBox())!.y).toBe(before);
+});
 
 for (const width of [390, 1280]) {
   test.describe(`tour controls at ${width}px`, () => {
@@ -124,7 +159,8 @@ test("a direct tour keeps Escape available without an opener", async ({ page }) 
 
 
 test("an unavailable tour keeps keyboard focus inside its recovery dialog", async ({ page }) => {
-  await page.route(/\/assets\/TourViewer-[^/]+\.js$/, (route) => route.abort());
+  // Neither viewer arrives: the lighter one and the older one it falls back to.
+  await page.route(/\/assets\/(?:Pannellum)?TourViewer-[^/]+\.js$/, (route) => route.abort());
   await page.goto("/rooms/pool-villa?tour=1");
 
   const dialog = page.getByRole("dialog", { name: "Tideglass Pool Residence 360 tour" });

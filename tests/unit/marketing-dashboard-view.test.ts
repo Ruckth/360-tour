@@ -123,6 +123,53 @@ describe("dashboard view", () => {
     [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (typeof name === "string" ? b.textContent?.trim() === name || b.getAttribute("aria-label") === name : name.test(b.getAttribute("aria-label") ?? b.textContent ?? "")));
   const click = (el: Element) => act(() => (el as HTMLElement).click());
 
+  // December: ฿32,140 came in, ฿30,000 of it for 5-8 January; ฿1,070 was given back on 3 January.
+  const december = (basis: "cash" | "cohort"): ReportData => {
+    const stay = (id: string, label: string, collected: number, more: Partial<ReportSale>): ReportSale => ({
+      kind: "stay", id, label, ref: id.toUpperCase(), channel: "web", bucket: "unknown", createdDay: "2026-12-10", paidDay: "2026-12-10", paid: true, collected, refunded: 0, discount: 0, ...more,
+    });
+    return {
+      ...firstRunReport(), from: "2026-12-01", to: "2026-12-31", basis,
+      sales: [stay("jan", "Dana", 3_000_000, basis === "cash" ? { held: [{ day: "2027-01-05", what: "check_in", amount: 3_000_000 }] } : {}), stay("dec", "Nok", 214_000, basis === "cash" ? {} : { refunded: 107_000, refundedLater: 107_000 })],
+      ...(basis === "cash" ? { heldRead: true } : {}),
+      events: basis === "cash" ? [{ saleId: "jan", kind: "payment", day: "2026-12-10", amount: 3_000_000 }, { saleId: "dec", kind: "payment", day: "2026-12-10", amount: 214_000 }] : [],
+    };
+  };
+  const january = { request: { ...DEFAULT_REQUEST("2027-01-10"), range: { preset: "lastmonth" as const, from: "2026-12-01", to: "2026-12-31" } }, today: "2027-01-10" };
+
+  it("Finance tells the money held for later months apart, adding up to the total", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-01-10T03:00:00Z") });
+    render(ready(december("cash")), { ...january, request: { ...january.request, basis: "cash" } });
+    const split = document.querySelector('[data-slot="held-split"]')!;
+    expect(split.textContent).toContain("Earned by 31 Dec 2026฿2,140");
+    expect(split.textContent).toContain("Held for later months฿30,000");
+    expect(text()).toContain("฿32,140");
+    const rows = [...split.querySelectorAll('ul[aria-label="Held for later months"] li')].map((li) => li.textContent);
+    expect(rows).toEqual(["Dana · JANCheck-in 5 Jan฿30,000"]);
+    expect(split.textContent).toContain("an appointment in the month it takes place");
+    expect(document.querySelector('[data-slot="refunded-after"]')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("Finance says so, without a split, when not every sale could be looked at", () => {
+    const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
+    render(ready({ ...december("cash"), heldRead: undefined }), finance);
+    expect(document.querySelector('[data-slot="held-split"]')).toBeNull();
+    expect(text()).toContain("Couldn’t work out how much is held for later months. Try fewer days.");
+    render(ready(december("cash")), finance);
+    expect(text()).not.toContain("Couldn’t work out");
+  });
+
+  it("Marketing says what was refunded after the period, and Last month (accounts) opens Finance", () => {
+    render(ready(december("cohort")), january);
+    expect(document.querySelector('[data-slot="refunded-after"]')!.textContent).toBe("By sale date: ฿1,070 refunded after December is taken off.");
+    expect(text()).toContain("฿31,070");
+    expect(document.querySelector('[data-slot="held-split"]')).toBeNull();
+    click(buttons(/^Dates:/)[0]!);
+    click(buttons(/Last month \(accounts\)/)[0]!);
+    expect(calls.request.at(-1)).toMatchObject({ basis: "cash", range: { preset: "lastmonth", from: "2026-12-01", to: "2026-12-31" } });
+  });
+
   it.each(["viewer", "finance"] as const)("does not offer setup actions to %s", role => {
     render(ready(firstRunReport()), {}, role);
     expect([...document.querySelectorAll("a")].some(a => /Create a campaign|Make a link/.test(a.textContent ?? ""))).toBe(false);
@@ -535,11 +582,22 @@ describe("dashboard view", () => {
 
   it("exposes refresh progress alongside previous figures", () => {
     render({ status: "ready", report: dashboardReport(), refreshing: true });
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Updating… · showing previous figures");
+    expect(document.querySelector('[role="status"]')?.textContent).toMatch(/^Updating… · showing figures from .+\d\d:\d\d$/);
     expect(document.querySelector('[aria-label="Report results"]')?.getAttribute("aria-busy")).toBe("true");
     render(ready());
     expect(document.querySelector('[role="status"]')?.textContent).toContain("Updated");
     expect(document.querySelector('[aria-label="Report results"]')?.getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("says whose figures are on screen while other dates load, and exports nothing under the wrong dates", () => {
+    const report = dashboardReport();
+    render({ status: "ready", report, refreshing: true }, { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), range: { preset: "custom", from: "2026-08-01", to: "2026-08-31" } } });
+    expect(document.querySelector('[role="status"]')?.textContent).toMatch(/^Loading .*Aug.*These figures are for .*Oct.*Nov/);
+    // The heading names the dates of the figures; the picker names the dates asked for.
+    expect(document.querySelector('[aria-label="Report scope"] strong')?.textContent).not.toContain("Aug");
+    expect(text()).toContain("฿1,515,900");
+    expect(document.querySelector('[aria-label="Report results"]')?.className).toContain("opacity-60");
+    expect(buttons("Export CSV")[0].disabled).toBe(true);
   });
 
   it("keeps the figures on screen when a refresh fails", () => {

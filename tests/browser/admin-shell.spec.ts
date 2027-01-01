@@ -52,6 +52,33 @@ test("long account and branch names fit the compact access screens", async ({ pa
   }
 });
 
+test("Skip to content is the first Tab, shows only then, and goes past the menu", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "Safari reaches buttons with Tab only when macOS keyboard navigation is on");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, "?role=manager&path=/admin/chats");
+  const tabsToContent = async () => {
+    for (let tabs = 1; tabs <= 80; tabs++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate(() => document.activeElement!.closest("main") !== null)) return tabs;
+    }
+    return Infinity;
+  };
+  const skip = page.getByRole("button", { name: "Skip to content" });
+  expect((await skip.boundingBox())!.width).toBeLessThanOrEqual(1);
+  const steps = await page.evaluate(() => history.length);
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  expect((await skip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  expect(await tabsToContent()).toBe(1);
+  expect(await page.evaluate(() => history.length)).toBe(steps);
+  // Without it: every stop of the menu first.
+  await open(page, "?role=manager&path=/admin/chats");
+  const without = await tabsToContent();
+  expect(without).toBeGreaterThan(10);
+});
+
 for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
   test.describe(`manager on ${device}`, () => {
     test.use({ viewport });
@@ -99,6 +126,22 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
       await requests.getByRole("button", { name: "Approve" }).click();
       await expect(panel(page)).toHaveCount(0);
       await expect(page.getByTestId("toast")).toHaveText("Approved ฿100 discount on #1044");
+    });
+
+    test("over a slow line the panel waits for the answer, and never closes with the one before", async ({ page }) => {
+      await page.addInitScript(() => {
+        const said: string[] = (window as unknown as { toastSaid: string[] }).toastSaid = [];
+        new MutationObserver(() => { const text = document.querySelector("[data-testid=toast]")?.textContent; if (text && text !== said.at(-1)) said.push(text); }).observe(document, { childList: true, subtree: true, characterData: true });
+      });
+      await open(page, "?role=manager&path=/admin/chats&pending=2&slowAnswer=800");
+      await approvalsButton(page).click();
+      const requests = panel(page).getByTestId("approval-request");
+      await requests.filter({ hasText: "Guest waited 40 minutes" }).getByRole("button", { name: "Decline" }).click();
+      await expect(panel(page).getByRole("status").first()).toHaveText("Declined 15% discount on #1043");
+      await requests.getByRole("button", { name: "Approve" }).click();
+      await expect(requests).toHaveCount(0);
+      await expect(page.getByTestId("toast")).toHaveText("Approved ฿100 discount on #1044");
+      expect(await page.evaluate(() => (window as unknown as { toastSaid: string[] }).toastSaid)).toEqual(["Approved ฿100 discount on #1044"]);
     });
   });
 }
@@ -160,7 +203,7 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
     test.use({ viewport });
 
     test("gets the till alone, with the account menu in the till's bar", async ({ page }) => {
-      await open(page, "?role=cashier&path=/admin/checkout");
+      await open(page, "?role=cashier&therapist=1&path=/admin/checkout");
       await expect(heading(page)).toHaveText("Checkout");
       await expect(page.locator("header[data-admin-chrome]")).toHaveCount(0);
       await expect(sections(page)).toHaveCount(0);

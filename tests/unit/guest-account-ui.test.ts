@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import { CONSENT_WORDING, WITHDRAWAL_WORDING } from "../../convex/shared/customerConsent";
 import type { Consent } from "@/components/account/account-types";
+import { resortTodayIso } from "convex/shared/time";
+import { keepNextVilla, readNextVilla } from "@/lib/booking/next-villa";
+import { askedAhead } from "../support/asked-ahead";
 import { chooseOption } from "../support/select-field";
 
 // --- Real component tree; only the Convex client, Clerk and the router are replaced. ---
@@ -27,9 +30,11 @@ const answer = (name: string, args: unknown) => {
   if (value instanceof Error) throw value;
   return typeof value === "function" ? (value as (args: unknown) => unknown)(args) : value;
 };
+const ahead = askedAhead();
+const client = { ...ahead.client, query: async (ref: unknown, args: unknown) => answer(nameOf(ref), args) };
 vi.mock("convex/react", () => ({
   useConvexAuth: () => backend.auth,
-  useConvex: () => ({ query: async (ref: unknown, args: unknown) => answer(nameOf(ref), args) }),
+  useConvex: () => client,
   useQuery: (ref: unknown, args: unknown) => answer(nameOf(ref), args),
   useQueries: (requests: Record<string, { query: unknown; args: unknown }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, answer(nameOf(request.query), request.args)])),
@@ -68,6 +73,7 @@ beforeEach(() => {
   backend.auth = { isLoading: false, isAuthenticated: true };
   backend.results.clear();
   backend.queried = [];
+  ahead.asked.length = 0;
   backend.mutations.clear();
   backend.search = "";
   backend.pathname = "/account";
@@ -114,8 +120,13 @@ describe("signed-out and sign-out", () => {
     backend.search = "from=%2Fservices";
     backend.results.set("pos/guestAccount:overview", undefined);
     await show(createElement(AccountShell, null, createElement("p", null, "private")));
+    sessionStorage.setItem("booking-draft:v1", "{}");
+    keepNextVilla({ bookingId: "b1", property: "pool", checkIn: "2030-01-10", checkOut: "2030-01-12", contact: { guest: { name: "Guest", email: "guest@example.com", phone: { country: "TH", text: "0812345678" } } } });
     await click(byText("button", A.signOut));
     expect(backend.signOut).toHaveBeenCalledTimes(1);
+    // The next guest at this browser finds no booking form filled in, nor the contact kept for a second villa.
+    expect(sessionStorage.getItem("booking-draft:v1")).toBeNull();
+    expect(readNextVilla()).toBeNull();
     expect(backend.replace).toHaveBeenCalledWith("/services");
   });
 
@@ -127,6 +138,24 @@ describe("signed-out and sign-out", () => {
     const phone = nav[1]!;
     expect([...phone.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/account", "/account/bookings", "/account/points", "/account/wallet", "/account/settings"]);
     expect(phone.querySelector('[aria-current="page"]')?.textContent).toBe(A.tabs.bookings);
+  });
+});
+
+describe("account home in one wait", () => {
+  it("asks for the overview, the bills and the wallet together with the account, and nothing before the sign-in", async () => {
+    backend.results.delete("pos/guestAccount:account");
+    await show(createElement(AccountShell, null, createElement(AccountOverview)));
+    expect(new Set(backend.queried.map(({ name }) => name))).toEqual(new Set(["marketing/invites:mine", "pos/guestAccount:account"]));
+    const today = resortTodayIso();
+    expect(ahead.asked).toEqual([
+      ["pos/guestAccount:overview", { today }], ["pos/guestAccount:bills", { today }], ["pos/guestAccount:wallet", { today }], ["marketing/invites:myFriends", {}],
+    ]);
+    ahead.asked.length = 0;
+    backend.auth = { isLoading: false, isAuthenticated: false };
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await show(createElement(AccountShell, null, createElement(AccountOverview)));
+    expect(ahead.asked).toEqual([]);
   });
 });
 
@@ -163,7 +192,8 @@ describe("overview", () => {
     const pass = $('[data-testid="pass-points"]')!;
     expect(pass.getAttribute("href")).toBe("/account/points");
     expect(pass.getAttribute("aria-label")).toContain("1,240 points");
-    expect(pass.getAttribute("aria-label")).toContain("Expire Jun 30");
+    expect(pass.getAttribute("aria-label")).toContain("Expire Jun 30, 2027");
+    expect(pass.textContent).toContain("Jun 30, 2027");
     const bookings = $('[data-testid="overview-bookings"]')!;
     expect(bookings.getAttribute("href")).toBe("/account/bookings");
     expect(bookings.textContent).toContain("2");

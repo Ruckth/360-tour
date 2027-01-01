@@ -12,16 +12,18 @@ import { ReturnPayout } from "@/components/checkout/ReturnPayout";
  * the screen showed before it was recorded.
  */
 const recordPayout = vi.hoisted(() => vi.fn());
-vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "cashier", capabilities: {} }) }));
+const retry = vi.hoisted(() => vi.fn());
+const staff = vi.hoisted(() => ({ approve: false }));
+vi.mock("@/components/admin/staff-access", () => ({ useStaffAccess: () => ({ role: "cashier", capabilities: { approve: staff.approve } }) }));
 vi.mock("@/components/checkout/commerce", async (original) => ({
   ...await original<typeof import("@/components/checkout/commerce")>(),
-  useReturnActions: () => ({ recordPayout }),
+  useReturnActions: () => ({ recordPayout, retry }),
 }));
 
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  recordPayout.mockReset();
+  recordPayout.mockReset(); retry.mockReset(); staff.approve = false;
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -81,4 +83,25 @@ it("shows the authorized amount for each selected top-up, including one with not
   })));
   const rows = [...document.querySelectorAll("li")].filter(row => row.textContent?.includes("Credit top-up"));
   expect(rows.map(row => row.textContent)).toEqual(["Credit top-up฿300", expect.stringContaining("Credit top-up฿0")]);
+});
+
+const owedRecord = { ...record, claims: [{ ...claim, state: "owed", instructedAt: null }] } as unknown as ReturnRecord;
+const showOwed = () => act(async () => root.render(createElement(ReturnPayout, {
+  view, record: owedRecord, tillId: "till1", fresh: null, onFresh: () => {}, autoArm: false, codes: new Map(), onBusyChange: () => {},
+})));
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label)!;
+
+it("lets someone who approves refunds send a payout another way before anybody was told to give it", async () => {
+  staff.approve = true;
+  await showOwed();
+  await act(async () => button("Use another method").click()); await act(async () => button("Cash").click());
+  // Giving it as before is not on screen beside the change: one next step.
+  expect(document.querySelector("[data-return-arm]")).toBeNull();
+  await act(async () => button("Give ฿1,200 back by Cash instead").click());
+  expect(retry).toHaveBeenCalledWith(expect.objectContaining({ returnId: "return1", operatorRevision: 2, destinationKey: "card", method: "cash" }));
+});
+
+it("offers a cashier no other method", async () => {
+  await showOwed();
+  expect(button("Use another method")).toBeUndefined(); expect(document.querySelector("[data-return-arm]")).not.toBeNull();
 });

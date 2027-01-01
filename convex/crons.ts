@@ -12,9 +12,11 @@ crons.interval('clean rate limits', { hours: 1 }, internal.messaging.maintenance
 crons.cron('purge old messaging events', '40 20 * * *', internal.messaging.maintenance.purgeChannelEvents, {});
 crons.cron('purge old provider message ids', '50 20 * * *', internal.messaging.maintenance.purgeProviderMessages, {});
 crons.interval('clean unattached staff and service photos', { hours: 6 }, internal.services.maintenance.cleanStaffAvatarUploads, {});
+crons.interval('clean saves Undo no longer needs', { hours: 1 }, internal.services.maintenance.cleanAppointmentSaves, {});
 crons.interval('expire unpaid service holds', { minutes: 15 }, internal.services.maintenance.expirePendingHolds, {});
 crons.interval('clean pending customer displays', { minutes: 10 }, internal.pos.displays.cleanPending, {});
-crons.interval('refresh catalog ranking', { minutes: 15 }, internal.pos.catalog.refreshRanking, {});
+// Reads one sale line and stops when nothing was sold since the last run.
+crons.interval('refresh catalog ranking', { hours: 1 }, internal.pos.catalog.refreshRanking, {});
 crons.interval('expire pending staff approvals', { minutes: 1 }, internal.pos.staffApprovals.expirePending, {});
 // 09:00 Asia/Bangkok, so guests get these in the resort's morning rather than at a deploy-relative time.
 crons.cron('queue pre-arrival emails', '0 2 * * *', internal.bookings.maintenance.queueLifecycleEmails, { kind: 'preArrival' });
@@ -30,8 +32,10 @@ crons.cron('refresh to chase', '20 17 * * *', internal.pos.customerFollowUps.ref
 // 00:30 resort time, after To chase: Marketing's count-only outreach audiences, from the To chase rows.
 crons.cron('outreach audiences', '30 17 * * *', internal.pos.customerOutreach.audiencesNightly, {});
 crons.interval('purge expired property upload receipts', { minutes: 15 }, internal.catalog.propertyMedia.purgeExpired, {});
-// Guest points: earn for finished stays and services (last 30 days), then end balances past their last day.
+// Guest points: earn for stays and services finished in the last 2 days, then end balances past their last day. The last
+// 30 days are gone over once a night (01:10 Asia/Bangkok); a change to a sale or a guest is queued when it happens.
 crons.interval('guest points', { hours: 1 }, internal.pos.loyalty.sweep, { phase: 'stays', cursor: null });
+crons.cron('guest points, last 30 days', '10 18 * * *', internal.pos.loyalty.sweep, { phase: 'stays', cursor: null, full: true });
 // Safety nets for schedules each row already sets (W1a, W2a). Each reads only rows its switch let in.
 crons.interval('close due transfer checks', { minutes: 15 }, internal.bookings.transferChecks.closeDueChecks, {});
 // 10:30 Asia/Bangkok.

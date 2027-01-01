@@ -13,6 +13,7 @@ import CheckoutProducts from "@/components/checkout/CheckoutProducts";
 import { CountSheet } from "@/components/stock/CountSheet";
 import { PurchaseOrderDetailView } from "@/components/stock/PurchaseOrderDetailView";
 import { PurchaseRequestDetailView } from "@/components/stock/PurchaseRequestDetailView";
+import { ConnectionStrip } from "@/components/global/ConnectionStrip";
 import { StockActivityView } from "@/components/stock/StockActivityView";
 import { StockBalancesView } from "@/components/stock/StockBalancesView";
 import { StockCountsView } from "@/components/stock/StockCountsView";
@@ -37,6 +38,7 @@ import "@/app.css";
  *                                Any /admin/stock/... page, with the order, receipt, request and count pages
  *   as=lead                      who is signed in: owner, lead, receiver, requester, approver, buyer, or none
  *                                (no stock role); STOCK_PEOPLE
+ *   till=1                       the signed-in person is a cashier, so Checkout shows the Stock line
  *   scenario=day                 a resort day with something waiting on every page; stocktake: 100 items, no count
  *                                open; empty: no products; lot-recount: day with a lot item flagged for a recount
  *   theme=dark                   the dark theme
@@ -96,7 +98,7 @@ function AdminPage() {
 }
 
 async function main() {
-  const database = await openStockDatabase({ scenario }, start);
+  const database = await openStockDatabase({ scenario, ...(params.has("till") ? { cashier: start } : {}) }, start);
   // For layout checks in the longer languages; only the Stock texts follow it.
   const textsIn = async (locale: string) => {
     const words = locale === "en" ? commerce : (await import(`../../messages/commerce/${locale}.json`) as { default: typeof commerce }).default;
@@ -118,11 +120,13 @@ async function main() {
         <div data-fixture-ready="" data-signed-in={person} className="contents">
           <AdminShell><AdminPage /></AdminShell>
         </div>
+        {/* As in the app, where staff pages carry no guest messages. */}
+        <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{}}><ConnectionStrip /></IntlProvider>
       </IntlProvider>,
     );
   }
   const stockFixture = {
-    branchId: database.branchId, otherBranchId: database.otherBranchId,
+    branchId: database.branchId, otherBranchId: database.otherBranchId, refused: database.refused,
     as(person: StockPerson, href = "/admin/today") {
       flushSync(() => root.render(null));
       database.signIn(person);

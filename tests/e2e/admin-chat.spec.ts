@@ -29,7 +29,7 @@ test("authorized admin entry opens Today", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/today$/);
   await ensureOwnerSignedIn(page);
   await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: /^Needs you/ }).click();
+  await page.getByRole("region", { name: "Waiting for you" }).getByRole("link", { name: /chats? needs? you$/ }).click();
   const search = page.getByRole("textbox", { name: "Search chats" });
   await search.fill("Guest e2e search");
   await expect(search).toHaveValue("Guest e2e search");

@@ -1,10 +1,13 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
 import { useResortBusinessDate } from "@/shared/format/dates";
+import { StaySpaVisits } from "./StaySpaVisits";
 import { visitKey } from "convex/shared/visitKey";
+import { didNotArrive } from "convex/shared/stayCancel";
+import { LATE_ARRIVAL_MS } from "convex/shared/time";
 import { stayToday } from "convex/shared/customerToday";
 import { Switch } from "@/components/ui/switch";
-import { satangToBaht } from "convex/shared/money";
+import { calculateDirectQuote } from "convex/shared/pricing";
 import { capacityFor, staffCapacityLabel } from "convex/shared/guestCapacity";
 
 
@@ -37,12 +40,15 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { nightsBetweenIso } from "@/lib/booking/dates";
+import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { useAdminBookingDates } from "./useAdminBookingDates";
 import { BookingAvailabilityNotice } from "./BookingAvailabilityNotice";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
+import { HeldDates, HeldForGuest } from "./HeldForGuest";
+import { StayStatusPanel } from "./StayStatusPanel";
+import { agreedNightsPrice, amountText, CustomNightsChoice, StayNightPrices, type NightChoice } from "./StayNightPrices";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { GuestLanguageField } from "./GuestLanguageField";
 import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
@@ -52,12 +58,15 @@ import { BookingHeardFrom, BookingMarketingSource } from "./BookingMarketingSour
 import { hasTrackedLink } from "convex/shared/heardFrom";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
-import { bookingEditPrice, reviewedPrice, type BookingEditQuoteState } from "./booking-edit-price";
+import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
+import { useBookingEditQuote } from "./useBookingEditQuote";
+import { canLeaveEarly, LeavingEarlyDialog } from "./LeavingEarlyDialog";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { StayingGuests } from "./intake/StayingGuests";
 import { BookingOrders } from "./BookingOrders";
+import { StayExtras } from "./StayExtras";
 import { canOpenCustomers } from "./admin-access";
 import { BookingGuestCustomer } from "./customers/GuestCustomer";
 import { useStaffAccess } from "./staff-access";
@@ -72,6 +81,7 @@ import {
   balanceText,
   paidForPreview,
   canBookStaySpa,
+  canCancelStay,
   canEditBooking,
   displayDate,
   hotelStatus,
@@ -106,15 +116,23 @@ export function BookingSheet({
   onClose,
   onCloseAutoFocus,
   onBookSpa,
+  onAnotherVilla,
+  party,
 }: {
+  /** The other bookings under this phone number on these days. */
+  party?: ReactNode;
   bookingId: string | null;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
   onBookSpa?: (booking: BookingDetail) => void;
+  /** "+ Another villa, same dates": opens New booking with this guest; it books nothing by itself. */
+  onAnotherVilla?: (booking: BookingDetail) => void;
 }) {
   const booking = useQuery(api.bookings.admin.getForAdmin, useForReach(bookingId ? { bookingId } : "skip"));
+  // Asked for from the id with the booking, not after it: BookingFinancials reads the same answer below.
+  useQueryStatus(api.bookings.admin.bookingFinancials, bookingId ? { bookingId: bookingId as Id<"bookings"> } : "skip");
   const currentBooking = useRef(booking);
   useEffect(() => {
     currentBooking.current = booking;
@@ -124,6 +142,12 @@ export function BookingSheet({
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (await confirmDiscard()) onClose(); };
 
+  const { operations } = useStaffAccess().capabilities;
+  async function anotherVilla() {
+    if (!(await confirmDiscard())) return;
+    const latest = currentBooking.current;
+    if (latest && latest._id === bookingId) onAnotherVilla?.(latest);
+  }
   async function bookSpa() {
     if (!(await confirmDiscard())) return;
     const latest = currentBooking.current;
@@ -165,7 +189,9 @@ export function BookingSheet({
             onDeleted={onClose}
             onDirtyChange={setDirty}
             beforeLeave={confirmDiscard}
-            onBookSpa={onBookSpa && canBookStaySpa(booking) ? bookSpa : undefined}
+            onBookSpa={onBookSpa && operations && canBookStaySpa(booking) ? bookSpa : undefined}
+            onAnotherVilla={onAnotherVilla ? anotherVilla : undefined}
+            party={party}
           />
         )}
       </SheetContent>
@@ -173,7 +199,7 @@ export function BookingSheet({
   );
 }
 
-type OpenDialog = "edit" | "cancel" | "reopen" | null;
+type OpenDialog = "edit" | "extraNight" | "leavingEarly" | "cancel" | "noShow" | "reopen" | null;
 
 function BookingDetails({
   booking,
@@ -183,7 +209,10 @@ function BookingDetails({
   onDirtyChange,
   beforeLeave,
   onBookSpa,
+  onAnotherVilla,
+  party,
 }: {
+  party?: ReactNode;
   booking: BookingDetail;
   initialAction?: BookingSheetAction;
   properties: AdminProperty[];
@@ -191,10 +220,10 @@ function BookingDetails({
   onDirtyChange: (dirty: boolean) => void;
   beforeLeave: () => Promise<boolean>;
   onBookSpa?: () => Promise<void>;
+  onAnotherVilla?: () => Promise<void>;
 }) {
   const today = useResortBusinessDate();
-  const recordStayStatus = useMutation(api.bookings.commands.updateBooking.recordStayStatus);
-  const [stayReason, setStayReason] = useState("");
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
   const resendBookingEmails = useMutation(api.bookings.commands.resendBookingEmails.resendBookingEmails);
   const deleteBooking = useMutation(api.bookings.commands.deleteBooking.deleteBooking);
@@ -206,14 +235,15 @@ function BookingDetails({
   // This details instance mounts only after the booking loads. Consume a shortcut once,
   // so later live updates or closing a form never reopen it.
   const [dialog, setDialog] = useState<OpenDialog>(() =>
-    initialAction === "cancel" && canEditBooking(booking) && !booking.checkoutLive ? "cancel" : null,
+    initialAction === "cancel" && canCancelStay(booking) && !booking.checkoutLive ? "cancel" : null,
   );
   const [paymentShortcut] = useState<"pay" | undefined>(() =>
     initialAction === "pay" && canEditBooking(booking) && !booking.checkoutLive ? "pay" : undefined,
   );
-  const [notes, setNotes] = useState(booking.adminNotes ?? "");
-  /** The revision the notes edit started from, so another device's change isn't overwritten. */
-  const [notesRevision, setNotesRevision] = useState<number | null>(null);
+  const savedNotes = booking.adminNotes ?? "";
+  /** What staff are typing, over the note it started from. Untouched, the box follows the saved note. */
+  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
+  const notes = draft?.text ?? savedNotes;
   const [notesError, setNotesError] = useState("");
   const [notesNotice, setNotesNotice] = useState("");
 
@@ -230,12 +260,11 @@ function BookingDetails({
     !booking.paidAt &&
     !booking.hasStripePayment &&
     booking.money.gross === 0;
-  const notesChanged = notes.trim() !== (booking.adminNotes ?? "");
+  const notesChanged = draft !== null && draft.text.trim() !== savedNotes;
+  /** A colleague saved another note since typing began: staff choose, and neither text is lost silently. */
+  const notesClash = notesChanged && draft.base !== savedNotes && pending !== "notes";
   // A layout effect, so a note dropped with flushSync stops guarding before the code that follows.
   useLayoutEffect(() => { onDirtyChange(notesChanged); return () => onDirtyChange(false); }, [notesChanged, onDirtyChange]);
-  // The saved note now, for code that resumes after a question (a colleague may save one meanwhile).
-  const savedNotes = useRef(booking.adminNotes ?? "");
-  useLayoutEffect(() => { savedNotes.current = booking.adminNotes ?? ""; });
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? (id === booking.propertyId ? booking.propertyName : "Another villa");
 
   async function act(name: string, run: () => Promise<unknown>, done = "") {
@@ -253,12 +282,15 @@ function BookingDetails({
   }
 
   async function saveNotes() {
+    if (!draft || notesClash) return;
+    const sent = draft.text;
     setPending("notes");
     setNotesError("");
     setNotesNotice("");
     try {
-      await updateNotes({ bookingId: booking._id, notes, expectedRevision: notesRevision ?? booking.revision });
-      setNotesRevision(null);
+      await updateNotes({ bookingId: booking._id, notes: sent, expectedRevision: booking.revision });
+      // Words typed while it saved stay, now over the note just saved.
+      setDraft((now) => (now && now.text !== sent ? { text: now.text, base: sent.trim() } : null));
       setNotesNotice("Notes saved.");
     } catch (err) {
       setNotesError(errorText(err, "Could not save the notes."));
@@ -274,8 +306,7 @@ function BookingDetails({
   async function discardNotes() {
     if (!(await beforeLeave())) return false;
     flushSync(() => {
-      setNotes(savedNotes.current);
-      setNotesRevision(null);
+      setDraft(null);
       setNotesError("");
     });
     return true;
@@ -335,13 +366,16 @@ function BookingDetails({
             items={[
               { label: "Copy pay link", onSelect: () => void copyPayLink(), hidden: !booking.accessToken },
               { label: "Copy reference", onSelect: () => void copyReference(), hidden: !booking.confirmationCode },
-              { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !editable, disabled: booking.checkoutLive },
-              { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable },
+              { label: "Leaving early", onSelect: () => setDialog("leavingEarly"), hidden: !canLeaveEarly(booking, today), disabled: booking.checkoutLive || !staffAccess.capabilities.approve,
+                ...(staffAccess.capabilities.approve ? {} : { description: "Ask someone who approves refunds." }) },
+              { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !canCancelStay(booking), disabled: booking.checkoutLive },
+              { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable || !staffAccess.capabilities.operations },
             ]}
           />
           <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close"><X aria-hidden className="size-4" /></Button></SheetClose>
         </div>
       </header>
+      {party}
       {booking.status === "confirmed" && booking.confirmationDeliveries?.length ? (
         <section className="grid gap-2 rounded-lg border p-3" aria-label="Confirmation emails">
           <h3 className="text-sm font-medium">Confirmation emails</h3>
@@ -365,21 +399,9 @@ function BookingDetails({
           })}
         </section>
       ) : null}
-      <section className="grid gap-2 rounded-lg border p-3" aria-label="Guest stay status">
-        <p className="text-sm font-medium">{booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
-        {booking.status === "confirmed" ? (
-          <>
-            <label className="grid gap-1 text-xs">
-              Reason for early, late or out-of-order changes
-              <input className="rounded-md border bg-background px-2 py-1.5 text-sm" maxLength={500} value={stayReason} onChange={(event) => setStayReason(event.target.value)} />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {booking.stayStatus !== "checked_in" ? <Button size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("checkin", () => recordStayStatus({ bookingId: booking._id, expectedRevision: booking.revision, status: "checked_in", reason: stayReason }), "Check-in recorded.")}>{booking.stayStatus === "checked_out" ? "Correct to checked in" : "Record check-in"}</Button> : null}
-              {booking.stayStatus !== "checked_out" ? <Button size="sm" variant="outline" disabled={pending !== null} onClick={() => void act("checkout", () => recordStayStatus({ bookingId: booking._id, expectedRevision: booking.revision, status: "checked_out", reason: stayReason }), "Check-out recorded.")}>Record check-out</Button> : null}
-            </div>
-          </>
-        ) : null}
-      </section>
+      <StayStatusPanel stay={booking} beforeTakePayment={discardNotes} onNoShow={didNotArrive(booking, lateDay) ? () => setDialog("noShow") : undefined}>
+        <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
+      </StayStatusPanel>
 
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {editable && booking.status === "pending" ? (
@@ -415,6 +437,8 @@ function BookingDetails({
           />
         }
       >
+      <StaySpaVisits bookingId={booking._id} guestName={booking.guestName} />
+      <StayExtras extras={booking.extras ?? []} forOthers={booking.extrasForOthers} complete={booking.spaComplete} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {editable && booking.status === "pending" && booking.historical && booking.guestEmail ? (
@@ -445,9 +469,21 @@ function BookingDetails({
               Book spa
             </Button>
           ) : null}
+          {editable && booking.stayStatus !== "checked_out" ? (
+            <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
+              <Button size="sm" variant="outline" className={cn("mt-2", onBookSpa && "ml-2")} disabled={pending !== null || booking.checkoutLive} onClick={() => setDialog("extraNight")}>
+                +1 night
+              </Button>
+            </DisabledReason>
+          ) : null}
+          {onAnotherVilla && !booking.contactHidden && booking.status !== "cancelled" && booking.checkIn >= today ? (
+            <Button size="sm" variant="ghost" className="mt-2 flex h-11 max-w-full whitespace-normal" disabled={pending !== null} onClick={() => void onAnotherVilla()}>
+              + Another villa, same dates
+            </Button>
+          ) : null}
         </Detail>
         {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>
-        <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail>
+        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
         <Detail label="Email">
           {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
           {booking.guestEmail && booking.guestEmailsOff ? <span className="block text-muted-foreground">Entered without guest emails</span> : null}
@@ -463,7 +499,7 @@ function BookingDetails({
           {booking.createdBy ? <span className="block text-muted-foreground">by {staffLabel(booking.createdBy)}</span> : null}
         </Detail>
         {cancelled && booking.cancelledAt ? (
-          <Detail label="Cancelled">
+          <Detail label={booking.noShow ? "No-show" : "Cancelled"}>
             {staffDateTime(booking.cancelledAt)}
             <span className="block text-muted-foreground">
               {booking.cancelledBy ? `by ${staffLabel(booking.cancelledBy)}` : ""}
@@ -511,38 +547,35 @@ function BookingDetails({
           value={notes}
           maxLength={2000}
           onChange={(event) => {
-            if (notesRevision === null) setNotesRevision(booking.revision);
-            setNotes(event.target.value);
+            const text = event.target.value;
+            // Typed back to the saved note is untouched again, so it follows the next change.
+            setDraft((now) => (text === savedNotes ? null : { text, base: now?.base ?? savedNotes }));
             setNotesNotice("");
           }}
           placeholder="Arrival time, requests…"
           aria-keyshortcuts="Control+Enter Meta+Enter"
           onKeyDown={(event) => {
             // Ctrl/⌘ + Enter saves, so a keyboard needn't leave the note for the button; a held key saves once.
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.repeat && notesChanged && pending === null) {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.repeat && notesChanged && !notesClash && pending === null) {
               event.preventDefault();
               void saveNotes();
             }
           }}
           className="min-h-20 field-sizing-content border-0 bg-muted/40 shadow-none"
         />
-        {notesError ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">{notesError}</p>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setNotes(booking.adminNotes ?? "");
-                setNotesRevision(null);
-                setNotesError("");
-              }}
-            >
-              Load the latest notes
-            </Button>
+        {notesClash ? (
+          <div role="alert" className="grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100">
+            <p className="font-medium">Note changed just now</p>
+            <p className="whitespace-pre-wrap wrap-anywhere">{savedNotes ? <>Saved: {savedNotes}</> : "The saved note is now empty."}</p>
+            <p>Yours is still in the box, not saved.</p>
+            <div className="flex flex-wrap gap-2">
+              {savedNotes ? <Button size="sm" variant="outline" onClick={() => setDraft({ text: `${savedNotes}\n${draft.text}`, base: savedNotes })}>Keep both</Button> : null}
+              <Button size="sm" variant="outline" onClick={() => setDraft({ text: draft.text, base: savedNotes })}>Keep mine</Button>
+              <Button size="sm" variant="outline" onClick={() => { setDraft(null); setNotesError(""); }}>Use the saved note</Button>
+            </div>
           </div>
-        ) : null}
-        {notesChanged ? (
+        ) : notesError ? <p role="alert" className="text-sm text-destructive">{notesError}</p> : null}
+        {notesChanged && !notesClash ? (
           <Button size="sm" variant="outline" className="justify-self-start text-[13px] pointer-coarse:text-sm" disabled={pending !== null} onClick={saveNotes}>
             {pending === "notes" ? <Spinner className="text-current" /> : null}
             Save notes
@@ -552,8 +585,9 @@ function BookingDetails({
       </Card>}
       </BookingFinancials>
 
-      {dialog === "edit" ? <EditBookingDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
-      {dialog === "cancel" ? <CancelStayDialog booking={booking} onClose={() => setDialog(null)} /> : null}
+      {dialog === "edit" || dialog === "extraNight" ? <EditBookingDialog booking={booking} properties={properties} checkOut={dialog === "extraNight" ? addDaysIso(booking.checkOut, 1) : undefined} onClose={() => setDialog(null)} /> : null}
+      {dialog === "leavingEarly" ? <LeavingEarlyDialog booking={booking} properties={properties} onClose={() => setDialog(null)} /> : null}
+      {dialog === "cancel" || dialog === "noShow" ? <CancelStayDialog booking={booking} noShow={dialog === "noShow"} onClose={() => setDialog(null)} /> : null}
       {dialog === "reopen" ? <ReopenBookingDialog booking={booking} onClose={() => setDialog(null)} /> : null}
     </div>
   );
@@ -562,10 +596,13 @@ function BookingDetails({
 export function EditBookingDialog({
   booking,
   properties,
+  checkOut = booking.checkOut,
   onClose,
 }: {
   booking: BookingDetail;
   properties: AdminProperty[];
+  /** Another check-out day already chosen: "+1 night". */
+  checkOut?: string;
   onClose: () => void;
 }) {
   const editBooking = useMutation(api.bookings.commands.editBooking.editBooking);
@@ -573,13 +610,19 @@ export function EditBookingDialog({
   const [original] = useState(booking);
   const [revision] = useState(booking.revision);
   const [propertyId, setPropertyId] = useState<string>(booking.propertyId);
-  const [dates, setDates] = useState({ checkIn: booking.checkIn, checkOut: booking.checkOut });
+  const [opening] = useState({ checkIn: booking.checkIn, checkOut });
+  const [dates, setDates] = useState(opening);
   const [guests, setGuests] = useState(String(booking.guests));
   const [guestName, setGuestName] = useState(booking.guestName);
   const [guestPhone, setGuestPhone] = useState(booking.guestPhone);
   const [guestEmail, setGuestEmail] = useState(booking.guestEmail ?? "");
+  const { approve } = useStaffAccess().capabilities;
   const [custom, setCustom] = useState(Boolean(booking.priceOverride));
-  const [customTotal, setCustomTotal] = useState(String(satangToBaht(booking.priceOverride?.total ?? booking.total)));
+  /** The custom total as typed; until then it follows the agreed price, or what the stay costs without one. */
+  const [typedTotal, setTypedTotal] = useState<string | null>(null);
+  const [nightChoice, setNightChoice] = useState<NightChoice>("change");
+  /** The added or removed nights' price as typed, for that many nights: other dates ask again. */
+  const [typedNights, setTypedNights] = useState<{ nights: number; text: string } | null>(null);
   const [customReason, setCustomReason] = useState(booking.priceOverride?.reason ?? "");
   const [villaReason, setVillaReason] = useState("");
   const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null);
@@ -589,7 +632,7 @@ export function EditBookingDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const dirty = languageChanged || propertyId !== original.propertyId || dates.checkIn !== original.checkIn || dates.checkOut !== original.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || customTotal !== String(satangToBaht(original.priceOverride?.total ?? original.total)) || customReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
+  const dirty = languageChanged || propertyId !== original.propertyId || dates.checkIn !== opening.checkIn || dates.checkOut !== opening.checkOut || guests !== String(original.guests) || guestName !== original.guestName || guestPhone !== original.guestPhone || guestEmail !== (original.guestEmail ?? "") || custom !== Boolean(original.priceOverride) || typedTotal !== null || typedNights !== null || nightChoice !== "change" || customReason !== (original.priceOverride?.reason ?? "") || Boolean(villaReason) || notifyChoice !== null;
   const { confirmDiscard } = useUnsavedGuard(dirty);
   const close = async () => { if (!saving && await confirmDiscard()) onClose(); };
 
@@ -618,8 +661,16 @@ export function EditBookingDialog({
         }
       : null,
   );
-  const customAmount = parseAmount(customTotal);
-  const customProblem = custom && customAmount === null ? "Enter a price, at most 2 decimals." : custom && !customReason.trim() ? "Add the reason for the custom price." : null;
+  const villaPrice = quote.status === "ready" && quote.quote.currency === booking.currency ? quote.quote.total : booking.total;
+  const customTotal = typedTotal ?? amountText(original.priceOverride?.total ?? villaPrice);
+  const baseAmount = parseAmount(customTotal);
+  // A price agreed for the booked nights says nothing about more or fewer of them, so it is asked, never assumed.
+  const nightsChanged = original.priceOverride && custom && nights > 0 ? nights - original.nights : 0;
+  const nightsText = typedNights?.nights === nights ? typedNights.text : amountText(agreedNightsPrice(baseAmount ?? 0, original.nights, nightsChanged));
+  const nightsAmount = parseAmount(nightsText);
+  const customAmount = !nightsChanged || nightChoice === "keep" || baseAmount === null ? baseAmount
+    : nightsAmount === null ? null : baseAmount + Math.sign(nightsChanged) * nightsAmount;
+  const customProblem = custom && (customAmount === null || customAmount < 0) ? nightsChanged ? "Enter a price for the nights, at most 2 decimals and not more than the stay." : "Enter a price, at most 2 decimals." : custom && !customReason.trim() ? "Add the reason for the custom price." : null;
   const price = bookingEditPrice({
     current: { total: booking.total, currency: booking.currency, promotionCode: bookingPromotion(booking)?.code },
     custom: custom ? customAmount : undefined,
@@ -629,7 +680,10 @@ export function EditBookingDialog({
   const sameCurrency = price.kind !== "changed" || price.currency === booking.currency;
   /** Save waits for the quote: staff confirm the price editBooking will actually write, and it refuses any other. */
   const expectedPrice = reviewedPrice(price);
-  const priceBlocked = !expectedPrice;
+  // A custom total nobody typed yet follows the quote, so it can't be saved while the quote is still on its way.
+  // As the server asks: nights a guest in the villa gives up make the stay cheaper.
+  const needsApprover = !approve && booking.stayStatus === "checked_in" && propertyId === booking.propertyId && nights < booking.nights && newTotal < booking.total;
+  const priceBlocked = !expectedPrice || needsApprover || (custom && !original.priceOverride && typedTotal === null && quote.status === "loading");
   const paid = paidForPreview(booking);
   const balance = paid !== undefined && sameCurrency ? balanceText(newTotal, booking, booking.currency) : null;
   const archivedVilla = stayChanged && property?.status === "archived";
@@ -641,7 +695,7 @@ export function EditBookingDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!availability.canSubmit || saving || customProblem || !expectedPrice || (archivedVilla && !villaReason.trim())) return;
+    if (!availability.canSubmit || saving || customProblem || priceBlocked || (archivedVilla && !villaReason.trim())) return;
     setSaving(true);
     setError("");
     try {
@@ -675,12 +729,14 @@ export function EditBookingDialog({
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-semibold">Edit booking</DialogTitle>
           <DialogDescription>
-            {booking.rangeOffer ? "Changing the stay dates issues a new offer using the original nightly terms and credits any funds already received." : "Changing the villa or dates recalculates the price, with the booking’s coupon if it still applies, unless you set a custom price."}
+            {booking.rangeOffer ? "Changing the stay dates issues a new offer using the original nightly terms and credits any funds already received." : "Booked nights keep their price; new nights take today’s. Another villa has its own price."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-col">
           {/* The fields scroll; Save stays in view below them. */}
-          <fieldset disabled={saving} className="-mx-6 grid min-h-0 min-w-0 gap-4 overflow-y-auto border-0 px-6 pb-4">
+          {/* A plain div does the scrolling: a fieldset doesn't reliably scroll or clip, so the total stayed out of reach. */}
+          <div data-testid="edit-booking-fields" className="relative -mx-6 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-6 pb-4">
+          <fieldset disabled={saving} className="grid min-w-0 gap-4 border-0">
           <div className="grid gap-2">
             <Label id="edit-villa-label" htmlFor="edit-villa">Villa</Label>
             <VillaPicker id="edit-villa" labelId="edit-villa-label" properties={villas} value={propertyId} onChange={setPropertyId} disabled={saving} />
@@ -703,7 +759,24 @@ export function EditBookingDialog({
           />
           <BookingAvailabilityNotice {...availability} />
           {conflicts ? (
-            <p className="text-sm text-destructive">These dates overlap another booking or block.</p>
+            <>
+              <p className="text-sm text-destructive">These dates overlap another booking or block.</p>
+              <HeldDates propertyId={propertyId as Id<"properties">} checkIn={dates.checkIn} checkOut={dates.checkOut} excludeBookingId={booking._id} />
+            </>
+          ) : null}
+          {nightsChanged ? (
+            <CustomNightsChoice
+              changed={nightsChanged}
+              base={baseAmount ?? 0}
+              currency={booking.currency}
+              choice={nightChoice}
+              onChoice={setNightChoice}
+              amount={nightsText}
+              onAmount={(text) => setTypedNights({ nights, text })}
+              invalid={nightChoice === "change" && (nightsAmount === null || (customAmount ?? 0) < 0)}
+              villaRate={property && property.currency === booking.currency ? calculateDirectQuote(property, 1).directTotal : undefined}
+              disabled={saving}
+            />
           ) : null}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
             <div className="grid gap-2">
@@ -718,8 +791,8 @@ export function EditBookingDialog({
           </div>
           {booking.contactHidden ? <p className="text-sm text-muted-foreground">{CONTACT_NOT_SHOWN} Saving keeps them.</p> : <>
           <div className="grid gap-2">
-            <Label htmlFor="eb-phone">Phone</Label>
-            <Input id="eb-phone" type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} required />
+            <Label htmlFor="eb-phone">Phone (optional)</Label>
+            <Input id="eb-phone" type="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="eb-email">Email (optional)</Label>
@@ -728,16 +801,17 @@ export function EditBookingDialog({
           </>}
           <GuestLanguageField id="eb-language" value={language} onChange={setLanguage} noticed={original.noticedLocale} emails disabled={saving} />
 
-          {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
+          {!booking.rangeOffer && (approve || booking.priceOverride) && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
               Custom price
-              <Switch id="eb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} />
+              <Switch id="eb-custom" checked={custom} disabled={saving || !approve} onCheckedChange={setCustom} />
             </label>
             {custom ? (
               <>
-                <div className="grid gap-2">
+                {/* With nights added or taken off, the question beside the dates sets the total. */}
+                {nightsChanged ? null : <div className="grid gap-2">
                   <Label htmlFor="eb-custom-total">Stay total ({booking.currency})</Label>
-                  <Input id="eb-custom-total" inputMode="decimal" value={customTotal} onChange={(e) => setCustomTotal(e.target.value)} aria-invalid={customAmount === null} />
+                  <Input id="eb-custom-total" inputMode="decimal" value={customTotal} onChange={(e) => setTypedTotal(e.target.value)} aria-invalid={customAmount === null} />
                   <p className="text-xs text-muted-foreground">
                     {quote.status === "ready"
                       ? `Without a custom price: ${formatMoney(quote.quote.total, quote.quote.currency)}.`
@@ -745,7 +819,7 @@ export function EditBookingDialog({
                         ? "Checking the price without a custom price…"
                         : null}
                   </p>
-                </div>
+                </div>}
                 <div className="grid gap-2">
                   <Label htmlFor="eb-custom-reason">Reason (required)</Label>
                   <Input id="eb-custom-reason" maxLength={500} value={customReason} onChange={(e) => setCustomReason(e.target.value)} placeholder="Negotiated rate, long-stay discount…" />
@@ -770,8 +844,9 @@ export function EditBookingDialog({
                 </p>
                 {price.note ? <p data-testid="edit-price-coupon" className="text-muted-foreground">{price.note}</p> : null}
                 <p className="text-muted-foreground">
-                  {nights} {nights === 1 ? "night" : "nights"}
+                  {nights} {nights === 1 ? "night" : "nights"}{!custom && propertyId !== booking.propertyId && property ? ` at ${property.name}’s rate now` : ""}
                 </p>
+                {!custom && quote.status === "ready" ? <StayNightPrices nights={quote.quote.nights} currency={price.currency} /> : null}
               </>
             ) : price.kind === "loading" ? (
               <p className="flex items-center gap-2 text-muted-foreground" aria-live="polite">
@@ -782,7 +857,10 @@ export function EditBookingDialog({
             ) : price.kind === "idle" ? (
               <p className="text-muted-foreground">Choose the dates and guests to see the price.</p>
             ) : (
-              <p className="text-muted-foreground">Price unchanged: {formatMoney(booking.total, booking.currency)}</p>
+              <>
+                <p className="text-muted-foreground">Price unchanged: {formatMoney(booking.total, booking.currency)}</p>
+                {!custom && stayChanged && quote.status === "ready" ? <StayNightPrices nights={quote.quote.nights} currency={booking.currency} /> : null}
+              </>
             )}
             {booking.rangeOffer && paid !== undefined && (stayChanged || !booking.rangeFinal) ? (
               <p className="mt-1 text-muted-foreground">Retained payment credit {formatMoney(paid, booking.currency)}.</p>
@@ -793,15 +871,18 @@ export function EditBookingDialog({
                 {balance && newTotal < (paid ?? 0) ? " Record the refund once you give it back." : ""}
               </p>
             ) : null}
+            {needsApprover ? <p role="alert" className="mt-1 text-destructive">The guest is checked in, so a lower price needs someone who approves refunds. Ask a manager.</p> : null}
           </div>
 
-          {guestFacing && (guestEmail.trim() || booking.contactHidden) ? (
-            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" />
+          {guestFacing ? (
+            <NotifyGuestField id="eb-notify" guestEmail={guestEmail.trim()} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="this change" none={null}
+              news={{ bookingId: booking._id, message: "changed", ...(booking.contactHidden ? {} : { email: guestEmail, phone: guestPhone }) }} />
           ) : null}
 
           {customProblem ? <p className={cn("text-sm text-destructive")}>{customProblem}</p> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </fieldset>
+          </div>
           <DialogFooter className="-mx-6 shrink-0 border-t border-border bg-card px-6 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
             <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || (archivedVilla && !villaReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
@@ -812,24 +893,4 @@ export function EditBookingDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-type EditQuoteArgs = {
-  bookingId: Id<"bookings">;
-  propertySlug: string;
-  checkIn: string;
-  checkOut: string;
-  guests: number;
-  clearPriceOverride?: boolean;
-  revision?: number;
-  refreshKey?: string;
-};
-
-/** adminBookings.quoteBookingEdit, live. A refusal (e.g. dates the villa can't take) comes back as an error state, not a throw. */
-export function useBookingEditQuote(args: EditQuoteArgs | null): BookingEditQuoteState {
-  const result = useQueryStatus(api.bookings.admin.quoteBookingEdit, args ?? "skip");
-  if (!args) return { status: "idle" };
-  if (result.status === "pending") return { status: "loading" };
-  if (result.status === "error") return { status: "error", message: errorText(result.error, "Couldn’t price this change.") };
-  return { status: "ready", quote: result.data };
 }

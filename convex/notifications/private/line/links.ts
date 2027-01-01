@@ -4,6 +4,7 @@
  */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../_generated/server';
+import { wasUndone } from '../../../shared/appointmentWindow';
 import { sha256 } from '../../../shared/displayTokens';
 import { LINK_CODE_MS } from '../../../shared/notifications/staff';
 import { MAX_DAYS, MESSAGE_KINDS, MESSAGES } from '../../../shared/notifications/types';
@@ -204,6 +205,7 @@ async function lineGuest(ctx: Read, lineUserId: string, sessionIds: Id<'conversa
 		const appointments = await ctx.db.query('appointments').withIndex('by_chatSession', (q) => q.eq('chatSessionId', sessionId)).order('desc').take(BOOKED);
 		for (const record of [...stays, ...appointments].filter((row) => recent(row, now))) {
 			if (record.status !== 'cancelled') return {};
+			if ('serviceId' in record && wasUndone(record)) continue;
 			found = { cancelled: true };
 		}
 	}

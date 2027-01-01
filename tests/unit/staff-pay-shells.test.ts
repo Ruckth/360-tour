@@ -6,6 +6,7 @@ import { rootRouteId } from "@tanstack/react-router";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
+import { askedAhead } from "../support/asked-ahead";
 
 const state = vi.hoisted(() => ({
   section: null as string | null,
@@ -17,15 +18,17 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   httpQuery: vi.fn(),
 }));
+const ahead = askedAhead();
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     const name = args === "skip" ? null : getFunctionName(ref);
     return name === "services/admin:listStaff" ? state.staff : name === "services/admin:listServices" ? [] : undefined;
   },
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),
-  useConvex: () => ({}),
+  useConvex: () => ahead.client,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
 }));
 vi.mock("@/components/admin/RecordHistoryPanel", () => ({
@@ -318,12 +321,16 @@ describe("Therapists list", () => {
 });
 
 describe("My pay link", () => {
-  const openMenu = async () => {
-    await render(createElement(CashierAccountMenu));
+  const openMenu = async (therapist = true) => {
+    await render(createElement(StaffAccessProvider, { access: { ...access("cashier"), ...(therapist ? { therapist: true as const } : {}) } }, createElement(CashierAccountMenu)));
     await act(async () => document.querySelector<HTMLElement>('[aria-label="Account menu"]')!.click());
   };
 
-  it("is hidden while My pay isn't available, beside My services once it is", async () => {
+  it("is hidden while My pay isn't available, beside My services once it is; My services only for someone linked to a therapist", async () => {
+    await openMenu(false);
+    expect(document.querySelector('a[href="/service-fulfillment"]')).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
     await openMenu();
     expect(document.querySelector('a[href="/service-fulfillment"]')).not.toBeNull();
     expect(document.querySelector('a[href="/my-pay"]')).toBeNull();

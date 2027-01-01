@@ -16,6 +16,7 @@ vi.mock("@/components/pricing/OtaRateComparison", async (importOriginal) => ({
     rates: [{ platform: "airbnb", nightlyRate: 13000, updatedAt: 1_800_000_000_000 }],
   }),
 }));
+vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: () => undefined }));
 vi.mock("@/components/property/PropertyImage", () => ({ PropertyImage: () => null }));
 
 const { BookingPriceSummary } = await import("@/components/booking/BookingPriceSummary");
@@ -51,7 +52,7 @@ describe("booking price summary currency", () => {
 
 describe("villa selector currency", () => {
   it("prices each villa card in its own currency", () => {
-    const villa = (slug: string, currency: string) => ({ _id: slug, slug, name: slug, images: [], pricePerNight: 10000, currency, maxGuests: 2 });
+    const villa = (slug: string, currency: string) => ({ _id: slug, slug, name: slug, images: [], pricePerNight: 10000, directDiscountPercent: 0, currency, maxGuests: 2 });
     const html = renderToStaticMarkup(createElement(VillaSelector, {
       properties: [villa("usd-villa", "USD"), villa("thb-villa", "THB")] as unknown as BookingProperty[],
       selectedId: "usd-villa", availablePropertyIds: new Set(["usd-villa", "thb-villa"]), onSelect: () => {},

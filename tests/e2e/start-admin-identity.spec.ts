@@ -29,7 +29,7 @@ test("admin documents are the empty shell: no admin words, and the route status 
 async function openSignInGate(page: Page, path: string) {
   await setupClerkTestingToken({ page });
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Admin", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to work", exact: true })).toBeVisible();
   await expect(page).toHaveURL((url) => url.pathname === path);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByLabel("Email address")).toBeVisible();
@@ -60,7 +60,7 @@ test("checkout opens on modal sign-in, survives a reload, and closes on sign-out
     // A cashier's account menu is in the till's bar.
     await page.getByRole("button", { name: "Account menu", exact: true }).click();
     await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Admin", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to work", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Frequent", exact: true })).toHaveCount(0);
   } finally {
     await clerk.signOut({ page }).catch(() => undefined);

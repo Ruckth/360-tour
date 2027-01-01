@@ -8,6 +8,7 @@ import {
   allocateStockLots, expansionError, maxActiveReservations, stockAvailability, stockText, stockUnits, type StockScope, type Allocation, expansionRead,
 } from './stockAvailability';
 import { readStockLevel, writeStockMovement } from './stockLedger';
+import { lotExpired } from '../../shared/commerce/stock';
 
 const checkoutHoldLines = COMMERCE_LIMITS.sale.distinctVariants;
 const maxReservationMs = 60 * 60 * 1000;
@@ -44,14 +45,14 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
   }
   const availability = await stockAvailability(ctx, args, level?.onHand ?? 0, now);
   if (availability.reservations.length >= maxActiveReservations) {
-    expansionError('STOCK_RESERVATION_LIMIT', 'Too many active stock holds for this item.');
+    expansionError('STOCK_RESERVATION_LIMIT', 'Too many unpaid orders hold this item. Close some in Orders first.');
   }
   if (args.orderId && availability.reservations.some(row => row.orderId === args.orderId)) {
     expansionError('STOCK_RESERVATION_EXISTS', 'The order already has an active hold for this item.');
   }
-  if (availability.sellable < quantity) expansionError('INSUFFICIENT_STOCK', 'There is insufficient sellable stock for this hold.');
+  if (availability.sellable < quantity) expansionError('INSUFFICIENT_STOCK', 'Not enough of this item left to hold. Lower the quantity.');
   if (args.checkout && availability.tracking) {
-    const protectedUnits = availability.lots.reduce((sum, lot) => sum + (lot.expiresAt > args.expiresAt ? lot.available : 0), 0);
+    const protectedUnits = availability.lots.reduce((sum, lot) => sum + (lotExpired(lot.expiresAt, args.expiresAt) ? 0 : lot.available), 0);
     if (protectedUnits < quantity) expansionError('STOCK_HOLD_LOT_EXPIRY',
       'Some units expire before the ten-minute checkout hold ends. Use a lot with a later expiry or reduce the quantity.');
   }
@@ -60,7 +61,7 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
       requestedLots.reduce((sum, lot) => sum + lot.quantity, 0) !== quantity ||
       new Set(requestedLots.map(lot => lot.lotId)).size !== requestedLots.length ||
       !requestedLots.every(lot => Number.isSafeInteger(lot.quantity) && lot.quantity > 0 && availability.lots.some(position =>
-        position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > args.expiresAt)))) {
+        position.lotId === lot.lotId && position.available >= lot.quantity && !lotExpired(position.expiresAt, args.expiresAt))))) {
     expansionError('INSUFFICIENT_STOCK', 'A packed lot is unavailable for the duration of the hold.');
   }
   const allocations = requestedLots ?? (availability.tracking ? allocateStockLots(availability.lots, quantity, args.protectLotsUntil ?? args.expiresAt) : []);
@@ -83,7 +84,7 @@ export async function extendPaidPickupHold(ctx: MutationCtx, reservationId: Id<'
   if (row.expiresAt >= pickupBy) return row.expiresAt;
   for (const allocation of row.allocations) {
     const lot = await ctx.db.get(allocation.lotId);
-    if (!lot || lot.expiresAt <= pickupBy) expansionError('STOCK_HOLD_LOT_EXPIRY', 'The reserved lot expires before pickup.');
+    if (!lot || lotExpired(lot.expiresAt, pickupBy)) expansionError('STOCK_HOLD_LOT_EXPIRY', 'The reserved lot expires before pickup.');
   }
   await ctx.db.patch(reservationId, { expiresAt: pickupBy });
   await ctx.scheduler.runAt(pickupBy, internal.commerce.stockExpansion.expireReservation, { reservationId });

@@ -62,6 +62,16 @@ it('F10: the staff picker shows open-time counts for the selected day, including
   expect(labels).toEqual(['Mali, 1 open', 'Nok, 3 open', 'Pim, 0 open']);
 });
 
+it('213: says when the shift ends and links to that day’s hours, before the move is saved', async () => {
+  state.queries.rescheduleOptions = () => ({ staff: [{ _id: 'mali', name: 'Mali' }], slots: [] });
+  state.queries.previewAppointmentTime = () => ({ warnings: [], needsReason: false, problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-12-31' });
+  await render(createElement(RescheduleDialog, { appointment, serviceName: 'Massage', staffById: new Map(), initial: { staffId: 'mali' as Id<'staff'>, start: start + 15 * 60_000 }, onClose: vi.fn() }));
+  expect(document.body.textContent).toContain('Mali’s shift ends at 00:00.');
+  const link = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Mali’s hours that day (new tab)')!;
+  expect(link.getAttribute('href')).toBe('/admin/staff/roster?date=2026-12-31&staff=mali');
+  expect(button('Confirm reschedule').disabled).toBe(true);
+});
+
 it('F13: on an overridden date the disabled weekly option links to that person and weekday in Roster', async () => {
   state.queries.previewBreakChange = () => ({ problem: null, conflicts: [], affectedDates: [], keptDates: [], previewThrough: null });
   const plan = { shifts: [{ start: '09:00', end: '18:00' }], breaks: [{ start: '12:00', end: '13:00', label: 'Lunch' }] };

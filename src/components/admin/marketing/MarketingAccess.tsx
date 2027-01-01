@@ -1,9 +1,9 @@
-import { MARKETING_ROLE_LABELS } from "../staff-access";
+import { MARKETING_ROLE_LABELS, useStaffAccess } from "../staff-access";
 import { adminMarketingPath } from "../admin-routes";
 import { SignInButton, SignOutButton } from "@clerk/tanstack-react-start";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { Component, createContext, useContext, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
@@ -14,6 +14,8 @@ export type MarketingAccess = {
   email: string | null;
   role: MarketingRole | null;
   capabilities: MarketingCapabilities;
+  /** false: their own staff list opens no guest or partner details (canReadMarketingPersonalData). */
+  personal?: false;
   pendingInvitation: { role: Exclude<MarketingRole, "admin"> } | null;
 };
 
@@ -43,6 +45,11 @@ export function canEditMarketing(access: MarketingAccess, record?: { status: str
 const current = makeFunctionReference<"query", Record<string, never>, MarketingAccess>("marketing/access:current");
 const claimInvite = makeFunctionReference<"mutation", Record<string, never>, null>("marketing/access:claimInvite");
 
+/** Profitability is for people whose Marketing role reads spend; someone on a direct link reads who can open it. */
+export function FinanceOnly({ children }: { children: ReactNode }) {
+  if (useMarketingAccess().capabilities.spend) return children;
+  return <AccessState title="Profitability isn’t open to you"><p>Ask the owner if you need this page.</p><ButtonLink href={adminMarketingPath("campaigns")} variant="outline" className="justify-self-start">Open campaigns</ButtonLink></AccessState>;
+}
 function AccessState({ title, children }: { title: string; children: ReactNode }) {
   return <section className="mx-auto my-8 grid w-[calc(100%-2rem)] min-w-0 max-w-xl grid-cols-1 gap-3 border border-border bg-card p-6">
     <h2 className="text-xl font-semibold text-foreground">{title}</h2>
@@ -74,14 +81,23 @@ export function MarketingInvitation({ email, role }: { email: string | null; rol
   </AccessState>;
 }
 
+/** What the admin shell already knows of someone Marketing is open to (auth/staffAccess.myAccess), live as the shell's own. */
+function useKnownAccess(): MarketingAccess | undefined {
+  const { email, marketingRole: role, marketingCapabilities: capabilities } = useStaffAccess();
+  return useMemo(() => (email && role && capabilities ? { email, role, capabilities, pendingInvitation: null } : undefined), [email, role, capabilities]);
+}
+
 function AccessGate({ children }: { children: ReactNode }) {
   const auth = useConvexAuth();
-  const access = useQuery(current, auth.isAuthenticated ? {} : "skip");
+  const known = useKnownAccess();
+  // Asked only for someone the shell can't tell about: without Marketing, invited, or by a server from before.
+  const asked = useQuery(current, auth.isAuthenticated && !known ? {} : "skip");
+  const access = known ?? asked;
   if (auth.isLoading || (auth.isAuthenticated && access === undefined)) return <AccessState title="Checking Marketing access"><Spinner label="Loading Marketing access" /></AccessState>;
   if (!auth.isAuthenticated || !access?.email) return <AccessState title="Sign in to Marketing"><p>Use the account invited to Marketing.</p><SignInButton mode="modal"><Button>Sign in</Button></SignInButton></AccessState>;
   if (access.capabilities.view) return <MarketingAccessProvider value={access}>{children}</MarketingAccessProvider>;
   if (access.pendingInvitation) return <MarketingInvitation email={access.email} role={access.pendingInvitation.role} />;
-  return <AccessState title="Marketing access required"><p>{access.email} does not have Marketing access. Ask a system administrator to invite this account.</p><SignOutButton redirectUrl="/admin"><Button variant="outline">Sign out to switch accounts</Button></SignOutButton></AccessState>;
+  return <AccessState title="Marketing isn’t open to you"><p>Ask the owner to give {access.email} Marketing access in Settings → Team.</p><SignOutButton redirectUrl="/admin"><Button variant="outline">Sign out to switch accounts</Button></SignOutButton></AccessState>;
 }
 
 /** No page queries mount until Convex authentication and the Marketing grant are both ready. */

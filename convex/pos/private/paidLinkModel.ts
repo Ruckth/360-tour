@@ -9,7 +9,8 @@ import { serviceMinutes } from '../../shared/appointmentWindow';
 import { activeSourceLink } from './lineLinks';
 import { openOrderCharging } from './orderLinks';
 import { bookingBalance, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
-import { CURRENCY, LINK_TARGET, Line, Order, ReadCtx, appointmentAttachable, bookingCheckoutBlock, bookingClosedReason, lineDuration, sourceRows } from './orderModel';
+import { CURRENCY, LINK_TARGET, Line, Order, ReadCtx, appointmentAttachable, bookingCheckoutBlock, bookingClosedReason, lineDuration } from './orderModel';
+import { sourceRows } from './orderLines';
 
 /** The paid row to link, or why it can't be. */
 export function linkableRow(order: Order, line: Line | null) {
@@ -32,6 +33,7 @@ export async function appointmentLinkProblem(ctx: ReadCtx, line: Line, appointme
 	}
 	if (appointment.currency !== CURRENCY) return `This appointment is priced in ${appointment.currency}.`;
 	if (await activeSourceLink(ctx, { appointmentId: appointment._id })) return 'This appointment is already linked to another paid row.';
+	if (appointment.addOns?.length) return 'This appointment has add-ons, and this row paid for the service only. Take the add-ons off the appointment, link it, then sell them on a new bill.';
 	const open = await openOrderCharging(ctx, { appointmentId: appointment._id });
 	if (open) return `This appointment is on ${orderTitle(open.orderNumber)}, which is still open. Take the payment there, or remove it from that order first.`;
 	return null;
@@ -86,10 +88,10 @@ export async function linkReversal(ctx: MutationCtx, link: Doc<'orderLineLinks'>
 	if (gross < money.refunded) throw new ConvexError(`${name}: refunds on the stay would exceed what is left paid.`);
 	const reversal = await stayPaymentReversalPatch(ctx, booking, gross);
 	// A stay that was pending before the link (a deposit, say) goes back to pending, not "paid",
-	// unless it was paid again since (then it is a paid stay owing this amount again).
+	// with the date it had before, unless it was paid again since (then what is owed now decides).
 	const paidSince = (await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id).gt('recordedAt', payment.recordedAt)).take(MAX_STAY_ROWS))
 		.some((row) => row.status === 'recorded');
-	const patch = link.bookingPaymentStatusBefore === 'pending' && reversal.paymentStatus === 'paid' && !paidSince
+	const patch = link.bookingPaymentStatusBefore === 'pending' && gross > money.refunded && !paidSince
 		? { ...reversal, paymentStatus: 'pending' as const, paidAt: link.bookingPaidAtBefore }
 		: reversal;
 	return async (actor: string, reason: string) => {

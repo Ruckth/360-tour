@@ -6,8 +6,12 @@ import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid } from '../private/stays';
 import { recordStayStatusChange } from '../private/stayStatus';
 import { refuse } from '../../shared/refuse';
+import { writeBooking } from '../private/money';
+import { didNotArrive } from '../../shared/stayCancel';
+import { lateArrivalDay, resortTodayIso } from '../../shared/time';
 
 export const updateBooking = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		action: v.union(v.literal('confirm'), v.literal('cancel'), v.literal('markPaid')),
@@ -45,16 +49,34 @@ export const updateBooking = adminMutation({
 
 /** Desk observations are recorded separately from availability, billing and guest access. */
 export const recordStayStatus = adminMutation({
+	right: 'bookings',
 	args: {
 		bookingId: v.id('bookings'),
 		expectedRevision: v.number(),
-		status: v.union(v.literal('checked_in'), v.literal('checked_out')),
+		/** `not_checked_in`: a check-in or check-out tapped by mistake is taken back. */
+		status: v.union(v.literal('checked_in'), v.literal('checked_out'), v.literal('not_checked_in')),
 		reason: v.optional(v.string())
 	},
 	handler: async (ctx, args) => {
 		requireListed(ctx.operationsAccess, 'book');
-		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status });
+		if (onlyToday(ctx.operationsAccess)) await requireMoveWithinReach(ctx, ctx.operationsAccess, await loadBooking(ctx, args.bookingId), { stayStatus: args.status === 'not_checked_in' ? undefined : args.status });
 		const { tokenIdentifier } = (await ctx.auth.getUserIdentity())!;
 		await recordStayStatusChange(ctx, args, { tokenIdentifier, email: ctx.admin.email });
+	}
+});
+
+/** A guest who should have arrived already is on the way: Today asks about them again the next morning. */
+export const stillComing = adminMutation({
+	right: 'bookings',
+	args: { bookingId: v.id('bookings'), expectedRevision: v.number() },
+	handler: async (ctx, args) => {
+		requireListed(ctx.operationsAccess, 'book');
+		const booking = await loadBooking(ctx, args.bookingId);
+		assertBookingRevision(booking, args.expectedRevision);
+		await requireMoveWithinReach(ctx, ctx.operationsAccess, booking, {});
+		const day = lateArrivalDay();
+		if (!didNotArrive(booking, day)) refuse('refused', 'Only for a guest who should have arrived on an earlier day and is not checked in.');
+		if (booking.checkOut < resortTodayIso()) refuse('refused', 'This stay is already over, so the guest can’t still be coming.');
+		await writeBooking(ctx, booking, { stillComingOn: day }, { actor: ctx.admin.email, kind: 'still_coming' });
 	}
 });

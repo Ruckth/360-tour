@@ -20,7 +20,7 @@ export default function ListBeside({ visit, children }: { visit?: string; childr
   return (
     <div className={listed && !narrow ? "flex items-start" : "contents"}>
       {listed && !narrow ? (
-        <aside aria-label="Today’s visits" className="sticky top-0 max-h-dvh w-64 shrink-0 overflow-y-auto border-r border-border p-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+        <aside aria-label="Today’s visits" className="sticky top-(--strip) max-h-[calc(100dvh-var(--strip))] w-64 shrink-0 overflow-y-auto border-r border-border p-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
           <InlineErrorBoundary message="Couldn't load today." resetKey="beside">
             <Suspense><TodayList permissions={permissions} current={current} beside /></Suspense>
           </InlineErrorBoundary>

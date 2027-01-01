@@ -2,11 +2,12 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { FunctionReturnType } from "convex/server";
-import { useMutation, useQuery } from "convex/react";
-import { useState, type FormEvent } from "react";
+import { useMutation } from "convex/react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminTillOnly, CASHIER_HOME } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { waitedWords, waitsLong } from "@/components/admin/waiting-transfers";
 import { paymentDateInput, paymentDateValue } from "@/components/checkout/payment-time";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -14,6 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
+import { useNow } from "@/lib/staff-bookings";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
+import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/shared/format/errors";
 import { staffDateTime } from "@/shared/format/dates";
@@ -38,14 +42,15 @@ const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
  * confirm it ("Money found", which posts it in the till and issues the receipt) or release it.
  * Money no check posted is recorded to resolve, by staff who can manage bookings.
  */
-export function TransferChecksView() {
-  const queue = useQuery(api.bookings.transferChecks.queue, {});
+export function TransferChecksView({ linked }: { linked?: string }) {
+  const queue = useKeptQuery(api.bookings.transferChecks.queue, {});
   const access = useStaffAccess();
   const canRecord = access.capabilities.bookings;
   const toast = useToast();
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
   // Switched off with nothing left over: say so, rather than show only empty lists.
   const idle = !queue.offered && !queue.waiting.length && !queue.notSent.length && !queue.exceptions.length;
+  const gone = linked && ![...queue.waiting, ...queue.notSent].some(row => row.checkId === linked);
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
       <header className="space-y-1">
@@ -53,14 +58,15 @@ export function TransferChecksView() {
         {adminTillOnly(access) ? <ButtonLink href={CASHIER_HOME} variant="outline" size="sm" className="mb-2">Back to the till</ButtonLink> : null}
         <h1 className="text-xl font-semibold">Guest transfers</h1>
         <p className="text-sm text-muted-foreground">
-          Find each credit on the bank statement. Match by booking reference, exact amount and time; the QR carries no reference.
+          Find each credit on the bank statement. Match by booking reference, amount and time; the QR carries no reference.
         </p>
       </header>
       {idle ? (
         <p role="status" className="text-sm font-medium">Guest bank transfer is off. Nothing to check.</p>
       ) : null}
+      {gone ? <p role="status" className="text-sm font-medium">This transfer is answered. See Recent.</p> : null}
       <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>
-        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} report={toast.show} />)}
+        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} linked={row.checkId === linked} report={toast.show} />)}
       </Section>
       <Section title="Not sent yet" empty="No guest has transfer details open." count={queue.notSent.length}>
         {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} report={toast.show} />)}
@@ -69,7 +75,7 @@ export function TransferChecksView() {
         {queue.exceptions.map(credit => <CreditRow key={credit.creditId} credit={credit} canResolve={canRecord} />)}
       </Section>
       <Section title="Recent" empty="No recent outcomes." count={queue.recent.length}>
-        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} />)}
+        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} report={toast.show} />)}
       </Section>
       <Toast {...toast} />
     </div>
@@ -89,7 +95,9 @@ function Section({ title, empty, count, action, children }: { title: string; emp
 }
 
 function Summary({ row }: { row: Row }) {
+  const now = useNow();
   const open = row.state === "reserved" || row.state === "submitted";
+  const long = row.submittedAt !== null && waitsLong(row.submittedAt, now);
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="font-medium"><span className="font-mono">{row.reference}</span> · {row.guestName}</p>
@@ -97,7 +105,10 @@ function Summary({ row }: { row: Row }) {
         {row.propertyName ?? "Villa"}{row.checkIn ? ` · ${row.checkIn} → ${row.checkOut}` : ""} · {row.bank}
       </p>
       <p className="text-sm"><span className="font-semibold tabular-nums">{baht(row.amountMinor)}</span>{" "}
-        {row.submittedAt ? <span className="text-muted-foreground">sent {staffDateTime(row.submittedAt)} · check by {staffDateTime(row.deadlineAt ?? row.dueAt)}</span>
+        {row.submittedAt ? <span className="text-muted-foreground">sent {staffDateTime(row.submittedAt)}
+          {/* A stay waits until someone answers, whatever the clock says; a bill's transfer closes by itself. */}
+          {row.state === "submitted" ? <> · <span data-waits-long={long ? "" : undefined} className={long ? "font-semibold text-destructive" : undefined}>{waitedWords(row.submittedAt, now)}</span></> : null}
+          {row.obligation === "order" ? ` · check by ${staffDateTime(row.deadlineAt ?? row.dueAt)}` : ""}</span>
           : <span className="text-muted-foreground">opened {staffDateTime(row.createdAt)} · closes {staffDateTime(row.dueAt)}</span>}
       </p>
       {open && row.stayChanged && <p className="text-sm text-muted-foreground">The stay was edited after the guest opened this transfer.</p>}
@@ -132,7 +143,7 @@ function useReleaseCheck(report: (text: string) => void) {
           ? amountChanged
             ? "The guest is told the stay changed and can pay another way. The stay keeps its dates."
             : "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
-          : "The guest can still pay by card or open the transfer again. The stay keeps its dates.",
+          : "The guest can still pay another way or open the transfer again. The stay keeps its dates.",
       confirmLabel: sent ? (amountChanged ? "Close" : "Not found") : "Close",
       destructive: cancelsStay,
     });
@@ -145,7 +156,7 @@ function useReleaseCheck(report: (text: string) => void) {
   };
 }
 
-function WaitingRow({ row, report }: { row: Row; report: (text: string) => void }) {
+function WaitingRow({ row, linked, report }: { row: Row; linked: boolean; report: (text: string) => void }) {
   const settle = useMutation(api.pos.commands.settleOrder.settleTransferCheck);
   const releaseCheck = useReleaseCheck(report);
   const [panel, setPanel] = useState<"found" | "notFound" | null>(null);
@@ -156,6 +167,13 @@ function WaitingRow({ row, report }: { row: Row; report: (text: string) => void 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (linked) item.current?.scrollIntoView({ block: "center" }); }, [linked]);
+  const stay = row.obligation === "stay";
+  const received = parseMoneyInput(amount);
+  const entered = Number.isSafeInteger(received) && received > 0;
+  // Below zero: less than asked arrived. A bill takes the exact amount only.
+  const difference = entered ? received - row.amountMinor : 0;
 
   async function confirm(event: FormEvent) {
     event.preventDefault();
@@ -166,10 +184,12 @@ function WaitingRow({ row, report }: { row: Row; report: (text: string) => void 
     setMessage(null);
     try {
       const result = await settle({
-        checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: parseMoneyInput(amount),
-        creditReference: credit, receivedAt: at, ...(note.trim() ? { note } : {}),
+        checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: received,
+        creditReference: credit, receivedAt: at, ...(note.trim() ? { note } : {}), ...(difference ? { otherAmount: true } : {}),
       });
-      setMessage(result.receiptNumber === null ? "Paid. Posted to the stay." : `Paid. Receipt ${formatReceiptNumber(result.receiptNumber)}.`);
+      // The row leaves this list at once, so the page says it.
+      report(result.receiptNumber !== null ? `Paid. Receipt ${formatReceiptNumber(result.receiptNumber)}.`
+        : difference < 0 ? `Part paid. ${baht(-difference)} is left to pay.` : "Paid. Posted to the stay.");
     } catch (error) {
       setMessage(errorText(error, "Could not confirm this transfer."));
     } finally {
@@ -191,7 +211,7 @@ function WaitingRow({ row, report }: { row: Row; report: (text: string) => void 
   }
 
   return (
-    <li className="space-y-3 p-3">
+    <li ref={item} data-check="" data-linked={linked ? "" : undefined} className={cn("space-y-3 p-3", linked && "bg-gold/10")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <div className="flex gap-2">
@@ -217,9 +237,14 @@ function WaitingRow({ row, report }: { row: Row; report: (text: string) => void 
           <div className="space-y-1"><Label htmlFor={`note-${row.checkId}`}>Note (optional)</Label>
             <Input id={`note-${row.checkId}`} value={note} onChange={e => setNote(e.target.value)} maxLength={500} /></div>
           <p className="text-sm text-muted-foreground sm:col-span-2">
-            {row.obligation === "stay" ? `Posts ${baht(row.amountMinor)} to the stay as a bank transfer.` : `Posts ${baht(row.amountMinor)} to the bill as a bank transfer and issues the receipt.`}
+            {!difference ? (stay ? `Posts ${baht(row.amountMinor)} to the stay as a bank transfer.` : `Posts ${baht(row.amountMinor)} to the bill as a bank transfer and issues the receipt.`)
+              : !stay ? "A bill needs the exact amount. Press Not found, then record this money under Recent."
+              : difference < 0 ? `${baht(-difference)} less than asked. The stay is part paid and keeps its dates; ${baht(-difference)} is left to pay.`
+              : `${baht(difference)} more than asked. The stay is paid; the extra ${baht(difference)} goes to Money to resolve.`}
           </p>
-          <Button type="submit" disabled={busy || !credit.trim()} className="sm:col-span-2">{row.obligation === "stay" ? "Confirm payment" : "Confirm and issue receipt"}</Button>
+          <Button type="submit" disabled={busy || !credit.trim() || !entered || (!stay && difference !== 0)} className="h-auto min-h-9 whitespace-normal sm:col-span-2">
+            {!stay ? "Confirm and issue receipt" : !difference ? "Confirm payment" : `Record ${baht(received)}${difference < 0 ? " as part paid" : ""}`}
+          </Button>
         </form>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
@@ -304,20 +329,79 @@ function UnmatchedMoney() {
   );
 }
 
-function RecentRow({ row, canRecord }: { row: Row; canRecord: boolean }) {
-  const [open, setOpen] = useState(false);
+/** A wrong amount was typed on "Money found": everyone who may confirm may put it right, with a reason. */
+function CorrectForm({ row, posted, onDone }: { row: Row; posted: number; onDone: (said: string) => void }) {
+  const correct = useMutation(api.bookings.transferChecks.correctAmount);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const received = parseMoneyInput(amount);
+  const same = posted > 0 && received === row.credit?.amountMinor;
+  const ready = Number.isSafeInteger(received) && received > 0 && !same;
+  // What the stay owes once the wrong payment is off it.
+  const left = (row.owedMinor ?? 0) + posted - received;
+  const outcome = left > 0 ? `${baht(left)} is left to pay.` : left < 0 ? `The stay is paid; the extra ${baht(-left)} goes to Money to resolve.` : "The stay is paid.";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (row.bookingRevision === null) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await correct({ checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: received, reason });
+      onDone(`Corrected to ${baht(received)}. ${outcome}`);
+    } catch (error) {
+      setMessage(errorText(error, "Could not correct this amount."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+      <div className="space-y-1"><Label htmlFor={`correct-${row.checkId}`}>Amount that really arrived (THB)</Label>
+        <Input id={`correct-${row.checkId}`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required autoComplete="off" /></div>
+      <div className="space-y-1"><Label htmlFor={`why-${row.checkId}`}>What was wrong</Label>
+        <Input id={`why-${row.checkId}`} value={reason} onChange={e => setReason(e.target.value)} required maxLength={500} /></div>
+      <p className="text-sm text-muted-foreground sm:col-span-2">
+        {same ? "This is the amount already recorded." : <>
+          {ready ? `${outcome} ` : ""}{posted ? `The payment of ${baht(posted)} is cancelled and stays in the history. ` : ""}
+          The bank reference {row.credit?.reference} stays the same. The guest sees the new amount.
+        </>}
+      </p>
+      <Button type="submit" disabled={busy || !ready || !reason.trim()} className="h-auto min-h-9 whitespace-normal sm:col-span-2">
+        {ready ? `Correct to ${baht(received)}` : "Correct amount"}
+      </Button>
+      {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
+    </form>
+  );
+}
+
+/** What a confirmed transfer's own payment says now; a bill's has the receipt. */
+function paidWords(row: Row) {
+  if (row.postedMinor === 0) return "Payment cancelled";
+  if (row.postedMinor !== null && row.postedMinor < row.amountMinor) return `Part paid ${baht(row.postedMinor)}${row.owedMinor ? ` · ${baht(row.owedMinor)} left` : ""}`;
+  return `Paid${row.receiptNumber ? ` · ${row.receiptNumber}` : ""}`;
+}
+
+function RecentRow({ row, canRecord, report }: { row: Row; canRecord: boolean; report: (text: string) => void }) {
+  const [open, setOpen] = useState<"more" | "correct" | null>(null);
+  const toggle = (panel: "more" | "correct") => setOpen(open === panel ? null : panel);
   return (
     <li className="space-y-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {row.state === "confirmed"
-            ? <Badge variant="secondary">Paid{row.receiptNumber ? ` · ${row.receiptNumber}` : ""}</Badge>
+            ? <Badge variant={row.postedMinor === 0 ? "outline" : "secondary"}>{paidWords(row)}</Badge>
             : <Badge variant="outline">{row.closeReason ? CLOSED[row.closeReason] : "Closed"}</Badge>}
-          {canRecord && <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
+          {row.postedMinor !== null && <Button size="sm" variant="outline" onClick={() => toggle("correct")}>Correct amount</Button>}
+          {canRecord && <Button size="sm" variant="outline" onClick={() => toggle("more")}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
         </div>
       </div>
-      {open && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(false)} />}
+      {open === "correct" && row.postedMinor !== null && <CorrectForm row={row} posted={row.postedMinor} onDone={said => { setOpen(null); report(said); }} />}
+      {open === "more" && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(null)} />}
     </li>
   );
 }

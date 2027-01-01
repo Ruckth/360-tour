@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import type { Id } from "convex/_generated/dataModel";
 import type { ReportBasis, ReportData, SpendDraft } from "convex/shared/marketingReport";
 import { BarChart3, CalendarRange, Check, ChevronDown, Download, Link2, Megaphone, RotateCw, SlidersHorizontal } from "lucide-react";
-import { useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -89,7 +89,11 @@ export const initialRequest = (today: string): ReportRequest => {
   return range ? { ...DEFAULT_REQUEST(today), range } : DEFAULT_REQUEST(today);
 };
 
-function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoice; today: string; onChange: (range: RangeChoice) => void; triggerRef: Ref<HTMLButtonElement> }) {
+function RangePicker({ range, today, onChange, accounts, onAccounts, triggerRef }: {
+  range: RangeChoice; today: string; onChange: (range: RangeChoice) => void; triggerRef: Ref<HTMLButtonElement>;
+  /** Last month on cash dates, as the accounts are kept: whether it is chosen, and choosing it. */
+  accounts: boolean; onAccounts: (range: RangeChoice) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
@@ -126,8 +130,8 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
         <ul aria-label="Date range presets" className="grid">
           {PRESETS.map((preset) => {
             const r = presetRange(preset.id, today);
-            const selected = range.preset === preset.id;
-            return (
+            const selected = range.preset === preset.id && !(accounts && preset.id === "lastmonth");
+            const row = (
               <li key={preset.id}>
                 <button
                   type="button"
@@ -143,6 +147,27 @@ function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoic
                   <span className="text-xs text-muted-foreground">{formatDateRange(r.from, r.to)}</span>
                 </button>
               </li>
+            );
+            if (preset.id !== "lastmonth") return row;
+            return (
+              <Fragment key={preset.id}>
+                {row}
+                <li>
+                  <button
+                    type="button"
+                    aria-pressed={accounts}
+                    onClick={() => {
+                      onAccounts({ preset: "lastmonth", ...r });
+                      setOpen(false);
+                    }}
+                    className="flex min-h-10 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-foreground transition hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex size-4 items-center justify-center">{accounts ? <Check aria-hidden className="size-4" /> : null}</span>
+                    <span className={cn("flex-1", accounts && "font-semibold")}>Last month (accounts)</span>
+                    <span className="text-xs text-muted-foreground">Cash dates</span>
+                  </button>
+                </li>
+              </Fragment>
             );
           })}
         </ul>
@@ -260,6 +285,9 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [localProperty, setLocalProperty] = useState("all");
   const [localTouch, setLocalTouch] = useState<Touch>("last");
+  /** The figures on screen are still the dates before: `request` is what is loading. Everything beside the toolbar says and does what the figures are for. */
+  const older = state.status === "ready" && !!state.refreshing && (state.report.from !== request.range.from || state.report.to !== request.range.to || state.report.basis !== request.basis);
+  const shown = older ? state.report : { from: request.range.from, to: request.range.to, basis: request.basis };
   const { property = localProperty, touch = localTouch } = request;
   const setProperty = (next: string) => request.property === undefined ? setLocalProperty(next) : onRequestChange({ ...request, property: next });
   const setTouch = (next: Touch) => request.touch === undefined ? setLocalTouch(next) : onRequestChange({ ...request, touch: next });
@@ -358,7 +386,12 @@ export function DashboardView({
   const toolbar = (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <div className="min-w-0">
-        <RangePicker range={request.range} today={today} onChange={changeRange} triggerRef={rangeTrigger} />
+        <RangePicker range={request.range} today={today} onChange={changeRange} triggerRef={rangeTrigger}
+          accounts={request.basis === "cash" && request.range.preset === "lastmonth"}
+          onAccounts={(range) => {
+            rememberRange(range);
+            onRequestChange({ ...request, range, basis: "cash" });
+          }} />
       </div>
       <div className="min-w-0">
         <Select value={propertyFilter} onValueChange={setProperty} disabled={!report}>
@@ -387,7 +420,7 @@ export function DashboardView({
       </div>
       <div className="flex justify-end gap-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end sm:ml-auto">
         {/* The phone menu keeps secondary report actions out of the filter controls. */}
-        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" disabled={!p || emptyWithoutSetup} onClick={() => setExporting(true)}>
+        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" disabled={!p || emptyWithoutSetup || older} onClick={() => setExporting(true)}>
           <Download aria-hidden className="size-4" />
           Export CSV
         </Button>
@@ -396,20 +429,26 @@ export function DashboardView({
           className="size-10 pointer-coarse:size-12 border border-border sm:hidden"
           items={[
             { label: busy ? "Updating…" : "Refresh", disabled: busy, onSelect: onRetry },
-            { label: "Export CSV", disabled: !p || emptyWithoutSetup, onSelect: () => setExporting(true) },
+            { label: "Export CSV", disabled: !p || emptyWithoutSetup || older, onSelect: () => setExporting(true) },
           ]}
         />
       </div>
     </div>
   );
 
+  const viewName = (basis: ReportBasis) => (basis === "cash" ? "Finance" : "Marketing");
+  const loadingOther = shown.from !== request.range.from || shown.to !== request.range.to
+    ? `Loading ${formatDateRange(request.range.from, request.range.to)}. These figures are for ${formatDateRange(shown.from, shown.to)}.`
+    : `Loading the ${viewName(request.basis)} view. These figures are the ${viewName(shown.basis)} view.`;
   const context = report ? (
     <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span role="status" className="inline-flex items-center gap-1.5 font-medium text-foreground">
           <span aria-hidden className={cn("size-1.5 rounded-full", busy ? "motion-safe:animate-pulse bg-amber-500" : "bg-emerald-500")} />
-          {busy ? "Updating… · showing previous figures" : `Updated ${staffDateTime(report.asOf)}`}
+          {older ? loadingOther : busy ? `Updating… · showing figures from ${staffDateTime(report.asOf)}` : `Updated ${staffDateTime(report.asOf)}`}
         </span>
+        {/* The day a sale counts on here, since Profitability and Staff pay can put it in another month. */}
+        <span>{report.basis === "cash" ? "Money by day paid" : "Stays by day booked, other sales by day paid"}</span>
         {report.health.checkedAt !== undefined ? <span title="Compared with the receipts, stays and visits of the last 35 days">Checked {staffDateTime(report.health.checkedAt)}</span> : null}
         {propertyFilter !== "all" ? (
           <>
@@ -563,7 +602,7 @@ export function DashboardView({
         </Callout>
       ),
     })),
-    ...(trackingSetup && request.basis !== "cash" ? [{ key: "setup", title: "No campaigns or links yet", node: trackingSetup }] : []),
+    ...(trackingSetup && shown.basis !== "cash" ? [{ key: "setup", title: "No campaigns or links yet", node: trackingSetup }] : []),
     ...(nonThb ? [{
       key: "currency", title: `${pluralize(nonThb, "sale")} in another currency left out`,
       node: <Callout role="status">{nonThb === 1 ? "1 sale" : `${nonThb} sales`} in another currency {nonThb === 1 ? "is" : "are"} left out. Figures are THB only.</Callout>,
@@ -589,7 +628,7 @@ export function DashboardView({
       <h2 className="text-base font-semibold">Marketing dashboard</h2>
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p><strong>{formatDateRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
+        <p><strong>{formatDateRange(shown.from, shown.to)}</strong> · Bangkok · {shown.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
         <ViewOptions touch={touch} onTouch={setTouch} />
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
         {context}
@@ -610,11 +649,11 @@ export function DashboardView({
           {state.refreshError} These are the figures as of {staffDateTime(state.report.asOf)}.
         </Callout>
       ) : null}
-      <DashboardNotes key={`${request.range.from}|${request.range.to}|${request.basis}`} notes={notes} />
+      <DashboardNotes key={`${shown.from}|${shown.to}|${shown.basis}`} notes={notes} />
       <div role="region" aria-label="Report results" aria-busy={busy} className={cn("grid min-w-0 gap-4 transition-opacity", state.status === "ready" && state.refreshing && "opacity-60")}>
         {body}
       </div>
-      {request.basis === "cash" ? trackingSetup : null}
+      {shown.basis === "cash" ? trackingSetup : null}
 
       {shownSheet ? <SalesSheet target={shownSheet} p={shownSheet.snapshot} onClose={() => (sheet ? setSheet(null) : changeScope({ link: undefined }))} onOpenStay={onOpenStay} orderHref={orderHref} /> : null}
       {p && breakdown ? <ExportDialog open={exporting} onOpenChange={setExporting} p={p} breakdown={breakdown} pathLabel={pathLabel} propertyName={propertyName} stale={state.status === "ready" && !!state.refreshError} /> : null}

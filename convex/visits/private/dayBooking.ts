@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { customerFeatureOn, type CustomerActor } from '../../auth/model';
-import { activeServiceStaff, openStarts, resolveServiceOption } from '../../services/model';
+import { activeServiceStaff, bedsFor, openStarts, resolveServiceOption } from '../../services/model';
 import { blockMinutes } from '../../shared/appointmentWindow';
 import { addOnLink, hasRangedPrice } from '../../shared/serviceAddOns';
 import { addDays } from '../../shared/dates';
@@ -72,7 +72,7 @@ export async function freeStarts(ctx: QueryCtx, args: { serviceId: Id<'services'
   const extraMin = args.extraMin ?? 0;
   if (!Number.isInteger(extraMin) || extraMin < 0 || extraMin > 1440) refuse('invalid_input', 'Choose the extras again.');
   const people = await activeServiceStaff(ctx, service);
-  const slots = await openStarts(ctx, people, args.date, blockMinutes(option.durationMin + extraMin, service.bufferMin) * 60_000);
+  const slots = await openStarts(ctx, people, args.date, { occupyMs: blockMinutes(option.durationMin + extraMin, service.bufferMin) * 60_000, beds: await bedsFor(ctx, service) });
   const names = new Map(people.map(person => [person._id, person.name]));
   return slots.filter(slot => resortLocalParts(slot.start).date === args.date).map(slot => ({
     start: slot.start,

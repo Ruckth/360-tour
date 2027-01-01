@@ -232,7 +232,7 @@ export const revokeTripLinks = internalMutation({
 		const now = Date.now();
 		if (args.bookingId) {
 			let revoked = 0;
-			for (const scope of ['trip_view', 'receipt_view'] as const) revoked += (await closeStayLinks(ctx, args.bookingId, scope, 'revoked', now)).closed;
+			for (const scope of ['trip_view', 'receipt_view'] as const) revoked += await closeStayLinks(ctx, args.bookingId, scope, now);
 			return { revoked };
 		}
 		const since = args.since ?? now;

@@ -149,13 +149,14 @@ it('creates a service with one length by default and "Other…" for a custom one
   await act(async () => button('Other…').click());
   expect(document.activeElement).toBe(input('Duration 2 (minutes)'));
   expect(input('Duration 2 (minutes)').value).toBe('75');
-  await act(async () => [...document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')][0].click());
+  await act(async () => checkbox('Nok').click());
+  await act(async () => document.querySelector<HTMLElement>('[role=switch][aria-labelledby=sv-bed]')!.click());
   await save();
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    name: 'Massage', slug: 'massage', category: 'Wellness', currency: 'THB', bufferMin: 15, staffIds: ['staff'], defaultDurationMin: 60, options: [{ durationMin: 60, price: 10051 }, { durationMin: 75, price: 15000 }],
+    name: 'Massage', slug: 'massage', category: 'Wellness', currency: 'THB', bufferMin: 15, usesBed: false, staffIds: ['staff'], defaultDurationMin: 60, options: [{ durationMin: 60, price: 10051 }, { durationMin: 75, price: 15000 }],
   }));
   expect(state.save.mock.calls[0][0]).not.toHaveProperty('expectedRevision');
-  expect(Object.keys(state.save.mock.calls[0][0]).sort()).toEqual(['bufferMin', 'category', 'currency', 'defaultDurationMin', 'description', 'imageStorageId', 'name', 'options', 'slug', 'staffIds']);
+  expect(Object.keys(state.save.mock.calls[0][0]).sort()).toEqual(['bufferMin', 'category', 'currency', 'defaultDurationMin', 'description', 'imageStorageId', 'name', 'options', 'slug', 'staffIds', 'usesBed']);
 });
 
 const editorIntl = { locale: 'en', messages: commerce, children: null };

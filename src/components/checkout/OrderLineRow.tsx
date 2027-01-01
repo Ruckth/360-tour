@@ -10,7 +10,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { StaffPicker } from "@/components/admin/StaffPicker";
 import { StaffTag } from "@/components/admin/StaffTag";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
+import { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { REASON_CHIPS } from "@/components/ui/reason-chips";
@@ -29,7 +29,6 @@ import { isSellerLine } from "convex/shared/staffPay/lines";
 import { errorText } from "@/shared/format/errors";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { ApprovalRequest, Catalog, OrderLine, OrderView } from "./types";
-import { SellerSheet } from "./SellerSheet";
 import type { BillCommissionLine } from "./CommissionAside";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import { useCheckoutActions } from "./checkout-actions";
@@ -45,8 +44,13 @@ import type { TrackTap } from "./waiting-items";
 
 // Only for a visit whose guest has a package.
 const RowSession = lazy(() => import("./RowSession"));
+// Opens on a tap.
+const SellerSheet = lazy(() => import("./SellerSheet").then((module) => ({ default: module.SellerSheet })));
 // Only managers and the owner, with staff pay on, ever need it.
 const CommissionLineEditor = lazy(() => import("./CommissionLineEditor").then((module) => ({ default: module.CommissionLineEditor })));
+
+// Its calendar comes with the first schedule that is opened.
+const DatePicker = lazyPart(() => import("@/components/ui/date-picker"), "DatePicker", { waiting: () => <div className="h-9 w-40 rounded-md border bg-muted/40" /> });
 
 /** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
 type Ask = { what: string; payload: ApprovalPayload; reason?: string };
@@ -62,8 +66,8 @@ function scheduleSummary(line: OrderLine, now: number) {
 }
 
 function lineSubtitle(line: OrderLine, now: number) {
-  const parts = [line.detail, line.staffNote];
-  if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
+  const parts = [line.detail, ...(line.kind === "stay_addon" ? [line.schedule ? scheduleLabel(line.schedule, now) : null, line.flight] : []), line.staffNote];
+  if (line.kind === "service" || line.kind === "appointment" && !line.addOnAppointmentId) parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
   if ((MERGES_QTY[line.kind] || line.kind === "stay_addon") && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
   if (line.vatProfile === "exempt") parts.push("VAT exempt");
   return parts.filter(Boolean).join(" · ");
@@ -84,7 +88,7 @@ function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) 
   );
 }
 
-export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, session, sessionLocked = false, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
+export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, commission, session, sessionLocked = false, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity, most }: {
   line: OrderLine;
   /** Quantity taps still being saved: the count shows them, and the amounts are marked as updating. */
   waitingQty?: number;
@@ -103,17 +107,19 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
   onSent: () => void;
   takeBack: ReactNode;
   canEditProductQuantity: boolean;
+  /** The most this row may hold where the branch blocks sales past its stock (use-sellable-limits). */
+  most?: number;
 }) {
   const actions = useCheckoutActions();
   const send = useSendApproval();
-  const cashier = useStaffAccess().role === "cashier";
+  const asks = !useStaffAccess().capabilities.approve;
   // A cashier updating a repriced booking row may need a manager (customPrice).
   const [ask, setAsk] = useState<Ask | null>(null);
   const updateSource = () => run(async () => {
     try {
       return await actions.updateSourceLine({ lineId: line._id });
     } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
+      if (!asks || !needsApproval(err)) throw err;
       setAsk({ what: "price update", payload: { kind: "customPrice", action: "updateSourceLine", lineId: line._id } });
       return null;
     }
@@ -128,7 +134,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
       open={open}
       onClick={onToggle}
       tone={issue ? "warning" : undefined}
-      leading={<CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
+      leading={line.addOnAppointmentId ? <Plus aria-hidden className="ms-6 size-4 text-muted-foreground" /> : <CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />}
       title={<span className="block text-[15px]">{line.name}{line.kind === "stay_addon" && line.qty > 1 ? ` ×${line.qty}` : ""}</span>}
       subtitle={<>
         {subtitle ? <span className="block text-pretty leading-4">{subtitle}</span> : null}
@@ -156,9 +162,9 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
       </span>}
       controls={<>
         {catalog?.sellerEnabled && isSellerLine(line) ? <SoldBy line={line} catalog={catalog} sellers={sellers} run={run} /> : null}
-        {line.fee ? <div className="text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
+        {line.fee ? <div className="text-xs text-muted-foreground"><p>{line.feeAppointmentId ? "Appointment fee · service not given. Appointment status, price and payment are unchanged." : "No-show fee · the guest did not stay. The stay and its payments are unchanged."}</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
         {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} onTap={onTap} run={run} /> : null}
+        {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} waitingQty={waitingQty} most={most} onTap={onTap} run={run} /> : null}
         {issue ? (
           <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
             <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -196,7 +202,7 @@ export function OrderLineRow({ line, waitingQty = 0, onTap, catalog, sellers, co
  */
 function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Catalog; sellers?: OrderView["sellers"]; run: Run }) {
   const actions = useCheckoutActions();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<boolean | null>(null); // null: not opened yet
   const find = (id: string) => catalog.staff.find((person) => person._id === id);
   const seller = line.sellerId ? sellers?.[line.sellerId] ?? find(line.sellerId) ?? null : null;
   const viewer = catalog.viewerStaffId ? find(catalog.viewerStaffId) ?? null : null;
@@ -224,16 +230,22 @@ function SoldBy({ line, catalog, sellers, run }: { line: OrderLine; catalog: Cat
         aria-label={`Sold by ${shown ? `${shown.name}${seller ? "" : " (default)"}` : "nobody yet"}. Choose who sold ${line.name}`}
         onClick={() => setPicking(true)}
       />
-      <SellerSheet
-        open={picking}
-        onOpenChange={setPicking}
-        lineName={line.name}
-        staff={catalog.staff}
-        current={line.sellerId ?? null}
-        viewerStaffId={catalog.viewerStaffId}
-        onSave={(sellerId) => save(sellerId)}
-        onReset={() => save(null)}
-      />
+      {picking === null ? null : (
+        <InlineErrorBoundary message="Couldn’t load the team. Reload the page to change who sold this.">
+          <Suspense fallback={null}>
+            <SellerSheet
+              open={picking}
+              onOpenChange={setPicking}
+              lineName={line.name}
+              staff={catalog.staff}
+              current={line.sellerId ?? null}
+              viewerStaffId={catalog.viewerStaffId}
+              onSave={(sellerId) => save(sellerId)}
+              onReset={() => save(null)}
+            />
+          </Suspense>
+        </InlineErrorBoundary>
+      )}
     </div>
   );
 }
@@ -245,16 +257,19 @@ const STEPPER_WORDS = {
 } as const;
 
 /** A room's nights or an extra's quantity, shown at once and stepped on the server so quick taps add up. Removing the row is in its editor. */
-function QtyStepper({ line, waitingQty, onTap, run }: { line: OrderLine; waitingQty: number; onTap?: TrackTap; run: Run }) {
+function QtyStepper({ line, waitingQty, most, onTap, run }: { line: OrderLine; waitingQty: number; most?: number; onTap?: TrackTap; run: Run }) {
   const actions = useCheckoutActions();
   const words = STEPPER_WORDS[line.kind === "room" ? "room" : "extra"];
   const qty = line.qty + waitingQty;
   const unit = words.unit(qty);
+  const limitId = useId();
+  const atLimit = most !== undefined && qty >= most;
   const step = (qtyChange: 1 | -1) => {
     const saving = run(() => actions.updateLine({ lineId: line._id, qtyChange }));
     onTap?.({ step: line._id, by: qtyChange }, saving);
   };
   return (
+    <div className="grid justify-items-end gap-1">
     <div role="group" aria-label={`${words.group} for ${line.name}`} className="flex items-center justify-end gap-1">
       <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={qty <= 1} onClick={() => step(-1)}>
         <Minus aria-hidden className="size-3.5" />
@@ -263,9 +278,11 @@ function QtyStepper({ line, waitingQty, onTap, run }: { line: OrderLine; waiting
         {qty}
         {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
       </output>
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} disabled={qty >= MAX_QTY} onClick={() => step(1)}>
+      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} aria-describedby={atLimit ? limitId : undefined} disabled={qty >= MAX_QTY || atLimit} onClick={() => step(1)}>
         <Plus aria-hidden className="size-3.5" />
       </Button>
+    </div>
+    {atLimit ? <p id={limitId} role="status" className="text-xs text-muted-foreground">{most > 0 ? `Only ${most} here` : "None left here"}</p> : null}
     </div>
   );
 }
@@ -355,6 +372,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-schedule`}
+        onPointerDown={DatePicker.preload}
         onClick={() => setOpen(!open)}
         className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
       >
@@ -399,7 +417,7 @@ function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; 
 function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; commission?: BillCommissionLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const send = useSendApproval();
   const [ask, setAsk] = useState<Ask | null>(null);
   const draftKey = `${line.orderId}:${line._id}:price`;
@@ -419,14 +437,14 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
   const service = catalog?.services.find((s) => s._id === line.serviceId);
   const eligible = catalog?.staff.filter((person) => service?.staffIds.includes(person._id)) ?? [];
 
-  const priceNeedsManager = cashier && access.cashierRules.customPrice === "manager";
+  const priceNeedsManager = asks && access.cashierRules.customPrice === "manager";
 
   /** Runs a write; a cashier refused with NEEDS_APPROVAL gets the request form instead of an error. */
   const orAsk = (write: () => Promise<unknown>, request: Ask) => run(async () => {
     try {
       return await write();
     } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
+      if (!asks || !needsApproval(err)) throw err;
       setAsk(request);
       return null;
     }
@@ -536,9 +554,10 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
         />
       ) : null}
 
-      <Button size="sm" variant="ghost" className="h-12 w-full justify-center rounded-none text-sm text-destructive" onClick={() => { void confirmDiscard().then((discard) => { if (discard) void run(() => actions.removeLine({ lineId })); }); }}>
+      {/* An add-on comes off with its appointment's row. */}
+      {line.addOnAppointmentId ? null : <Button size="sm" variant="ghost" className="h-12 w-full justify-center rounded-none text-sm text-destructive" onClick={() => { void confirmDiscard().then((discard) => { if (discard) void run(() => actions.removeLine({ lineId })); }); }}>
         <Trash2 aria-hidden className="size-3.5" /> Remove item
-      </Button>
+      </Button>}
     </div>
   );
 }
@@ -552,7 +571,7 @@ function LineEditor({ line, catalog, commission, run, waiting, onSent }: { line:
 function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: Run; waiting: boolean; onSent: () => void }) {
   const actions = useCheckoutActions();
   const access = useStaffAccess();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const send = useSendApproval();
   const id = useId();
   const draftKey = `${line.orderId}:${line._id}:discount`;
@@ -588,7 +607,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
     }
   }, [observedText, currentText, text, syncedText, applied, setObservedText, setSyncedText, setText]);
   // A cashier's limit, worked out as the server will (owners and managers have none).
-  const over = cashier && typed && !applied ? discountOverLimit(line, typed, access.cashierRules) : null;
+  const over = asks && typed && !applied ? discountOverLimit(line, typed, access.cashierRules) : null;
   const asking = Boolean(parsed?.ok && !applied && (over || serverAsk));
   useCheckoutDraft(!saving && ((text !== syncedText && !applied) || Boolean(reason.trim())), () => {
     setText(currentText);
@@ -620,7 +639,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
         try {
           return await actions.updateLine({ lineId, discount: typed });
         } catch (err) {
-          if (!cashier || !needsApproval(err)) throw err;
+          if (!asks || !needsApproval(err)) throw err;
           refused = true;
           setServerAsk(true);
           if (!document.getElementById(`checkout-discount-${lineId}`)) setDiscountNotice(previous => ({
@@ -668,7 +687,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
       <div className="grid gap-0.5 py-2 text-xs font-medium text-muted-foreground">
         <Label htmlFor={`${id}-discount`} className="text-sm font-normal text-foreground">Discount</Label>
         {/* A cashier's limit in plain sight, so learning it costs no tap. */}
-        {cashier ? (
+        {asks ? (
           <span id={`${id}-limit`} data-testid="discount-limit" className="text-[13px] font-normal">
             Up to {formatPercent(access.cashierRules.discountLimitPercent)}% without approval
           </span>
@@ -683,7 +702,7 @@ function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: R
           autoComplete="off"
           enterKeyHint="done"
           placeholder="0%"
-          aria-describedby={cashier ? `${id}-limit ${id}-echo` : `${id}-echo`}
+          aria-describedby={asks ? `${id}-limit ${id}-echo` : `${id}-echo`}
           aria-invalid={parsed && !parsed.ok ? true : undefined}
           readOnly={sending || saving}
           aria-busy={sending || saving}

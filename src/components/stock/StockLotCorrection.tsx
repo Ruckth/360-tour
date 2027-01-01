@@ -15,6 +15,7 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { itemName, LotsBoundary } from "./ExpiredLotsCard";
 import { createOperationKey, parseStockError } from "./stock-format";
+import { lotExpired, lotExpiredFrom } from "convex/shared/commerce/stock";
 
 export type LotCorrectionPreview = FunctionReturnType<typeof api.commerce.stockLots.previewLotCorrection>;
 export type LotDetails = LotCorrectionPreview["details"];
@@ -46,11 +47,11 @@ export function detailChanges(t: Translate, before: LotDetails, after: LotDetail
 
 /**
  * Units held past a new expiry: an earlier date must not stop them selling while their hold still needs the lot.
- * A lot only serves a hold that ends before the lot expires.
+ * A lot only serves a hold that ends before the lot expires, which is the day after its printed date.
  */
 function heldPast(preview: LotCorrectionPreview, expiresAt: number) {
   if (expiresAt >= preview.details.expiresAt) return 0;
-  return preview.holds.reduce((sum, hold) => sum + (hold.expiresAt >= expiresAt ? hold.quantity : 0), 0);
+  return preview.holds.reduce((sum, hold) => sum + (hold.expiresAt >= lotExpiredFrom(expiresAt) ? hold.quantity : 0), 0);
 }
 
 function currentDetails(value: unknown): LotDetails | undefined {
@@ -314,9 +315,9 @@ function FixExpiryBody({ branchId, lot, likelyTypedWrong, onClose, onSaved, onBu
           <FieldError id="fix-expiry-date-error">{t("errors.held", { count: held })}</FieldError>
         ) : same ? (
           <p className="text-sm text-muted-foreground">{t("fix.dateHint")}</p>
-        ) : expiresAt <= now ? (
+        ) : lotExpired(expiresAt, now) ? (
           <p className="text-sm text-amber-800 dark:text-amber-200">{t("fix.stillPast")}</p>
-        ) : details.expiresAt <= now && preview.here.free > 0 ? (
+        ) : lotExpired(details.expiresAt, now) && preview.here.free > 0 ? (
           <p className="text-sm text-emerald-700 dark:text-emerald-300">{t("fix.sellsAgain", { count: preview.here.free })}</p>
         ) : null}
       </div>
@@ -446,7 +447,7 @@ function CorrectLotBody({ branchId, branchName, lot, onClose, onSaved, onBusy, o
   const reasonMissing = !reason || (reason === "other" && !text.trim());
   const changed = Object.keys(changes).length;
   const others = preview.branches.filter((branch) => !branch.here);
-  const sellsAgain = changes.expiresAt !== undefined && details.expiresAt <= now && changes.expiresAt > now ? preview.here.free : 0;
+  const sellsAgain = changes.expiresAt !== undefined && lotExpired(details.expiresAt, now) && !lotExpired(changes.expiresAt, now) ? preview.here.free : 0;
 
   const lines = detailChanges(t, details, after);
 

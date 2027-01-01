@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
 import { useMutation } from "convex/react";
 import { useState } from "react";
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export function ResendButton({ row }: { row: FailedEmail }) {
     try {
       await resend({ id: row.id, providerChecked: row.needsProviderCheck });
     } catch (err) {
-      setError(errorText(err, "Could not send this email again."));
+      setError(errorText(err, "Could not send this email. Try again."));
     } finally {
       setBusy(false);
     }
@@ -61,8 +62,9 @@ export function ResendButton({ row }: { row: FailedEmail }) {
 }
 
 export function FailedEmailRow({ row }: { row: FailedEmail }) {
+  const linked = useLinkedRow("message", row.id);
   return (
-    <li tabIndex={-1} className="space-y-2 rounded-md border border-border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-2 rounded-md border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{kindOf(row)}</Badge>
         <span className="min-w-0 break-words font-medium">{row.guestName ?? (row.kind === "notification" ? "Guest no longer on record" : "Deleted booking")}</span>

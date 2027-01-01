@@ -14,6 +14,7 @@ import {
 import {
   changeTotals, countLineLot, countLinesForItem, countPendingNewStock, firstCountLineForItem, lineTotals, lotByCode, newStockMessage, roundIsPartial,
 } from './stockCountLines';
+import { countDatingChoice, type MonthClosed } from './stockCountDating';
 import { postedAsFullCount, postingStopped, restartPosting } from './stockCountPosting';
 import { stockError, stockRead } from './stockLedger';
 import { STOCK_LINE_LIMIT, stockOperationKey, stockPage } from './stockOperations';
@@ -431,7 +432,16 @@ export async function setLineReasons(ctx: MutationCtx, actor: StaffActor, args: 
   return { revision };
 }
 
-type ApproveArgs = Round & { operationKey: string; expectedRevision: number; confirmSelfApproval?: boolean; asPartial?: boolean };
+/** The choice the approve step offers about the date (`countDatingChoice`), for those who may approve. */
+export async function readCountDating(ctx: QueryCtx, actor: StaffActor, args: Round, monthClosed: MonthClosed) {
+  await requireCountAccess(ctx, actor, args.branchId, 'canLead');
+  const session = await readCountSession(ctx, args.branchId, args.sessionId);
+  return session.state === 'review' ? countDatingChoice(ctx, session, monthClosed) : null;
+}
+
+type ApproveArgs = Round & {
+  operationKey: string; expectedRevision: number; confirmSelfApproval?: boolean; asPartial?: boolean; dateAsCounted?: boolean;
+};
 
 /**
  * Approves a round under review and starts posting it. Every changed line needs a reason where its item's total
@@ -482,14 +492,15 @@ export async function approveCountRound(ctx: MutationCtx, actor: StaffActor, arg
   const postJobId = await ctx.scheduler.runAfter(0, internal.commerce.stockCount.postCountPage, { sessionId: session._id, cursor: '' });
   await ctx.db.patch(session._id, {
     state: 'posting', ...(partial ? { partial: true } : {}), approvedBy: actor.tokenIdentifier, approvedByLabel: actor.email, approvedAt: now,
-    selfApproved: approval.selfApproval, postCursor: '', postJobId, lastActivityAt: now, revision: session.revision + 1,
+    selfApproved: approval.selfApproval, postCursor: '', postJobId,
+    ...(args.dateAsCounted ? { datedAsCounted: true } : {}), lastActivityAt: now, revision: session.revision + 1,
   });
   // From posting on, the round takes no more new-stock lines.
   const marker = await stockRead(ctx, () => ctx.db.query('stockCountOpenRounds').withIndex('by_sessionId', q => q.eq('sessionId', session._id)).unique());
   if (marker) await ctx.db.patch(marker._id, { acceptsNewStock: false });
   await appendRecordHistory(ctx, {
     entityType: 'stockCount', entityId: session._id, actor: actor.email, kind: 'count_approved',
-    after: { selfApproved: approval.selfApproval, partial, changed: session.totals.changed },
+    after: { selfApproved: approval.selfApproval, partial, changed: session.totals.changed, ...(args.dateAsCounted ? { datedAsCounted: true } : {}) },
   });
   await key.save('count', session._id);
   return { sessionId, selfApproved: approval.selfApproval, partial };

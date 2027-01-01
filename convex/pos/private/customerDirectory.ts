@@ -5,16 +5,16 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { streams } from '../../lib/streams';
-import { birthdayInMonth, FILTER_SCAN, filterProblem, SEARCH_CHECKED, filterRefusal, filterSource, tagsMatch, type DirectoryFilters, type DirectoryScope } from '../../shared/customerFilters';
+import { birthdayInMonth, FILTER_SCAN, filterProblem, SEARCH_CHECKED, filterRefusal, filterSource, QUIET_DAYS, tagsMatch, type DirectoryFilters, type DirectoryScope, type QuietMonths } from '../../shared/customerFilters';
 import type { CustomerLens } from '../../shared/customerLens';
 import { TAGS_PER_CUSTOMER } from '../../shared/customerTags';
 import { addDays } from '../../shared/dates';
-import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../../shared/phone';
+import { maskContact } from '../../shared/phone';
 import { refuse } from '../../shared/refuse';
 import { pageSize, withoutSpend } from './customerAccess';
 import { chaseRow } from './customerChaseQueue';
-import { findCustomers } from './customerModel';
-import { erasingProfiles, todayCustomers, withinReach } from './customerScope';
+import { findCustomers, findToday } from './customerFind';
+import { erasingProfiles } from './customerScope';
 import { rowTags, tagReader } from './customerTagModel';
 import { valueSummary } from './customerValue';
 import { valueRow } from './customerValueQueue';
@@ -32,12 +32,12 @@ type Metrics = Doc<'customerMetrics'>;
 type Link = Doc<'customerTagLinks'>;
 
 /** Whether a value row is in the view, as listCustomerValues reads each view's range. */
-function inView(metrics: Metrics, scope: DirectoryScope, today: string) {
+function inView(metrics: Metrics, scope: DirectoryScope, today: string, quietBefore: string) {
 	if (!metrics.active) return false;
 	switch (scope) {
 		case 'inHouse': return metrics.houseUntil !== undefined && metrics.houseUntil >= today && (metrics.checkedIn || (metrics.heldIn !== undefined && metrics.heldIn < today));
 		case 'arriving': return metrics.nextIn === today;
-		case 'lapsed': return metrics.quietFrom !== undefined && metrics.quietFrom > '' && metrics.quietFrom < addDays(today, -365);
+		case 'lapsed': return metrics.quietFrom !== undefined && metrics.quietFrom > '' && metrics.quietFrom < quietBefore;
 		case 'vip': return metrics.vip;
 		default: return true;
 	}
@@ -48,7 +48,10 @@ function inView(metrics: Metrics, scope: DirectoryScope, today: string) {
  * ones a filter needs. With several tags read from their merged links, a customer carrying more than
  * one of them is kept at its most recently added one only, so it is listed once.
  */
-function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string) {
+/** The `lapsed` view holds whoever was last here before this day. */
+export const quietBeforeDay = (today: string, months: QuietMonths = 12) => addDays(today, -QUIET_DAYS[months]);
+
+function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, quietBefore: string) {
 	const customers = new Map<Id<'customers'>, Promise<Doc<'customers'> | null>>();
 	const metrics = new Map<Id<'customers'>, Promise<Metrics | null>>();
 	const once = <T>(cache: Map<Id<'customers'>, Promise<T>>, id: Id<'customers'>, read: () => Promise<T>) => {
@@ -77,7 +80,7 @@ function rowChecker(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilt
 			const valued = scope !== 'all' && scope !== 'archived';
 			// Merged profiles have no value of their own (it moved to the kept customer).
 			const row = (valued || filters.tiers?.length) && !profile.mergedInto ? await value(id) : null;
-			if (valued && (!row || !inView(row, scope, today))) return false;
+			if (valued && (!row || !inView(row, scope, today, quietBefore))) return false;
 			if (filters.tiers?.length && (!row || !filters.tiers.includes(row.tier))) return false;
 			// One tag read from its own links needs no other check.
 			if (tags.length && !(link && tags.length === 1)) {
@@ -147,7 +150,7 @@ async function unpaidPage(ctx: QueryCtx, scope: DirectoryScope, check: Checker, 
 }
 
 /** The index range a filtered page starts from, each row checked; the page holds customer ids. */
-async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, check: Checker, page: { numItems: number; cursor: string | null }) {
+async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: DirectoryFilters, today: string, quietBefore: string, check: Checker, page: { numItems: number; cursor: string | null }) {
 	const opts = { ...page, maximumRowsRead: FILTER_SCAN };
 	const db = streams(ctx.db);
 	// The first page chooses where Has unpaid starts; the pages after it go the same way.
@@ -174,7 +177,7 @@ async function filteredIds(ctx: QueryCtx, scope: DirectoryScope, filters: Direct
 	const rows = db.query('customerMetrics');
 	const range = scope === 'inHouse' ? rows.withIndex('by_active_and_houseUntil', q => q.eq('active', true).gte('houseUntil', today))
 		: scope === 'arriving' ? rows.withIndex('by_active_and_nextIn', q => q.eq('active', true).eq('nextIn', today))
-		: scope === 'lapsed' ? rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', addDays(today, -365))).order('desc')
+		: scope === 'lapsed' ? rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', quietBefore)).order('desc')
 		: scope === 'vip' ? rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc')
 		: scope === 'byLastStay' ? rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc')
 		: rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc');
@@ -221,11 +224,12 @@ export async function directoryRows(ctx: QueryCtx, ids: Id<'customers'>[], today
  * SEARCH_CHECKED search hits against the filters and returns the matches as one page.
  */
 export async function filteredDirectoryPage(ctx: QueryCtx, args: {
-	scope: DirectoryScope; filters: DirectoryFilters; today: string; lens: CustomerLens; vip: boolean; query?: string; paginationOpts: PaginationOptions;
+	scope: DirectoryScope; filters: DirectoryFilters; today: string; lens: CustomerLens; vip: boolean; query?: string; quietMonths?: QuietMonths; paginationOpts: PaginationOptions;
 }) {
 	const { scope, filters, today, lens } = args;
 	checkFilters(lens, filters, scope);
-	const check = rowChecker(ctx, scope, filters, today);
+	const quietBefore = quietBeforeDay(today, args.quietMonths);
+	const check = rowChecker(ctx, scope, filters, today, quietBefore);
 	const rowsOf = (ids: Id<'customers'>[]) => directoryRows(ctx, ids, today, lens, { vip: args.vip, read: check });
 	const query = args.query?.trim() ?? '';
 	if (query.length >= 2 && (scope === 'all' || scope === 'archived')) {
@@ -237,41 +241,11 @@ export async function filteredDirectoryPage(ctx: QueryCtx, args: {
 		}
 		return { page: await rowsOf(kept), isDone: true, continueCursor: '', capped: false, searchLimited: !hits.isDone };
 	}
-	const result = await filteredIds(ctx, scope, filters, today, check, { numItems: args.paginationOpts.numItems, cursor: args.paginationOpts.cursor });
+	const result = await filteredIds(ctx, scope, filters, today, quietBefore, check, { numItems: args.paginationOpts.numItems, cursor: args.paginationOpts.cursor });
 	const ids = 'ids' in result ? result.ids : [];
 	// The read ceiling stopped this page before it filled: more may follow, and the page says so.
 	const capped = 'pageStatus' in result && result.pageStatus === 'SplitRequired' && ids.length < args.paginationOpts.numItems;
 	return { page: await rowsOf(ids), isDone: result.isDone, continueCursor: result.continueCursor, capped, searchLimited: false };
-}
-
-/** Checkout's and the directory's search over a few customers already read: whole email or phone, a phone's last digits, or name words. */
-export function matchesSearch(customer: Pick<Doc<'customers'>, 'name' | 'phoneDigits' | 'emailNormalized'>, query: string): boolean {
-	const raw = query.trim();
-	if (raw.length < 2) return true;
-	if (raw.includes('@')) return customer.emailNormalized === raw.toLowerCase();
-	const ending = phoneEndingQuery(raw);
-	if (ending) return customer.phoneDigits?.endsWith(ending) ?? false;
-	if (looksLikePhone(raw)) return customer.phoneDigits !== undefined && phoneLookupDigits(raw).includes(customer.phoneDigits);
-	const words = customer.name.toLowerCase().split(/\s+/);
-	return raw.toLowerCase().split(/\s+/).every(part => words.some(word => word.startsWith(part)));
-}
-
-/** What a list of today's customers says when the day holds more people than one read goes through. */
-type TodayFound = { customers: Doc<'customers'>[]; more: boolean };
-/** Search hits looked at beyond the first part of a very full day. */
-const SEARCHED = 50;
-
-/**
- * Today's customers a search finds, active ones only. On a day too full for one read, the search also goes
- * through the customer index and keeps who has a visit today, so typing a name finds anyone.
- */
-export async function findToday(ctx: QueryCtx, staff: StaffActor, query: string): Promise<TodayFound> {
-	const { customers, complete } = await todayCustomers(ctx, staff);
-	const found = new Map(customers.filter(customer => customer.archivedAt === undefined && matchesSearch(customer, query)).map(customer => [customer._id, customer]));
-	if (complete || query.trim().length < 2) return { customers: [...found.values()], more: !complete };
-	const hits = await findCustomers(ctx, query, false, { numItems: SEARCHED, cursor: null });
-	for (const customer of await withinReach(ctx, staff, hits.page.filter(hit => !hit.mergedInto), hit => hit._id)) if (matchesSearch(customer, query)) found.set(customer._id, customer);
-	return { customers: [...found.values()].sort((a, b) => a.name.localeCompare(b.name)), more: !hits.isDone };
 }
 
 /** One page of today's customers for a search: a plain offset, since the list is short. `moreToday`: the day holds more people than were read. */

@@ -1,4 +1,7 @@
 import { v } from 'convex/values';
+import { messageLanguage } from '../shared/guestProfileOptions';
+import { intakeAnswersValidator } from '../shared/intakeRules';
+import { payPlanValidator } from '../shared/payPlan';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 
@@ -13,6 +16,19 @@ export const serviceOptionArgs = {
   rangedPrice: v.optional(v.union(rangedPriceValidator, v.null())),
   options: v.optional(v.array(serviceOption)),
   defaultDurationMin: v.optional(v.number()),
+};
+
+/** What staff enter for one person's appointment, beside its start: alone (createAppointment) or with others (bookTogether). */
+export const deskAppointmentFields = {
+  serviceId: v.id('services'), durationMin: v.optional(v.number()),
+  addOnIds: v.optional(v.array(v.id('serviceAddOns'))), expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })),
+  staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(), guestEmail: v.optional(v.string()),
+  /** The language to write to the guest in. */
+  guestLocale: v.optional(messageLanguage),
+  notes: v.optional(v.string()), payPlan: v.optional(payPlanValidator),
+  expectedPrice: v.optional(v.number()), expectedRange: v.optional(v.union(rangedPriceValidator, v.null())),
+  intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
+  bookingId: v.optional(v.id('bookings')), rebookedFromId: v.optional(v.id('appointments')),
 };
 
 export const publicServiceFields = {
@@ -79,6 +95,8 @@ export const publicAppointmentPayResult = v.union(
     ),
     paymentStatus: v.union(v.literal('unpaid'), v.literal('paid'), v.literal('refunded')),
     payState: appointmentPayStateValidator,
+    /** Card is the only way to pay an appointment online; without it the guest contacts the resort. */
+    cardOffered: v.boolean(),
     revision: v.number(),
     offer: v.optional(serviceRangeOfferValidator),
     offerChanged: v.boolean(),

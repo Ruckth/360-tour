@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { couponShareHint, couponShareText, insertAtCursor, linksForChannel, shareUrl, sourceMatchesChannel } from "@/components/admin/share/share-text";
 import { canDraftMarketing, marketingActionsFor } from "@/components/admin/share/MarketingSearchResults";
-import { couponsEndingText, referralsText } from "@/components/admin/share/TodayMarketingLine";
+import { couponsEndingText, referralsText } from "@/components/admin/share/marketing-words";
 
 const ORIGIN = "https://book.auralis.example";
 

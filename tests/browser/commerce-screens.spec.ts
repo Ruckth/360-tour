@@ -62,6 +62,23 @@ for (const size of WIDTHS) {
       });
     }
 
+    test("each of several vouchers on a receipt shows its whole title, on its own line on a phone", async ({ page }) => {
+      await open(page, "commerce=dark&receipt=1");
+      await expect(page.getByRole("button", { name: /History: / }).first()).toBeVisible();
+      const seen = await page.locator("li").evaluateAll((items) => items.flatMap((item) => {
+        const [title, button] = [item.querySelector(":scope > span"), item.querySelector(':scope > button[aria-label*="History: "]')];
+        if (!title || !button) return [];
+        const [a, b] = [title.getBoundingClientRect(), button.getBoundingClientRect()];
+        return [{ text: title.textContent, whole: title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight, share: a.width / item.clientWidth, above: a.bottom <= b.top }];
+      }));
+      expect(seen.length).toBeGreaterThan(1);
+      for (const title of seen) {
+        expect(title.text).toBeTruthy();
+        expect(title.whole).toBe(true);
+        if (page.viewportSize()!.width < 640) expect(title).toMatchObject({ share: 1, above: true });
+      }
+    });
+
     test("Edit · History opens with visible focus, and Show guest hides staff", async ({ page }) => {
       await open(page, "commerce=dark&receipt=1");
       const trigger = page.getByRole("button", { name: /^Edit · History: Gold Wellness · 5 ×/ });

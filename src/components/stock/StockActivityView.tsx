@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -17,10 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resortDateTime, resortMidnight } from "convex/shared/time";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
 import { staffCalendarHref } from "@/lib/staff-links";
 import Link from "@/platform/link";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import {
   formatSignedDelta,
@@ -39,6 +40,7 @@ import { StockVariantPickerDialog, type BalancePickerRow } from "./StockVariantP
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { useMayReadStock } from "./use-may-read-stock";
 import { MovementInspectSheet, nearby } from "./lazy-sheets";
+import { useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type ProblemReportRow = FunctionReturnType<typeof api.commerce.stock.listReports>["page"][number];
 
@@ -101,7 +103,7 @@ export function StockActivityView() {
 
   const { notice, show, clear } = useNotice();
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   const branchId = branch?.id;
   const mayRead = useMayReadStock(branchId, access);
   const { data: linkedMovement } = useQueryStatus(api.commerce.stock.getMovement, branchId && mayRead && linkedMovementId ? { branchId, movementId: linkedMovementId } : "skip");
@@ -157,7 +159,7 @@ export function StockActivityView() {
     results: movements,
     status: movementStatus,
     loadMore: loadMoreMovements,
-  } = usePaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
+  } = useKeptPaginatedQuery(api.commerce.stock.listActivity, queryArgs, { initialNumItems: STOCK_PAGE_SIZE });
 
   // Staff, and any two of item, type and reason, are matched row by row on the server, a bounded number of rows a step. The list
   // keeps stepping until its page is full or it ends; many steps in a row with nothing new stop it at "Keep looking".
@@ -194,7 +196,7 @@ export function StockActivityView() {
   );
 
   // Asked with the lists, before the role is known; it answers null to anyone but a stock lead.
-  const openCount = useQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
+  const openCount = useKeptQuery(api.commerce.stock.openReportCount, branch && mayRead && access?.lead !== false ? { branchId: branch.id } : "skip");
   const hasFilters = Boolean(fromDate || toDate || selectedVariant || kindFilter !== "all" || actorFilter || reasonCodeFilter);
   const groups = new Map<string, typeof movements>();
   for (const row of movements) {
@@ -331,20 +333,20 @@ export function StockActivityView() {
                   ) : null
                 }
               >
-                {stalled ? t("notYet") : "No movements match these filters."}
+                {stalled ? t("notYet") : hasFilters ? "No movements match these filters." : "No stock movements yet."}
               </EmptyState>
             ) : (
               <>
-                <div className="divide-y lg:hidden">
+                <div className="divide-y divide-border lg:hidden">
                   {activityGroups.map(({ key, rows, heading }) => (
-                    <div key={key} className="divide-y">
+                    <div key={key} className="divide-y divide-border">
                       {heading ? <p className="bg-muted/40 px-3 py-1 text-xs">{heading}</p> : null}
                       {rows.map(row => (
                         <div key={row._id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-muted/40">
                           <button type="button" className={cn("grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3 py-2 text-left", !row.reversibleQuantity && "col-span-2")} {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
                             <span className="truncate text-sm font-medium">{row.itemLabel}</span>
                             <span className={deltaClass(row.delta)}>{formatSignedDelta(row.delta)}</span>
-                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}</span>
+                            <span className="truncate text-xs text-muted-foreground">{MOVEMENT_KIND_META[row.kind].label} · {staffDateTime(row.createdAt)}{row.postedAt ? ` · ${t("posted", { date: staffDate(row.postedAt) })}` : ""}</span>
                             <span className="truncate font-mono text-xs text-muted-foreground">{row.before} → {row.after}</span>
                             <span className="col-span-2 line-clamp-2 text-xs text-muted-foreground wrap-anywhere">{[row.actorLabel, movementReason(row)].filter(Boolean).join(" · ")}</span>
                           </button>
@@ -365,13 +367,16 @@ export function StockActivityView() {
                       {access.lead ? <th scope="col" className="w-24 px-3 py-2"><span className="sr-only">{t("correct")}</span></th> : null}
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-border">
                     {activityGroups.map(({ key, rows, heading }) => (
                       <Fragment key={key}>
                         {heading ? <tr><th colSpan={access.lead ? 7 : 6} className="bg-muted/40 px-3 py-1 text-xs font-medium">{heading}</th></tr> : null}
                         {rows.map(row => (
                           <tr key={row._id} className="cursor-pointer hover:bg-muted/40" {...nearby(MovementInspectSheet)} onClick={() => openMovement(row._id)}>
-                            <td className="truncate whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{staffDateTime(row.createdAt)}</td>
+                            <td className="px-3 py-2 text-xs text-muted-foreground">
+                              <span className="block truncate">{staffDateTime(row.createdAt)}</span>
+                              {row.postedAt ? <span className="block truncate">{t("posted", { date: staffDate(row.postedAt) })}</span> : null}
+                            </td>
                             <td className="px-3 py-2">
                               <button type="button" className="block w-full truncate text-left font-medium" title={row.itemLabel} onClick={event => { event.stopPropagation(); openMovement(row._id); }}>{row.itemLabel}</button>
                               {row.sku ? <span className="block truncate whitespace-nowrap font-mono text-xs text-muted-foreground" title={row.sku}>{row.sku}</span> : null}
@@ -524,7 +529,7 @@ export function StockActivityView() {
               const params = new URLSearchParams(searchParams.toString());
               params.delete("movementId");
               // The sheet asked before closing.
-              router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { scroll: false, ignoreBlocker: true });
+              closeAddressPanel(router, params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { ignoreBlocker: true });
             }
           }}
           onSuccess={(message) => show(message, "success")}

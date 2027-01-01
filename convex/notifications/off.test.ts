@@ -93,6 +93,10 @@ async function setup(off: Off) {
 	/** The daily lifecycle cron: 09:00 at the resort on that day. */
 	const morning = async (offset: number) => {
 		vi.setSystemTime(Date.parse(`${day(offset)}T02:00:00Z`));
+		// The desk checked out whoever has left: a review request goes only to a guest who came.
+		await t.run(async (ctx) => {
+			for (const stay of await ctx.db.query('bookings').collect()) if (stay.status === 'confirmed' && stay.checkOut <= day(offset)) await ctx.db.patch(stay._id, { stayStatus: 'checked_out' });
+		});
 		for (const kind of ['preArrival', 'review'] as const) await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind });
 		await t.mutation(internal.notifications.run.tick, {});
 		await wait();

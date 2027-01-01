@@ -1,4 +1,6 @@
 import type { Id } from "convex/_generated/dataModel";
+import { guestPolicyFrom } from "convex/shared/guestPolicy";
+import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { IntlProvider } from "use-intl";
 import { createRoot } from "react-dom/client";
 import { BookingSheet } from "@/components/admin/BookingSheet";
@@ -9,6 +11,7 @@ import { AnalyticsChoice } from "@/components/legal/AnalyticsChoice";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import "@/app.css";
+import { registerFixtureFunctions } from "./convex-mock";
 
 /*
  * Release 3a capture UI on fixture data.
@@ -19,6 +22,9 @@ import "@/app.css";
  *   theme=dark     dark app theme (light otherwise)
  */
 const params = new URLSearchParams(location.search);
+// The line under Book reads the resort's rules: the default settings, as the server gives them with none saved.
+const settings = mergeSiteSettings(null);
+registerFixtureFunctions({ queries: { "settings/settings:publicProfile": () => ({ ...settings, guestPolicy: guestPolicyFrom(settings) }) } });
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const locale = params.get("locale") === "th" ? "th" : "en";
 

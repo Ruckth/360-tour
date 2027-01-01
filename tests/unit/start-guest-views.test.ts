@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import React from "react";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ExperiencesView } from "@/components/experiences/ExperiencesView";
@@ -18,6 +19,9 @@ import {
 } from "@/lib/i18n/server-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import type { PublicVilla } from "@/lib/villas";
+import { addDaysIso } from "@/lib/booking/dates";
+import { forgetLastStay, saveLastStay } from "@/lib/booking/last-stay";
+import { resortTodayIso } from "convex/shared/time";
 
 vi.mock("@/platform/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
@@ -33,7 +37,7 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn(), useConvex: () => ({}) }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useQueries: () => ({}), useMutation: () => vi.fn(), useConvex: () => ({}) }));
 
 const th = getPublicMessages("th");
 const thaiIntl = { locale: "th", messages: th, children: null };
@@ -130,6 +134,33 @@ describe("shared guest views", () => {
     expect(Object.keys(en.Resort.highlights)).toEqual(["villaTypes", "directSavings"]);
     expect(html).not.toMatch(/>4\.9</);
     expect(html).not.toMatch(/Koh Tao/i);
+  });
+
+  it("offers a returning guest their villa and dates in the lowest price's place, and only while that villa is sold", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const villa = {
+      id: "pool-villa", slug: "pool-villa", name: "Pool Villa", tagline: "Tagline", description: "Description",
+      pricePerNight: 1_200_000, currency: "THB", maxGuests: 4, bedrooms: 2, bathrooms: 2, area: 180,
+      images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 1500,
+    } as PublicVilla;
+    const checkIn = addDaysIso(resortTodayIso(), 20), checkOut = addDaysIso(checkIn, 2);
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const home = (villas: PublicVilla[]) => act(async () => root.render(React.createElement(IntlProvider, { locale: "en", messages: en, timeZone: "Asia/Bangkok" } as never,
+      React.createElement(HomeView, { locale: "en", messages: en, villas }))));
+    const pill = () => container.querySelector('[data-testid="hero-continue-stay"]');
+    await home([villa]);
+    expect(pill()).toBeNull();
+    expect(container.querySelector('[data-testid="hero-from-price"]')).not.toBeNull();
+    await act(async () => saveLastStay({ unit: "pool-villa", checkIn, checkOut }));
+    expect(pill()?.textContent).toContain("Pool Villa");
+    expect(pill()?.getAttribute("href")).toBe(`/booking?unit=pool-villa&checkin=${checkIn}&checkout=${checkOut}`);
+    expect(container.querySelector('[data-testid="hero-from-price"]')).toBeNull();
+    await home([{ ...villa, id: "other", slug: "other" }]);
+    expect(pill()).toBeNull();
+    await act(async () => { forgetLastStay(); root.unmount(); });
+    container.remove();
+    vi.unstubAllGlobals();
   });
 
   it("links to our own Google listing only, opening it in a new tab without sending our page", () => {

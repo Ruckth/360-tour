@@ -18,7 +18,7 @@ import { paperTables } from './paperTables';
 import { tillPaymentRollout } from './private/tillPayments';
 
 import {
-  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
+  adjustmentApprovalPayload, checkoutApprovalKind, chosenVariant, orderLineCoverage, orderLineDiscount, orderLineKind, orderLinePriceOverride, orderLineSaleSnapshot,
   orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, packedPart, paymentAttemptReview,
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
@@ -40,6 +40,8 @@ const approvalFields = {
   approverEmail: v.optional(v.string()),
   approverTokenIdentifier: v.optional(v.string()),
   resolutionReason: v.optional(v.string()),
+  /** Who may decide it and opened it first, for the cashier who waits. Looking decides nothing. */
+  seenByEmail: v.optional(v.string()),
 };
 
 const orderApprovalFields = {
@@ -394,7 +396,7 @@ export const posTables = {
 		nextIn: v.optional(v.string()),
 		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
 		houseUntil: v.optional(v.string()),
-		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
+		/** Not back in: the last visit, the held stay's last in-house day while one is held, or the day of a visit still booked. */
 		quietFrom: v.optional(v.string()),
 		/** Finance only: recognized service revenue before VAT, the part with a known cost, and that cost. */
 		serviceRevenue: v.number(),
@@ -425,12 +427,14 @@ export const posTables = {
 		stale: v.boolean(),
 		/** 0 until the first recompute lands. */
 		computedAt: v.number(),
-		/** The day an expiring instrument enters the 14-day window or the soonest one has ended. */
+		/** The day an expiring instrument enters the 14-day window, the soonest one has ended, or an unpaid stay starts. */
 		refreshOn: v.optional(v.string()),
 		/** The read budget or a cap ran out, so a balance or an expiring instrument may be missing. */
 		partial: v.boolean(),
-		/** The open bill to open first, what counted bills still owe (THB) and how many; `balanceFrom`: when it is due. */
+		/** The open bill to open first, what counted bills, stays and visits still owe (THB) and how many; `balanceFrom`: when it is due. */
 		billId: v.optional(v.id('orders')),
+		/** The stay or visit owed first that is on no bill ("Stay at …"); absent when only bills are owed. */
+		balanceLabel: v.optional(v.string()),
 		balance: v.number(),
 		bills: v.number(),
 		balanceFrom: v.optional(v.string()),
@@ -639,11 +643,19 @@ export const posTables = {
 		vatProfile: v.optional(vatProfile),
 		bookingId: v.optional(v.id('bookings')),
 		appointmentId: v.optional(v.id('appointments')),
+		/**
+		 * An add-on of a visit, on an `appointment` row under the visit's own. Deliberately not `appointmentId`, which
+		 * means "charges the massage": money back for one never changes what the massage was paid.
+		 */
+		addOnAppointmentId: v.optional(v.id('appointments')),
+		serviceAddOnId: v.optional(v.id('serviceAddOns')),
 		name: v.string(),
 		/** Short second line, e.g. "60 min" or "12 Oct – 15 Oct". */
 		detail: v.optional(v.string()),
 		/** Optional internal desk note (e.g. stay add-on scheduling note); shown in checkout only, never printed on receipts. */
 		staffNote: v.optional(v.string()),
+		/** The flight a pick-up waits for (its day and time are `schedule`); in checkout and on the stay only, never printed. */
+		flight: v.optional(v.string()),
 		unitPrice: v.number(),
 
 		catalogUnitPrice: v.number(),
@@ -665,8 +677,8 @@ export const posTables = {
 		startAt: v.optional(v.number()),
 
 		schedule: v.optional(v.object({ date: v.optional(v.string()), time: v.optional(v.string()) })),
-		discount: v.optional(v.object({ type: v.union(v.literal('amount'), v.literal('percent')), value: v.number() })),
-		priceOverride: v.optional(v.object({ price: v.number(), note: v.string(), by: v.string(), at: v.number() })),
+		discount: v.optional(orderLineDiscount),
+		priceOverride: v.optional(orderLinePriceOverride),
 		/** Paid before checkout (an attached booking's online payment); deducted from what is due. */
 		deposit: v.optional(v.number()),
 		/** This row's share of the order's coupon (orders.promotion), in satang. Recomputed while unpaid, frozen once paid. */
@@ -714,7 +726,8 @@ export const posTables = {
 		.index('by_orderId_and_kind', ['orderId', 'kind'])
 		.index('by_orderId_and_saleSnapshot_returnedAmount', ['orderId', 'saleSnapshot.returnedAmount'])
 		.index('by_bookingId', ['bookingId'])
-		.index('by_appointmentId', ['appointmentId']),
+		.index('by_appointmentId', ['appointmentId'])
+		.index('by_addOnAppointmentId', ['addOnAppointmentId']),
 
 
 	/** Append-only POS returns, in integer satang. Recording moves no money. */
@@ -786,6 +799,7 @@ export const posTables = {
     consent: v.optional(v.string()),
     consentFrom: v.optional(v.array(v.id('customers'))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
+    .index('by_status', ['status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips']),
 
@@ -907,7 +921,7 @@ export const posTables = {
 	orderCounters: defineTable({ key: v.string(), value: v.number() }).index('by_key', ['key']),
 
 	/** One row: the checkout's frequent-item keys, recomputed by the 'refresh catalog ranking' cron. */
-	posCatalogRanking: defineTable({ keys: v.array(v.string()), computedAt: v.number() }),
+	posCatalogRanking: defineTable({ keys: v.array(v.string()), computedAt: v.number(), newestLineId: v.optional(v.id('orderLines')) }),
 
 
 	/**

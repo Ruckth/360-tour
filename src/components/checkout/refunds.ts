@@ -41,8 +41,14 @@ export function refundAmountSatang(text: string) {
   return Number.isSafeInteger(satang) && satang > 0 ? satang : null;
 }
 
-/** The method the money came in by: the largest tender as currently recorded, else cash. */
-export function defaultRefundMethod(view: Pick<OrderView, "paymentRecord">): RefundMethod {
+/**
+ * The method the money came in by: the largest tender as currently recorded, else cash. On a receipt paid in several
+ * ways, the one that still has this amount after what went back before; never cash the drawer did not take.
+ */
+export function defaultRefundMethod(view: Pick<OrderView, "paymentRecord" | "refundWays">, amount = 0): RefundMethod {
+  const ways = view.refundWays ?? [];
+  const way = ways.find((one) => one.amount >= amount) ?? ways.find((one) => one.method !== "cash");
+  if (way) return way.method;
   const tenders = [...view.paymentRecord.tenders].sort((a, b) => b.amount - a.amount);
   return tenders[0]?.method ?? "cash";
 }
@@ -50,6 +56,8 @@ export function defaultRefundMethod(view: Pick<OrderView, "paymentRecord">): Ref
 /** Where an attached or linked row's money is refunded instead: its booking or appointment. */
 export function refundElsewhere(view: Pick<OrderView, "links">, line: OrderLine): "booking" | "appointment" | null {
   if (line.bookingId || line.kind === "booking") return "booking";
+  // A visit's add-on is refunded on its own row.
+  if (line.addOnAppointmentId) return null;
   if (line.appointmentId || line.kind === "appointment") return "appointment";
   const link = view.links.find((row) => row.lineId === line._id && row.status === "active");
   return link ? link.kind : null;

@@ -59,24 +59,25 @@ function isSame(a: Marks, b: Marks, kept: (customer: string) => string) {
 	if (a.customer && b.customer) return kept(a.customer) === kept(b.customer);
 	return a.phone === b.phone || a.email !== '' && a.email === b.email;
 }
-/** What a guest knows of an appointment from one moment on: on at this start, or off. `text`: from this WhatsApp message. */
-type Fact = { on: boolean; at: number; marks: Marks; text?: Text };
+/** What a guest knows of an appointment from one moment on: on at this start, or off, and with whom when told. `text`: from this WhatsApp message. */
+type Fact = { on: boolean; at: number; with?: string; marks: Marks; text?: Text };
 /** A message on WhatsApp or LINE, the job it is for, and what is known of it since. */
 type Text = { index: number; job: string; at: number; to?: string; came?: { as: 'delivered' | 'read' | 'failed'; at: number } };
 /** How a visit was from one moment on. */
 type Was = { from: number; on: boolean; start: number; unpaid: boolean; marks: Marks };
 type Kind = 'booked' | 'moved' | 'dropped' | 'remind';
-type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; offSince: number; unpaid: boolean; yes: number | null; facts: Fact[]; was: Was[]; maybe: Fact[]; chat?: { to: string; since: number } };
+type Visit = { id: Id<'appointments'>; revision: number; service: string; price: string; name: string; marks: Marks; status: string; start: number; offSince: number; unpaid: boolean; yes: number | null; with: string; facts: Fact[]; was: Was[]; maybe: Fact[]; chat?: { to: string; since: number } };
 
 const SERVICES = [['Herbal massage', 111_100], ['Stone massage', 444_400], ['Foot massage', 222_200], ['Aroma massage', 333_300]] as const;
 const DEPOSIT = 'Stone massage';
 const money = (satang: number) => `฿${(satang / 100).toLocaleString('en-US')}`;
-const kindOf = (subject: string): Kind => subject.startsWith('Reminder') ? 'remind' : subject.includes('cancelled') ? 'dropped' : subject.includes('changed') ? 'moved' : 'booked';
+const kindOf = (subject: string): Kind => /^(Reminder|Today )/.test(subject) ? 'remind' : subject.includes('cancelled') ? 'dropped' : subject.includes('changed') ? 'moved' : 'booked';
 const KINDS = { appointment_booked_v1: 'booked', appointment_moved_v1: 'moved', appointment_dropped_v1: 'dropped', appointment_remind_v1: 'remind' } as Record<string, Kind | undefined>;
 const listed = (text: string) => [...text.matchAll(/Service: (.+)\n(?:.+\n)*?Day: (.+)\nTime: (\d\d:\d\d)/g)].map(([, service, day, time]) => ({ service, at: Date.parse(`${day} ${time} GMT+0700`) }));
 /** The table: what there is to say, given what they last heard. */
-const news = (heard: Fact | undefined, now: { on: boolean; start: number }) =>
-	!now.on ? heard?.on ? { kind: 'dropped', at: heard.at } as const : null : !heard?.on ? { kind: 'booked', at: now.start } as const : heard.at === now.start ? null : { kind: 'moved', at: now.start } as const;
+const news = (heard: Fact | undefined, now: { on: boolean; start: number; with: string }) =>
+	!now.on ? heard?.on ? { kind: 'dropped', at: heard.at } as const : null : !heard?.on ? { kind: 'booked', at: now.start } as const
+		: heard.at === now.start && !(heard.with && now.with && heard.with !== now.with) ? null : { kind: 'moved', at: now.start } as const;
 
 const inOneLine = ({ day, list }: Record<string, string>) => list.split('; ').map((line) => ({ service: line.slice(6).split(', ')[0], at: Date.parse(`${day} ${line.slice(0, 5)} GMT+0700`) }));
 
@@ -204,6 +205,8 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			Object.assign(visit, {
 				revision: row.revision ?? 0, name: row.guestName, status: row.status, start: row.start, offSince: row.cancelledAt ?? 0, unpaid: row.rangeOffer !== undefined && row.amountPaid === 0,
 				marks: { customer: row.attendeeId, phone: row.guestPhone.replace(/\D/g, ''), email: row.guestEmail ?? '' }, yes: row.whatsappUpdates?.at ?? null,
+				// Who booked it themselves was told who it is with.
+				with: row.source === 'admin' ? '' : row.staffNameSnapshot.split(' ')[0],
 			});
 			visit.was.push({ from: Date.now(), on: visit.status !== 'cancelled', start: visit.start, unpaid: visit.unpaid, marks: visit.marks });
 		}
@@ -218,7 +221,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			if ('push' in next) { readPush(next.push); continue; }
 			const { mail, again } = next;
 			// Asked once more, as no answer came: one email, but what it says is said to whoever has the visit by then.
-			if (again) for (const line of listed(mail.text)) for (const visit of visits) { if (visit.service === line.service) visit.facts.push({ on: kindOf(mail.subject) !== 'dropped', at: line.at, marks: visit.marks }); }
+			if (again) for (const line of listed(mail.text)) for (const visit of visits) { if (visit.service === line.service) visit.facts.push({ on: kindOf(mail.subject) !== 'dropped', at: line.at, with: visit.with, marks: visit.marks }); }
 			else read(mail, emails.find((email) => email.sendKey === mail.key)?.createdAt ?? mail.at);
 		}
 		seen.takes = provider.takes.length;
@@ -226,7 +229,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		seen.pushes = line?.pushes.length ?? 0;
 		// A lost push that never got there: we can't know, so what comes next may go by it.
 		for (const text of line?.unreached.splice(0) ?? []) for (const item of listedOnLine(text)) {
-			for (const visit of visits) if (visit.service === item.service) visit.maybe.push({ on: kindOf(text) !== 'dropped', at: item.at, marks: visit.marks });
+			for (const visit of visits) if (visit.service === item.service) visit.maybe.push({ on: kindOf(text) !== 'dropped', at: item.at, with: visit.with, marks: visit.marks });
 		}
 		// LINE's answer may reach us later than the message reached them.
 		for (const [push, text] of pushed) if (push.acked !== undefined && !text.came) text.came = { as: 'delivered', at: push.acked };
@@ -236,7 +239,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			const visit = visits.find((item) => item.id === id);
 			if (seen.jobs.has(job) || !visit) continue;
 			seen.jobs.add(job);
-			if (!heard(visit)) visit.facts.push({ on: true, at: visit.start, marks: visit.marks });
+			if (!heard(visit)) visit.facts.push({ on: true, at: visit.start, with: visit.with, marks: visit.marks });
 		}
 		// Some phones say at once that it is there; of others we hear later, or never.
 		for (const text of texts.slice(first)) if (whatsapp && chance(0.4)) await receipt(text, ending || chance(0.85) ? 'delivered' : 'failed');
@@ -295,8 +298,8 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 			if (!line) continue;
 			// Being sent while staff put the contact right: "booked" or "moved" goes as it was written, with the time it has now.
 			const written = kind === 'dropped' ? undefined : [...visit.was].reverse().find((was) => was.from <= decided)?.marks;
-			const on = visit.status !== 'cancelled', known = [heard(visit, before), heard(visit, before, decided), ...(written && isSame(written, visit.marks, kept) ? [heard(visit, before, decided, written)] : []), ...visit.maybe.filter((fact) => isSame(fact.marks, visit.marks, kept))], due = known.map((last) => news(last, { on, start: visit.start }));
-			visit.facts.push({ on: kind !== 'dropped', at: line.at, marks: visit.marks, ...(text ? { text } : {}) });
+			const on = visit.status !== 'cancelled', known = [heard(visit, before), heard(visit, before, decided), ...(written && isSame(written, visit.marks, kept) ? [heard(visit, before, decided, written)] : []), ...visit.maybe.filter((fact) => isSame(fact.marks, visit.marks, kept))], due = known.map((last) => news(last, { on, start: visit.start, with: visit.with }));
+			visit.facts.push({ on: kind !== 'dropped', at: line.at, with: visit.with, marks: visit.marks, ...(text ? { text } : {}) });
 			if (visit.unpaid && kind !== 'dropped') fail(`(b) ${visit.service}: "${kind}" while its deposit is open`);
 			else if (kind === 'dropped' && !known.some((last) => last?.on) && !copy) fail(`(c) ${visit.service} is called off and was never on`);
 			else if (kind === 'remind' ? !on || line.at !== visit.start : !copy && !due.some((item) => item?.kind === kind && item.at === line.at)) fail(`(b) ${visit.service}: "${kind}" where ${due[0] ? `"${due[0].kind}" ${clock(due[0].at)}` : 'nothing'} was due`);
@@ -336,7 +339,7 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		await command(`book ${service} ${clock(at)}`, async () => {
 			const same = visits.find((visit) => visit.status === 'booked' && visit.start === at);
 			const { appointmentId } = await admin.mutation(commands.createAppointment.createAppointment, { serviceId: services[index], staffId: same ? otherStaffId : pick([staffId, otherStaffId]), start: at, ...people.guest });
-			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, offSince: 0, unpaid: false, yes: null, facts: [], was: [], maybe: [] });
+			visits.push({ id: appointmentId, revision: 0, service, price: money(price), name: '', marks: { phone: '', email: '' }, status: '', start: 0, offSince: 0, unpaid: false, yes: null, with: '', facts: [], was: [], maybe: [] });
 			// As booked by them in our LINE chat. Somebody who blocked us can't.
 			if (chat && !line!.blocked && chance(0.85)) {
 				await t.run((ctx) => ctx.db.patch(appointmentId, { source: 'line', chatSessionId: chat }));
@@ -504,10 +507,10 @@ async function steps(world: World, seed: number, begin: number, met: Map<string,
 		}
 		for (const visit of visits) {
 			const last = heard(visit), text = last?.text, open = (kind: Kind, at: number) => [...toCall, ...toResend].some((item) => item.id === visit.id && item.kind === kind && item.at === at);
-			const due = news(last, { on: visit.status !== 'cancelled', start: visit.start });
+			const due = news(last, { on: visit.status !== 'cancelled', start: visit.start, with: visit.with });
 			if (!due) {
 				// Without this text they still know it: what a later one said never arrived.
-				if (!last || !text || text.came || !news(heard(visit, text), { on: visit.status !== 'cancelled', start: visit.start })) continue;
+				if (!last || !text || text.came || !news(heard(visit, text), { on: visit.status !== 'cancelled', start: visit.start, with: visit.with })) continue;
 				const next = text.at + WAIT, atThatTime = (item: Visit) => [...item.was].reverse().find((was) => was.from <= next), then = atThatTime(visit);
 				if (!then || then.on !== last.on || last.on && then.start !== last.at || then.unpaid || then.marks.email === '' || !isSame(then.marks, last.marks, kept)) continue;
 				// One of several in the text had another phone or email than the rest by then: email went to the rest only.

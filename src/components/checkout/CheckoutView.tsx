@@ -1,4 +1,6 @@
 import { useQuery } from "convex/react";
+import { InlineErrorBoundary } from "./ErrorBoundary";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { api } from "convex/_generated/api";
 import { useForReach, useForToday } from "@/components/admin/customers/use-for-today";
 import { TONES } from "@/components/admin/status-tones";
@@ -15,9 +17,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useCountBump } from "@/hooks/use-count-bump";
 import { ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import type { Catalog, CatalogItem, CommerceCopy, OrderId } from "./types";
+import { StockKeyGuard } from "@/components/stock/scan/StockKeyGuard";
 import { useCheckoutActions } from "./checkout-actions";
 import { CatalogPane } from "./CatalogPane";
-import { TOUCH_TARGETS } from "./checkout-ui";
+import { CASHIER_MISSING, TOUCH_TARGETS } from "./checkout-ui";
 import { CheckoutDialogContent, CheckoutSheetContent } from "./CheckoutLayers";
 import { useLoadablePhoto } from "./CheckoutPhoto";
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDiscountNotice, useCheckoutDraftOrder, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
@@ -29,7 +32,9 @@ import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
 import { useWaitingTaps, waitingBill } from "./waiting-items";
 import { useCommerceCopy } from "./commerce-copy";
+import { markJustPaid } from "./just-paid";
 import { useCommerceAccess, useOrderMembership, usePayerCredit } from "./pay-desk-backend";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 const CheckoutGifts = lazy(() => import("./CheckoutGifts"));
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
@@ -41,7 +46,8 @@ const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
  * preview render the same UI.
  */
 export function CheckoutView(props: CheckoutViewProps) {
-  return <CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider>;
+  // A tapped tile keeps the focus, so a scanner's Enter would press it again: the guard Stock has stops that.
+  return <StockKeyGuard enterSubmits><CheckoutDraftProvider>{props.retail ? <RetailCheckoutContent {...props} /> : <CheckoutContent {...props} />}</CheckoutDraftProvider></StockKeyGuard>;
 }
 
 type CheckoutViewProps = {
@@ -62,6 +68,13 @@ type CheckoutViewProps = {
    * the order links them. Switching orders drops it; staff can clear it.
    */
   pendingPayer?: { customerId: string; onClear: () => void };
+  /** Admin search's "Find receipt": Orders opens at the number field, then `onFindStarted` drops the link. */
+  findReceipt?: boolean;
+  onFindStarted?: () => void;
+  /** That search was closed without opening an order. */
+  onFindClosed?: () => void;
+  /** The order on screen, once the server says it is unpaid; null for any other, and while that isn't known. */
+  onUnpaid?: (orderId: OrderId | null) => void;
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -81,6 +94,10 @@ function CheckoutContent({
   preferredRetailBranchId,
   ordersFilterScope,
   pendingPayer,
+  findReceipt,
+  onFindStarted,
+  onFindClosed,
+  onUnpaid,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string; gifts: string }; refusalCopy?: CommerceCopy }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -89,8 +106,12 @@ function CheckoutContent({
   const view = useQuery(api.pos.orders.getOrder, useForReach(orderId ? { orderId, view: "checkout" as const } : "skip"));
   const actions = useCheckoutActions();
   const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
-  const preview = useQuery(api.pos.customers.payerPreview, useForToday(payerKey ? { customerId: payerKey } : "skip"));
-  const payerPreview = payerKey ? preview : null;
+  // Side reads never throw here: a failure must not replace the till and the order on it.
+  const preview = useQueryStatus(api.pos.customers.payerPreview, useForToday(payerKey ? { customerId: payerKey } : "skip"));
+  // Said in the strip like any payer who can't be linked, and never blocks selling.
+  const payerPreview = !payerKey ? null : preview.status === "error"
+    ? { customerId: null, name: null, problem: "Couldn't load this customer. Reload the page to link them." }
+    : preview.data;
   // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
@@ -109,8 +130,17 @@ function CheckoutContent({
   const emptyOrderAction = canStartMembershipSale
     ? topUp ? "Membership and credit" : "Sell a membership"
     : "Add credit for this guest";
-  const { paymentSubmitting } = useCheckoutPaymentSubmitting();
-  const [error, setError] = useState("");
+  const { paymentSubmitting, paymentSaving, paymentWaiting } = useCheckoutPaymentSubmitting();
+  const [shownError, setShownError] = useState<{ message: string; code?: string }>({ message: "" });
+  const error = shownError.message;
+  const setError = useCallback((message: string, code?: string) => setShownError((now) => now.message === message && now.code === code ? now : { message, code }), []);
+  // "Resolve the payment in progress" is about that payment: it goes when the payment does.
+  const paying = Boolean(view?.paymentAttempt);
+  const [wasPaying, setWasPaying] = useState(paying);
+  if (wasPaying !== paying) {
+    setWasPaying(paying);
+    if (!paying && shownError.code === "payment_in_progress") setShownError({ message: "" });
+  }
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const narrow = useIsMobile(1024);
@@ -124,7 +154,7 @@ function CheckoutContent({
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
-  const customNeedsManager = cashier && access.cashierRules.customPrice === "manager";
+  const asks = !access.capabilities.approve, customNeedsManager = asks && access.cashierRules.customPrice === "manager";
   // A cashier's custom item that needs a manager: asked for, not added.
   const [askItem, setAskItem] = useState<{ name: string; price: number } | null>(null);
   const send = useSendApproval();
@@ -143,7 +173,7 @@ function CheckoutContent({
       try {
         return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
-        if (!cashier || item.kind !== "extra" || !needsApproval(err)) {
+        if (!asks || item.kind !== "extra" || !needsApproval(err)) {
           if (item.kind === "stay_addon") {
             failure = errorText(err, "Couldn't add stay add-on. Try again.");
             return null;
@@ -158,7 +188,7 @@ function CheckoutContent({
     }, () => { if (ask) setAskItem(ask); }, item.kind === "stay_addon" ? (message) => { failure = message; } : undefined);
     if (item.kind !== "stay_addon") track({ add: item }, saving.then((saved) => saved && !ask));
     return saving.then(() => failure);
-  }, [run, track, actions, cashier, customNeedsManager, payerLoading]);
+  }, [run, track, actions, asks, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
   if (askSale !== saleId) {
@@ -196,7 +226,7 @@ function CheckoutContent({
       switchTo(next);
       return true;
     },
-    [switchTo, confirmDiscard],
+    [switchTo, confirmDiscard, setError],
   );
 
   // Paying and then seeing the order turn paid both lead to the receipt; go there once.
@@ -220,7 +250,7 @@ function CheckoutContent({
   const settled = view && (view.order.state === "paid" || view.order.state === "void");
   const due = view?.totals.due ?? 0;
   // The phone bar offers exact cash once the order could be paid with it.
-  const { cannotPay, approvals, now } = usePayState(missing ? null : view);
+  const { cannotPay, approvals, approvalsFailed, now } = usePayState(missing ? null : view);
   useCheckoutDraftOrder(orderId, view, approvals);
   const request = shownRequest(approvals, now);
   const requestLabel = request?.status === "pending" ? "Request waiting" : "Request update";
@@ -228,17 +258,26 @@ function CheckoutContent({
   // With a gift voucher on the bill the cash amount is not the whole due: the order panel shows it.
   const quickCash = !cannotPay && !view?.order.enteredVouchers?.length && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
 
-  // A paid or void order opened by link goes straight to its receipt.
+  // A paid or void order opened by link goes straight to its receipt. One that was open here has just been paid.
+  const wasOpen = useRef<OrderId | null>(null);
   useEffect(() => {
-    if (settled && view) toReceipt(view.order._id);
+    if (!view) return;
+    if (!settled) wasOpen.current = view.order._id;
+    else {
+      if (view.order.state === "paid" && wasOpen.current === view.order._id) markJustPaid(view.order._id);
+      toReceipt(view.order._id);
+    }
   }, [settled, view, toReceipt]);
+
+  const unpaid = view?.order.state === "unpaid" ? view.order._id : null;
+  useEffect(() => { onUnpaid?.(unpaid); }, [onUnpaid, unpaid]);
 
   // Rotation closes a clean phone sheet. A dirty editor stays visible until staff agree to
   // discard it; CSS must not hide that sheet (and leave its overlay trapping focus).
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 64rem)");
     const onChange = () => {
-      if (wide.matches && sheetOpen) {
+      if (wide.matches && sheetOpen && !paymentSaving.current) {
         void confirmDiscard().then((discard) => {
           if (!discard) return;
           setSheetOpen(false);
@@ -248,13 +287,22 @@ function CheckoutContent({
     };
     wide.addEventListener("change", onChange);
     return () => wide.removeEventListener("change", onChange);
-  }, [confirmDiscard, sheetOpen]);
+  }, [confirmDiscard, sheetOpen, paymentSaving]);
 
+  /** The order sheet's ×, Escape, a press outside it and the browser's Back. */
   async function closeSheet() {
+    if (paymentSaving.current) return;
     if (!await confirmDiscard()) return;
     setSheetOpen(false);
     setPayOnOpen(undefined);
   }
+
+  /** While a part waits for its answer, only the answer (or Back) leaves it: not a tap beside the sheet, nor Escape. */
+  const keepWaitingPart = (event: Event) => {
+    // Back asks with an Escape of its own that was never pressed on anything (panel-root.tsx). It is meant: the payment
+    // stays out, and the bill shows the same instruction when it is opened again.
+    if (paymentWaiting.current && event.target) event.preventDefault();
+  };
 
   const discountAlert = discountNotice ? (
     <div role="alert" className={cn("flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
@@ -280,7 +328,7 @@ function CheckoutContent({
       key={orderId ?? `new-${saleId}`}
       view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} waitingBill={waiting} onTap={track}
       branchId={preferredRetailBranchId} payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
-      onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
+      onPaid={(id) => { markJustPaid(id); toReceipt(id); }} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
     />
   );
@@ -299,18 +347,17 @@ function CheckoutContent({
       ) : null}
     </div>
   );
-  // A cashier can't open older receipts; the server answers those as missing too.
-  const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : "");
+  const message = error || earlierError || notice || (missing ? (cashier ? CASHIER_MISSING : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : approvalsFailed ? "Manager requests couldn't load. Reload to see them." : "");
 
   return (
     <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
-      {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
+      {discountNotice && discountNotice.orderId !== orderId ? <InlineErrorBoundary message="" resetKey={discountNotice.orderId} renderFallback={() => null}><DiscountNoticeTarget orderId={discountNotice.orderId} /></InlineErrorBoundary> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} findReceipt={findReceipt} onFindStarted={onFindStarted} onFindClosed={onFindClosed} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} waiting={waiting.tiles} linesLoading={linesLoading} onAdd={add} orderId={orderId} tripStay={view?.tripStay ?? null} ownStay={view?.ownStay} tripStayAddOnUsed={view?.tripStayAddOnUsed} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts branches={commerceAccess.branches} onOpenOrder={changeOrder} preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined}
           gifts={retailLabels && commerceAccess && (commerceAccess.canSell.vouchers || commerceAccess.canSell.sessionPackages || commerceAccess.canSell.mixedPackages) ? { label: retailLabels.gifts, content: <Suspense fallback={<Spinner label={retailLabels.gifts} />}><CheckoutGifts canSell={commerceAccess.canSell} branchId={preferredRetailBranchId} guest={orderId ? view?.customer?.name ?? null : payerPreview?.name ?? null} order={view?.order ?? null} busy={busy || paymentSubmitting || payerLoading || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
@@ -340,18 +387,19 @@ function CheckoutContent({
           order can be paid, Cash ฿X beside it opens the sheet on the cash panel, prefilled; its
           Confirm is still the one that takes the money. */}
       <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }}>
-        <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
+        <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 flex-wrap items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
           {count || request || topUp || canStartMembershipSale ? <SheetTrigger asChild>
             <button
               type="button"
               // Starts with the visible text, so voice control can say what it sees (WCAG 2.5.3).
               onClick={() => setPayOnOpen(!count && !request && topUp && !canStartMembershipSale ? "topUp" : undefined)}
               aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : taps.length ? ` · ${title}, total updating` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : emptyOrderAction}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4"
+              // With large text, Cash (or the total) goes on a line of its own instead of covering "View order".
+              className={cn("flex flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4", quickCash ? "min-w-[6.75rem]" : "min-w-0 flex-wrap")}
             >
               <ReceiptText aria-hidden className="size-5 shrink-0" />
               {/* "View order" never truncates; a long total shrinks the Cash amount instead. */}
-              <span className="min-w-0 flex-1 leading-tight">
+              <span className={cn("flex-1 leading-tight", count && !quickCash ? "min-w-fit" : "min-w-0")}>
                 <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : emptyOrderAction}</span>{" "}
                 {/* Bumps once when the count goes up, growing from its left edge. */}
                 {count ? <span ref={countBump} className="block origin-left truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
@@ -366,14 +414,14 @@ function CheckoutContent({
               type="button"
               data-testid="bar-cash"
               onClick={() => { setPayOnOpen("cash"); setSheetOpen(true); }}
-              className="flex shrink-0 items-center gap-1.5 rounded-xl bg-primary-foreground px-3 text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[400px]:px-4"
+              className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5 rounded-xl bg-primary-foreground px-3 text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring min-[400px]:px-4"
             >
               <span className="text-sm font-semibold">Cash</span>
               <span className={cn("leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due)))}>{formatMoney(due)}</span>
             </button>
           ) : null}
         </div>
-        <CheckoutSheetContent side="bottom" showCloseButton={false} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
+        <CheckoutSheetContent side="bottom" showCloseButton={false} onInteractOutside={keepWaitingPart} onEscapeKeyDown={keepWaitingPart} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
           <div aria-hidden className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/30" />
           <SheetTitle className="sr-only">{title}</SheetTitle>
           <SheetDescription className="sr-only">Items, totals and payment</SheetDescription>
@@ -411,8 +459,8 @@ function Backdrop({ src }: { src?: string }) {
 
 /** The till's catalog: items and the "frequent" ranking (pos.catalog, refreshed every 15 minutes); undefined until both load. */
 export function useCatalog(): Catalog | undefined {
-  const items = useQuery(api.pos.catalog.stableCatalog, {});
-  const ranking = useQuery(api.pos.catalog.recentCatalogRanking, {});
+  const items = useKeptQuery(api.pos.catalog.stableCatalog, {});
+  const ranking = useKeptQuery(api.pos.catalog.recentCatalogRanking, {});
   return useMemo(() => (items === undefined || ranking === undefined ? undefined : { ...items, frequent: ranking }), [items, ranking]);
 }
 

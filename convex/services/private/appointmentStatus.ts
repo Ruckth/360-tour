@@ -4,6 +4,7 @@ import type { VisitGate } from '../../shared/visitGate';
 import { refuse } from '../../shared/refuse';
 import { assertAppointmentStatusPayment, assertFresh, cleanReason, recordAppointmentChange } from './appointmentChanges';
 import { loadAppointment, transitions } from './administration';
+import { assertBedsFreeFor } from './beds';
 import { assertStaffFree, historicalWarnings } from './serviceSlots';
 
 export type AppointmentStatusChange = {
@@ -31,7 +32,7 @@ export async function changeAppointmentStatus(ctx: MutationCtx, appointmentId: I
 	const { to, actor, gate } = change;
 	if (change.mode === 'forward') {
 		if (change.expectedRevision !== 'admin-unchecked') assertFresh(appointment, change.expectedRevision);
-		if (!transitions[appointment.status].includes(to)) refuse('refused', 'Invalid appointment status transition');
+		if (!transitions[appointment.status].includes(to)) refuse('refused', 'That step no longer fits this appointment. Reload it and choose again.');
 		if (to === 'no_show' && appointment.start > Date.now()) refuse('refused', 'No-show can only be marked after the start time');
 		assertAppointmentStatusPayment(appointment, to);
 		if (gate.kind === 'blocked') refuse(gate.code, gate.message);
@@ -54,6 +55,7 @@ export async function changeAppointmentStatus(ctx: MutationCtx, appointmentId: I
 		if (appointment.blockedUntil > Date.now()) {
 			// Real current/future occupancy is never overridable.
 			await assertStaffFree(ctx, person, appointment.start, appointment.blockedUntil, appointment._id);
+			await assertBedsFreeFor(ctx, appointment, appointment);
 		} else {
 			const service = await ctx.db.get(appointment.serviceId);
 			if (!service) refuse('not_found', 'Service not found');

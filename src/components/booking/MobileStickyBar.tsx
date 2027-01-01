@@ -1,6 +1,7 @@
+import { useStayDates, villaBookingPath } from "@/lib/booking/stay-dates";
 import type { RangedPrice } from "convex/shared/rangedPrice";
 import { calculateStayRange } from "convex/shared/stayRange";
-import { calculateDirectQuote } from "convex/shared/pricing";
+import { shownPrice } from "convex/shared/pricing";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
@@ -39,17 +40,11 @@ export function MobileStickyBar({
   const range = effectiveRange && calculateStayRange(effectiveRange, { currency: effectiveCurrency, directDiscountPercent: effectiveDiscount }, 1);
   const directRate =
     effectivePrice !== undefined
-      ? calculateDirectQuote(
-          {
-            pricePerNight: effectivePrice,
-            directDiscountPercent: effectiveDiscount,
-            currency: effectiveCurrency,
-          },
-          1,
-        ).directTotal
+      ? shownPrice({ pricePerNight: effectivePrice, directDiscountPercent: effectiveDiscount, currency: effectiveCurrency }).price
       : null;
 
   const chatHref = useChatHref(propertyId);
+  const dates = useStayDates();
 
   useEffect(() => {
     const el = barRef.current;
@@ -75,7 +70,7 @@ export function MobileStickyBar({
           </div>
         ) : null}
         <Link
-          href={localizeHref(`/booking?unit=${propertyId}`, locale)}
+          href={localizeHref(villaBookingPath(propertyId, dates), locale)}
           className="flex h-12 min-w-0 flex-1 items-center justify-center truncate rounded-full bg-gold px-4 text-sm font-semibold text-navy shadow-lg shadow-gold/20 transition hover:bg-gold-light"
         >
           <span className="truncate">{t("book")}</span>

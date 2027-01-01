@@ -10,8 +10,8 @@ import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 // Loaded up front, so the quick-booking form's lazy date picker resolves within one render.
 import "@/components/booking/BookingDatePicker";
-import { LocationMapPreview, RESORT_DIRECTIONS_URL } from "@/components/home/LocationMapPreview";
-import { VillaCard } from "@/components/home/VillaCard";
+import { LocationMapPreview } from "@/components/home/LocationMapPreview";
+import { HomeVillas } from "@/components/home/HomeVillas";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { RoomDetailClient } from "@/components/rooms/RoomDetailClient";
 import { LeadCapture } from "@/components/tour/LeadCapture";
@@ -113,12 +113,13 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
   });
 
   it.each([
-    { motion: "full", reducedMotion: false, elapsed: 900, videoSources: 1 },
-    { motion: "reduced", reducedMotion: true, elapsed: 15_000, videoSources: 0 },
-  ])("G07: HomeHero shows no playback button with $motion motion", async ({ motion, reducedMotion, elapsed, videoSources }) => {
+    { motion: "full", reducedMotion: false, narrow: false, elapsed: 900, videoSources: 1 },
+    { motion: "reduced", reducedMotion: true, narrow: false, elapsed: 15_000, videoSources: 0 },
+    { motion: "full", reducedMotion: false, narrow: true, elapsed: 900, videoSources: 0 },
+  ])("G07: HomeHero shows no playback button with $motion motion, narrow $narrow", async ({ motion, reducedMotion, narrow, elapsed, videoSources }) => {
     vi.useFakeTimers();
-    vi.stubGlobal("matchMedia", () => ({
-      matches: reducedMotion,
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width") ? narrow : reducedMotion,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
@@ -133,6 +134,9 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(hero.getAttribute("data-hero-motion")).toBe(motion);
     expect(hero.getAttribute("data-hero-step")).toBe("0");
     expect(hero.querySelectorAll("video source")).toHaveLength(videoSources);
+    // The still pictures are our own, one file per screen shape.
+    expect(hero.querySelector("img")?.getAttribute("src")).toBe("/tour/hero/v2/left-wide.webp");
+    expect(hero.querySelector("source[media]")?.getAttribute("srcset")).toBe("/tour/hero/v2/left-phone.webp");
   });
 
   it("G08: HomeQuickBooking opens Check-in calendar on blank Book submit without showing an error", async () => {
@@ -160,7 +164,7 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
       React.createElement(
         React.Fragment,
         null,
-        React.createElement(VillaCard, { property }),
+        React.createElement(HomeVillas, { villas: [property], booked: () => false }),
         React.createElement(PriceComparison, { property }),
         React.createElement(MobileStickyBar, {
           propertyId: property.id,
@@ -183,37 +187,20 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(container.querySelector("aside")?.textContent).toContain(direct);
   });
 
-  it("G10: LocationMapPreview renders a safe static preview by default and an explicit directions link", async () => {
+  it("G10: LocationMapPreview shows the address on a plain card, with no stock photo, no map and no search link", async () => {
     const container = await renderIntl(
       React.createElement(LocationMapPreview, {
         resortName: "Auralis Cove Retreat",
-        location: "Koh Samui, Thailand",
         address: "88/8 Moo 3, Bophut",
-        imageAlt: "Aerial view",
+        mapsUrl: "",
         openInMapsLabel: "Open in Google Maps",
-        showInteractiveMapLabel: "Show interactive map",
       }),
     );
     expect(container.querySelector("iframe")).toBeNull();
-    const directions = container.querySelector<HTMLAnchorElement>('[data-testid="location-directions-link"]')!;
-    expect(directions.getAttribute("href")).toBe(RESORT_DIRECTIONS_URL);
-    expect(directions.getAttribute("target")).toBe("_blank");
-
-    // The opt-in map stays offline here: happy-dom would otherwise fetch the Google Maps embed.
-    const { settings } = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM;
-    const loading = settings.disableIframePageLoading;
-    settings.disableIframePageLoading = true;
-    // happy-dom reports each refused frame load on the Node console it was created with.
-    const blocked = vi.spyOn((await import("node:console")).default, "error").mockImplementation(() => {});
-    try {
-      const showMapBtn = container.querySelector("button")!;
-      await act(async () => showMapBtn.click());
-      expect(container.querySelector("iframe")?.getAttribute("src")).toMatch(/^https:\/\/www\.google\.com\/maps\?/);
-      expect(String(blocked.mock.calls[0]?.[0])).toContain("Iframe page loading is disabled");
-    } finally {
-      settings.disableIframePageLoading = loading;
-      blocked.mockRestore();
-    }
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector('[data-testid="location-card"]')?.textContent).toContain("88/8 Moo 3, Bophut");
+    expect(container.querySelector("button")?.textContent).toBe("Copy address");
   });
 
   it("G11 & G12: RoomDetailClient supports direct thumbnail selection, counter, boundary state, and non-duplicated mobile tour CTA", async () => {
@@ -353,7 +340,7 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
       errorContainer.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
-    expect(errorContainer.querySelector('[role="alert"]')?.textContent).toContain("Network failure");
+    expect(errorContainer.querySelector('[role="alert"]')?.textContent).toBe(en.Tour.saveError);
     expect(errInput.value).toBe("retry@example.com");
   });
 });

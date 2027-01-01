@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { orderFingerprint } from './pos/private/staffApprovalState';
@@ -445,7 +445,7 @@ describe('Final round guards', () => {
 			cursor = result.continueCursor;
 		}
 		expect(order).toEqual([0, 2, 5, -1, -3].map(day => ids.get(day)));
-		await expect(owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, 'not-a-cursor') })).rejects.toThrow('InvalidCursor');
+		await expect(owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, 'not-a-cursor') })).rejects.toThrow('The list has changed since. Open it again.');
 	});
 
 	it('says why a merge batch stopped, and finishes once the kept customer is restored', async () => {
@@ -605,6 +605,13 @@ describe('Round 6 guards', () => {
 });
 
 describe('Free-text phones', () => {
+	it('a pasted number is saved without the marks nobody can see, and finds the guest', async () => {
+		const { t, create, book, link } = await setup();
+		const ann = await create('Ann', { phone: '\u202a+66\u00a081\u2011234\u20115678\u202c' });
+		expect(await t.run(ctx => ctx.db.get(ann))).toMatchObject({ phone: '+66 81-234-5678', phoneDigits: '66812345678', phoneLast4: '5678' });
+		expect(await link(await book({ guestPhone: '0812345678' }))).toMatchObject({ customerId: ann, source: 'auto' });
+	});
+
 	it('never confirm identity in either direction: such a match goes to review', async () => {
 		const { t, create, book, link } = await setup();
 		await create('Ann', { phone: '0812345678' });
@@ -667,6 +674,7 @@ describe('Guest link access', () => {
 			await expect(client.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.query(api.bookings.guestLinks.arrivalCustomers, { from: TODAY, to: TODAY })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(customerId, 'auto') })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.linkReviewCount, {})).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.staySuggestions, { customerId })).rejects.toThrow(/company-wide|Not authorized/);
@@ -679,6 +687,26 @@ describe('Guest link access', () => {
 		expect(await owner.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).toEqual([{ bookingId, customerId, tier: 'none' }]);
 		expect(await owner.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).toMatchObject({ customer: { _id: customerId, contact: { kind: 'phone', last4: '5678' } }, state: st(customerId, 'auto'), candidates: [] });
 		expect((await owner.query(api.settings.recordHistory.list, { entityType: 'bookingCustomer', paginationOpts: page() })).page).toHaveLength(1);
+	});
+});
+
+describe("Today's arrivals", () => {
+	it('come with their customer and tier for the days asked: due ones only, two days at most, nobody being erased', async () => {
+		const { t, owner, create, book } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' }), bee = await create('Bee', { phone: '0822222222' });
+		const at = async (checkIn: string, guestPhone: string, more: Partial<Doc<'bookings'>> = {}) => { const id = await book({ guestPhone }); await t.run(ctx => ctx.db.patch(id, { checkIn, checkOut: '2031-01-09', ...more })); return id; };
+		const today = await at('2031-01-05', '0812345678'), yesterday = await at('2031-01-04', '0822222222'), nobody = await at('2031-01-05', '0899999999');
+		await at('2031-01-05', '0812345678', { stayStatus: 'checked_in' });
+		await at('2031-01-05', '0812345678', { status: 'cancelled' });
+		await at('2031-01-03', '0812345678');
+		await at('2031-01-06', '0812345678');
+		const ask = async (from: string) => new Map((await owner.query(api.bookings.guestLinks.arrivalCustomers, { from, to: '2031-01-05' })).map(row => [row.bookingId, [row.customerId, row.tier]]));
+		expect(await ask('2031-01-05')).toEqual(new Map([[today, [ann, 'none']], [nobody, [null, null]]]));
+		const both = new Map([[today, [ann, 'none']], [nobody, [null, null]], [yesterday, [bee, 'none']]]);
+		expect(await ask('2031-01-04')).toEqual(both);
+		expect(await ask('2020-01-01')).toEqual(both);
+		await t.run(ctx => ctx.db.patch(bee, { erasingAt: 1 }));
+		expect((await ask('2031-01-04')).get(yesterday)).toEqual([null, null]);
 	});
 });
 

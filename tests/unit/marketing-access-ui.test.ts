@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import { marketingCapabilities, marketingLimits } from 'convex/shared/marketingAccess';
 import type { CustomerPermission } from "convex/shared/customerPermissions";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { staffAccessFor } from "./admin-shell-convex";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { MarketingAccessGate, MarketingAccessProvider, SalesOnly, useMarketingAccess, type MarketingAccess, type MarketingRole } from "@/components/admin/marketing/MarketingAccess";
 import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
@@ -53,7 +55,7 @@ it("keeps children unmounted while checking, signed out, denied and awaiting inv
   mocked.auth.isAuthenticated = false;
   await render(gated()); expect(button("Sign in")).toBeDefined(); expect(mocked.query).toHaveBeenLastCalledWith("marketing/access:current", "skip");
   mocked.auth.isAuthenticated = true; mocked.access = access(null);
-  await render(gated()); expect(document.body.textContent).toContain("Marketing access required");
+  await render(gated()); expect(document.body.textContent).toContain("Marketing isn’t open to you");
   mocked.access = { ...access(null), pendingInvitation: { role: "viewer" } };
   await render(gated()); expect(button("Activate Marketing access")).toBeDefined(); expect(mocked.childMount).not.toHaveBeenCalled();
   mocked.mutate.mockRejectedValueOnce(new Error("Invitation changed"));
@@ -61,6 +63,19 @@ it("keeps children unmounted while checking, signed out, denied and awaiting inv
   await click(button("Activate Marketing access")); expect(mocked.mutate).toHaveBeenLastCalledWith({});
   mocked.access = access("viewer"); await render(gated()); expect(document.body.textContent).toContain("Protected viewer"); expect(mocked.childMount).toHaveBeenCalledOnce();
   mocked.access = access(null); await render(gated()); expect(mocked.childUnmount).toHaveBeenCalledOnce(); expect(document.body.textContent).not.toContain("Protected viewer");
+});
+
+it("opens at once for someone the admin shell already knows, without asking again", async () => {
+  const shell = (role: Exclude<MarketingRole, "admin"> | null) => createElement(StaffAccessProvider, { access: {
+    ...staffAccessFor("manager", "person@example.com"), marketingRole: role, ...(role ? { marketingCapabilities: marketingCapabilities(role) } : {}),
+  } }, gated());
+  await render(shell("viewer"));
+  expect(document.body.textContent).toContain("Protected viewer");
+  expect(mocked.query.mock.calls.filter(([name, args]) => name === "marketing/access:current" && args !== "skip")).toEqual([]);
+  // The right ends: the shell says so, and the gate asks for itself again.
+  mocked.access = access(null);
+  await render(shell(null));
+  expect(document.body.textContent).toContain("Marketing isn’t open to you"); expect(mocked.childUnmount).toHaveBeenCalledOnce();
 });
 
 const campaign: CampaignRow = { _id: "campaign" as Id<"marketingCampaigns">, _creationTime: 0, name: "Campaign", source: "print", medium: "qr", status: "draft", createdAt: 0, updatedAt: 0, updatedByEmail: "admin@example.com", linkCount: 0, couponCount: 0, opens: 0, countsCapped: false };

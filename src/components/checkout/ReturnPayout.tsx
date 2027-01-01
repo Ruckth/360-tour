@@ -39,6 +39,17 @@ const STATE_KEYS = {
   failed: "returns.stateFailed", unknown: "returns.stateUnknown", cancelled: "returns.stateCancelled",
 } as const;
 
+function MethodChoice({ claim, method, disabled, onChange }: { claim: ReturnClaim; method: ExternalMethod | null; disabled: boolean; onChange: (method: ExternalMethod) => void }) {
+  return (
+    <div role="group" aria-label={t("returns.otherMethod")} className="grid grid-cols-2 gap-1.5 min-[420px]:grid-cols-4">
+      {METHODS.map((value) => {
+        const on = (method ?? claim.method) === value;
+        return <Button key={value} type="button" variant={on ? "default" : "outline"} aria-pressed={on} className="h-11" disabled={disabled} onClick={() => onChange(value)}>{methodName(value)}</Button>;
+      })}
+    </div>
+  );
+}
+
 /** A part of the return as staff know it: the row's name, or the content inside a package. */
 function partLabel(view: OrderView, part: ReturnRecord["parts"][number]) {
   const line = view.lines.find((row) => row._id === part.lineId);
@@ -69,11 +80,12 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
   const id = useId();
   const now = useNow(30_000);
   const actions = useReturnActions();
-  const manager = useStaffAccess().role !== "cashier";
+  const manager = useStaffAccess().capabilities.approve;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
   const [method, setMethod] = useState<ExternalMethod | null>(null);
+  const [changing, setChanging] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [takeoverReason, setTakeoverReason] = useState("");
   // Reconciling an earlier day's instruction records when the money really went back (sol: next-day check).
@@ -116,8 +128,9 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
     // The server's answer says whether this finished the return, not the claims shown before it.
     if (next.status === "completed") onCompleted?.(t("returns.completedNotice"));
   });
-  const retry = (claim: ReturnClaim) => run("retry", async () => {
-    await actions.retry({ ...control, destinationKey: claim.key, reason: t("returns.retryReason"), ...(method && method !== claim.method ? { method } : {}) });
+  // `reason`: a payout that failed, or one a manager sends another way before anybody was told to give it.
+  const retry = (claim: ReturnClaim, reason = t("returns.retryReason")) => run("retry", async () => {
+    await actions.retry({ ...control, destinationKey: claim.key, reason, ...(method && method !== claim.method ? { method } : {}) });
     setMethod(null);
   });
 
@@ -226,12 +239,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
     panel = (
       <div className="grid gap-2">
         {manager ? (
-          <div role="group" aria-label={t("returns.otherMethod")} className="grid grid-cols-2 gap-1.5 min-[420px]:grid-cols-4">
-            {METHODS.map((value) => {
-              const on = (method ?? claim.method) === value;
-              return <Button key={value} type="button" variant={on ? "default" : "outline"} aria-pressed={on} className="h-11" disabled={sending} onClick={() => setMethod(value)}>{methodName(value)}</Button>;
-            })}
-          </div>
+          <MethodChoice claim={claim} method={method} disabled={sending} onChange={setMethod} />
         ) : null}
         <p className="text-xs text-muted-foreground" data-return-due="">{t("returns.refundDueBy", { date: date(claim.dueAt) })}</p>
       </div>
@@ -244,7 +252,16 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
     );
   } else if (step.kind === "owed") {
     const { claim } = step;
-    actionsArea = (
+    const other = method && method !== claim.method ? method : null;
+    if (manager) panel = changing ? <MethodChoice claim={claim} method={method} disabled={sending} onChange={setMethod} />
+      : <Button type="button" variant="outline" className="h-11 justify-self-start" disabled={sending} onClick={() => setChanging(true)} data-return-method="">{t("returns.otherMethod")}</Button>;
+    // Another way is saved first; giving the money back stays its own step.
+    actionsArea = other ? (
+      <Button type="button" className="h-auto min-h-12 whitespace-normal text-[15px]" disabled={sending} onClick={() => void retry(claim, "Payout method changed before it was given").then(() => setChanging(false))}>
+        {busy === "retry" ? <Spinner label="Saving" className="text-current" /> : null}
+        {`Give ${money(claim.amount)} back by ${methodName(other)} instead`}
+      </Button>
+    ) : (
       <Button type="button" className="h-auto min-h-12 whitespace-normal text-[15px]" disabled={sending} onClick={() => void arm(claim)} data-return-arm="">
         {busy === "arm" ? <Spinner label="Preparing" className="text-current" /> : null}
         {t("returns.refundTo", { amount: money(claim.amount), method: methodName(claim.method) })}

@@ -7,6 +7,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { staffDateTime } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 import { personLabel } from "./person-label";
+import { massageRuleText } from "./massage-rules";
 
 export type HistoryEntry = Doc<"recordChanges">;
 // Explicit references until the parent runs local codegen; no untyped generated API cast.
@@ -50,6 +51,7 @@ const LABELS: Record<string, string> = {
   stayGuestTransfer: "Bank transfer for stays",
   guestOrderPay: "Guests pay bills online",
   guestPayPages: "Private pay pages for bills",
+  stripeHostedCard: "Card for guests",
   stripeHostedPromptPay: "Thai QR through Stripe",
   stripeEmbeddedPromptPay: "Our own Thai QR screen on bills",
   rememberGuestDetails: "Remember guest details",
@@ -65,6 +67,9 @@ const LABELS: Record<string, string> = {
   sameDayCutoff: "Same-day booking cutoff",
   guestBookingsPerHour: "Bookings per guest an hour",
   siteBookingsPerHour: "Bookings across the site an hour",
+  beds: "Beds",
+  whenBedsFull: "When beds are full",
+  firstPlace: "First place offered",
   ai: "AI preferences",
   tone: "Tone",
   maxWords: "Maximum words",
@@ -126,6 +131,7 @@ const LABELS: Record<string, string> = {
   durationMin: "Duration (minutes)",
   options: "Durations & prices",
   bufferMin: "Turnaround (minutes)",
+  usesBed: "Uses a bed",
   price: "Price",
   // Spa add-ons (entityType serviceAddOn).
   extraMin: "Extra time (minutes)",
@@ -203,6 +209,8 @@ const baht = (amount: unknown) => {
 function display(value: unknown, field: string): string {
   if (field === "calendarColor") return typeof value === "string" && value ? value[0].toUpperCase() + value.slice(1) : "Automatic";
   if (value === null || value === undefined) return field === "override" ? "Weekly default" : "Not set";
+  const massageRule = massageRuleText(field, value);
+  if (massageRule) return massageRule;
   if (BAHT_FIELDS.has(field) && typeof value === "number") return baht(value);
   if (field === "benefit") {
     const benefit = object(value);

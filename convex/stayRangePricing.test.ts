@@ -7,6 +7,9 @@ import { asTestOwner } from './testing/staff.test-support';
 import { takePayment } from './testing/takePayment.test-support';
 import { reportsOn } from './testing/reports.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
 const dates = { checkIn: '2026-12-12', checkOut: '2026-12-15' };
@@ -109,6 +112,10 @@ it('discounts both bounds and the final total while keeping the original deposit
   await save(request, 'cs_deposit');
   await complete('cs_deposit', offer.dueNow);
   const paid = (await view())!;
+  // What staff see while they type the rate is what is saved; outside the range there is no figure.
+  const quote = (rate: number) => admin.query(api.bookings.admin.quoteStayFinal, { bookingId, rate });
+  expect(await quote(range.minimum - 1)).toBeNull();
+  expect(await quote(range.minimum)).toEqual({ nights: 3, subtotal: 900000, discount: 90000, coupon: null, total: 810000, currency: 'THB', paid: 150000, due: 660000, credit: 0 });
   await admin.mutation(api.bookings.commands.finalizeStayRange.finalizeStayRange, {
     bookingId, expectedRevision: paid.rangeRevision!, rate: range.minimum, condition: 'Standard access', offerVersion: offer.version,
   });

@@ -41,6 +41,14 @@ export const resortDateTime = (date: string, time: string) => Date.parse(`${date
 export const resortMidnight = (date: string) => resortDateTime(date, '00:00');
 /** The resort midnight that starts the day an instant falls on. */
 export const resortDay = (instant: number) => resortMidnight(resortTodayIso(instant));
+/** Somebody who arrives before this long after midnight is a guest of the day before. */
+export const LATE_ARRIVAL_MS = 6 * 3_600_000;
+/**
+ * The hotel day a late arrival belongs to: until 06:00 it is still yesterday. Only arrivals follow this (who is
+ * still due, check-in without a reason, "did not arrive", no-show); prices, nights, availability, reports and
+ * papers keep the calendar day (resortTodayIso).
+ */
+export const lateArrivalDay = (now = Date.now()) => resortTodayIso(now - LATE_ARRIVAL_MS);
 export const resortTime24 = (instant: number) => resortLocalParts(instant).time;
 /** The resort day an instant falls on, for "a visit today" rules: its date, and its instants from `start` up to (not including) `end`. */
 export function resortDayRange(now = Date.now()): { date: string; start: number; end: number } {

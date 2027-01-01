@@ -9,7 +9,7 @@ import { seedStock, stockIdentity } from "./stock-seed";
 
 const CONVEX_MODULES = import.meta.glob("../../convex/**/*.ts");
 
-export type StockFixtureOptions = { scenario?: StockScenario };
+export type StockFixtureOptions = { scenario?: StockScenario; /** This person works the till only: a cashier, with the stock role. */ cashier?: StockPerson };
 
 /**
  * The database behind tests/browser/stock.html: every query and mutation the page calls runs as the app's own
@@ -22,6 +22,11 @@ export async function createFixtureBackend(options: StockFixtureOptions = {}) {
     const t = convexTest(schema, CONVEX_MODULES);
     const { branchId, otherBranchId } = await seedStock(t, clock, options.scenario ?? "day");
     const as = (person: StockPerson) => t.withIdentity(stockIdentity(person));
+    const { cashier } = options;
+    if (cashier) await t.run(async (ctx) => {
+      const grant = (await ctx.db.query("staffGrants").collect()).find((row) => row.email === STOCK_PEOPLE[cashier])!;
+      await ctx.db.patch(grant._id, { role: "cashier" });
+    });
 
     /** Whether a job is waiting or running. A failed one is reported, never hidden. */
     async function hasOpenJobs() {

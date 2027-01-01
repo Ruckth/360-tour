@@ -73,7 +73,7 @@ describe('forward status changes', () => {
     const allowed = ['booked>arrived', 'booked>in_service', 'booked>completed', 'booked>no_show', 'arrived>in_service', 'arrived>completed', 'arrived>no_show', 'in_service>completed'];
     for (const [pair, result] of Object.entries(table)) {
       expect([pair, result === 'ok']).toEqual([pair, allowed.includes(pair)]);
-      if (result !== 'ok') expect(result).toContain('Invalid appointment status transition');
+      if (result !== 'ok') expect(result).toContain('That step no longer fits this appointment. Reload it and choose again.');
     }
   });
 
@@ -83,7 +83,7 @@ describe('forward status changes', () => {
     await s.patch(id, { status: 'completed' });
     await expect(s.admin.mutation(update, { appointmentId: id, status: 'arrived', expectedRevision: 9 })).rejects.toThrow(STALE_APPOINTMENT);
     await s.patch(id, { status: 'cancelled' });
-    await expect(s.admin.mutation(update, { appointmentId: id, status: 'no_show' })).rejects.toThrow('Invalid appointment status transition');
+    await expect(s.admin.mutation(update, { appointmentId: id, status: 'no_show' })).rejects.toThrow('That step no longer fits this appointment. Reload it and choose again.');
     await s.patch(id, { status: 'booked' });
     await s.ranged(id);
     await s.needIntake(id);

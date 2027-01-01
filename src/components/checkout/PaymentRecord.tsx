@@ -24,9 +24,10 @@ import { HoldButton, PLAIN_CONFIRM, ignoreKeyRepeat, useCatchFocus } from "@/com
 import { cn } from "@/lib/utils";
 import { TENDER_METHODS, formatReceiptNumber, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { newAttemptKey } from "./pay-desk";
+import { LazyReturnItemsSheet } from "./ReturnItemsEntry";
 import type { CheckoutActions, Customer, OrderView } from "./types";
 import { useCustomerPage } from "./customer-page";
-import { customerContactText } from "./CustomerForm";
+import { customerContactText } from "./customer-label";
 import { useCheckoutActions } from "./checkout-actions";
 import { TOUCH_TARGETS, amountInput, TENDER_LABELS } from "./checkout-ui";
 import { useSendApproval } from "./ApprovalRequest";
@@ -150,7 +151,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLFormElement>();
   const [refused, setRefused] = useState(false);
-  const ask = access.role === "cashier" && (refused || access.cashierRules.paymentFix === "manager");
+  const ask = !access.capabilities.approve && (refused || access.cashierRules.paymentFix === "manager");
   const [reviewedRecord] = useState(view.paymentRecord);
   const [revision] = useState(view.paymentRecord.correctionRevision);
   const recorded = reviewedRecord.tenders[0]?.method ?? null;
@@ -236,7 +237,7 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
       const after = attempt.current.tenders ?? [];
       onDone(`Payment corrected${after.length === 1 ? ` · ${TENDER_LABELS[after[0].method].short} ${formatMoney(after[0].amount)}` : ""}`);
     } catch (err) {
-      if (access.role === "cashier" && needsApproval(err)) {
+      if (!access.capabilities.approve && needsApproval(err)) {
         // Nothing was written; the same panel becomes a request.
         attempt.current = null;
         setAttempted(false);
@@ -410,6 +411,34 @@ function voidReopens(view: Pick<OrderView, "lines" | "links">) {
 
 type VoidChoice = "received" | "unreceived";
 
+/** "Money received? Yes" on a receipt with products, packages or vouchers: a void is always refused there (USE_RETURN_ITEMS), so it opens Return items. */
+function ReturnInstead({ view, disabled, onDone }: Pick<TaskProps, "view" | "onDone"> & { disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" data-void-return="" disabled={disabled} onClick={() => setOpen(true)} className="h-auto min-h-14 w-full justify-start whitespace-normal rounded-xl px-4 py-2.5 text-left">Yes · Return items</Button>
+      {open ? <LazyReturnItemsSheet view={view} lineId={null} onClose={() => setOpen(false)} onCompleted={onDone} /> : null}
+    </>
+  );
+}
+
+function VoidAnswer({ choice, picked, disabled, sending, text, children, onPick }: { choice: VoidChoice; picked: boolean | undefined; disabled: boolean; sending: boolean; text: string; children: string; onPick: (choice: VoidChoice) => void }) {
+  return (
+    <button
+      type="button"
+      data-void-choice={choice}
+      aria-pressed={picked}
+      disabled={disabled}
+      onClick={() => onPick(choice)}
+      onKeyDown={ignoreKeyRepeat}
+      className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
+    >
+      <span className="flex items-center gap-2 font-semibold">{sending ? <Spinner className="text-current" /> : null}{children}</span>
+      <span className="text-muted-foreground">{text}</span>
+    </button>
+  );
+}
+
 /**
  * One Void…: a reason, then "Money received?" with no default. Yes voids the sale
  * (pos.voidOrder; its stays and appointments stay paid). No voids it as entered by mistake
@@ -423,10 +452,10 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
   const access = useStaffAccess();
   const send = useSendApproval();
   const { panel, title } = usePanelFocus<HTMLElement>();
-  const cashier = access.role === "cashier";
+  const asks = !access.capabilities.approve;
   const [refused, setRefused] = useState<Record<VoidChoice, boolean>>({ received: false, unreceived: false });
   const ask = (choice: VoidChoice) =>
-    cashier && (refused[choice] || (choice === "received" ? access.cashierRules.voidPaidSale : access.cashierRules.paymentFix) === "manager");
+    asks && (refused[choice] || (choice === "received" ? access.cashierRules.voidPaidSale : access.cashierRules.paymentFix) === "manager");
   const [revision] = useState(view.paymentRecord.correctionRevision);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<VoidChoice | null>(null);
@@ -479,7 +508,7 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       onDone(attached ? "Entered by mistake · their balances reopen" : "Entered by mistake · voided, nothing received");
       return true;
     } catch (err) {
-      if (cashier && needsApproval(err)) {
+      if (asks && needsApproval(err)) {
         // Nothing was written; this choice becomes a request.
         if (choice === "unreceived") { unreceived.current = null; setFrozen(false); }
         setRefused((was) => ({ ...was, [choice]: true }));
@@ -496,20 +525,10 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
 
   const blocked = (choice: VoidChoice) => busy !== null || !reason.trim() || (ask(choice) && waiting) || (frozen && choice === "received");
   // A request is one tap; any other answer is picked, then held (or confirmed with the plain Void button).
-  const option = (choice: VoidChoice, answer: string, text: string) => (
-    <button
-      type="button"
-      data-void-choice={choice}
-      aria-pressed={ask(choice) ? undefined : picked === choice}
-      disabled={blocked(choice)}
-      onClick={() => (ask(choice) ? void choose(choice) : setPicked(choice))}
-      onKeyDown={ignoreKeyRepeat}
-      className="grid min-h-14 w-full gap-0.5 rounded-xl border border-border bg-background px-4 py-2.5 text-left text-sm transition-colors hover:border-destructive/60 hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-destructive aria-pressed:bg-destructive/5 aria-pressed:ring-1 aria-pressed:ring-destructive"
-    >
-      <span className="flex items-center gap-2 font-semibold">{ask(choice) && busy === choice ? <Spinner className="text-current" /> : null}{answer}</span>
-      <span className="text-muted-foreground">{text}</span>
-    </button>
-  );
+  const answer = (choice: VoidChoice) => ({
+    choice, picked: ask(choice) ? undefined : picked === choice, disabled: blocked(choice), sending: ask(choice) && busy === choice,
+  });
+  const pick = (choice: VoidChoice) => { if (ask(choice)) void choose(choice); else setPicked(choice); };
   const total = formatMoney(view.totals.total);
   const pending = !reason.trim() ? hold.t("pickReason") : !armed ? hold.t("chooseAnswer") : null;
 
@@ -525,10 +544,11 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
       <ReasonField value={reason} onChange={setReason} chips={REASON_CHIPS.void} disabled={busy !== null || frozen} id="void-reason" />
       <div role="group" aria-labelledby="void-question" className="grid gap-2">
         <p id="void-question" className="text-sm font-semibold">Money received?</p>
-        {option("received", ask("received") ? "Yes · ask a manager" : "Yes", attached ? "Bookings stay paid" : "No refund sent")}
-        {option("unreceived", ask("unreceived") ? "No · ask a manager" : "No", attached ? "Balances reopen" : "Entered by mistake")}
+        {view.commerce ? <ReturnInstead view={view} disabled={busy !== null || frozen} onDone={onDone} />
+          : <VoidAnswer {...answer("received")} onPick={pick} text={attached ? "Bookings stay paid" : "No refund sent"}>{ask("received") ? "Yes · ask a manager" : "Yes"}</VoidAnswer>}
+        <VoidAnswer {...answer("unreceived")} onPick={pick} text={attached ? "Balances reopen" : "Entered by mistake"}>{ask("unreceived") ? "No · ask a manager" : "No"}</VoidAnswer>
       </div>
-      {ask("received") && ask("unreceived") ? null : direct ? (
+      {ask("unreceived") && (view.commerce || ask("received")) ? null : direct ? (
         <Button
           type="button"
           data-void-confirm=""
@@ -554,7 +574,7 @@ export function VoidPanel({ view, waiting, onDone, onBusyChange, onDraftChange }
           onFallback={() => setDirect(true)}
         />
       )}
-      {error ? <p ref={alertRef} role="alert" tabIndex={-1} className="text-sm text-destructive outline-none">{error}</p> : (ask("received") || ask("unreceived")) && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
+      {error ? <p ref={alertRef} role="alert" tabIndex={-1} className="text-sm text-destructive outline-none">{error}</p> : ((!view.commerce && ask("received")) || ask("unreceived")) && waiting ? <p className="text-sm text-muted-foreground">A request is already waiting.</p> : null}
     </section>
   );
 }

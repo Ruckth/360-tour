@@ -2,7 +2,7 @@ import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
-import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
+import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery, requireApproval } from '../../auth/model';
 import { assertNotOnOpenOrder, keepVisitPayment, keepVisitRefund } from '../../pos/model';
 import { appointmentRevision, serviceMinutes } from '../../shared/appointmentWindow';
 import { demoCode } from '../../shared/codes';
@@ -19,11 +19,13 @@ import { includedServiceVat } from '../../shared/serviceVat';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { appointmentMoney, fullyRefundedAppointment } from '../private/appointmentFinance';
 import { currentServiceDepositOffer } from '../private/serviceCatalog';
+import { bedProblemFor } from '../private/beds';
 import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
 import { refuse } from '../../shared/refuse';
 import { appendRecordHistory } from '../../audit/model';
-import { STRIPE_API_VERSION } from '../../bookings/model';
+import { cardOfferedTo, STRIPE_API_VERSION } from '../../bookings/model';
+import { normalizeEmail } from '../../shared/validation';
 import { readEnv } from '../../lib/env';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
@@ -41,6 +43,10 @@ function assertOnlineStripeMinimum(amount: number, currency: string) {
 			message: `Online card payments require at least ${(min / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency.toUpperCase()}.`,
 		});
 	}
+}
+
+function guestEmailOf(appointment: { guestEmail?: string }) {
+	return appointment.guestEmail ? normalizeEmail(appointment.guestEmail) : null;
 }
 
 export const getForGuestPay = publicQuery({
@@ -117,6 +123,7 @@ export const getForGuestPay = publicQuery({
 			status: appointment.status,
 			paymentStatus: appointment.paymentStatus,
 			payState,
+			cardOffered: await cardOfferedTo(ctx, guestEmailOf(appointment)),
 			revision: appointmentRevision(appointment),
 			...(offer ? { offer } : {}),
 			offerChanged: changed,
@@ -228,6 +235,9 @@ export const beginCheckout = internalMutation({
 			throw new ConvexError('Deposit already received. Waiting for staff to finalize the price.');
 		}
 
+		if (!await cardOfferedTo(ctx, guestEmailOf(appointment))) {
+			throw new ConvexError({ code: 'card_unavailable', message: 'Card is not available for this appointment. Contact the resort to pay.' });
+		}
 		assertOnlineStripeMinimum(amount, appointment.currency);
 
 		if (appointment.stripeCheckoutUrl && (appointment.stripeCheckoutExpiresAt ?? 0) > now) {
@@ -576,6 +586,7 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 				}
 				throw error;
 			}
+			if (await bedProblemFor(ctx, appointment, appointment)) needsCaptureReview('Appointment slot was reassigned after hold expired; refund deposit and notify guest');
 			if (appointment.status !== 'booked') {
 				await recordAppointmentChange(ctx, appointment, {
 					status: 'booked',
@@ -885,6 +896,7 @@ export const linkRecordedStripeRefund = adminMutation({
 		providerRefundId: v.string(),
 	},
 	handler: async (ctx, args) => {
+		requireApproval(ctx.operationsAccess);
 		const appointment = await ctx.db.get(args.appointmentId);
 		if (!appointment) refuse('not_found', 'Appointment not found');
 		const refund = await ctx.db.get(args.refundId);
@@ -897,7 +909,7 @@ export const linkRecordedStripeRefund = adminMutation({
 		if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
 		assertFresh(appointment, args.expectedRevision);
 		if (refund.providerRefundId) refuse('refused', 'This refund is already linked');
-		if (refund.orderId) refuse('refused', 'This refund references POS money; review its source before linking a Stripe refund');
+		if (refund.orderId) refuse('refused', 'This refund came from the till, so it can’t be linked here. Open its receipt.');
 		if (refund.paymentId) {
 			const payment = await ctx.db.get(refund.paymentId);
 			if (!payment || payment.origin !== 'online') refuse('refused', 'This refund references a manual payment, not an online Stripe payment');
@@ -937,6 +949,7 @@ export const pendingCaptureReviews = adminQuery({
 export const resolveCaptureReview = adminMutation({
 	args: { id: v.id('serviceStripeCaptureReviews'), resolution: v.string() },
 	handler: async (ctx, { id, resolution }) => {
+		requireApproval(ctx.operationsAccess);
 		const note = resolution.trim();
 		if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
 		const row = await ctx.db.get(id);

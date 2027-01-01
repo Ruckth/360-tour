@@ -3,7 +3,7 @@ import { staffMutation, staffQuery } from '../../auth/model';
 import { tenderMethod } from '../../shared/financeValidators';
 import {
   armReturn, askReturnApproval, authorizeReturn, cancelReturn, claimReturn, decideReturnApproval, readReturn, readReturnLots,
-  previewReturn, recordReturnPayout, releaseReturn, retryReturn,
+  previewReturn, recordReturnPayout, refundsToPay, releaseReturn, retryReturn,
 } from '../private/returnModel';
 import { returnLotOption, returnPart } from '../validators';
 
@@ -56,6 +56,12 @@ export const get = staffQuery({
   capability: 'checkout',
   args: { orderId: v.optional(v.id('orders')), returnId: v.optional(v.id('orderReturns')), tillId: v.optional(v.string()), completed: v.optional(v.boolean()) },
   handler: (ctx, args) => readReturn(ctx, ctx.staff, args),
+});
+
+/** Refunds promised and not given back yet, for Checkout's list and Today. */
+export const toPay = staffQuery({
+  capability: 'checkout', args: {},
+  handler: ctx => refundsToPay(ctx, ctx.staff),
 });
 
 export const claim = staffMutation({

@@ -43,7 +43,17 @@ type BookingRangePickerProps = {
   onCalendarOpened?: () => void;
   /** Called with the first day of the month the calendar shows, so callers can load that month. */
   onMonthChange?: (month: Date) => void;
+  /**
+   * Guest pages: with no date chosen, the calendar opens on the first month with at least a week left to pick.
+   * True while that month's taken nights are still being read.
+   */
+  isMonthLoading?: (month: Date) => boolean;
 };
+
+/** Fewer pickable days than this and an empty calendar opens on the next month. */
+const WEEK = 7;
+/** Months an empty calendar looks ahead before it stays where it is. */
+const LOOK_AHEAD = 12;
 
 export function BookingRangePicker({
   checkIn,
@@ -66,6 +76,7 @@ export function BookingRangePicker({
   onCalendarOpening,
   onCalendarOpened,
   onMonthChange,
+  isMonthLoading,
 }: BookingRangePickerProps) {
   const t = useTranslations("Booking");
   const activeLocale = useLocale();
@@ -82,6 +93,8 @@ export function BookingRangePicker({
   const popoverContentRef = useRef<HTMLDivElement>(null);
   const focusFirstSelectableDay = useRef(false);
   const dismissedFromOutside = useRef(false);
+  /** How many months the empty calendar may still move on by itself; 0 once the guest moves it. */
+  const skips = useRef(0);
   const checkInLabel = checkIn ? formatPickerDate(checkIn, locale) : t("checkIn");
   const checkOutLabel = checkOut ? formatPickerDate(checkOut, locale) : t("checkOut");
   const checkInDate = isoToDate(checkIn);
@@ -154,6 +167,27 @@ export function BookingRangePicker({
     setActiveField("checkIn");
   }
 
+  useEffect(() => {
+    if (!open || !skips.current || !isMonthLoading || !visibleMonth || isMonthLoading(visibleMonth)) return;
+    const days = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0).getDate();
+    let free = 0;
+    for (let day = 1; day <= days; day++) {
+      if (!isPickerDateDisabled(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day))) free++;
+    }
+    if (free >= WEEK) {
+      skips.current = 0;
+      return;
+    }
+    skips.current--;
+    showMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1));
+  });
+
+  /** The month to open on: a chosen date's, else today's, moving on while it has no week left. */
+  function openMonth(date: Date | undefined) {
+    skips.current = date ? 0 : LOOK_AHEAD;
+    showMonth(date ?? isoToDate(todayIsoResort())!);
+  }
+
   function showMonth(date: Date) {
     const month = new Date(date);
     month.setDate(1);
@@ -177,7 +211,7 @@ export function BookingRangePicker({
     openingTrigger.current = trigger;
     dismissedFromOutside.current = false;
     const date = field === "checkIn" ? checkInDate : checkOutDate;
-    showMonth(date ?? checkInDate ?? isoToDate(todayIsoResort())!);
+    openMonth(date ?? checkInDate);
     setActiveField(field);
     setOpen(true);
   }
@@ -206,7 +240,7 @@ export function BookingRangePicker({
         if (!open) onCalendarOpening?.("checkIn");
         openingTrigger.current = trigger;
         dismissedFromOutside.current = false;
-        showMonth(checkInDate ?? isoToDate(todayIsoResort())!);
+        openMonth(checkInDate);
         setActiveField("checkIn");
         setOpen(true);
       },
@@ -259,7 +293,10 @@ export function BookingRangePicker({
       onActivateField={activateField}
       onClear={clearable && clearLabel ? clearActiveDate : undefined}
       onSelectDate={selectDate}
-      onMonthChange={showMonth}
+      onMonthChange={(month) => {
+        skips.current = 0;
+        showMonth(month);
+      }}
       minNights={minNights}
       legendId={`${calendarId}-key`}
       aria-describedby={`${calendarId}-key`}

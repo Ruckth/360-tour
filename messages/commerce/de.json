@@ -160,6 +160,8 @@
       "shareToPhone": "Aufs Handy senden",
       "print": "Drucken",
       "showCodeAtCheckout": "Diesen Code an der Kasse vorzeigen",
+      "notForStays": "Nicht für Zimmeraufenthalte",
+      "slipNeedsManager": "Diesen Beleg konntest du nur am Tag öffnen, an dem der Code erstellt wurde. Bitte einen Manager, ihn zu öffnen.",
       "newCodeFromReturn": "Neuer Gutschein {code} · {amount} · 90 Tage gültig",
       "noExpiry": "Ohne Ablaufdatum",
       "use": "Gutschein einlösen",
@@ -180,6 +182,7 @@
       "validDays": "{days, plural, one {# Tag} other {# Tage}} gültig",
       "amountRule": "Geben Sie einen ganzen Betrag von {min} bis {max} ein.",
       "nameHint": "Namen eingeben oder unten einen Gast wählen.",
+      "moreMatches": "Weitere Treffer: mehr eingeben",
       "chooseGuest": "{name} wählen",
       "loading": "Gutscheine werden geladen…",
       "loadFailed": "Gutscheine wurden nicht geladen. Verbindung prüfen und erneut versuchen.",
@@ -281,6 +284,7 @@
       "notTaken": "Nicht erhalten",
       "short": "Es fehlen {amount}",
       "cashReceived": "Bar erhalten",
+      "scanIgnored": "Barcode ignoriert. Der Betrag ist unverändert.",
       "exact": "Passend",
       "notesHandedOver": "Übergebene Scheine",
       "takePaymentBy": "Zahlung per",
@@ -334,6 +338,12 @@
       "nothingTaken": "Es wurde nichts kassiert. Bestellung prüfen, dann erneut bezahlen.",
       "payRestBy": "Rest bezahlen per",
       "saving": "Verkauf wird gespeichert…",
+      "savingPayment": "Wird gespeichert…",
+      "addOrChange": "Hinzufügen oder ändern",
+      "notTakenChange": "Nicht erhalten, hinzufügen oder ändern",
+      "moneyArrived": "Ist das Geld angekommen?",
+      "moneyReturned": "Ist das Geld zum Gast zurückgegangen?",
+      "unknownBankHint": "Es bleibt gesperrt, bis jemand das Bankkonto prüft.",
       "reload": "Neu laden",
       "reloadBody": "Diese Kasse ist noch nicht bereit für Zahlungen. Die Bestellung bleibt erhalten.",
       "anotherTill": "eine andere Kasse",
@@ -1042,7 +1052,7 @@
         "nothingLeft": "Nichts mehr zu prüfen",
         "nothingLeftBody": "Sonst ist in {branch} nichts abgelaufen.",
         "emptyTitle": "Nichts ist abgelaufen",
-        "emptyBody": "Chargen erscheinen hier ab Mitternacht ihres Ablaufdatums.",
+        "emptyBody": "Chargen erscheinen hier ab dem Tag nach ihrem Ablaufdatum.",
         "staleTitle": "{product} · {code} hat sich geändert, während Sie hingesehen haben.",
         "staleBody": "Es wurde nichts abgeschrieben.",
         "reload": "Neu laden und erneut prüfen",
@@ -1174,7 +1184,7 @@
           "shelfHint": "Stellen Sie {code} nach vorne ins Regal. Die Kasse verkauft diese Charge als Nächstes."
         },
         "receiving": {
-          "expiresSoon": "Diese Charge läuft in {count, plural, one {# Tag} other {# Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
+          "expiresSoon": "Diese Charge läuft {count, plural, =0 {heute} one {in # Tag} other {in # Tagen}} ab. Prüfen Sie das Datum auf der Packung. Wenn es stimmt, können Sie sie trotzdem annehmen.",
           "alreadyExpired": "Diese Charge ist bereits abgelaufen. Prüfen Sie das Datum auf der Packung."
         },
         "off": {
@@ -1197,7 +1207,9 @@
           "none": "Keine Charge in dieser Filiale beginnt mit „{code}“. Prüfen Sie Groß- und Kleinschreibung.",
           "more": "Weitere Chargen passen. Geben Sie mehr vom Code ein.",
           "tooMany": "Zu viele Chargen beginnen mit „{code}“, um alle zu durchsuchen. Geben Sie mehr vom Code ein oder wählen Sie unten den Artikel."
-        }
+        },
+        "free": "{count} frei, das Häkchen bucht aus",
+        "moveBins": "Umlagern"
       },
       "mode": {
         "off": "Aus",
@@ -1214,7 +1226,6 @@
           "warn": "Verkaufen, nachdem die Kasse bestätigt hat, dass die Ware da ist, und unter Zu prüfen aufnehmen.",
           "block": "Nicht mehr verkaufen, als verkaufbar ist."
         },
-        "asOf": "Stand {time}",
         "offline": "Verbindung unterbrochen. Angezeigt wird der Stand von {time}. Änderungen warten, bis Sie wieder online sind.",
         "offlineSheet": "Verbindung unterbrochen. Speichern ist möglich, sobald Sie wieder online sind.",
         "ownerOnly": "Nur der Inhaber kann den Lagermodus ändern.",
@@ -1729,7 +1740,14 @@
           "back": "Zurück",
           "confirm": "Freigeben und Bestand anpassen",
           "confirmSelf": "Selbst freigeben",
-          "confirmPartial": "Als Teilzählung freigeben"
+          "confirmPartial": "Als Teilzählung freigeben",
+          "dateTitle": "Zählen für",
+          "dateCounted": "{month}, datiert auf den Zähltag",
+          "dateToday": "{month}, datiert auf heute ({date})",
+          "dateSomeToday": "{count, plural, one {# Artikel hat sich seit dem Zählen geändert und wird auf heute datiert.} other {# Artikel haben sich seit dem Zählen geändert und werden auf heute datiert.}}",
+          "dateAnyChanged": "Artikel, die sich seit dem Zählen geändert haben, werden auf heute datiert.",
+          "dateClosed": "{month} ist abgeschlossen, daher wird diese Zählung auf heute datiert: {date}.",
+          "dateAllToday": "Der Bestand hat sich seit dieser Zählung geändert, daher wird sie auf heute datiert: {date}."
         },
         "sales": {
           "title": "Verkäufe während der Inventur",
@@ -1940,11 +1958,6 @@
           "aboutBelowZero": "Zu Artikeln unter null",
           "valueSoFar": "Bestandswert bisher"
         },
-        "partial": {
-          "title": "Die Summen sind unvollständig",
-          "all": "Über alle Filialen gibt es mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}. Wählen Sie eine Filiale für ihre genaue Summe.",
-          "branch": "Diese Filiale hat mehr als {max, number} Artikel, daher zählen diese Summen die ersten {max, number}."
-        },
         "views": {
           "label": "Ansichten der Bewertung",
           "items": "Artikel",
@@ -1956,7 +1969,8 @@
           "filterLabel": "Nach Kosten filtern",
           "filters": {
             "all": "Alle Artikel",
-            "belowZero": "Unter null"
+            "belowZero": "Unter null",
+            "idle": "Seit 90 Tagen nicht verbraucht"
           },
           "loading": "Bewertete Artikel werden geladen",
           "clear": "Filter zurücksetzen",
@@ -1972,7 +1986,10 @@
             "unitCost": "Stückkosten",
             "value": "Wert",
             "flags": "Hinweise"
-          }
+          },
+          "heading": "{count, plural, one {# Artikel auf Lager} other {# Artikel auf Lager}}",
+          "lastUsed": "Zuletzt verbraucht {date}",
+          "neverUsed": "Kein Verbrauch gefunden"
         },
         "needsCost": {
           "intro": "Tragen Sie ein, was diese Einheiten gekostet haben. Verkaufte Einheiten behalten ihre alten Kosten.",
@@ -2049,7 +2066,37 @@
           "incomplete": "Noch nicht vollständig",
           "notFinal": "Nicht endgültig, einige Kosten fehlen oder sind geschätzt",
           "loadFailed": "Laden fehlgeschlagen",
-          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut."
+          "reload": "Laden Sie die Seite neu und versuchen Sie es erneut.",
+          "counting": "Wird gezählt …",
+          "countedSoFar": "Bisher {count, plural, one {# Zeile} other {# Zeilen}} gezählt",
+          "valueAt": "Wert am {date}"
+        },
+        "monthEnd": {
+          "counting": "Wird noch gezählt. Bisher {count, plural, one {# Zeile} other {# Zeilen}} gelesen.",
+          "valuing": "Der vorhandene Bestand wird noch bewertet. Der Wert zum Monatsende erscheint, sobald das fertig ist.",
+          "laterTitle": "Später erfasste Kosten",
+          "later": "{amount} an Kosten für Waren von vor dem {date} wurden erst danach erfasst. Sie sind nicht in diesem Wert enthalten, sondern zählen im Monat der Erfassung.",
+          "unknownTitle": "Bei einigen Artikeln unbekannt",
+          "unknown": "{count, plural, one {# Artikel ließ} other {# Artikel ließen}} sich nicht aus der Historie rekonstruieren. Der Wert am {date} ist unbekannt und nicht in der Summe.",
+          "unconfirmedTitle": "Einige Kosten sind unbestätigt",
+          "unconfirmed": "{count, plural, one {# Artikel hier hat noch keinen endgültigen Wert.} other {# Artikel hier haben noch keine endgültigen Werte.}} Ein jetzt erfasster Einstandspreis zählt in diesem Monat und ändert {date} nicht.",
+          "lines": "{count, plural, one {# Artikel} other {# Artikel}}",
+          "inTransit": "Unterwegs: {amount}",
+          "download": "CSV herunterladen",
+          "none": "Kein Bestandswert am {date}.",
+          "notKnown": "Unbekannt",
+          "total": "Gesamtwert",
+          "notFinal": "Nicht endgültig",
+          "note": "Hinweis"
+        },
+        "picture": {
+          "own": "Beispiel mit den letzten zwei Preisen von {item}",
+          "sample": "Beispiel",
+          "first": "Ältere Lieferung",
+          "second": "Neuere Lieferung",
+          "each": "{count} zu {price}",
+          "sell": "{count} verkaufen: verbrauchte Kosten",
+          "left": "{count} übrig: Lagerwert"
         }
       },
       "costQuality": {
@@ -2281,7 +2328,8 @@
           "value": "Erhaltenes zum Einstandspreis des Wareneingangs, offene Einheiten zum heutigen Preis.",
           "valueMore": "Eine Korrektur zieht den Wert zum Einstandspreis ihres Wareneingangs ab. Eine Rückgabe an den Lieferanten ändert den erhaltenen Wert nicht.",
           "valueAbout": "Über den Bestellwert",
-          "priceTbc": "Preis wird noch bestätigt"
+          "priceTbc": "Preis wird noch bestätigt",
+          "tbcAll": "Alle {count}: Preis wird noch bestätigt"
         },
         "receipt": {
           "correctOrReturn": "Menge korrigieren: Buchungsfehler (wird wieder offen). Rückgabe: zurückgeschickt."
@@ -2344,7 +2392,8 @@
           "lots": "Korrigieren Sie dies in den Chargen des Artikels.",
           "correction": "Dies ist eine Korrektur. Für eine weitere Änderung den Artikel in der Bestandsübersicht anpassen oder zählen.",
           "corrected": "Bereits vollständig korrigiert."
-        }
+        },
+        "posted": "gebucht {date}"
       },
       "products": {
         "more": "Mehr",
@@ -2419,7 +2468,11 @@
           "request": "Mehr anfordern",
           "activity": "Aktivität",
           "order": "Bestellung anlegen",
-          "bins": "Lagerplätze"
+          "bins": "Lagerplätze",
+          "reorderAt": "Nachbestellen bei {quantity}",
+          "orderNow": "Bestellen",
+          "requestNow": "Anfordern",
+          "requested": "Angefordert"
         },
         "movements": {
           "title": "Auf Lager · {quantity}",
@@ -2440,7 +2493,10 @@
           "stale": "Jemand hat den Meldebestand geändert",
           "staleNone": "Er ist jetzt leer.",
           "staleNow": "Er beträgt jetzt {quantity}.",
-          "review": "Neuen Wert verwenden"
+          "review": "Neuen Wert verwenden",
+          "used": "{used, number} in {days, plural, one {# Tag} other {# Tagen}} verbraucht.",
+          "notUsed": "In {days, plural, one {# Tag} other {# Tagen}} nicht verbraucht.",
+          "useSuggested": "Auf {quantity} setzen: reicht {cover, plural, one {# Tag} other {# Tage}}"
         },
         "count": {
           "title": "Bestand zählen · {branch}",
@@ -2544,7 +2600,26 @@
           "reorderSet": "Meldebestand für {item} auf {quantity} gesetzt",
           "reorderCleared": "Meldebestand für {item} entfernt",
           "requestNext": "{count} weitere anfordern",
-          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}"
+          "requestedAll": "{count, plural, one {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.} other {# Artikel angefordert. Hier gibt es nichts mehr anzufordern.}}",
+          "orderLow": "{count, plural, one {# knappen Artikel bestellen} other {# knappe Artikel bestellen}}",
+          "orderThese": "{count, plural, one {Diesen knappen Artikel bestellen} other {Diese # knappen Artikel bestellen}}",
+          "held": "{count, plural, one {# Artikel steht schon in einem Bestellentwurf oder ist angefordert.} other {# Artikel stehen schon in Bestellentwürfen oder sind angefordert.}}"
+        },
+        "lowOrder": {
+          "title": "Knappe Artikel bestellen",
+          "description": "Speichert je Lieferant einen Bestellentwurf. Nichts wird gesendet.",
+          "loading": "Lieferanten werden gesucht…",
+          "noSupplier": "{count, plural, one {# Artikel ohne hinterlegten Lieferanten} other {# Artikel ohne hinterlegten Lieferanten}}",
+          "leftOut": "Ohne Lieferantenwahl bleiben sie außen vor.",
+          "alreadyDrafted": "Bereits in einem Bestellentwurf",
+          "saved": "{count, plural, one {# Entwurf gespeichert. Nichts wurde gesendet.} other {# Entwürfe gespeichert. Nichts wurde gesendet.}}",
+          "savedOrder": "{reference} · {supplier} · {count, plural, one {# Artikel} other {# Artikel}}",
+          "close": "Schließen",
+          "saving": "Entwürfe werden gespeichert",
+          "save": "{count, plural, one {# Entwurf speichern} other {# Entwürfe speichern}}",
+          "failed": "Der Entwurf konnte nicht gespeichert werden.",
+          "requested": "Angefordert",
+          "onOrder": "Schon bestellt"
         }
       },
       "scan": {

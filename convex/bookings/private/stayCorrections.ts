@@ -3,10 +3,12 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
-import { activeSourceLink, orderLineLinks } from '../../pos/model';
+import { activeSourceLink, orderLineLinks, receiptWaysBack } from '../../pos/model';
 import { keepStayRefund, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
+import { didNotArrive } from '../../shared/stayCancel';
+import { lateArrivalDay } from '../../shared/time';
 import { isSettledOrder } from '../../shared/tenderProjection';
 import { assertMoney } from '../../shared/money';
 import { releaseBookingDates } from './availabilityWrites';
@@ -95,11 +97,11 @@ export const THAI_QR_STRIPE_REFUND = 'Thai QR refunds are made in Stripe and are
  * refunded total. A cancelled stay refunded in full becomes `refunded`. The caller has checked the
  * revision and replay.
  */
-export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input: RefundInput, actor: string) {
+export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input: RefundInput, actor: string, tell?: boolean) {
 	const key = attemptKey(input.idempotencyKey);
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
-		refuse('refused', 'Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
+		refuse('refused', 'Refund this in Stripe. It appears here by itself.');
 	}
 	if (input.method === 'stripe') {
 		// W1a-2: every Thai QR refund reaches the stay from Stripe's refund events. A hand entry would be
@@ -178,11 +180,22 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	}, {
 		actor, kind: 'refund_recorded', reason, effectiveAt,
 		details: { refundId, amount: input.amount, method: input.method, context: money.refundContext, ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}) }
-	});
+	}, { tell });
 	// A refund of stay money taken on a receipt comes off that receipt's payer (writeBooking queued the guest).
 	if (orderId) await markOrderValueStale(ctx, await ctx.db.get(orderId));
 	await keepStayRefund(ctx, refundId);
 	return { booking: updated, refundId };
+}
+
+/** Payments one save can give back. */
+export const MAX_REFUND_ROWS = 10;
+
+/** One refund for each payment that goes back, all or none. */
+export async function recordStayRefunds(ctx: MutationCtx, booking: Booking, refunds: readonly RefundInput[], actor: string, tell?: boolean) {
+	if (refunds.length > MAX_REFUND_ROWS) refuse('refused', `Give back at most ${MAX_REFUND_ROWS} payments at a time.`);
+	let updated = booking;
+	for (const refund of refunds) updated = (await recordStayRefund(ctx, updated, refund, actor, tell)).booking;
+	return updated;
 }
 
 export type CancelInput = {
@@ -190,7 +203,10 @@ export type CancelInput = {
 	reason?: string;
 	effectiveAt?: number;
 	notifyGuest?: boolean;
-	refund?: RefundInput;
+	/** One for each payment that goes back. */
+	refunds?: RefundInput[];
+	/** The guest never came. */
+	noShow?: boolean;
 	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
 	policyException?: string;
 	fullRangeRefund?: number;
@@ -202,9 +218,11 @@ export type CancelInput = {
  */
 export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input: CancelInput) {
 	if (booking.status === 'cancelled') {
-		if (input.refund) refuse('refused', 'This booking is already cancelled. Record the refund on its own.');
+		if (input.refunds?.length) refuse('refused', 'This booking is already cancelled. Record the refund on its own.');
 		return booking;
 	}
+	if (booking.stayStatus) refuse('refused', booking.stayStatus === 'checked_in' ? 'The guest is checked in. Use Leaving early to end the stay sooner.' : 'The guest stayed and checked out, so this stay can’t be cancelled. Change its price to give money back.');
+	if (input.noShow && !didNotArrive(booking, lateArrivalDay())) refuse('refused', 'A stay can be marked as a no-show from the day after its check-in day, from 06:00.');
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		refuse('refused', 'The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
@@ -213,18 +231,14 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	const effectiveAt = effectiveTime(input.effectiveAt);
 	const money = stayMoney(booking);
 	const notify = resolveNotify(input.notifyGuest, booking);
-	let updated = await writeBooking(ctx, booking, {
-		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason,
+	const updated = await writeBooking(ctx, booking, {
+		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason, ...(input.noShow ? { noShow: true } : {}),
 		rangeCancelRefundTarget: input.fullRangeRefund,
 		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
-	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify } });
+	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify, ...(input.noShow ? { noShow: true } : {}) } });
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);
-	if (input.refund) {
-		updated = (await recordStayRefund(ctx, updated, input.refund, input.actor)).booking;
-	}
-
-	return updated;
+	return await recordStayRefunds(ctx, updated, input.refunds ?? [], input.actor, notify);
 }
 
 /** Why a recorded payment can't be cancelled as a mistake, or null. */
@@ -262,6 +276,10 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 		const order = await orderOf(id);
 		return order ? { _id: order._id, title: orderTitle(order.orderNumber), receiptNumber: order.receiptNumber, state: order.status, corrected: (order.correctionRevision ?? 0) > 0 } : null;
 	};
+	const waysBack = async (payment: Doc<'bookingPayments'>) => {
+		const order = payment.orderId && payment.status === 'recorded' && payment.amount > payment.refunded ? await orderOf(payment.orderId) : null;
+		return order ? await receiptWaysBack(ctx, order, roundMoney(payment.amount - payment.refunded)) : [];
+	};
 	const paymentRows = [];
 	for (const payment of payments) {
 		paymentRows.push({
@@ -274,6 +292,8 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 			status: payment.status, cancelReason: payment.cancelReason, cancelledAt: payment.cancelledAt, cancelledBy: payment.cancelledBy,
 			amendedAt: payment.amendedAt, amendedBy: payment.amendedBy,
 			order: await orderRef(payment.orderId),
+			/** Paid on a bill: what is left of it, by the way it was paid there. */
+			ways: await waysBack(payment),
 			amendBlocker: paymentAmendBlocker(payment),
 			cancelBlocker: paymentCancelBlocker(booking, payment)
 		});
@@ -307,6 +327,8 @@ export async function stayPaymentReversalPatch(ctx: ReadCtx, booking: Booking, r
   const money = stayMoney(booking);
   if (!Number.isFinite(remainingGross) || remainingGross < money.refunded) throw new ConvexError('Refunds exceed remaining paid money');
   const net = roundMoney(remainingGross - money.refunded);
+  // A deposit before the final price, or part of the price, is not a paid stay (recordStayPayment keeps the same rule).
+  const settled = net > 0 && !(booking.rangeOffer && !booking.rangeFinal) && stayMoney({ ...booking, amountPaid: remainingGross }).owed === 0;
   const fullyRefunded = net === 0 && booking.status === 'cancelled' && remainingGross > 0;
   let refundedAt = booking.refundedAt;
   if (fullyRefunded && refundedAt === undefined) {
@@ -317,8 +339,8 @@ export async function stayPaymentReversalPatch(ctx: ReadCtx, booking: Booking, r
   }
   return {
     amountPaid: remainingGross,
-    paymentStatus: net > 0 ? 'paid' as const : fullyRefunded ? 'refunded' as const : 'pending' as const,
-    paidAt: net > 0 ? booking.paidAt : undefined,
+    paymentStatus: settled ? 'paid' as const : fullyRefunded ? 'refunded' as const : 'pending' as const,
+    paidAt: settled ? booking.paidAt : undefined,
     ...(fullyRefunded ? { refundedAt } : {})
   };
 }

@@ -151,6 +151,10 @@ Set these in the Convex production deployment:
 
 A social chat is no longer flagged for staff 60 s after the guest's line while a live AI attempt is still running for it, or a retry is due within about 2 minutes. Staff are alerted when the retries run out and the turn is reconciled, when the next retry is more than about 2 minutes away (a provider asking to wait), or 5 minutes after the guest's line at the latest. Web chats keep the 60 s flag.
 
+### Who answers in chat apps
+
+Settings → Channels has one switch for each chat app (LINE, WhatsApp, Messenger, Instagram): **AI answers** or **Staff only**. Until an owner chooses, an app goes on as it was: **AI answers** (menu buttons included) where the AI has already answered a guest there, **Staff only** where it never has, so new keys alone never make the AI answer. The first answer worked out this way is saved, so a quiet app does not change by itself. Staff only still saves every message in Chats and marks it as waiting for staff. The people chosen for “a guest needs help” are alerted only once notifications are started (Settings › Notifications); until then nobody is told, so somebody has to look at Chats. The website chat has its own setting and is not affected. LINE sends us no copy of a reply typed in the LINE app, so answer LINE guests from Chats.
+
 ### How-to guides (`HOW_TO_GUIDES`)
 
 How-to guides are on unless the Convex deployment has `HOW_TO_GUIDES=off`. Off hides every How to button, the guide list and its links at once, without a new deploy.
@@ -183,11 +187,11 @@ Without `--prod`, the command changes the deployment this checkout is linked to 
 - Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `SITE_URL` in the production Convex deployment. Do not activate live payment for demonstration inventory.
 - `RESEND_API_KEY`, `EMAIL_FROM`, and `OWNER_NOTIFICATION_EMAIL` enable guest and owner notices after confirmation. A missing email setting is logged; it does not mark a payment failed.
 
-## OTA calendars
+## Calendars of other booking sites
 
-- A claimed owner or manager adds each Airbnb, Booking.com, or Agoda HTTPS iCal URL in **Admin → Hotel bookings → OTA calendars**. The Convex cron imports all-day date events every 30 minutes and records `lastSyncedAt` or `lastSyncError` on each source.
-- Generate the export URL for each villa in the same admin dialog, then provide it to the OTA. Treat the token in the URL as a secret and rotate it if disclosed.
-- Check source errors and cross-channel conflicts after initial import. OTA polling is delayed; verify availability before accepting an offline or manual payment.
+- Connect each site per villa under **Admin → Hotel bookings → ⋯ → Calendar links**: paste our link for that site there, and its calendar link here. It is read at once and then every 30 minutes; what went wrong is on the site's row and, after a day, on Today.
+- Each site gets its own link (`&for=<site>`), which also lists what the other sites sold. A link without `for` keeps working and lists our own stays and blocks only. The links are secret: change them if one gets out.
+- Nights a calendar stops listing open after about six hours, or when staff open them. Sites read our links on their own schedule, so check before taking a stay by hand for the same day.
 
 ## Production Data
 

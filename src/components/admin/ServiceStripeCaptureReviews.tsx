@@ -1,5 +1,6 @@
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useState } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -7,8 +8,10 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney } from "@/shared/format";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureReviews"> }) {
+  const linked = useLinkedRow("stripe", review._id);
   const resolve = useMutation(api.services.payments.stripe.resolveCaptureReview);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
@@ -27,7 +30,7 @@ function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureRev
   }
 
   return (
-    <li className="grid gap-2 border-t pt-3">
+    <li ref={linked} tabIndex={-1} className="grid gap-2 border-t pt-3">
       <p>
         <strong>{formatMoney(review.amount, review.currency.toUpperCase())}</strong> · {review.reason}
       </p>
@@ -47,7 +50,7 @@ function ServiceCaptureReview({ review }: { review: Doc<"serviceStripeCaptureRev
 }
 
 export function ServiceStripeCaptureReviews() {
-  const { results: reviews, status, loadMore } = usePaginatedQuery(
+  const { results: reviews, status, loadMore } = useKeptPaginatedQuery(
     api.services.payments.stripe.pendingCaptureReviews,
     {},
     { initialNumItems: 25 },

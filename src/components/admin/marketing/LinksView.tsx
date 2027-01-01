@@ -290,7 +290,7 @@ export function LinksView({ links, campaigns, coupons, properties, origin, brand
       {editing && campaigns && coupons && properties ? (
         <LinkEditor
           key={editing.key}
-          link={editing.link}
+          link={savedLink ?? editing.link}
           preset={editing.preset}
           links={all}
           campaigns={campaigns}

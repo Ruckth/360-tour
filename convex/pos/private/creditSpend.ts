@@ -56,12 +56,14 @@ export async function paymentCreditBranch(
 
 /**
  * The bill's payer, who alone may spend their credit: linked to the order, a live (not merged)
- * profile, and not part of a merge that is still moving records.
+ * profile, and not part of a merge that is still moving records. `moneyTaken`: the guest has already paid the rest, so
+ * a merge that began since doesn't stop it; only for a reward, which a merge leaves where it is (prepaid credit moves).
  */
-export async function creditPayer(ctx: PaymentCtx, order: Doc<'orders'>) {
+export async function creditPayer(ctx: PaymentCtx, order: Doc<'orders'>, moneyTaken = false) {
   if (!order.customerId) paymentError('credit_payer_required', 'Link the guest who owns the credit before using it.');
   const customer = await paymentGet(ctx, order.customerId);
   if (!customer || customer.mergedInto) paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+  if (moneyTaken) return customer;
   const [asSource, asKept] = await Promise.all([
     paymentRange(ctx, () => ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).take(1)),
     paymentRange(ctx, () => ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q =>

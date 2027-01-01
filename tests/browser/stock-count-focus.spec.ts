@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { rowAction } from "./helpers/row-menu";
 
 /*
  * A hidden count shows a line's expected number as its field is left. Nothing may move the focus while that happens: the
@@ -160,7 +161,10 @@ async function countThree(page: Page) {
   const boxes = page.locator("tbody").getByRole("checkbox");
   for (const i of [0, 1, 2]) await boxes.nth(i).tap();
   await page.getByRole("button", { name: "Count selected" }).tap();
-  return page.getByRole("dialog", { name: /^Count stock/ });
+  const sheet = page.getByRole("dialog", { name: /^Count stock/ });
+  // Its lines come a moment after it.
+  await sheet.locator("[id^=count-qty-]").first().waitFor();
+  return sheet;
 }
 
 /** The page's fixture database, so a test can act as the lead while the person counts. Call before `open`. */
@@ -407,7 +411,7 @@ test("a line held by a blind round never shows its number, whenever the lookup a
     await page.unroute("**/__checkout-fixture");
     const lookup = await holdLookup(page);
     await open(page, "/admin/stock/balances");
-    await page.locator("tbody tr").filter({ hasText: "Coconut water" }).getByRole("button", { name: "Count", exact: true }).tap();
+    await rowAction(page.locator("tbody tr").filter({ hasText: "Coconut water" }), "Count");
     const sheet = page.getByRole("dialog", { name: /^Count stock/ });
     const field = sheet.locator("[id^=count-qty-]");
     const post = sheet.locator('button[type="submit"]');

@@ -63,3 +63,10 @@ export const canEditTurnaround = (appointment: Lifecycle) =>
 	appointment.status === 'booked' || appointment.status === 'arrived' || appointment.status === 'in_service';
 
 export const canBookAgain = (appointment: Lifecycle) => appointment.status === 'cancelled' || appointment.status === 'no_show';
+
+/**
+ * Taken back with Undo right after it was made: a slip of the desk, never a cancellation by the guest. Whatever counts
+ * or lists cancelled appointments leaves it out; its own history and its reference still show it.
+ */
+export const wasUndone = (appointment: Pick<Doc<'appointments'>, 'status' | 'undone'>) =>
+	appointment.status === 'cancelled' && appointment.undone === true;

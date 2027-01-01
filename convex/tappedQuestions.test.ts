@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { createHarness, guestSession } from './testing/harness';
+import { guestSession, createHarness, aiAnswersChatApps } from './testing/harness';
 
 let t: ReturnType<typeof createHarness>;
 let aiCalls: number;
@@ -31,6 +31,7 @@ beforeEach(async () => {
   log = vi.spyOn(console, 'info').mockImplementation(() => {});
   t = createHarness(convexTest);
   await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  await aiAnswersChatApps(t);
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -58,6 +59,15 @@ it('gives the same words to the concierge when they were typed', async () => {
   expect(aiCalls).toBe(1);
   expect(reply).toBe('From the concierge.');
   expect(event.suggestion).toBeUndefined();
+});
+
+it('answers the massage, times and directions chips from records, with no AI call', async () => {
+  const { reply } = await web('Massage menu and prices', { suggestion: 'spa' });
+  expect(aiCalls).toBe(0);
+  const { page } = await t.query(api.services.publicServices.list, { query: 'massage', paginationOpts: { numItems: 5, cursor: null } });
+  expect(page.length).toBeGreaterThan(0);
+  for (const service of page) expect(reply).toContain(`- ${service.name}: `);
+  expect(reply).toContain('https://resort.example/services');
 });
 
 it('leaves a tapped question it cannot answer from records to the concierge', async () => {

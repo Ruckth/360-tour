@@ -36,7 +36,7 @@ function load(renderer: TourRenderer): Promise<Viewer> {
  * through hydration and while the import loads) it shows the viewer's own opaque intro, so the room behind it stays
  * covered and Close works: an ordinary link to `closeHref` before hydration, an in-place close (or Escape) after.
  */
-export function RoomTourViewer({ closeHref, renderer = "three", ...props }: ComponentProps<Viewer> & {
+export function RoomTourViewer({ closeHref, renderer = "pannellum", ...props }: ComponentProps<Viewer> & {
   closeHref: string;
   renderer?: TourRenderer;
 }) {

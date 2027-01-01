@@ -8,7 +8,7 @@ import schema from '../schema';
 import { readMarketingReport } from '../marketing/reportRead';
 import { ReadBudget } from '../lib/readBudget';
 import { projectOrderSale } from '../shared/tenderProjection';
-import { resortTodayIso } from '../shared/time';
+import { resortDateTime, resortMidnight, resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { reportsOn } from '../testing/reports.test-support';
 
@@ -260,7 +260,9 @@ it('holds tracked stock before arming, excludes competing payment and transfers,
 
 it('won’t arm stock whose lots expire during the hold, and a paid sale after its hold expired finishes with an exception', async () => {
   vi.useFakeTimers();
-  const near = await stockFixture(2, Date.now() + 5 * 60_000);
+  // Five to midnight: today's lot ends inside the ten-minute checkout hold.
+  vi.setSystemTime(resortDateTime('2026-11-20', '23:55'));
+  const near = await stockFixture(2, resortMidnight('2026-11-20'));
   const soon = await openRetailPayment(near, 'soon-expiring');
   await expect(near.owner.mutation(payments.armPaymentLeg.armPaymentLeg, { ...soon.attempt, load: near.load, legKey: 'card' }))
     .resolves.toMatchObject({ status: 'refused', code: 'STOCK_HOLD_LOT_EXPIRY', message: expect.stringContaining('ten-minute checkout hold') });
@@ -716,7 +718,7 @@ it('reserves only stock whose shelf life covers the agreed pickup deadline', asy
   const offer = { minimum: 30000, maximum: 60000, deposit: 15000, conditions: 'Price depends on the finish.' };
   await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: offer }));
   const args = { branchId, variantId, quantity: 1, expectedPrice: 30000, acceptedRange: offer, clientKey: 'range-perishable' };
-  await expect(owner.mutation(retail.add, { ...args, pickupBy: now + 2 * 86400000 })).rejects.toThrow('stock');
+  await expect(owner.mutation(retail.add, { ...args, pickupBy: now + 2 * 86400000 })).rejects.toThrow('Not enough of this item left');
   await owner.mutation(retail.add, { ...args, pickupBy: now + 1800000 });
   expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toHaveLength(1);
 });

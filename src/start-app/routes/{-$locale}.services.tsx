@@ -3,6 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { RouteMessages } from "@/components/global/RouteMessages";
 import { ServicesView } from "@/components/services/ServicesView";
 import { servicesQuery } from "@/lib/services-query";
+import { LINK_CARD } from "@/lib/link-preview";
+import { resortStructuredData } from "@/lib/structured-data";
 import { guestHead, guestLocaleContext, guestSearch, validateStartServicesInput } from "../guest/guest-route";
 import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
@@ -26,10 +28,17 @@ export const Route = createFileRoute("/{-$locale}/services")({
   beforeLoad: guestLocaleContext,
   loaderDeps: ({ search }) => servicesQuery(search),
   loader: ({ context, deps }) => loadStartServicesServerFn({ data: { locale: context.guestLocale, ...deps } }),
-  head: ({ matches }) => guestHead(matches, (messages) => ({
-    title: messages.ServiceCatalog?.title,
-    description: messages.ServiceCatalog?.intro,
-  })),
+  head: ({ matches }) => guestHead(matches, (messages, resortName) => {
+    const title = messages.ServiceCatalog?.title;
+    const description = messages.ServiceCatalog?.intro;
+    return {
+      title,
+      description,
+      path: "/services",
+      social: title ? { title: `${title} — ${resortName}`, description, image: LINK_CARD } : undefined,
+      structured: (facts, url) => resortStructuredData("DaySpa", facts, url),
+    };
+  }),
   component: StartServices,
 });
 

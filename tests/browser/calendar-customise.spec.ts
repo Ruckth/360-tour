@@ -51,6 +51,25 @@ for (const [size, viewport] of Object.entries(VIEWPORTS)) {
   });
 }
 
+test("phone hotel calendar: Customise opens from ⋯, stays open, and gives the focus back", async ({ page }) => {
+  await page.setViewportSize(VIEWPORTS.phone);
+  await openDesk(page);
+  const more = page.getByRole("button", { name: "More calendar tools" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Customise" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Villa", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Villa", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(await calls(page)).toContainEqual({ name: "updateCalendarPreferences", args: { calendar: "hotel", colorBy: "resource" } });
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORTS.phone.width);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
+
 test.describe("desktop columns", () => {
   test.use({ viewport: VIEWPORTS.desktop });
 
@@ -94,11 +113,15 @@ test.describe("desktop columns", () => {
     const saved = { staff: { calendar: "staff", view: "week", density: "compact", colorBy: "service", updatedAt: 1 } };
     await openDesk(page, `?view=staff&prefs=${encodeURIComponent(JSON.stringify(saved))}`);
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
-    const hourHeight = () => page.locator("[data-slot=event-calendar-time-grid]").first().evaluate((el) => getComputedStyle(el).getPropertyValue("--ec-hour-height").trim());
-    await expect.poll(hourHeight).toBe("2.75rem");
+    const rowHeight = () => page.locator("[data-week-cell]").first().evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize) * 10) / 10);
+    await expect.poll(rowHeight).toBeLessThan(5);
     await customise(page).click();
     await page.getByRole("button", { name: "Large", exact: true }).click();
-    await expect.poll(hourHeight).toBe("6rem");
+    await expect.poll(rowHeight).toBeGreaterThan(8);
+    // The day follows the same zoom.
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Day", exact: true }).click();
+    await expect.poll(() => page.locator("[data-slot=event-calendar-time-gutter] > div").first().evaluate((el) => el.getBoundingClientRect().height)).toBe(96);
     expect(await calls(page)).toContainEqual({ name: "updateCalendarPreferences", args: { calendar: "staff", density: "spacious" } });
   });
 

@@ -1,8 +1,11 @@
 import { CONTACT_NOT_SHOWN } from "convex/shared/customerPermissions";
+import { PAY_PLAN_TITLE, payPlanToShow } from "convex/shared/payPlan";
 import { needsServiceDeposit } from "convex/shared/serviceRange";
-import { addOnsForService, appointmentAddOnsMinutes, appointmentTotalPrice } from "convex/shared/serviceAddOns";
+import { addOnsForService, appointmentAddOnsMinutes, visitCost } from "convex/shared/serviceAddOns";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { PageLink } from "@/components/admin/customers/PageLink";
+import { canOpenCustomers } from "@/components/admin/admin-access";
+import { customerPath } from "@/components/admin/customers/customer-ui";
 import { visitKey } from "convex/shared/visitKey";
 import { addOnLine } from "@/components/admin/AddOnChecklist";
 import { AppointmentEditForm } from "@/components/admin/AppointmentEditForm";
@@ -10,7 +13,7 @@ import { WhatsappYesRow } from "@/components/admin/WhatsappYesRow";
 import { ChangeAddOnsDialog } from "@/components/admin/ChangeAddOnsDialog";
 import { addOnsLock, termsLock } from "@/components/admin/appointment-terms";
 import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttendeeDialog";
-import { canOpenResortDesk } from "./admin-access";
+import { worksAtResort } from "./admin-access";
 import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { SuppliesUsedList } from "@/components/admin/ServiceSuppliesEditor";
@@ -26,7 +29,7 @@ import {
   serviceMinutes,
   turnaroundMinutes,
 } from "convex/shared/appointmentWindow";
-import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
+import { CalendarClock, ChevronRight, Pencil, Repeat, UserPlus, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useState, type ReactNode } from "react";
 import { AppointmentCorrectionDialog } from "@/components/admin/AppointmentCorrectionDialog";
@@ -38,6 +41,9 @@ import { CancelAppointmentDialog } from "@/components/admin/CancelAppointmentDia
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { SubjectMessages } from "@/components/admin/notifications/SubjectMessages";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
+import type { AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { hasDurations } from "@/lib/service-options";
+import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
@@ -106,24 +112,38 @@ export function AppointmentSheet({
   staffById,
   serviceById,
   onBookAgain,
+  onAddPerson,
+  party,
+  editsFirst = false,
   onClose,
 }: {
+  /** Opened to change the guest, service or note: it closes when that is saved or left. */
+  editsFirst?: boolean;
+  /** The other massages under this phone number that day. */
+  party?: ReactNode;
   appointment: Appointment | null;
   /** Active services, for changing the service. */
   services: Service[];
   staffById: ReadonlyMap<string, Staff>;
   serviceById: ReadonlyMap<string, Service>;
   onBookAgain: (appointment: Appointment) => void;
+  /** "Add another person, same time". Opens New appointment filled in; it books nothing by itself. */
+  onAddPerson?: (draft: AppointmentDraft) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("Commerce.calendar");
   const access = useStaffAccess();
-  const canLinkAttendee = access.capabilities.checkout && canOpenResortDesk(access, "bookings");
+  const canLinkAttendee = access.capabilities.checkout && worksAtResort(access);
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
   const [pending, setPending] = useState<StatusAction | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(editsFirst);
+  const doneEditing = () => {
+    setDraftDirty(false);
+    if (editsFirst) onClose();
+    else setEditing(false);
+  };
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -136,8 +156,9 @@ export function AppointmentSheet({
   const startEditing = () => void confirmDiscard().then((discard) => { if (discard) setEditing(true); });
   // Rebooking closes this sheet without asking again, so unsaved answers are asked about here.
   const bookAgain = (appointment: Appointment) => void confirmDiscard().then((discard) => { if (discard) onBookAgain(appointment); });
+  const addPerson = (draft: AppointmentDraft) => void confirmDiscard().then((discard) => { if (discard) onAddPerson?.(draft); });
   const [stayOpen, setStayOpen] = useState(false);
-  const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip"));
+  const stay = useQuery(api.bookings.admin.getForAdmin, useForReach(appointment?.bookingId && access.capabilities.bookings ? { bookingId: appointment.bookingId } : "skip"));
   const now = useNow();
   // Same read as the money block (one subscription): while a balance is due, Take payment is the
   // one filled button and the next step goes outline.
@@ -164,7 +185,7 @@ export function AppointmentSheet({
       await navigator.clipboard.writeText(code);
       setNotice(`Copied ${code}.`);
     } catch {
-      setError("Could not copy the reference.");
+      setError("Could not copy the reference. Select it and copy it by hand.");
     }
   }
 
@@ -202,7 +223,9 @@ export function AppointmentSheet({
         </Button>
       ) : null}
       {/* On the status line: a line of its own pushed the answers below the fold on a phone. */}
-      <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
+      <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }}
+        // With the visit page off, the guest's own page is the way to them, as in Chats.
+        off={appointment.attendeeId && access.companyScope && canOpenCustomers(access) ? <ButtonLink href={customerPath(appointment.attendeeId)} variant="ghost">View customer</ButtonLink> : null}>
         {href => <ButtonLink href={href} variant="outline">Open visit</ButtonLink>}
       </PageLink>
     </SheetDescription>
@@ -254,6 +277,7 @@ export function AppointmentSheet({
                 <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close" disabled={feePending || editorSaving}><X aria-hidden className="size-4" /></Button></SheetClose>
               </div>
             </header>
+            {editing ? null : party}
             {editing ? (
               <AppointmentEditForm
                 key={appointment._id}
@@ -261,8 +285,8 @@ export function AppointmentSheet({
                 service={service}
                 services={services}
                 serviceLock={termsLock(appointment, "service", now, finance?.openOrderNumber)}
-                onDone={() => { setDraftDirty(false); setEditing(false); }}
-                onCancel={async () => { if (await confirmDiscard()) { setDraftDirty(false); setEditing(false); } }}
+                onDone={doneEditing}
+                onCancel={async () => { if (await confirmDiscard()) doneEditing(); }}
                 onDirtyChange={setDraftDirty}
                 onBusyChange={setEditorSaving}
               />
@@ -282,6 +306,7 @@ export function AppointmentSheet({
                       <span className="flex items-start justify-between gap-2">
                         <span className="min-w-0">
                           {addOns.length ? addOns.map((addOn) => <span key={addOn.addOnId} className="block">{addOnLine(addOn, appointment.currency)}</span>) : "None"}
+                          {addOns.length && appointment.paymentStatus !== "unpaid" && !appointment.rangeOffer && appointment.addOnsBilled === undefined && appointment.addOnsPaid === undefined ? <span className="block text-xs text-muted-foreground">Not charged: this visit was paid before add-ons were.</span> : null}
                           {lock && addOns.length ? <span className="block text-xs text-muted-foreground">{lock}</span> : null}
                         </span>
                         {!lock ? (
@@ -320,7 +345,18 @@ export function AppointmentSheet({
                       ) : null}
                     </span>
                   </Detail>
-                  {addOns.length ? <Detail label="Total">{formatMoney(appointmentTotalPrice(appointment), appointment.currency)}</Detail> : null}
+                  {onAddPerson && appointment.status === "booked" && appointment.start > now && !appointment.contactHidden && service ? (
+                    <AddAnotherPerson appointment={appointment} service={service} onAdd={() => addPerson({
+                      date: resortTodayIso(appointment.start), start: appointment.start,
+                      another: {
+                        serviceId: appointment.serviceId, ...(hasDurations(service) ? { durationMin: serviceMinutes(appointment) } : {}),
+                        guestPhone: appointment.guestPhone, guestEmail: appointment.guestEmail, guestLocale: appointment.guestLocale,
+                      },
+                      ...(appointment.bookingId && stay ? { stay: { bookingId: appointment.bookingId, guestName: stay.guestName, guestPhone: appointment.guestPhone, guestEmail: appointment.guestEmail, guestLocale: appointment.guestLocale, villaName: stay.propertyName } } : {}),
+                    })} />
+                  ) : null}
+                  {addOns.length ? <Detail label="Total">{formatMoney(visitCost(appointment), appointment.currency)}</Detail> : null}
+                  {payPlanToShow(appointment) ? <Detail label={PAY_PLAN_TITLE}>{payPlanToShow(appointment)}</Detail> : null}
                   {suppliesUsed?.length ? (
                     <Detail label="Supplies used"><SuppliesUsedList lines={suppliesUsed} /></Detail>
                   ) : null}
@@ -337,7 +373,7 @@ export function AppointmentSheet({
                   {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
                   {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
                   {appointment.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{appointment.notes}</span></Detail> : null}
-                  {appointment.bookingId ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
+                  {appointment.bookingId && access.capabilities.bookings ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
                   {appointment.rebookedFromId ? <Detail label="Booked again">{originalReference === undefined ? "Loading original reference…" : originalReference ? `From ${originalReference}` : "Original appointment unavailable"}</Detail> : null}
                   <Detail label="Source">
                     {sourceLabel(appointment.source)}
@@ -446,5 +482,22 @@ function CorrectChoiceDialog({
         </div>
       </DialogContent>
     </Modal>
+  );
+}
+
+/** Shown while the booking is still to come; greyed with its reason when no other therapist is free at that time. */
+function AddAnotherPerson({ appointment, service, onAdd }: { appointment: Appointment; service: Doc<"services">; onAdd: () => void }) {
+  const slots = useQuery(api.services.admin.findOpenSlots, {
+    serviceId: appointment.serviceId, date: resortTodayIso(appointment.start),
+    ...(hasDurations(service) ? { durationMin: serviceMinutes(appointment) } : {}),
+  });
+  const free = slots?.some((slot) => slot.start === appointment.start);
+  return (
+    <div className="grid justify-items-start gap-1 py-2">
+      <Button variant="ghost" className="h-11" disabled={!free} onClick={onAdd}>
+        <UserPlus aria-hidden className="size-4" />Add another person · {resortTime24(appointment.start)}
+      </Button>
+      {free === false ? <p className="text-xs text-muted-foreground">Nobody else is free at that time.</p> : null}
+    </div>
   );
 }

@@ -140,7 +140,7 @@ export const create = publicMutation({
     if (key) {
       const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
       if (previous) {
-        if (previous.fingerprint !== fingerprint) throw new ConvexError('This reservation was already submitted with different details.');
+        if (previous.fingerprint !== fingerprint) throw new ConvexError('This booking was already sent with other details. Reload the page and start again.');
         const restored = await recoverGuestStay(ctx, previous);
         if (!restored) throw new ConvexError('This reservation is no longer payable.');
         return restored;
@@ -195,10 +195,10 @@ export const getById = publicQuery({
 		const property = await ctx.db.get(booking.propertyId);
 		// eslint-disable-next-line convex-queries/no-clock -- payment state: an unpaid hold past its deadline can no longer be paid
 		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
-		// An open bank transfer check keeps the dates until staff decide (bookings/transferChecks.ts).
-		const transferDueAt = (await activeCheck(ctx, booking))?.dueAt ?? 0;
-		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
-			? Math.max(bookingHoldExpiresAt(booking), transferDueAt) : undefined;
+		// An open bank transfer check keeps the dates; a sent one until staff answer, so there is no time to name (bookings/transferChecks.ts).
+		const transfer = await activeCheck(ctx, booking);
+		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && transfer?.state !== 'submitted'
+			? Math.max(bookingHoldExpiresAt(booking), transfer?.dueAt ?? 0) : undefined;
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
@@ -218,7 +218,8 @@ export const getById = publicQuery({
 		return { ...toPublicBooking(booking), ...await stayCalendar(ctx, booking), amountPaid: stayMoney(booking).net, ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
-      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
+      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition,
+        ...(booking.rangeFinal.couponNotUsed ? { couponCode: booking.rangeOffer?.couponCode, couponNotUsed: booking.rangeFinal.couponNotUsed } : {}) } : undefined,
       rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };
 
 	}
@@ -644,7 +645,7 @@ async function guestBookingsForSession(ctx: QueryCtx | MutationCtx, session: Doc
 }
 
 function bookingReference(booking: Doc<'bookings'>) {
-	return booking.confirmationCode ?? demoCode('CONF', booking._id as string);
+	return booking.confirmationCode ?? demoCode('CONF', booking._id as string, booking.createdAt);
 }
 
 export const listChatGuestBookings = internalQuery({

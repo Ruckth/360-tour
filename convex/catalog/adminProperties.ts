@@ -1,14 +1,21 @@
+import { internal } from '../_generated/api';
 import { internalQuery } from '../_generated/server';
 import { activePropertyRef, propertyStaffReplyHours } from './model';
-import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
+import { type QueryCtx, adminAction, adminQuery, adminMutation } from '../auth/model';
 import { ConvexError, v } from 'convex/values';
 import { isCalendarColorKey } from '../shared/calendarColors';
 import { normalizeStaffReplyHours, STAFF_REPLY_HOURS_MAX } from '../shared/handoffCopy';
 import type { Doc, Id } from '../_generated/dataModel';
-import { uploadProblem } from '../shared/imageUploads';
+import { lighterWidths, uploadProblem } from '../shared/imageUploads';
+import { HIDDEN_DATA_PROBLEM, withoutHiddenData } from '../shared/pictureBytes';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
 import { amount, required } from '../shared/validation';
-import { catalogueRevision } from '../commerce/model';
+import { catalogueRevision, staleRecord } from '../commerce/model';
+import { MESSAGE_LANGUAGES, messageLanguage } from '../shared/guestProfileOptions';
+import { publishBlocker } from '../shared/villaPublish';
+import { sameHotspots } from '../shared/hotspots';
+import { lighterCopyValidator, tourScenesFields } from './validators';
+import { deleteCopyFiles, dropLighterCopies, requireFreshCopy } from './private/lighterCopies';
 import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { MAX_TOUR_ROOMS, propertyRooms, sortTourRooms } from './private/tourRooms';
 import { refuse } from '../shared/refuse';
@@ -167,6 +174,7 @@ export const duplicate = adminMutation({
 			amenities: source.amenities,
 			tourRoomIds: [],
 			directDiscountPercent: source.directDiscountPercent,
+			...(source.translations ? { translations: source.translations } : {}),
 			status: 'draft'
 		});
 
@@ -254,9 +262,8 @@ export const setStatus = adminMutation({
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const property = await getProperty(ctx, args.propertyId);
-		if (args.status === 'active' && property.pricePerNight <= 0) {
-			refuse('refused', 'Set a price per night before publishing');
-		}
+		const blocker = args.status === 'active' && property.status !== 'active' ? publishBlocker(property) : null;
+		if (blocker) refuse('refused', blocker);
 		await savePropertyEdit(ctx, property, { status: args.status }, admin.email, args.expectedRevision);
 	}
 });
@@ -273,7 +280,9 @@ export const deleteDraft = adminMutation({
 		const children = [
 			ctx.db.query('tourScenes').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
 			ctx.db.query('otaRates').withIndex('by_property_platform', (q) => q.eq('propertyId', propertyId)),
-			ctx.db.query('icalSources').withIndex('by_property', (q) => q.eq('propertyId', propertyId))
+			ctx.db.query('icalSources').withIndex('by_property', (q) => q.eq('propertyId', propertyId)),
+			ctx.db.query('icalStays').withIndex('by_propertyId_and_end', (q) => q.eq('propertyId', propertyId)),
+			ctx.db.query('icalLinkReads').withIndex('by_propertyId_and_key', (q) => q.eq('propertyId', propertyId))
 		];
 		const childRows = [];
 		for (const rows of children) {
@@ -285,8 +294,11 @@ export const deleteDraft = adminMutation({
 		}
 		for (const batch of childRows) for (const row of batch) {
 			const roomId = ctx.db.normalizeId('tourScenes', row._id);
-			if (roomId) await history.deleteRoom(roomId);
-			else {
+			if (roomId) {
+				const room = await ctx.db.get(roomId);
+				if (room) await dropLighterCopies(ctx, room);
+				await history.deleteRoom(roomId);
+			} else {
 			 const rateId = ctx.db.normalizeId('otaRates', row._id);
 			 if (rateId) await logOtaRate(ctx, admin.email, await ctx.db.get(rateId), null);
 			 await ctx.db.delete(row._id);
@@ -306,20 +318,41 @@ export const generateUploadUrl = adminMutation({
 	}
 });
 
-export const saveUploadedImage = adminMutation({
+/** A refused file is deleted only this long after its upload. */
+const FRESH_UPLOAD_MS = 60 * 60_000;
+
+/** What the store recorded about an upload, read before its bytes are: a file far too large is never opened. */
+export const uploadedFile = internalQuery({
+	args: { storageId: v.id('_storage') },
+	returns: v.union(v.null(), v.object({ contentType: v.optional(v.string()), size: v.number(), at: v.number() })),
+	handler: async (ctx, { storageId }) => {
+		const file = await ctx.db.system.get(storageId);
+		return file && { contentType: file.contentType, size: file.size, at: file._creationTime };
+	}
+});
+
+/** Takes an upload only when its own bytes hold nothing but the picture: guests get this very file. */
+export const saveUploadedImage = adminAction({
 	args: { storageId: v.id('_storage'), kind: v.union(v.literal('photo'), v.literal('panorama')) },
-	handler: async (ctx, args): Promise<{ url: string } | { error: string }> => {
-		const file = await ctx.db.system.get(args.storageId);
+	handler: async (ctx, args): Promise<{ url: string; storageId: Id<'_storage'> } | { error: string }> => {
+		const file: { contentType?: string; size: number; at: number } | null = await ctx.runQuery(internal.catalog.adminProperties.uploadedFile, { storageId: args.storageId });
 		if (!file) refuse('not_found', 'Upload not found');
-		const problem = uploadProblem(args.kind, file.contentType, file.size);
+		let problem = uploadProblem(args.kind, file.contentType, file.size);
+		if (!problem) {
+			const blob = await ctx.storage.get(args.storageId);
+			if (!blob) refuse('not_found', 'Upload not found');
+			const found = withoutHiddenData(new Uint8Array(await blob.arrayBuffer()));
+			if (found?.type !== file.contentType) problem = 'Images must be JPEG, PNG or WebP';
+			else if (found?.clean) problem = HIDDEN_DATA_PROBLEM;
+		}
 		if (problem) {
-			// Returned, not thrown: throwing would roll back the delete and keep the rejected file.
-			await ctx.storage.delete(args.storageId);
+			// Only a new upload: an older file may be a picture guests see.
+			if (file.at > Date.now() - FRESH_UPLOAD_MS) await ctx.storage.delete(args.storageId);
 			return { error: problem };
 		}
 		const url = await ctx.storage.getUrl(args.storageId);
 		if (!url) refuse('not_found', 'Upload not found');
-		return { url };
+		return { url, storageId: args.storageId };
 	}
 });
 
@@ -357,8 +390,38 @@ export const deleteRoom = adminMutation({
 			if (hotspots.length !== other.hotspots.length) await history.patchRoom(other, { hotspots });
 		}
 		await savePropertyEdit(ctx, property, { tourRoomIds: property.tourRoomIds.filter((slug) => slug !== room.slug) }, admin.email, args.expectedRevision);
+		await dropLighterCopies(ctx, room);
 		await history.deleteRoom(room._id);
 	}
+});
+
+/**
+ * The lighter copies a staff browser made of the picture `of`. False when they are no longer wanted (the room
+ * shows another picture, or has copies already): the new files are then removed. Never touches the original.
+ */
+export const setLighterCopies = adminMutation({
+	args: {
+		roomId: v.id('tourScenes'), of: v.string(), width: v.number(),
+		at2048: v.optional(lighterCopyValidator), at4096: v.optional(lighterCopyValidator),
+	},
+	returns: v.boolean(),
+	handler: async (ctx, { roomId, of, width, at2048, at4096 }) => {
+		if (!Number.isSafeInteger(width) || width < 1) refuse('refused', 'The picture width is wrong.');
+		const needed: number[] = lighterWidths(width);
+		if (needed.includes(2048) !== !!at2048 || needed.includes(4096) !== !!at4096) refuse('refused', 'These copies do not fit the picture.');
+		const room = await getRoom(ctx, roomId);
+		const kept = [room.lighter?.at2048, room.lighter?.at4096].map((copy) => copy?.url);
+		const copies = [at2048, at4096].filter((copy) => copy !== undefined && !kept.includes(copy.url));
+		if (room.imagePath !== of || room.lighter?.of === of) {
+			// Only files just uploaded are thrown away, never one that something else may use.
+			for (const copy of copies) await requireFreshCopy(ctx, copy!, room.propertyId, room.imagePath);
+			await deleteCopyFiles(ctx, copies);
+			return false;
+		}
+		for (const copy of copies) await requireFreshCopy(ctx, copy!, room.propertyId, of);
+		await ctx.db.patch(roomId, { lighter: { of, width, at2048, at4096 } });
+		return true;
+	},
 });
 
 /** `roomSlugs` must list every room of the villa once, in the new tour order. */
@@ -376,17 +439,61 @@ export const reorderRooms = adminMutation({
 	}
 });
 
+const translationText = v.object({ tagline: v.string(), description: v.string(), amenities: v.array(v.string()) });
+
+/**
+ * One language's villa copy. Empty fields are dropped, so guests see what they saw before. `expected` is what
+ * the editor opened with: a colleague's newer text for this language is refused, not overwritten.
+ */
+export const setTranslation = adminMutation({
+	args: {
+		propertyId: v.id('properties'), locale: messageLanguage,
+		tagline: v.string(), description: v.string(), amenities: v.array(v.string()), expected: translationText,
+	},
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		if (args.locale === MESSAGE_LANGUAGES[0]) refuse('refused', 'English is edited in the villa details.');
+		const property = await getProperty(ctx, args.propertyId);
+		const stored = property.translations ?? [];
+		const isLocale = (entry: { locale: string }) => entry.locale.toLowerCase() === args.locale.toLowerCase();
+		const current = stored.find(isLocale);
+		const copy = (value: { tagline?: string; description?: string; amenities?: string[] } | undefined) => ({
+			tagline: value?.tagline?.trim() ?? '',
+			description: value?.description?.trim() ?? '',
+			amenities: (value?.amenities ?? []).map((line) => line.trim()).filter(Boolean),
+		});
+		if (JSON.stringify(copy(current)) !== JSON.stringify(copy(args.expected))) staleRecord({ targetType: 'property', targetId: property._id });
+		const next = copy(args);
+		if (next.amenities.length > 100) refuse('refused', 'Amenities: at most 100 items');
+		const entry = {
+			locale: args.locale,
+			...(next.tagline ? { tagline: next.tagline } : {}),
+			...(next.description ? { description: next.description } : {}),
+			...(next.amenities.length ? { amenities: next.amenities } : {}),
+		};
+		const written = Object.keys(entry).length > 1 ? [entry] : [];
+		const translations = current
+			? stored.flatMap((item) => (item === current ? written : [item]))
+			: [...stored, ...written];
+		await savePropertyEdit(ctx, property, { translations }, ctx.admin.email);
+		return null;
+	}
+});
+
 export const setHotspots = adminMutation({
 	args: {
 		roomId: v.id('tourScenes'),
 		hotspots: v.array(
 			v.object({ id: v.optional(v.string()), label: v.string(), targetRoomSlug: v.string(), position: v.array(v.number()) })
-		)
+		),
+		/** The arrows the editor opened with. When given, newer arrows are refused instead of replaced. */
+		expected: v.optional(tourScenesFields.hotspots),
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		const history = configurationWriter(ctx, admin.email);
 		const room = await getRoom(ctx, args.roomId);
+		if (args.expected && !sameHotspots(args.expected, room.hotspots)) staleRecord({ targetType: 'property', targetId: room.propertyId });
 		if (args.hotspots.length > MAX_HOTSPOTS) refuse('refused', `A room can have at most ${MAX_HOTSPOTS} hotspots`);
 		const rooms = await propertyRooms(ctx, room.propertyId);
 		const targets = new Set(rooms.map((other) => other.slug));

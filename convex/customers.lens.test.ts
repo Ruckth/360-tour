@@ -72,6 +72,7 @@ const ENDPOINTS: Endpoint[] = [
 	// pos/customerValue
 	['pos/customerValue:customerValue', (c, { customerId }) => c.query(api.pos.customerValue.customerValue, { customerId, today: TODAY })],
 	['pos/customerValue:listCustomerValues', c => c.query(api.pos.customerValue.listCustomerValues, { view: 'bySpend', today: TODAY, paginationOpts: page })],
+	['pos/customerValue:notBackCounts', c => c.query(api.pos.customerValue.notBackCounts, { today: TODAY })],
 	// pos/customerHistory
 	['pos/customerHistory:customerTimeline', (c, { customerId }) => c.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })],
 	['pos/customerHistory:customerBalances', (c, { customerId }) => c.query(api.pos.customerHistory.customerBalances, { customerId, today: TODAY })],
@@ -113,6 +114,7 @@ const ENDPOINTS: Endpoint[] = [
 	['bookings/guestLinks:bookingCustomer', (c, { bookingId }) => c.query(api.bookings.guestLinks.bookingCustomer, { bookingId })],
 	['bookings/guestLinks:linkReviewQueue', c => c.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page })],
 	['bookings/guestLinks:linkReviewCount', c => c.query(api.bookings.guestLinks.linkReviewCount, {})],
+	['bookings/guestLinks:arrivalCustomers', c => c.query(api.bookings.guestLinks.arrivalCustomers, { from: '2026-01-01', to: '2026-01-02' })],
 	['bookings/guestLinks:todayCustomerLinks', (c, { bookingId }) => c.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })],
 	['bookings/guestLinks:linkGuestCustomer', (c, { bookingId, customerId }) => c.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId, customerId, expected: { customerId: null, source: null, review: false } })],
 	['bookings/guestLinks:unlinkGuestCustomer', (c, { bookingId }) => c.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: { customerId: null, source: null, review: false } })],

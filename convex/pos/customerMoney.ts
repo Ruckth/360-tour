@@ -10,6 +10,7 @@ import { readToPay } from './private/customerToPay';
 import { readRowAbout, rowAbout } from './private/customerRowAbout';
 import { paymentRow, readRowPayments, transactionKind, transactionRow } from './private/customerTransactions';
 import { orderLines } from './private/orderLines';
+import { visitCost } from '../shared/serviceAddOns';
 
 /**
  * The visit page's Money tab: the profile's Transactions, Balances and Unpaid (pos/customerHistory),
@@ -96,7 +97,7 @@ export const refundTargets = customerQuery({
     const bookings = [...new Set('bookingId' in source ? [source.bookingId] : lines.flatMap(line => line.bookingId && !line.appointmentId ? [line.bookingId] : []))];
     const appointments = !operations ? [] : (await Promise.all(appointmentIds.slice(0, APPOINTMENTS).map(async id => {
       const row = await ctx.db.get(id), service = row ? await ctx.db.get(row.serviceId) : null;
-      return row && { _id: row._id, name: service?.name ?? 'Service', currency: row.currency, price: row.price, revision: row.revision ?? 0, paymentStatus: row.paymentStatus };
+      return row && { _id: row._id, name: service?.name ?? 'Service', currency: row.currency, price: visitCost(row), revision: row.revision ?? 0, paymentStatus: row.paymentStatus };
     }))).flatMap(row => row ? [row] : []);
     return { appointments, bookings: operations ? bookings : [], goods: lines.some(line => !line.appointmentId && !line.bookingId) };
   },

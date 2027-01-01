@@ -6,7 +6,7 @@
 
 /** `ownerSettings`: a Settings tab whose saves need the owner. */
 export type StaffPageRight =
-  | 'operations' | 'stock' | 'checkout' | 'customers' | 'chats' | 'bookings' | 'marketing' | 'owner' | 'ownerSettings' | 'staffPay';
+  | 'operations' | 'stock' | 'stockCosts' | 'checkout' | 'customers' | 'chats' | 'bookings' | 'stayAddOns' | 'marketing' | 'marketingSpend' | 'owner' | 'ownerSettings' | 'staffPay';
 
 type Row = {
   href: string; label: string; right: StaffPageRight; ai?: string;
@@ -20,7 +20,7 @@ const PAGES = [
   { href: '/admin/today', label: 'Today', right: 'operations', ai: 'today' },
   { href: '/admin/chats', label: 'Chats', right: 'chats', ai: 'chats', resortDesk: true },
   { href: '/admin/hotel', label: 'Bookings', right: 'bookings', ai: 'hotel', resortDesk: true },
-  { href: '/admin/hotel/stay-addons', label: 'Stay add-ons', right: 'bookings', ai: 'stay-addons', resortDesk: true },
+  { href: '/admin/hotel/stay-addons', label: 'Stay add-ons', right: 'stayAddOns', ai: 'stay-addons', resortDesk: true },
   { href: '/admin/staff/calendar', label: 'Calendar', right: 'operations', ai: 'calendar' },
   { href: '/admin/staff/roster', label: 'Roster', right: 'operations', ai: 'roster' },
   // Therapist profiles (who performs services); staff logins and access live in Settings → Team.
@@ -39,16 +39,16 @@ const PAGES = [
   { href: '/admin/stock/balances', label: 'Balances', right: 'stock', ai: 'balances' },
   { href: '/admin/stock/counts', label: 'Counts', right: 'stock', ai: 'counts' },
   { href: '/admin/stock/activity', label: 'Activity', right: 'stock', ai: 'activity' },
-  { href: '/admin/stock/valuation', label: 'Valuation', right: 'stock', ai: 'valuation' },
+  { href: '/admin/stock/valuation', label: 'Valuation', right: 'stockCosts', ai: 'valuation' },
   { href: '/admin/stock/products', label: 'Products', right: 'stock', ai: 'products' },
   { href: '/admin/stock/purchasing', label: 'Purchasing', right: 'stock', ai: 'purchasing' },
   { href: '/admin/stock/expansion', label: 'Transfers & Lots', right: 'stock', ai: 'stock-lots' },
   { href: '/admin/questions', label: 'Business facts', right: 'operations', ai: 'facts' },
   { href: '/admin/properties', label: 'Properties', right: 'operations', ai: 'villas' },
   // Leads are people without a visit to link them to: they open and close with Chats.
-  { href: '/admin/leads', label: 'Leads', right: 'chats', ai: 'leads' },
+  { href: '/admin/leads', label: 'Leads', right: 'chats', ai: 'leads', resortDesk: true },
   { href: '/admin/marketing/dashboard', label: 'Dashboard', right: 'marketing', ai: 'marketing' },
-  { href: '/admin/marketing/profitability', label: 'Profitability', right: 'marketing', ai: 'profit' },
+  { href: '/admin/marketing/profitability', label: 'Profitability', right: 'marketingSpend', ai: 'profit' },
   { href: '/admin/marketing/campaigns', label: 'Campaigns', right: 'marketing', ai: 'campaigns' },
   { href: '/admin/marketing/links', label: 'Links & QR', right: 'marketing', ai: 'links' },
   { href: '/admin/marketing/coupons', label: 'Coupons', right: 'marketing', ai: 'coupons' },
@@ -90,7 +90,7 @@ export function staffPageAt(href: string): StaffPage | undefined {
 
 /** What a person has, as far as the caller knows it. Anything left out counts as not held. */
 export type PageViewer = {
-  can: Partial<Record<'operations' | 'checkout' | 'customers' | 'chats' | 'bookings' | 'manageTeam' | 'marketing' | 'stock' | 'staffPay', boolean>>;
+  can: Partial<Record<'operations' | 'checkout' | 'customers' | 'chats' | 'bookings' | 'manageTeam' | 'marketing' | 'marketingSpend' | 'stock' | 'stockCosts' | 'staffPay', boolean>>;
   /** Customers are company-wide data until they carry a branch. */
   companyScope: boolean;
   /** Their own list opens customer pages: the list and the pages behind it, never the shared tag list. */
@@ -103,7 +103,11 @@ export type PageViewer = {
 export function opensStaffPage(page: StaffPage, { can, companyScope, customerPages, resortDesk }: PageViewer, path: string = page.href): boolean {
   if (page.resortDesk && resortDesk === false) return false;
   switch (page.right) {
-    case 'stock': return can.operations === true || can.stock === true;
+    // Only people who hold a stock role read stock, whatever their desk role; the owner always does.
+    case 'stock': return can.manageTeam === true || can.stock === true;
+    case 'stockCosts': return can.manageTeam === true || can.stockCosts === true;
+    // The catalogue is the resort's set-up; the page sits inside the hotel desk.
+    case 'stayAddOns': return can.operations === true && can.bookings === true;
     case 'customers': return (can.customers === true && companyScope) || (customerPages === true && !/^\/admin\/customers\/tags(\/|$)/.test(path));
     case 'owner': return can.manageTeam === true;
     case 'ownerSettings': return can.operations === true && can.manageTeam === true;

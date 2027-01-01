@@ -462,3 +462,16 @@ it('blocks receipt correction, link candidates and direct amendments on a mixed 
   })).rejects.toMatchObject({ data: blocker });
   expect((await view(orderId)).paymentRecord.correctionRevision).toBe(0);
 });
+
+it('shows an open bill with a package on the customer display, though its VAT is not known yet', async () => {
+  const { t, display } = await setup();
+  const id = await t.run(async ctx => {
+    const packageId = await ctx.db.insert('packages', { name: 'Five massages', status: 'active', sort: 0, revision: 1 });
+    const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Five massages', price: 500000, validityDays: 180, allowTransfer: true,
+      contents: [{ kind: 'session', contentKey: 'massage', units: 5, serviceIds: [] }], estimatedSplit: [{ contentKey: 'massage', amount: 500000 }] });
+    const draft = await order(ctx, 500000, { status: 'draft', due: 500000, paidAt: undefined, receiptNumber: undefined });
+    await line(ctx, draft, 'package', 500000, { name: 'Five massages', packageVersionId });
+    return draft;
+  });
+  expect(await (await display(id))()).toMatchObject({ state: 'order', vatUnknown: true, total: 500000 });
+});

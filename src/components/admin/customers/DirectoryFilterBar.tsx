@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { TagChip } from "@/components/ui/tag-chip";
 import { cn } from "@/lib/utils";
-import { CONSENT_OPTIONS, filterPills, TIER_OPTIONS, type UrlFilters } from "./customer-filters";
+import { birthdayLabel, CONSENT_OPTIONS, filterPills, TIER_OPTIONS, type UrlFilters } from "./customer-filters";
 
 type ListedTag = { _id: string; name: string; color: TagColor; customers?: number };
 
@@ -45,13 +45,15 @@ const toggle = <T,>(list: readonly T[] | undefined, value: T, on: boolean) => on
 
 /**
  * The filters that combine with the view (Customers redesign PR 3): Tags (has any / has all), Tier,
- * and More (Has unpaid for staff who see money, Birthday this month, consent per channel for staff who
+ * and More (Has unpaid for staff who see money, a birthday this month or next, consent per channel for staff who
  * see consent). Each change goes to the URL (`onChange`). A filter the viewer's lens forbids is never
  * offered. Active filters show as removable pills, with Clear all.
  */
-export function DirectoryFilterBar({ filters, onChange, tags, tagsView, money, consent }: {
+export function DirectoryFilterBar({ filters, onChange, today, tags, tagsView, money, consent }: {
   filters: UrlFilters;
   onChange: (filters: UrlFilters) => void;
+  /** The resort day: the two birthday months are named from it. */
+  today: string;
   /** The active tags (listTags), or undefined while they load. */
   tags: readonly ListedTag[] | undefined;
   tagsView: boolean;
@@ -60,7 +62,7 @@ export function DirectoryFilterBar({ filters, onChange, tags, tagsView, money, c
 }) {
   const chosenTags = filters.tags ?? [];
   const names = new Map((tags ?? []).map((tag) => [tag._id, tag.name]));
-  const pills = filterPills(filters, names);
+  const pills = filterPills(filters, names, today);
   const more = (filters.unpaid ? 1 : 0) + (filters.birthday ? 1 : 0) + (filters.consent?.length ?? 0);
   return (
     <div className="grid gap-2">
@@ -100,7 +102,9 @@ export function DirectoryFilterBar({ filters, onChange, tags, tagsView, money, c
           ) : null}
           <Menu.Group>
             <Menu.GroupLabel className={labelClass}>Occasions</Menu.GroupLabel>
-            <CheckItem checked={Boolean(filters.birthday)} onChange={(on) => onChange({ ...filters, birthday: on ? true : undefined })}>Birthday this month</CheckItem>
+            {([true, "next"] as const).map((month) => (
+              <CheckItem key={String(month)} checked={filters.birthday === month} onChange={(on) => onChange({ ...filters, birthday: on ? month : undefined })}>{birthdayLabel(month, today)}</CheckItem>
+            ))}
           </Menu.Group>
           {consent ? (
             <Menu.Group>

@@ -154,7 +154,7 @@ it.each<[string, Partial<Record<MessageId, SentMessageSetting>>, Partial<Notific
 	['two late in the evening, with no hours between messages', { before: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, { gapHours: 0 }, 9, '19:00'],
 	['two in the night after they leave', { before: { on: false, times: [days(3)] }, after: { on: true, times: [days(1, '22:00'), days(1, '23:00')] } }, {}, 15, '08:00'],
 ])('%s go once', async (_name, messages, change, date, time) => {
-	const { book, until, mails } = await resort({ config: config({ ...ONLY_BEFORE, ...messages }, change) });
+	const { book, until, mails } = await resort({ config: config({ ...ONLY_BEFORE, ...messages }, change) }, { checksOut: true });
 	await book({ status: 'confirmed' });
 	await until(at(date - 1, '12:00'), [9]);
 	await until(at(date + 1, '12:00'), [8, ...DAYTIME, 19, 20]);

@@ -12,6 +12,8 @@ export type AdminMessage = {
   source?: "admin" | "staff_native";
   content: string;
   timestamp: number;
+  /** Who sent a desk reply. A reply from the channel's own app has no name. */
+  staff?: { name: string; mine: boolean };
   /** The booking message of ours a guest's WhatsApp line came after. */
   about?: Pick<MessageAbout, "message" | "at" | "asked"> & {
     booking: { name: string | null; checkIn: string; checkOut: string } | { name: string; start: number } | null;
@@ -84,6 +86,8 @@ export type AdminInstagramEvent = {
 
 export type AdminSession = {
   _id: Id<"conversations">;
+  /** A search result: the contact or message line it was found by. */
+  match?: string;
   visitorId?: string;
   channelRecipientId?: string;
   visitorName?: string;
@@ -125,6 +129,8 @@ export type AdminSession = {
   resolvedAt?: number;
   archivedAt?: number;
   aiPaused?: boolean;
+  /** The AI is off for this chat app (Settings, Channels). */
+  aiOff?: boolean;
   assignedAdminEmail?: string;
   assignedStaffName?: string;
   latestGuestMessageId?: Id<'messages'>;
@@ -146,6 +152,10 @@ export type AdminSession = {
 };
 
 export type SessionListResult = {
+  /** A search cut at its read limits: there may be more matches than these. */
+  limited?: boolean;
+  /** Chats older than the newest ones were only searched by their words and numbers. */
+  older?: boolean;
   sessions: AdminSession[];
   continueCursor: string | null;
   nextCursor?: string | null;

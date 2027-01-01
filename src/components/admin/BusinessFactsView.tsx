@@ -1,10 +1,10 @@
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { BusinessFactsPanel } from "@/components/admin/BusinessFactsPanel";
 import { MissingInformationPanel } from "@/components/admin/MissingInformationPanel";
 import { SegmentedTabs, tabPanelProps } from "@/components/ui/segmented-tabs";
 import type { AdminFactProperty } from "@/components/admin/business-facts-form";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 // Missing information is the work queue, so it comes first and is where the page opens.
 const VIEW_MODES = ["missing", "facts"] as const;
@@ -27,7 +27,7 @@ export function BusinessFactsView() {
 
   // Active properties scope a fact and gate which facts can resolve a report. properties.adminList
   // returns every property; the panels filter to active ones where it matters.
-  const properties = (useQuery(api.catalog.properties.adminList, {}) ?? []) as AdminFactProperty[];
+  const properties = (useKeptQuery(api.catalog.properties.adminList, {}) ?? []) as AdminFactProperty[];
 
   function setMode(next: ViewMode) {
     const params = new URLSearchParams(searchParams.toString());

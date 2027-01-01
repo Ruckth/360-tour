@@ -29,15 +29,29 @@ import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { CustomerDetails } from "./CustomerDetails";
+import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { useCustomerLens } from "@/components/admin/customers/use-customer-lens";
 import { useForToday } from "@/components/admin/customers/use-for-today";
-import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
+import { ArchivedMatches, CustomerLabel, customerFromQuery } from "./customer-label";
+import type { CreateFn, CreateOutcome, PickFn, SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
 /** The customer quick view (Customers redesign PR 6), loaded when first opened so Checkout's bundle doesn't carry the profile. */
 const CustomerQuickView = lazy(() => import("@/components/admin/customers/CustomerQuickView").then((module) => ({ default: module.CustomerQuickView })));
+
+/** "View / edit", so Checkout's bundle doesn't carry it. Fetched when the customer window opens, so a tap doesn't wait. */
+const CustomerDetails = lazyPart(() => import("./CustomerDetails"), "CustomerDetails", {
+  waiting: ({ onBack }) => <><DetailsHeader /><Spinner label="Loading customer" /><Button variant="outline" onClick={onBack}>Back to customers</Button></>,
+  failed: ({ onBack }, failure) => <><DetailsHeader /><LoadFailed {...failure} close={onBack} /></>,
+});
+/** Checks a phone with every country's rules, which weigh more than the rest of this strip. Fetched like the details. */
+const CustomerForm = lazyPart(() => import("./CustomerForm"), "CustomerForm", {
+  waiting: ({ onCancel }) => <><NewHeader /><Spinner label="Loading the form" /><Button variant="outline" onClick={onCancel}>Back</Button></>,
+  failed: ({ onCancel }, failure) => <><NewHeader /><LoadFailed {...failure} close={onCancel} /></>,
+});
+const NewHeader = () => <DialogHeader><DialogTitle>New customer</DialogTitle><DialogDescription>Saved as a reusable profile and linked to this order.</DialogDescription></DialogHeader>;
+const DetailsHeader = () => <DialogHeader><DialogTitle>Customer details</DialogTitle><DialogDescription>Correct this profile without creating a duplicate.</DialogDescription></DialogHeader>;
 
 /**
  * The order on screen: its number (or "New order", on narrow screens only; wide ones show it in
@@ -55,6 +69,9 @@ export function OrderStrip({
   ordersFilterScope,
   payer,
   saleId = 0,
+  findReceipt = false,
+  onFindStarted,
+  onFindClosed,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -69,6 +86,10 @@ export function OrderStrip({
   payer?: { preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
   /** The sale on screen (useOrderWrites): changes only when a new sale starts. */
   saleId?: number;
+  /** Open Orders at the number field (admin search's "Find receipt"). */
+  findReceipt?: boolean;
+  onFindStarted?: () => void;
+  onFindClosed?: () => void;
 }) {
   const actions = useCheckoutActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -105,6 +126,19 @@ export function OrderStrip({
     setPanel(next);
   };
   const close = () => changePanel(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [asked, setAsked] = useState(false);
+  if (findReceipt !== asked) {
+    setAsked(findReceipt);
+    if (findReceipt) {
+      setPanel("orders");
+      setLookingUp(true);
+    }
+  }
+  if (lookingUp && panel !== "orders") setLookingUp(false);
+  useEffect(() => {
+    if (asked) onFindStarted?.();
+  }, [asked, onFindStarted]);
   // A booking dialog belongs to its sale: it closes when a new sale starts (another payer, another
   // order from history or a link), and stays open when its own first attach creates the order.
   const [panelSale, setPanelSale] = useState(saleId);
@@ -174,7 +208,7 @@ export function OrderStrip({
   }
 
   return (
-    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", phone ? cn("gap-2", payer && !order && "flex-wrap") : "flex-wrap gap-x-3 gap-y-2")}>
+    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", "flex-wrap", phone ? "gap-2" : "gap-x-3 gap-y-2")}>
       <div className={cn(phone ? "min-w-20 flex-1" : "min-w-0 max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
         {/* Wide screens name the order once, in the order panel beside the catalog (shown from lg). */}
         <p className="truncate text-sm font-semibold lg:hidden" data-testid="order-title">{title}</p>
@@ -195,7 +229,8 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(phone ? "max-w-[40vw] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="outline" className={cn(// On a phone the row wraps only for large text: a long name is cut to the room the title and the buttons leave.
+            phone ? "max-w-[min(40vw,calc(100vw-14rem))] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -218,14 +253,14 @@ export function OrderStrip({
         </CheckoutDialogContent>
       </Dialog>
 
-      <div className={cn("flex justify-end gap-2", phone ? "shrink-0" : "ml-auto max-w-full flex-wrap")}>
+      <div className={cn("flex justify-end gap-2", phone ? "ml-auto shrink-0" : "ml-auto max-w-full flex-wrap")}>
         {customerDisplay ? <CustomerDisplayControl orderId={customerDisplay.orderId} controls={{
           open: panel === "display",
           onOpenChange: (open) => changePanel(open ? "display" : null),
           showTrigger: !phone,
           onCloseAutoFocus: phone ? focusMore : undefined,
         }} /> : null}
-        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (!ordersPending) changePanel(open ? "orders" : null); }}>
+        <Dialog open={panel === "orders"} onOpenChange={(open) => { if (ordersPending) return; changePanel(open ? "orders" : null); if (!open && lookingUp) onFindClosed?.(); }}>
           <DialogTrigger asChild>
             {phone ? (
               <Button variant="outline" size="icon" className="size-11" aria-label="Orders">
@@ -238,7 +273,12 @@ export function OrderStrip({
               </Button>
             )}
           </DialogTrigger>
-          <CheckoutDialogContent onEscapeKeyDown={(e) => { if (ordersPending) e.preventDefault(); }} onPointerDownOutside={(e) => { if (ordersPending) e.preventDefault(); }} panel className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+          <CheckoutDialogContent onOpenAutoFocus={(event) => {
+            const field = lookingUp ? document.getElementById("order-lookup") : null;
+            if (!field) return;
+            event.preventDefault();
+            field.focus();
+          }} onEscapeKeyDown={(e) => { if (ordersPending) e.preventDefault(); }} onPointerDownOutside={(e) => { if (ordersPending) e.preventDefault(); }} panel className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Orders</DialogTitle>
               <DialogDescription className="text-pretty">{cashier ? "Open orders on every till. Look up today's receipts by order or receipt number." : "Find an order by order or receipt number, or browse by status."}</DialogDescription>
@@ -326,6 +366,7 @@ function CustomerPicker({
   const source = view?.source ?? null;
   // The order view gives cashiers contact cards only: no profiles, history or archive.
   const cashier = useStaffAccess().role === "cashier";
+  useEffect(() => { CustomerForm.preload(); if (!cashier) CustomerDetails.preload(); }, [cashier]);
 
   async function pick(customerId: CustomerId) {
     if (linking) return;
@@ -352,7 +393,7 @@ function CustomerPicker({
           <CustomerLabel customer={current} />
           <div className="flex flex-wrap items-center gap-2">
             {lens?.quickView ? <Button ref={quickButton} variant="outline" size="sm" onClick={() => setQuickId(current._id)}>Quick view</Button> : null}
-            {cashier ? null : <Button variant="outline" size="sm" onClick={() => setProfileId(current._id)}>View / edit</Button>}
+            {cashier ? null : <Button variant="outline" size="sm" onPointerEnter={CustomerDetails.preload} onFocus={CustomerDetails.preload} onClick={() => setProfileId(current._id)}>View / edit</Button>}
             <Button variant="outline" size="sm" onClick={onUnlink}>
               <X aria-hidden className="size-3.5" /> Remove
             </Button>
@@ -552,7 +593,7 @@ function OpenOrdersList({ currentId, onOpen }: { currentId: OrderId | undefined;
   const { results, status, loadMore } = usePaginatedQuery(api.pos.orders.listOpenOrders, {}, { initialNumItems: 20 });
   const currentRow = useCurrentRowInView(results.some(row => row._id === currentId));
   if (status === "LoadingFirstPage") return <Spinner label="Loading orders" />;
-  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders.</p>;
+  if (!results.length && status === "Exhausted") return <p className="text-sm text-muted-foreground">No open orders. Close this and tap an item to start one, or find today’s receipt by its number below.</p>;
   return (
     <div className="grid gap-2">
       <ul ref={currentRow} className="max-h-[50dvh] divide-y divide-border overflow-y-auto" aria-label="Open orders">
@@ -637,7 +678,7 @@ function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: numbe
     onOpen(found);
   }, [number, found, onOpen]);
   if (found === undefined) return <Spinner label="Finding order" />;
-  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "Not available. Check the number or pick an open order above." : "No order found. Check the number or browse by status."}</p>;
+  if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "No open order or receipt from today has this number. Check it, or ask a manager for an older receipt." : "No order found. Check the number or browse by status."}</p>;
   return null;
 }
 
@@ -660,8 +701,8 @@ function useCurrentRowInView(currentRowLoaded: boolean) {
 }
 
 const FILTERS: Array<{ value: OrderFilter; label: string; empty: string }> = [
-  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders." },
-  { value: "paid", label: "Paid", empty: "No paid orders yet." },
+  { value: "unpaid", label: "Unpaid", empty: "No unpaid orders. Close this and tap an item to start one." },
+  { value: "paid", label: "Paid", empty: "No paid orders yet. An order shows here once it is paid; open one still to pay under Unpaid." },
   { value: "returned", label: "Returned", empty: "No returned orders yet." },
   { value: "discarded", label: "Discarded", empty: "No discarded orders." },
   { value: "void", label: "Voided", empty: "No voided orders." },

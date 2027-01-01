@@ -8,7 +8,6 @@ import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import type { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import { addDaysIso, isoToDate } from "@/lib/booking/dates";
-import type { ConfirmOptions } from "./ConfirmDialog";
 import { paymentLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, TONES, statusMeta } from "./status-tones";
@@ -52,12 +51,48 @@ export function displayDate(iso: string) {
   return isoToDate(iso) ? staffDate(resortMidnight(iso), { weekday: true }) : iso;
 }
 
+/** "8–11 Jan", "30 Jan–2 Feb": arrival to departure in the fewest words. */
+export function stayRange({ start, end }: { start: string; end: string }) {
+  const to = staffDate(resortMidnight(end));
+  return start.slice(0, 7) === end.slice(0, 7) ? `${Number(start.slice(8))}–${to}` : `${staffDate(resortMidnight(start))}–${to}`;
+}
+
 export function canEditBooking(booking: Pick<AdminBooking, "status" | "paymentStatus">) {
   return booking.status !== "cancelled";
 }
 
+/** Only a stay whose guest is not in the villa: one that began ends earlier (Leaving early), it is not cancelled. */
+export const canCancelStay = (booking: { status: string; stayStatus?: string }) => booking.status !== "cancelled" && !booking.stayStatus;
+
 export function canBookStaySpa(booking: Pick<AdminBooking, "status" | "paymentStatus" | "checkOut">) {
   return canEditBooking(booking) && booking.checkOut >= serverTodayIso();
+}
+
+type Due = { villaDue: number; spaDue: number; extrasDue?: number };
+
+/** What the guest still has to pay: the villa, the stay's spa and its extras, at what the bill asks (stayDue). Every "due" on these screens. */
+export const stayBalance = (booking: Due) => booking.villaDue + booking.spaDue + (booking.extrasDue ?? 0);
+
+/** "Stay ฿X · Spa ฿Y · Extras ฿Z", the parts that owe something; nothing when it is the stay alone. */
+export function dueParts({ stay, spa, extras = 0 }: { stay: number; spa: number; extras?: number }, currency: string) {
+  if (!spa && !extras) return null;
+  return [["Stay", stay], ["Spa", spa], ["Extras", extras]].flatMap(([label, amount]) => amount ? [`${label} ${formatMoney(Number(amount), currency)}`] : []).join(" · ");
+}
+
+/** Visits of another day staff put on the stay's bill: it asks for them, though nobody owes them yet. */
+export const bookedAhead = <T extends { due: number; counted: boolean }>(booking: { stillBooked?: readonly T[] }) => (booking.stillBooked ?? []).filter((visit) => !visit.counted);
+
+/** What Take payment's bill asks: the balance without what is paid on an appointment or a bill of its own, and with those booked ahead (BookedOnBill names them). */
+export function checkoutDue(booking: Due & { spaApart: number; extrasApart?: number; stillBooked?: readonly { due: number; counted: boolean }[] }) {
+  const owed = stayBalance(booking) - booking.spaApart - (booking.extrasApart ?? 0);
+  return owed > 0 ? bookedAhead(booking).reduce((sum, visit) => sum + visit.due, owed) : 0;
+}
+
+/** What these stays still have to pay together, one amount per currency. */
+export function balanceTotals(bookings: readonly (Parameters<typeof stayBalance>[0] & { currency: string })[]) {
+  const totals = new Map<string, number>();
+  for (const booking of bookings) totals.set(booking.currency, (totals.get(booking.currency) ?? 0) + stayBalance(booking));
+  return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ currency, text: formatMoney(amount, currency) }));
 }
 
 /** Net money the guest has paid, or undefined when nothing was ever received (no balance preview then). Deposits count. */
@@ -72,25 +107,6 @@ export function balanceText(total: number, booking: Parameters<typeof bookingBal
   if (balance > 0) return { text: `Balance due ${formatMoney(balance, currency)}`, tone: TONES.warning.text };
   if (balance < 0) return { text: `Credit ${formatMoney(-balance, currency)}`, tone: TONES.success.text };
   return null;
-}
-
-/**
- * Confirm-dialog copy for cancelling an unpaid booking from the calendar. Paid bookings are
- * cancelled from the booking sheet, which asks whether to keep the payment or record a refund.
- */
-export function cancelConfirmOptions(booking: { guestEmail?: string; notifyByDefault: boolean; contactHidden?: true }): ConfirmOptions {
-  const email = booking.guestEmail || booking.contactHidden
-    ? booking.notifyByDefault
-      ? booking.contactHidden ? " The guest is emailed about the cancellation if an email is on file." : " The guest is emailed about the cancellation."
-      : " The guest is not emailed (past stay)."
-    : "";
-  return {
-    title: "Cancel this stay?",
-    description: `Its dates are released.${email}`,
-    confirmLabel: "Cancel stay",
-    cancelLabel: "Keep stay",
-    destructive: true,
-  };
 }
 
 /** How money was received or given back, as staff read it. */
@@ -113,6 +129,9 @@ export const PAYMENT_ORIGIN_LABELS: Record<string, string> = {
 };
 
 /** Methods staff choose for a desk payment, and for a refund (Stripe = refunded in the Stripe dashboard). */
+/** Said under a stay search that could not read every old stay for a middle part. */
+export const OLDER_STAYS = "Older stays are found only by the start of a name or email, a code or a phone number.";
+
 export const DESK_PAYMENT_METHODS = ["cash", "promptpay", "card", "transfer", "other"] as const;
 export const REFUND_METHODS = ["cash", "promptpay", "card", "transfer", "stripe", "other"] as const;
 export type DeskPaymentMethod = (typeof DESK_PAYMENT_METHODS)[number];

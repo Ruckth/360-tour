@@ -9,18 +9,19 @@ export { type Shift, type RosterBreak, type DayPlan } from '../shared/serviceSch
 export { type WeeklyPattern, type PatternEvidence, patternForDate, patternsForRange, writeWeeklyPattern, initializeWeeklyPattern } from './private/rosterHistory';
 export { STALE_APPOINTMENT, HISTORY_LIMIT, type AppointmentPatch, type ChangeEntry, assertFresh, cleanReason, recordAppointmentChange, cancelAppointmentRecord, recordRebooked, appointmentHistory } from './private/appointmentChanges';
 export { appointmentMoney, appointmentFinancials, recordAppointmentPayment, recordAppointmentRefund, correctAppointmentPayment } from './private/appointmentFinance';
-export { quoteReturn, reserveReturn, recordReturnDestination, releaseReturn, type VisitReturn } from './private/appointmentReturns';
+export { quoteReturn, reserveReturn, recordAddOnRefund, recordReturnDestination, releaseReturn, type VisitReturn } from './private/appointmentReturns';
 export { assertVisitReturnAvailable } from './private/visitReturnGuard';
 export { DAY, MINUTE, hour, rest, staffStatus, serviceStatus, appointmentStatus, required, validateHours, validateService, validateStaffIds, appointmentCount, staffSnapshot, serviceSnapshot, timeOffSnapshot, logStaff, logService, countUpcoming, archiveStaffRecord, timeOffConflicts, createTimeOff, deleteTimeOff, assertTimeOffFits, attachAvatarUpload, attachServiceImage, SELECTED_STAFF_READ_LIMIT, type ScheduleBlock, loadAppointment, boundedStaff, adminStarts, assertPageSize, transitions, type ServiceTerms, serviceChange, type RosterConflict, STALE_ROSTER, NOT_SCHEDULED, STAFF_AVATAR_UPLOAD_TTL_MS } from './private/administration';
 export { resortTodayIso as rosterDate } from '../shared/time';
 
-export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppointments';
-
 export { staffForLogin } from './private/staffLogin';
 export { scheduleOrderCommission } from './private/pay/ledger';
+/** The one month the app closes; the shop dates nothing back into it. */
+export { payMonthClosed } from './private/pay/months';
 
 export { changeAppointmentStatus, type AppointmentStatusChange } from './private/appointmentStatus';
 export { activeServiceStaff } from './private/serviceSlots';
+export { bedsFor } from './private/beds';
 export { createDeskAppointment, linkAppointmentCustomer, moveAppointment, type DeskAppointmentInput, type DeskAppointmentCaller } from './private/appointmentCommands';
 export { saveBeforeServiceAnswersRecord } from './private/intake';
 /** For the visit page's forms, which show what booking already asked. */

@@ -1,4 +1,4 @@
-import { useConvex, usePaginatedQuery, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvex, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -34,6 +34,7 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { formatNumber } from "@/shared/format";
 import { staffDateTime } from "@/shared/format/dates";
 import { cn } from "@/lib/utils";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { COMPARE_VIEW, LOW_STOCK_VIEW, STOCK_BALANCES_PATH } from "convex/shared/commerce/stockLinks";
 import { withSearch } from "@/platform/href";
@@ -48,6 +49,7 @@ import { LotsBoundary, ExpiredLotsSection } from "./ExpiredLotsCard";
 import { StockLastMovements } from "./StockLastMovements";
 import { useItemsInOpenCount, type CountPosted } from "./StockOpenCount";
 import { isItemCode } from "./scan/item-code";
+import { PHONE_LIST } from "./phone-list";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
@@ -55,7 +57,8 @@ import { useScanTarget, type ScanDoubt } from "./scan/use-scan-target";
 import { useFilledList } from "./use-filled-list";
 import { useChangeUndo, useStockUndo } from "./use-stock-undo";
 import { useMayReadStock } from "./use-may-read-stock";
-import { BranchStockAccessSheet, ExpiredLotsReviewSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { BranchStockAccessSheet, ExpiredLotsReviewSheet, LowStockOrderSheet, MovementInspectSheet, nearby, OpeningStockSheet, OrderEditorSheet, ReceiveDeliverySheet, ReorderPointDialog, RequestEditorSheet, StockLevelsList, StockAdjustSheet, StockCountMode, StockCountSheet, useWarmOnTouch, whenOpened } from "./lazy-sheets";
+import { useKeepAfterClose, useKeptPaginatedQuery, useKeptQuery } from "@/shared/convex/kept-queries";
 
 type BatchSession = {
   kind: "countMode" | "count" | "opening";
@@ -132,6 +135,8 @@ export function StockBalancesView() {
   const search = box.search;
 
   const debouncedSearch = useDebounced(search.trim(), 200);
+  /** Low stock › Set reorder points: a box beside every item, in place of the lists. */
+  const [settingLevels, setSettingLevels] = useState(false);
   const [mobileSelectMode, setMobileSelectMode] = useState(false);
   const returnParams = new URLSearchParams();
   if (view !== "catalog") returnParams.set("view", view);
@@ -171,6 +176,7 @@ export function StockBalancesView() {
   // Undoing it would take stock below zero: staff correct it by hand.
   const [correctingId, setCorrectingId] = useState<Id<"stockMovements"> | null>(null);
   const [requestRows, setRequestRows] = useState<BalanceRow[] | null>(null);
+  const [orderRows, setOrderRows] = useState<BalanceRow[] | null>(null);
   // A saved request isn't on order yet, so this visit remembers what it asked for, by branch and item.
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const [receivePrefillItems, setReceivePrefillItems] = useState<BalanceRow[] | null>(null);
@@ -185,11 +191,11 @@ export function StockBalancesView() {
 
   const toast = useToast();
 
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
 
   // Asked alongside `access` for someone whose account names this branch, so the rows don't wait for two answers.
   const mayRead = useMayReadStock(branch?.id, access);
-  const counting = useQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
+  const counting = useKeptQuery(api.commerce.stock.recountSummary, branch && mayRead ? { branchId: branch.id } : "skip");
   const recountCount = counting?.recountCount ?? 0;
 
   // A count box must take focus inside the tap for a phone to raise its keyboard, so these don't wait for a touch.
@@ -235,8 +241,12 @@ export function StockBalancesView() {
   const undoChange = useChangeUndo();
 
   // The branches this person reads, for All branches: the tab shows only with two or more.
-  const compare = useQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
+  const compare = useKeptQuery(api.commerce.stockCompare.branches, branch && mayRead ? {} : "skip");
   const canCompare = (compare?.branches.length ?? 0) >= 2;
+
+  // A draft or an open request is already getting these, though neither counts as On order.
+  const waiting = useKeptQuery(api.commerce.purchasingShortcuts.waitingItems,
+    branch && access?.directOrder && view === LOW_STOCK_VIEW ? { branchId: branch.id } : "skip");
 
   // Asked with the rows, which wait for both answers: the expired card and the All branches tab sit above them, and
   // arriving later would push a row down from under a tap. A failed read is settled too; the card says so itself.
@@ -244,9 +254,10 @@ export function StockBalancesView() {
   const lotsRequest = useMemo((): RequestForQueries => (lotsBranch
     ? { expired: { query: api.commerce.stockLots.expiredLotsReview, args: { branchId: lotsBranch } } } : {}), [lotsBranch]);
   const expiredLots = useQueries(lotsRequest);
+  useKeepAfterClose(api.commerce.stockLots.expiredLotsReview, [lotsBranch ? { branchId: lotsBranch } : "skip"]);
   const aboveRowsLoading = lotsBranch !== null && (expiredLots.expired === undefined || compare === undefined);
 
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stock.listBalances,
     branch && mayRead && view !== COMPARE_VIEW
       ? {
@@ -292,7 +303,7 @@ export function StockBalancesView() {
   useEffect(() => {
     if (settledEntry === null) return;
     if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: STOCK_BALANCES_PATH });
-    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: STOCK_BALANCES_PATH });
+    else if (flagUsed || box.owed) closeAddressPanel(router, settledHref, { onlyWhileOn: STOCK_BALANCES_PATH });
   }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {
@@ -457,6 +468,14 @@ export function StockBalancesView() {
   const moreLow = status !== "Exhausted" || unasked.length > requestAll.length;
   const nothingLeft = askedCount > 0 && requestAll.length === 0;
   const covered = view === LOW_STOCK_VIEW ? results.length - shortRows.length : 0;
+  const waitingFor = new Map((waiting ?? []).map((row) => [row.variantId, row]));
+  const held = shortRows.filter((row) => waitingFor.has(row.variantId));
+  // Nothing is offered until it is known what is already on its way.
+  const orderable = waiting === undefined ? [] : shortRows.filter((row) => !waitingFor.has(row.variantId));
+  const orderAll = orderable.slice(0, STOCK_MAX_LINES);
+  const moreToOrder = status !== "Exhausted" || orderable.length > orderAll.length;
+  const requestedHref = (requestId: string | undefined) =>
+    requestId === undefined ? undefined : `/admin/stock/purchasing/requests/${requestId}?returnTo=${encodedReturnTo}` as const;
 
   function countedMessage({ lines }: CountPosted, rows: readonly BalanceRow[]) {
     const [line] = lines;
@@ -471,6 +490,13 @@ export function StockBalancesView() {
     selection.clear();
     toast.show(successMessage);
     setNextBatchPrompt(createBatchSession(session.kind, rest, session.scopeLabel, session.batchNumber + 1));
+  }
+
+  if (settingLevels && access.lead) {
+    return <StockLevelsList key={branch.id} branchId={branch.id} onClose={() => {
+      setSettingLevels(false);
+      requestAnimationFrame(() => document.getElementById("set-levels")?.focus());
+    }} />;
   }
 
   return (
@@ -527,6 +553,8 @@ export function StockBalancesView() {
           {access.receiver ? (
             <Button
               type="button"
+              // One filled button a view: Low stock's is ordering, Needs recount's is counting.
+              variant={view === "catalog" ? "default" : "ghost"}
               {...nearby(ReceiveDeliverySheet)} onClick={() => startPurchasingAction("receive", [])}
             >
               <PackageCheck aria-hidden className="size-4" />
@@ -536,7 +564,8 @@ export function StockBalancesView() {
           {access.requester ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              className="h-auto min-h-10 max-w-full whitespace-normal max-sm:min-h-11"
               {...nearby(RequestEditorSheet)} onClick={() => startPurchasingAction("request", [])}
             >
               <ShoppingCart aria-hidden className="size-4" />
@@ -606,11 +635,12 @@ export function StockBalancesView() {
               ]}
             />
             {view === COMPARE_VIEW ? null : view === "catalog" ? (
-              <div className="flex min-w-[14rem] flex-1 items-center gap-2" data-scan-find="search">
+              <div className="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2" data-scan-find="search">
                 <SearchBox
                   value={search}
                   onChange={(value) => { lookups.cancel(); setLastScan(null); replaceFilters("catalog", value); }}
                   label="Search catalog by name or SKU"
+                  className="min-w-0!"
                   placeholder="Name or SKU…"
                 />
                 <ScanButton onCode={scanned} />
@@ -625,17 +655,28 @@ export function StockBalancesView() {
                 {t(status === "Exhausted" ? "countAll" : "countThese", { count: countAllSize })}
               </Button>
             ) : null}
+            {access.directOrder && orderAll.length > 0 && !filled.looking ? (
+              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(LowStockOrderSheet)} onClick={() => setOrderRows([...orderAll, ...held].slice(0, STOCK_MAX_LINES))}>
+                <ShoppingCart aria-hidden className="size-4" />
+                {t(moreToOrder ? "orderThese" : "orderLow", { count: orderAll.length })}
+              </Button>
+            ) : null}
             {requests && requestAll.length > 0 && !filled.looking ? (
-              <Button type="button" size="sm" className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
+              <Button type="button" size="sm" variant={access.directOrder ? "ghost" : "default"} className="min-h-11 lg:min-h-9" {...nearby(RequestEditorSheet)} onClick={() => setRequestRows(requestAll)}>
                 <ShoppingCart aria-hidden className="size-4" />
                 {t(askedCount > 0 ? "requestNext" : moreLow ? "requestThese" : "requestAll", { count: requestAll.length })}
               </Button>
             ) : null}
-            <div className={cn("flex items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
+            {access.lead && view === LOW_STOCK_VIEW ? (
+              <Button id="set-levels" type="button" size="sm" variant="ghost" className="min-h-11 lg:min-h-9" {...nearby(StockLevelsList)} onClick={() => { selection.clear(); setMobileSelectMode(false); setSettingLevels(true); }}>
+                Set reorder points
+              </Button>
+            ) : null}
+            <div className={cn("flex flex-wrap items-center gap-2 lg:hidden", view === COMPARE_VIEW && "hidden")}>
               {access.receiver && countableVisibleRows.length > 0 ? (
                 <Button
                   type="button"
-                  variant="default"
+                  variant={view === "recount" ? "default" : "ghost"}
                   size="sm"
                   className="min-h-11"
                   {...nearby(StockCountMode)} onClick={() => openBatch("countMode", countableVisibleRows, activeScopeLabel)}
@@ -647,7 +688,7 @@ export function StockBalancesView() {
               <Button
                 type="button"
                 aria-pressed={mobileSelectMode}
-                variant={mobileSelectMode ? "secondary" : "outline"}
+                variant={mobileSelectMode ? "secondary" : "ghost"}
                 size="sm"
                 className="min-h-11"
                 onClick={() => {
@@ -662,12 +703,13 @@ export function StockBalancesView() {
             </div>
           </div>
 
-          {requests && !filled.looking && results.length > 0 && view === LOW_STOCK_VIEW && (moreLow || nothingLeft || covered > 0) ? (
+          {!filled.looking && results.length > 0 && view === LOW_STOCK_VIEW && ((requests && (moreLow || nothingLeft || covered > 0)) || held.length > 0) ? (
             <p className="text-xs text-muted-foreground">
               {[
-                moreLow && requestAll.length > 0 ? t("requestMore", { count: requestAll.length }) : "",
-                nothingLeft ? t("requestedAll", { count: askedCount }) : "",
-                covered > 0 ? t("covered", { count: covered }) : "",
+                requests && moreLow && requestAll.length > 0 ? t("requestMore", { count: requestAll.length }) : "",
+                requests && nothingLeft ? t("requestedAll", { count: askedCount }) : "",
+                requests && covered > 0 ? t("covered", { count: covered }) : "",
+                held.length > 0 ? t("held", { count: held.length }) : "",
               ].filter(Boolean).join(" ")}
             </p>
           ) : null}
@@ -686,7 +728,7 @@ export function StockBalancesView() {
               role="toolbar"
               aria-label={selectedRows.length === 1 ? "Actions for selected item" : "Actions for selected items"}
               data-admin-bottom-bar="lg"
-              className="gap-1 px-3 py-1.5 max-sm:flex-nowrap sm:inset-x-auto sm:right-4 sm:bottom-[calc(var(--admin-tab-bar,0px)+0.5rem)] lg:sticky lg:inset-auto lg:top-0 lg:gap-2 lg:px-4"
+              className="gap-1 px-3 py-1.5 max-sm:flex-nowrap sm:inset-x-auto sm:right-4 sm:bottom-[calc(var(--admin-tab-bar,0px)+0.5rem)] lg:sticky lg:inset-auto lg:top-(--strip) lg:gap-2 lg:px-4"
             >
               <span className="mr-auto text-sm font-medium">{selectedRows.length} selected</span>
               {selectedOnOrderTotal > 0 ? <span className="text-xs text-muted-foreground max-lg:sr-only">({selectedOnOrderTotal} already on order)</span> : null}
@@ -725,7 +767,7 @@ export function StockBalancesView() {
           {view === COMPARE_VIEW ? (
             <StockCompareSection compare={compare} onBackToCatalog={() => replaceFilters("catalog")} />
           ) : (
-          <Card className="@container/balances overflow-hidden">
+          <Card className={cn("@container/balances overflow-hidden", PHONE_LIST)}>
             {(access.receiver || access.lead) && selectedTrackedRows.length > 0 && !allSelectedNeverStocked ? (
               <div className="border-b border-border bg-muted/20 px-4 py-3">
                 <Callout tone="info" role="status" title={access.lead ? "Lot-tracked items use per-lot counting" : t("lotsLead")}>
@@ -805,6 +847,9 @@ export function StockBalancesView() {
                 </EmptyState>
               )
             ) : (
+              <>
+              {/* Phone rows have no column heads: this one says what the numbers are. Each number's button says it too. */}
+              <p aria-hidden className="border-b border-border py-1.5 pr-14 text-right text-xs text-muted-foreground @2xl/balances:hidden">On hand</p>
               <table className="block w-full text-left text-sm @2xl/balances:table">
                 <thead className="admin-eyebrow hidden border-b border-border bg-muted/40 @2xl/balances:table-header-group">
                   <tr>
@@ -837,6 +882,8 @@ export function StockBalancesView() {
                       onOpenOpening={() => openBatch("opening", [row], "Single item")}
                       onOpenCount={() => openBatch("count", [row], "Single item")}
                       canTransfer={branches.length > 1}
+                      lowView={view === LOW_STOCK_VIEW}
+                      requestedHref={requestedHref(waitingFor.get(row.variantId)?.requestId)}
                       onOpenAdjust={(direction) => setAdjustTarget({ row, direction })}
                       onOpenReorder={() => setReorderTarget(row)}
                       onOpenMovements={() => setMovementsTarget(row)}
@@ -847,6 +894,7 @@ export function StockBalancesView() {
                   ))}
                 </tbody>
               </table>
+              </>
             )}
           </Card>
           )}
@@ -893,6 +941,10 @@ export function StockBalancesView() {
             router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { onlyWhileOn: STOCK_BALANCES_PATH });
           }}
         />
+      ) : null}
+
+      {orderRows ? (
+        <LowStockOrderSheet branchId={branch.id} items={orderRows} canAddSupplier={access.buyer} returnTo={currentBalancesHref} onClose={() => setOrderRows(null)} />
       ) : null}
 
       {batchSession?.kind === "count" ? (

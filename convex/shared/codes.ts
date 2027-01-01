@@ -1,5 +1,11 @@
-export function demoCode(prefix: string, bookingId: string): string {
-	return `${prefix}-${new Date().getUTCFullYear()}-${bookingId.slice(-6).toUpperCase()}`;
+import { resortTodayIso } from './time';
+
+/**
+ * "CONF-2027-A1B2C3": the Bangkok year of `at`. A booking's CONF code takes the day the booking was made, so
+ * a code worked out again later is the same one; bills and receipts take the day they are issued.
+ */
+export function demoCode(prefix: string, bookingId: string, at = Date.now()): string {
+	return `${prefix}-${resortTodayIso(at).slice(0, 4)}-${bookingId.slice(-6).toUpperCase()}`;
 }
 
 /** Proposal-specific HMAC key: no new deployment secret or predictable link capability. */

@@ -19,6 +19,7 @@ import { StatusBadge } from "../StatusBadge";
 import { EmptyState, SearchBox, SkeletonRows } from "../admin-bulk";
 import {
   CouponChip,
+  EditorClash,
   EditorSheet,
   FieldError,
   FirstRunEmpty,
@@ -517,6 +518,7 @@ export function CampaignsView({ campaigns, listing, editor: Editor = CampaignEdi
 }
 
 type Form = { name: string; source: string; medium: string; startsOn: string; endsOn: string; budget: string; notes: string };
+const FORM_LABELS: Record<keyof Form, string> = { name: "Name", source: "Source", medium: "Medium", startsOn: "Starts", endsOn: "Ends", budget: "Budget (฿)", notes: "Notes" };
 
 /** What the list needs after a new campaign is saved, to say so and offer Undo. */
 export type CampaignCreated = { campaignId: Id<"marketingCampaigns">; name: string; started: boolean };
@@ -564,7 +566,7 @@ export function CampaignEditor({
   const canEdit = canEditMarketing(access, campaign);
   const id = useId();
   const [mode, setMode] = useState<CreateMode>("draft");
-  const { form, set, submitted, saving, saveError, submit } = useEditorForm<Form>(
+  const editor = useEditorForm<Form>(
     () => ({
       name: campaign?.name ?? preset?.name ?? "",
       source: campaign?.source ?? preset?.source ?? "",
@@ -575,7 +577,9 @@ export function CampaignEditor({
       notes: campaign?.notes ?? "",
     }),
     onDirtyChange,
+    campaign && { version: campaign.updatedAt },
   );
+  const { form, set, submitted, saving, saveError, submit } = editor;
 
   const typedBudget = parseWhole(form.budget);
   const budget = typedBudget === undefined ? undefined : typedBudget * 100;
@@ -606,6 +610,7 @@ export function CampaignEditor({
         ...(access.capabilities.spend ? { budget: budget === undefined || Number.isNaN(budget) ? undefined : budget } : {}),
         notes: form.notes.trim() || undefined,
         ...(start ? { start: true } : {}),
+        ...(campaign ? { expectedUpdatedAt: editor.version } : {}),
       });
       onDone(campaign ? `Saved ${name}` : start ? `${name} started` : `Created ${name} as a draft`, campaign ? undefined : { campaignId, name, started: start });
     }, "Couldn’t save the campaign.");
@@ -627,6 +632,7 @@ export function CampaignEditor({
   const fields = (
     <>
       {!canEdit ? <p className="text-sm text-muted-foreground">Read-only. {access.capabilities.draft ? "Your role can edit drafts only." : "Your role can inspect campaign details."}</p> : null}
+      {canEdit ? <EditorClash editor={editor} labels={FORM_LABELS} /> : null}
       <fieldset disabled={!canEdit} className="grid min-w-0 gap-6">
       {!campaign && canEdit ? (
         <div className="grid gap-2">
@@ -741,7 +747,7 @@ export function CampaignEditor({
         </Label>
         <NumberField disabled={!access.capabilities.spend} {...field("budget")} prefix="฿" placeholder="Not set" value={form.budget} onChange={(event) => set("budget", event.target.value)} />
         <FieldError id={`${id}-budget-error`}>{shown("budget")}</FieldError>
-        <FieldHint id={`${id}-budget-hint`}>{access.capabilities.spend ? "For ads and printing. Coupons have their own discount budget." : "Finance spend access is required to edit the budget."}</FieldHint>
+        <FieldHint id={`${id}-budget-hint`}>{access.capabilities.spend ? "For ads and printing. Coupons have their own discount budget." : "Ask the owner to change the budget."}</FieldHint>
       </div>
 
       <div className="grid gap-2">

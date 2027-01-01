@@ -6,6 +6,9 @@ import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { CommissionMove } from "@/components/checkout/CommissionMove";
 import { StaffPicker } from "@/components/admin/StaffPicker";
+import { ShiftHoursLink } from "@/components/admin/AppointmentTimeSection";
+import { NextOpenTime } from "@/components/admin/NextOpenTime";
+import { VisitNews } from "@/components/admin/guest-news";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,20 +54,27 @@ export function RescheduleDialog({
   const [start, setStart] = useState(initial?.start ?? original.start);
   const [date, setDate] = useState(resortTodayIso(start));
   const now = useNow();
-  const options = useQuery(api.services.admin.rescheduleOptions, { appointmentId: original._id, date });
+  const today = resortTodayIso(now);
+  const length = original.blockedUntil - original.start;
+  // Already over when this opened (or dragged there): it is a record of what happened.
+  const [recordPast, setRecordPast] = useState(() => (initial?.start ?? original.start) + length <= Date.now());
+  const past = date < today || recordPast;
+  const options = useQuery(api.services.admin.rescheduleOptions, { appointmentId: original._id, date, ...(past && date === today ? { past: true } : {}) });
 
   const staffName = (id: Id<"staff">) => staffById.get(id)?.name ?? options?.staff.find((s) => s._id === id)?.name ?? "Staff";
   const staffChoices = options?.staff ?? [];
   // Open starts per person on the selected day, shown beside names (zero included) so staff can compare without opening Time.
   const openCount = (id: Id<"staff">) => (options?.slots ?? []).filter((slot) => slot.staffIds.includes(id)).length;
   const times = (options?.slots ?? []).filter((slot) => slot.staffIds.includes(staffId)).map((slot) => slot.start);
-  const historical = start + original.blockedUntil - original.start <= now;
+  const historical = past && start + length <= now;
   const open = historical || times.includes(start);
   const proposal = moveProposal(original, { start, staffId });
   const after = movedWindow(original, start);
   // The booked time keeps its chip on its own day and person, so picking another time never reflows the grid.
   const booked = staffId === original.staffId && date === resortTodayIso(original.start) ? [original.start] : [];
-  const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].sort((a, b) => a - b);
+  const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].filter((time) => past || time >= now || booked.includes(time) || times.includes(time)).sort((a, b) => a - b);
+  /** No other time for this person that day: offer the next one instead of trying dates one by one. */
+  const full = !historical && date >= today && options !== undefined && times.every((time) => booked.includes(time)) && staffChoices.some((s) => s._id === staffId);
   /** Once the times load, brings the selected chip into view inside the chip grid, without moving the dialog. */
   const revealed = useRef(false);
   const revealSelected = (grid: HTMLDivElement | null) => {
@@ -75,6 +85,7 @@ export function RescheduleDialog({
   };
 
   const [reason, setReason] = useState("");
+  const [tell, setTell] = useState(true);
   const review = useQuery(api.services.admin.previewAppointmentTime, { appointmentId: original._id, serviceId: original.serviceId, staffId, start });
   const problem = review?.problem ?? (options === undefined
         ? null
@@ -82,7 +93,9 @@ export function RescheduleDialog({
           ? `${staffName(staffId)} doesn't perform ${serviceName}.`
           : !proposal
             ? null
-            : !open
+            : !open && !past && start < now && start !== original.start
+              ? `${staffTime(start)} has passed. Pick a later time, or record past work.`
+              : !open
               ? `${staffName(staffId)} isn't free at ${staffTime(start)} for the full service and turnaround. Pick an open time.`
               : null);
 
@@ -96,7 +109,7 @@ export function RescheduleDialog({
   async function confirm() {
     if (!proposal) return false;
     try {
-      await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined });
+      await reschedule({ appointmentId: original._id, expectedRevision: appointmentRevision(original), ...proposal, historicalReason: reason.trim() || undefined, ...(tell ? {} : { tellGuest: false }) });
     } catch (err) {
       if (!onFailed) throw err;
       onFailed(errorText(err, "Could not reschedule the appointment."));
@@ -108,7 +121,6 @@ export function RescheduleDialog({
       title={`Reschedule ${appointmentGuestLabel(original)} — ${serviceName}?`}
       description="Length, price and payment stay as booked."
       rows={scheduleRows({ ...original, staffName: staffName(original.staffId) }, { ...after, staffName: staffName(staffId) })}
-      footnote={<p>The guest isn&apos;t notified automatically.</p>}
       confirmLabel="Confirm reschedule"
       confirmDisabled={!proposal || options === undefined || review === undefined || problem !== null || Boolean(review.needsReason && !reason.trim())}
       onConfirm={confirm}
@@ -150,7 +162,7 @@ export function RescheduleDialog({
               {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9" />)}
             </div>
           ) : chips.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No open times on this day.</p>
+            full ? null : <p className="text-sm text-muted-foreground">No open times on this day.</p>
           ) : (
             <div ref={revealSelected} className="relative grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto p-0.5 sm:grid-cols-6">
               {chips.map((time) => {
@@ -175,13 +187,29 @@ export function RescheduleDialog({
               })}
             </div>
           )}
+          {full ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <p className="w-full">{chips.length ? "No other open times on this day." : "No open times on this day."}</p>
+              <NextOpenTime
+                args={{ serviceId: original.serviceId, appointmentId: original._id, afterDate: date, staffId }}
+                onChoose={(slot) => { setDate(slot.date); setStart(slot.start); }}
+              />
+            </div>
+          ) : null}
         </fieldset>
       )}
+      {date === today ? (
+        <Button type="button" variant={recordPast ? "secondary" : "ghost"} size="sm" className="h-11 justify-self-start" aria-pressed={recordPast} onClick={() => setRecordPast(!recordPast)}>
+          Record past work
+        </Button>
+      ) : null}
       <CommissionMove appointment={original} staffId={staffId} nameOf={staffName} />
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="rs-reason">Reason for the historical overlap</Label><Input id="rs-reason" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
+      {review && "shiftDay" in review && review.shiftDay ? <ShiftHoursLink name={staffName(staffId)} staffId={staffId} date={review.shiftDay} /> : null}
       {!proposal && !problem ? <p className="text-sm text-muted-foreground">Choose a different date, time or staff member.</p> : null}
+      {proposal ? <VisitNews appointmentId={original._id} start={start} staffId={staffId} tell={tell} onTell={setTell} off={<p className="text-sm text-muted-foreground">The guest isn&apos;t notified automatically.</p>} /> : null}
     </ChangeConfirmDialog>
   );
 }

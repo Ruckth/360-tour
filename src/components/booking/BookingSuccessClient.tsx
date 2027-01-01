@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { StayPass } from "@/components/booking/StayPass";
+import { NextVillaOffer } from "@/components/booking/NextVillaOffer";
 import { LineUpdates } from "@/components/booking/LineUpdates";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountHref } from "@/lib/account/account-links";
 import { type PublicBooking } from '@/lib/booking/backend-types';
-import { resort } from "@/lib/data/resort-config";
+import { useResortContact } from "@/components/global/ResortContact";
 import { formatPickerDate } from "@/shared/format/dates";
 import { formatMoney } from "@/shared/format";
 
@@ -61,6 +62,7 @@ export function BookingSuccessClient({
   accessToken: string;
 }) {
   const locale = useLocale();
+  const { email: contactEmail } = useResortContact();
   const t = useTranslations("Booking");
   const hostedT = useTranslations("HostedPay");
   const navT = useTranslations("Nav");
@@ -205,7 +207,7 @@ export function BookingSuccessClient({
             {offer ? (
               <>
                 <p>{formatPickerDate(offer.checkIn, locale)} – {formatPickerDate(offer.checkOut, locale)}</p>
-                <StayRangeSummary offer={offer} showDeposit={false} className="mt-2" />
+                <StayRangeSummary offer={booking.rangeFinal ? { ...offer, couponCode: undefined } : offer} showDeposit={false} className="mt-2" />
               </>
             ) : <p>{t("stayDepositTermsUnavailable")}</p>}
           </div>
@@ -243,9 +245,10 @@ export function BookingSuccessClient({
           ) : null}
           {booking && !verifying && !confirmed ? (
             <Button asChild variant="ghost" className="min-h-11">
-              <a href={`mailto:${resort.contactEmail}`}>{navT("contact")}</a>
+              <a href={`mailto:${contactEmail}`}>{navT("contact")}</a>
             </Button>
           ) : null}
+          {confirmed ? <InlineErrorBoundary message="" renderFallback={() => null}><NextVillaOffer bookingId={bookingId} /></InlineErrorBoundary> : null}
           <Link
             href={localizeHref("/#villas", locale)}
             className="text-sm font-medium text-muted-foreground transition hover:text-foreground"

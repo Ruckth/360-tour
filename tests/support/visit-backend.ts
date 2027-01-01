@@ -187,6 +187,8 @@ export async function createFixtureBackend(options: VisitFixtureOptions = {}) {
         await workOutChase();
         return { value, scheduled: await hasOpenJobs() };
       })),
+      /** Every past sale added up once for Marketing's reports, as the job after an update does. */
+      fillReports: () => run(() => t.mutation(internal.marketing.reportRows.fill, {}).then(() => null)),
       settle: () => run(async () => {
         while (await hasOpenJobs()) {
           await new Promise((resolve) => { setTimeout(resolve, 0); });

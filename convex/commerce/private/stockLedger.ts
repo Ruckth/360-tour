@@ -31,6 +31,8 @@ export type StockMovementInput = {
    */
   verifiedCount?: boolean;
   createdAt?: number;
+  /** When a movement dated earlier than it was written was written. */
+  postedAt?: number;
   lotAllocations?: { lotId: Id<'stockLots'>; quantity: number }[];
   lotReceipt?: { code: string; expiresAt: number };
   reservationId?: Id<'stockReservations'>;
@@ -189,7 +191,7 @@ async function applyStockMovement(ctx: MutationCtx, input: StockMovementInput, f
   reserveWrites(ctx, 1);
   const movementId = await ctx.db.insert('stockMovements', {
     branchId, variantId, delta, kind, sourceKey, actor, before, after, fingerprint,
-    createdAt,
+    createdAt, postedAt: input.postedAt,
     actorLabel, actorSearch: normalizeStockFilter(actorLabel, 400, 'Staff member'),
     reason: input.reason, reasonCode: normalizeStockFilter(input.reasonCode, 60, 'Reason code'),
     sourceRef: input.sourceRef, sourceId: input.sourceId, originalMovementId: input.originalMovementId,

@@ -15,11 +15,15 @@ import type { OrderSource } from './orderLinks';
 
 /**
  * WHICH customers someone with their own list may open: everyone with `openAll`, else those with a
- * visit today at a branch they belong to. People without a list keep today's rules, so for them
- * nothing here reads or refuses anything.
+ * visit today at a branch they belong to. People without a list open everyone, but customers, stays
+ * and visits carry no branch and belong to the resort: someone who works only at another branch reads
+ * names, dates and amounts, and no phone, email or notes (seesContacts).
  */
 
-type Staff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess' | 'branchIds' | 'email'>;
+type Staff = Pick<StaffAccess, 'role' | 'companyScope' | 'capabilities' | 'customerAccess' | 'branchIds' | 'atResort' | 'email'>;
+
+/** Whether this person may read how to reach the resort's guests at all: they work at the resort, and with their own list it has `book`. */
+export const seesContacts = async (ctx: QueryCtx, staff: Staff) => (!hasOwnList(staff) || canCustomer(staff, 'book')) && await worksAtResort(ctx, staff);
 
 /** Appointments or stays of one customer looked at for "today"; far above what one person has in a day. */
 const TODAY_ROWS = 50;
@@ -190,7 +194,7 @@ type Visit = Pick<Doc<'appointments'>, 'attendeeId' | 'status' | 'start' | 'end'
 
 /**
  * Who this person's list reaches, for rows read for another purpose (a bill, a calendar, a history):
- * each customer is worked out once. People without a list reach everyone, and nothing is read for them.
+ * each customer is worked out once. People without a list reach everyone, and at another branch no contact.
  */
 export function reachReader(ctx: QueryCtx, staff: Staff) {
 	const listed = hasOwnList(staff), everyone = !onlyToday(staff);
@@ -225,17 +229,18 @@ export function reachReader(ctx: QueryCtx, staff: Staff) {
 		const now = resortDayRange();
 		return await atResort() && (isStay ? stayToday(row, now.date) : appointmentToday(row, now)) || await customer(id);
 	};
-	const book = !listed || canCustomer(staff, 'book');
+	let contacts: Promise<boolean> | undefined;
+	const book = () => contacts ??= seesContacts(ctx, staff);
 	return {
 		customer, visit,
 		/** At the till: the phone and email on a bill, of a customer they reach, with `book`. */
-		billContact: async (id: Id<'customers'> | undefined) => book && await customer(id),
+		billContact: async (id: Id<'customers'> | undefined) => await book() && await customer(id),
 		/**
 		 * The guest's phone, email, notes and links on a stay or an appointment, wherever it shows: `book` and
 		 * reach, both. In the hotel's calendars and searches names, dates and amounts show without, since the
 		 * work needs them.
 		 */
-		guestContact: async (row: Stay | Visit) => book && await visit(row),
+		guestContact: async (row: Stay | Visit) => await book() && await visit(row),
 	};
 }
 
@@ -346,7 +351,7 @@ export async function requirePayerWithinReach(ctx: QueryCtx, staff: Staff, order
 
 /** guestContact of a stay or an appointment named by id: its history is read without phone and email otherwise, also once the record is gone. */
 export async function reachesContact(ctx: QueryCtx, staff: Staff, table: 'bookings' | 'appointments', id: string) {
-	if (!hasOwnList(staff)) return true;
+	if (!hasOwnList(staff)) return await seesContacts(ctx, staff);
 	const known = ctx.db.normalizeId(table, id), row = known && await ctx.db.get(known);
 	return row ? await reachReader(ctx, staff).guestContact(row) : false;
 }

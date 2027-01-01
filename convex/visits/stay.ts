@@ -33,7 +33,7 @@ const detailsResult = v.object({
   bookingId: v.id('bookings'), propertyId: v.id('properties'), place: v.string(), reference: v.string(), checkIn: v.string(), checkOut: v.string(), nights: v.number(), guests: v.number(),
   status: v.union(v.literal('booked'), v.literal('checked_in'), v.literal('checked_out'), v.literal('cancelled')),
   /** For `handKey`. */
-  bookingRevision: v.number(), needsReason: v.boolean(),
+  bookingRevision: v.number(),
   /** This person may open the booking's own edit (change villa or dates). */
   canEdit: v.boolean(),
   /** The transfer booked with the stay; null when there is none. */
@@ -67,9 +67,14 @@ const balanceResult = v.object({
   bookingId: v.id('bookings'), currency: v.string(),
   state: v.union(v.literal('due'), v.literal('deposit'), v.literal('deposit_paid'), v.literal('credit'), v.literal('paid'), v.literal('cancelled'), v.literal('failed')),
   /** The booking page's headline figure for this state. */
-  amount: v.number(), total: v.number(), paid: v.number(), stayOwed: v.number(), spa: v.number(),
-  /** What "Take payment" would charge; null = nothing to collect here. */
-  collect: v.union(v.null(), v.number()), locked: v.union(v.null(), v.literal('transfer'), v.literal('online')),
+  amount: v.number(), total: v.number(), paid: v.number(), stayOwed: v.number(), spa: v.number(), extras: v.number(), extrasApart: v.number(),
+  /** What the stay and its spa still cost at Checkout; null = nothing to collect here. */
+  collect: v.union(v.null(), v.number()),
+  /** Visits of another day already on that bill, still booked: it asks for them besides `collect`. */
+  ahead: v.array(v.object({ serviceName: v.string(), start: v.number(), due: v.number() })),
+  locked: v.union(v.null(), v.literal('transfer'), v.literal('online')),
+  /** False when the stay has more visits or open bills than its amounts were counted from. */
+  complete: v.boolean(),
 });
 export const balance = customerQuery({
   permission: 'money',

@@ -72,9 +72,12 @@ describe("receiving lot expiry check", () => {
   const now = resortMidnight(resortTodayIso()) + 9 * 60 * 60 * 1000;
   const inDays = (days: number) => resortTodayIso(now + days * DAY);
 
-  it("flags today and earlier as expired, warns up to 30 days ahead and stays quiet after that", () => {
+  it("flags earlier days as expired, warns from today up to 30 days ahead and stays quiet after that", () => {
     expect(lotExpiryCheck(inDays(-1), now)).toEqual({ kind: "expired" });
-    expect(lotExpiryCheck(inDays(0), now)).toEqual({ kind: "expired" });
+    // Good through its printed day, to the last minute of it.
+    expect(lotExpiryCheck(inDays(0), now)).toEqual({ kind: "short", days: 0 });
+    expect(lotExpiryCheck(inDays(0), now + 14 * 3_600_000 + 59 * 60_000)).toEqual({ kind: "short", days: 0 });
+    expect(lotExpiryCheck(inDays(0), now + 15 * 3_600_000)).toEqual({ kind: "expired" });
     expect(lotExpiryCheck(inDays(1), now)).toEqual({ kind: "short", days: 1 });
     expect(lotExpiryCheck(inDays(30), now)).toEqual({ kind: "short", days: 30 });
     expect(lotExpiryCheck(inDays(31), now)).toBeNull();
@@ -85,6 +88,8 @@ describe("receiving lot expiry check", () => {
     await render(createElement(LotExpiryNotice, { date: inDays(12), now }));
     expect(text()).toBe("This lot expires in 12 days. Check the date on the box. If it's right, you can still receive it.");
     await render(createElement(LotExpiryNotice, { date: inDays(0), now }));
+    expect(text()).toBe("This lot expires today. Check the date on the box. If it's right, you can still receive it.");
+    await render(createElement(LotExpiryNotice, { date: inDays(-1), now }));
     expect(text()).toBe("This lot has already expired. Check the date on the box.");
     await render(createElement(LotExpiryNotice, { date: inDays(90), now }));
     expect(text()).toBe("");

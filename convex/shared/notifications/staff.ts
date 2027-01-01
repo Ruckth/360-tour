@@ -31,6 +31,10 @@ export const staffAbout = v.object({
 	bookingId: v.optional(v.id('bookings')),
 	appointmentId: v.optional(v.id('appointments')),
 	conversationId: v.optional(v.id('conversations')),
+	/** A stay's sent transfer that waits for an answer. */
+	checkId: v.optional(v.id('guestTransferChecks')),
+	/** A cashier's request that waits for someone who approves. */
+	requestId: v.optional(v.id('staffApprovalRequests')),
 	/** The therapist a message about an appointment or a day of work is for. */
 	staffId: v.optional(v.id('staff')),
 	/** A new booking: this person stands for the owner's inbox, so its email is not sent beside theirs. */

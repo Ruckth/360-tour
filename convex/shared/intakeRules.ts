@@ -128,6 +128,10 @@ export function validateIntakeFields(fields: IntakeField[]) {
   }
 }
 
+/** The question about pressure, when a service asks it before the massage: the booking bar offers its choices. */
+export const pressureQuestion = (fields: readonly IntakeField[]) =>
+  fields.find((field) => field.key === "pressure" && field.type === "choice" && field.stage === "beforeService" && field.visibility === "standard" && field.audience.includes("desk") && !field.condition);
+
 /** What was typed over `from`, on the answers as they are now: only what the person changed is kept. */
 export function typedOver(from: IntakeAnswers, typed: IntakeAnswers, now: IntakeAnswers): IntakeAnswers {
   const kept = { ...now };

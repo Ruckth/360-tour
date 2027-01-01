@@ -17,7 +17,7 @@ import {
 import { recordOrphan } from './stripeSessions';
 import { refuse } from '../../shared/refuse';
 import { notifyStay } from '../../notifications/model';
-import { notePromptPayProof } from './config';
+import { noteCardProof, notePromptPayProof } from './config';
 
 /** Stripe ids: cards use `ch_`/`re_`; local methods such as PromptPay may use `py_`/`pyr_`. */
 export const CHARGE_ID = /^(ch|py)_[A-Za-z0-9]+$/;
@@ -312,13 +312,17 @@ export async function applyRecordRefund(ctx: MutationCtx, snapshot: RecordRefund
     providerRefundWaived: roundMoney((booking.providerRefundWaived ?? 0) + delta + linkedAmount),
     ...statusPatch
   }, { actor: 'system:stripe', kind: 'provider_refund', effectiveAt, details: { chargeId: args.chargeId, eventId: args.eventId, cumulativeMinor: args.amountRefunded, amount: delta, applied } },
-  { providerRefund: true });
+  { providerRefund: true, ...(payment?.rangeRefund?.quiet && payment.rangeRefund.status !== 'succeeded' ? { tell: false } : {}) });
   const state = { bookingId: booking._id, chargeId: args.chargeId, paymentIntentId: args.paymentIntentId, amount: args.amount, currency: args.currency.toLowerCase(), cumulative: args.amountRefunded, eventId: args.eventId };
   if (checkpoint) await ctx.db.patch(checkpoint._id, state);
   else await ctx.db.insert('stripeRefundCharges', state);
   // W1a-2: a failed or returned refund this count now covers tells staff so (Stripe sends events in any order).
   await refreshRefundNotes(ctx, source?.tender, args.paymentIntentId, args.chargeId, args.amountRefunded);
   if (refundId) await keepStayRefund(ctx, refundId);
+  // The owner's card trial: its full refund arriving completes the proof they confirm in Settings.
+  if (payment && source?.tender !== 'promptpay' && args.amountRefunded === args.amount) {
+    await noteCardProof(ctx, { guestEmail: booking.guestEmailNormalized, paymentIntentId: args.paymentIntentId, amountMinor: args.amount });
+  }
 }
 
 export async function applyRecordRefundState(
@@ -390,7 +394,7 @@ export async function applyLinkRecordedStripeRefund(
   if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
   assertBookingRevision(booking, args.expectedRevision);
   if (refund.providerRefundId) refuse('refused', 'This refund is already linked');
-  if (refund.orderId) refuse('refused', 'This refund references POS money; review its source before linking a Stripe refund');
+  if (refund.orderId) refuse('refused', 'This refund came from the till, so it can’t be linked here. Open its receipt.');
   if (refund.paymentId) {
     const payment = await ctx.db.get(refund.paymentId);
     if (!payment || payment.origin !== 'online') refuse('refused', 'This refund references a manual or POS payment, not a provider payment');

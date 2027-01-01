@@ -768,6 +768,25 @@ export function OrderEditorSheet({
               <legend className="px-1 text-xs font-medium text-muted-foreground">
                 {pricesRequired ? "Lines without a unit cost need one, or Price to be confirmed, before issue" : "Lines without a unit cost"}
               </legend>
+              {unpricedLines.length > 1 ? (
+                <label className="inline-flex min-h-11 items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-foreground"
+                    checked={unpricedLines.every((line) => tbc.has(line.variantId))}
+                    onChange={(event) => {
+                      const next = new Set(tbc);
+                      for (const line of unpricedLines) {
+                        if (event.target.checked) next.add(line.variantId);
+                        else next.delete(line.variantId);
+                      }
+                      setTbc(next);
+                      setOpKey(createOperationKey("po-save"));
+                    }}
+                  />
+                  <span>{t("tbcAll", { count: unpricedLines.length })}</span>
+                </label>
+              ) : null}
               {unpricedLines.map((line) => (
                 <label key={line.variantId} className="inline-flex items-center gap-2">
                   <input

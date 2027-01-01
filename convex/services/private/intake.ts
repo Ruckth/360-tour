@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx, MutationCtx } from '../../_generated/server';
-import { applicableIntakeFields, validateIntakeAnswers, type IntakeAnswers, type IntakeField } from '../../shared/intakeRules';
+import { applicableIntakeFields, pressureQuestion, validateIntakeAnswers, type IntakeAnswers, type IntakeField } from '../../shared/intakeRules';
 import { canCustomer, customerFeatureOn, type StaffAccess } from '../../auth/model';
 import { hasOwnList } from '../../pos/model';
 import type { CustomerPermission } from '../../shared/customerPermissions';
@@ -208,4 +208,17 @@ export async function saveBeforeServiceAnswersRecord(ctx: MutationCtx, { appoint
 		beforeServiceAnswers: validateIntakeAnswers(asks.snapshot.fields, 'beforeService', 'desk', answers), revision: row.revision + 1,
 	});
 	return null;
+}
+
+/**
+ * The pressure chosen while booking, as the answer to the service's own question before the massage. The other
+ * questions stay open. The caller has checked `readsIntake`, and calls `keepBookingChoices` after it.
+ */
+export async function answerPressure(ctx: MutationCtx, appointmentId: Id<'appointments'>, pressure: string): Promise<{ operationKey: string }> {
+	const row = await intakeRow(ctx, appointmentId), field = row && pressureQuestion(row.snapshot.fields);
+	if (!row || !field) refuse('refused', 'This massage doesn’t ask for the pressure. Write it in the note.');
+	await ctx.db.patch(row._id, {
+		beforeServiceAnswers: { ...row.beforeServiceAnswers, ...validateIntakeAnswers([field], 'beforeService', 'desk', { [field.key]: pressure }) }, revision: row.revision + 1,
+	});
+	return { operationKey: `booking:${appointmentId}:${row.revision}` };
 }

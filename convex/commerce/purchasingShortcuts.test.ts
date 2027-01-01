@@ -238,6 +238,93 @@ it('forgets the price and supplier of a delivery that was corrected away in full
   expect(await last()).toMatchObject({ supplier: { id: supplierId }, price: { unitCost: 45_000, supplierName: 'Andaman Hats' } });
 });
 
+it('names the items already on a draft or requested, to buyers only, so they are not ordered twice', async () => {
+  const { as, ann, branchId, hat, cap, visor, order } = await setup();
+  const waiting = (by: Person = 'buyer') => as(by).query(quick.waitingItems, { branchId });
+  await order([{ quantity: 2, unitCost: 100 }]);
+  await expect(waiting()).resolves.toEqual([]);
+  const orderId = await order([{ variantId: cap, quantity: 2 }], { issue: false });
+  await expect(waiting()).resolves.toEqual([{ variantId: cap, orderId, reference: expect.any(String) }]);
+
+  // A request nobody has sent yet asks for nothing.
+  const saved = await ann.mutation(p.saveRequest, { branchId, lines: [{ variantId: visor, quantity: 3 }], operationKey: key() });
+  const requestId = saved.id as Id<'purchaseRequests'>;
+  expect((await waiting()).map(row => row.variantId)).toEqual([cap]);
+  const sent = await ann.mutation(p.submitRequestForApproval, { requestId, expectedRevision: saved.revision!, operationKey: key() });
+  await expect(waiting()).resolves.toContainEqual({ variantId: visor, requestId, reference: expect.any(String) });
+  // Approved and not yet ordered, it is still waiting; once an order takes it, it isn't.
+  await as('ben').mutation(p.approvePurchaseRequest, { requestId, expectedRevision: sent.revision!, operationKey: key() });
+  expect((await waiting()).map(row => row.variantId)).toContain(visor);
+  const [line] = (await ann.query(p.request, { requestId })).lines;
+  await order([{ variantId: visor, quantity: 3, unitCost: 100, requestLineId: line._id }], { requestId });
+  expect((await waiting()).map(row => row.variantId)).toEqual([cap]);
+  expect((await waiting()).some(row => row.variantId === hat)).toBe(false);
+  expect(await code(waiting('receiver'))).toBe('STOCK_FORBIDDEN');
+});
+
+it('saves a low-stock draft only for items nothing is coming for, once however often it is asked', async () => {
+  const { t, as, branchId, hat, cap, visor, supplierId, order } = await setup();
+  await t.run(async ctx => {
+    for (const variantId of [hat, cap, visor]) {
+      await ctx.db.insert('stockReorderPoints', { branchId, variantId, quantity: 10, revision: 1, changedBy: 'owner', changedAt: Date.now(), low: true });
+    }
+  });
+  const save = (variantIds: Id<'productVariants'>[], operationKey = key()) => as('buyer').mutation(quick.saveLowStockOrder, {
+    branchId, supplierId, lines: variantIds.map(variantId => ({ variantId, quantity: 11 })), operationKey,
+  });
+  const orderCount = () => t.run(async ctx => (await ctx.db.query('purchaseOrders').collect()).length);
+
+  const operationKey = key();
+  const first = await save([hat], operationKey);
+  // The answer got lost: the same ask returns the same draft, although the item is on a draft now.
+  await expect(save([hat], operationKey)).resolves.toEqual(first);
+  // A colleague's tap for the same item saves nothing, and takes no other item with it.
+  expect(await code(save([hat, cap]))).toBe('ALREADY_ORDERED');
+  // Issued in between: what is on order covers the item.
+  await order([{ variantId: cap, quantity: 11, unitCost: 100 }]);
+  expect(await code(save([cap]))).toBe('ALREADY_ORDERED');
+  expect(await orderCount()).toBe(2);
+  // Coming, but not enough to get above the reorder point: the rest can still be ordered.
+  await order([{ variantId: visor, quantity: 4, unitCost: 100 }]);
+  await save([visor]);
+  expect(await orderCount()).toBe(4);
+
+  const levels = await as('buyer').query(quick.itemLevels, { branchId, variantIds: [cap, visor] });
+  expect(levels).toEqual([
+    { variantId: cap, onHand: 0, onOrder: 11, reorderPoint: 10 },
+    { variantId: visor, onHand: 0, onOrder: 4, reorderPoint: 10 },
+  ]);
+  expect(await code(as('receiver').query(quick.itemLevels, { branchId, variantIds: [cap] }))).toBe('STOCK_FORBIDDEN');
+});
+
+it('counts what of a delivery is already on a transfer, and which items can still go', async () => {
+  const { t, ann, as, branchId, hat, cap, supplierId } = await setup();
+  const otherId = await t.run(ctx => seedTestBranch(ctx, 'beach-shop'));
+  const { id } = await ann.mutation(p.receiveWithoutOrder, {
+    branchId, supplierId, reason: 'Rush delivery', bypassOpenOrders: true, operationKey: key(),
+    lines: [{ variantId: hat, accepted: 5, unitCost: 100 }, { variantId: cap, accepted: 2, unitCost: 100 }],
+  });
+  const receiptId = id as Id<'supplierReceipts'>;
+  const onward = (by: Person = 'ann') => as(by).query(api.commerce.stockExpansion.onwardFromReceipt, { branchId, receiptId, variantIds: [hat, cap] });
+  await t.run(ctx => ctx.db.patch(cap, { status: 'archived' }));
+  await expect(onward()).resolves.toEqual([{ variantId: hat, sent: 0, active: true }, { variantId: cap, sent: 0, active: false }]);
+
+  const send = (quantity: number, requestId: string) => ann.mutation(api.commerce.stockExpansion.createTransfer, {
+    originId: branchId, destinationId: otherId, requestId, fromReceiptId: receiptId, lines: [{ variantId: hat, quantity }],
+  });
+  const first = await send(3, 'onward-1');
+  await send(1, 'onward-2');
+  expect((await onward())[0]).toMatchObject({ sent: 4 });
+  // A cancelled transfer took nothing with it.
+  await t.run(ctx => ctx.db.patch(first, { state: 'cancelled' }));
+  expect((await onward())[0]).toMatchObject({ sent: 1 });
+  expect(await code(onward('buyer'))).toBe('STOCK_FORBIDDEN');
+  // Only the branch that received the delivery can send from it.
+  await expect(ann.mutation(api.commerce.stockExpansion.createTransfer, {
+    originId: otherId, destinationId: branchId, requestId: 'onward-3', fromReceiptId: receiptId, lines: [{ variantId: hat, quantity: 1 }],
+  })).rejects.toThrow();
+});
+
 it('gives last prices to buyers only, 50 items at a time', async () => {
   const { as, branchId, hat } = await setup();
   for (const person of ['receiver', 'approver', 'lead'] as const) {

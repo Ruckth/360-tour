@@ -2,6 +2,7 @@
  * The only file of this domain others import. It stays light: the engine itself uses the models of bookings,
  * services and visits, so nothing here may reach it (import cycles). It starts through `run.step`.
  */
+import { stayMoney } from '../shared/stayMoney';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -11,7 +12,7 @@ import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileO
 import { chatLanguage, messageLocale } from '../shared/notifications/details';
 import { stayRefusal } from '../shared/notifications/stay';
 import {
-	appointmentRefusal, customersApart, GATHER_MAX_MS, GATHER_MS, guestMarks, hasContact, isBooked, newsFor, sameGuest, sharesMark, silentState, type Standing,
+	appointmentRefusal, customersApart, GATHER_MAX_MS, GATHER_MS, guestMarks, hasContact, isBooked, isRideService, namedTherapist, newsFor, sameGuest, sharesMark, silentState, type Standing,
 } from '../shared/notifications/appointment';
 import { outcome, type TryState } from '../shared/notifications/rules';
 import { APPOINTMENT_MESSAGES, MESSAGE_KINDS, STAY_MESSAGES, TELLS, WHATSAPP_WORDING_VERSION, type AppointmentEvent, type AppointmentMessage, type MessageAbout, type StayEvent, type StayMessage, type SubjectType, type WhatsappUpdates } from '../shared/notifications/types';
@@ -89,21 +90,34 @@ const FIRST = 'first';
  * False when sending is off, or when the stay was entered without telling the guest: the caller then does
  * what the app always did. `again`: confirmed once more after it was cancelled.
  */
-export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent, { again = false } = {}): Promise<boolean> {
+export async function notifyStay(ctx: MutationCtx, bookingId: Id<'bookings'>, message: StayEvent | 'receipt', { again = false, before }: { again?: boolean; before?: Doc<'bookings'> } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	const stay = row?.on ? await ctx.db.get(bookingId) : null;
 	if (!row || !stay || stay.guestEmailsOff) return false;
 	const version = message === 'confirmed' && !again ? FIRST : String(stay.revision ?? 0), key = jobKey(message, 'stay', bookingId, 0, version);
 	if (await jobByKey(ctx, key)) return true;
-	const now = Date.now(), on = row.config.messages[message]?.on ?? true;
-	const useful = message === 'cancelled' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
+	const now = Date.now(), on = row.config.messages[message]?.on ?? message !== 'receipt';
+	// A receipt the owner didn't ask for is no message: nothing to keep for every payment.
+	if (message === 'receipt' && !on) return false;
+	const useful = message === 'cancelled' || message === 'receipt' ? now + 7 * DAY_MS : resortMidnight(stay.checkOut) + DAY_MS;
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, audience: 'guest', subjectType: 'stay', subjectId: bookingId, version, person: personOf(stay, `stay:${bookingId}`),
 		locale: languageOf(row.config.language, stay), due: now, last: Math.max(useful, now + DAY_MS), tries: [], nextAt: now, createdAt: now,
+		...(message === 'changed' && before ? { was: await heardBefore(ctx, before) } : {}),
 		...(on ? { state: 'due' } : { state: 'skipped', reason: 'off' }),
 	});
 	if (on) await scheduleStep(ctx, jobId, now, now);
 	return true;
+}
+
+/**
+ * What the guest last heard of the stay, for a change made now: a change still to be sent never reached them, so
+ * what it was measured against stands.
+ */
+async function heardBefore(ctx: Read, { _id, propertyId, checkIn, checkOut, total }: Doc<'bookings'>) {
+	const last = (await subjectJobs(ctx, 'stay', _id)).filter((job) => job.message === 'changed').pop();
+	const unsaid = last && !last.tries.some((item) => item.state === 'sent' || item.state === 'delivered' || item.state === 'read');
+	return unsaid && last.was ? last.was : { propertyId, checkIn, checkOut, total };
 }
 
 /** The message that last confirmed this stay; null when none did while sending was on. */
@@ -112,9 +126,23 @@ export async function stayConfirmation(ctx: Read, bookingId: Id<'bookings'>): Pr
 	return jobs[jobs.length - 1] ?? null;
 }
 
+/** The message that was to speak for other stays never went: theirs are due again, each on its own. */
+export async function reopenStays(ctx: MutationCtx, job: Job, now: number): Promise<void> {
+	for (const id of job.alsoStays ?? []) {
+		const theirs = (await subjectJobs(ctx, 'stay', id)).find((other) => other.reason === 'together' && other.carrier === job._id);
+		if (!theirs) continue;
+		await ctx.db.patch(theirs._id, { state: 'due', reason: undefined, carrier: undefined, due: now, nextAt: now });
+		await scheduleStep(ctx, theirs._id, now, now);
+	}
+	if (job.alsoStays) await ctx.db.patch(job._id, { alsoStays: undefined });
+}
+
 /** Deletes a deleted booking's messages; a step already on its way finds nothing. */
 export async function removeNotifications(ctx: MutationCtx, subjectType: SubjectType, subjectId: string) {
 	if (subjectType === 'stay') await removeGuestLine(ctx, subjectId);
+	// One of them may speak for the guest's other stays and not have reached them yet: those are told on their own.
+	const reached = ['sent', 'delivered', 'read', 'unsure'];
+	for (const job of await subjectJobs(ctx, subjectType, subjectId)) if (!job.tries.some((item) => reached.includes(item.state))) await reopenStays(ctx, job, Date.now());
 	// Staff messages about it are `day` subjects under the same id.
 	for (const job of [...await subjectJobs(ctx, subjectType, subjectId), ...await subjectJobs(ctx, 'day', subjectId)]) {
 		for (const send of await ctx.db.query('whatsappSends').withIndex('by_jobId', (q) => q.eq('jobId', job._id)).take(10)) await ctx.db.delete(send._id);
@@ -138,7 +166,7 @@ export function laterArrivals(jobs: readonly Job[], message: Job['message'], ver
 }
 
 /** Why this message must not go (any more), read from what it is about as that is now; null when it may. Asked before every try. */
-export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<string | null> {
+export async function jobRefusal(ctx: QueryCtx, job: Job, now: number): Promise<string | null> {
 	if (job.audience === 'staff') return await staffRefusal(ctx, job, now);
 	if (job.subjectType === 'appointment') return await appointmentJobRefusal(ctx, job, now);
 	const stay = await jobStay(ctx, job);
@@ -147,7 +175,9 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
 	const refusal = stayRefusal(job.message, job.version, stay);
 	if (refusal) return refusal;
 	// Two changes in a row: the later message has the details of both.
-	if (job.message === 'changed' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === 'changed' && other._creationTime > job._creationTime)) return 'replaced';
+	if ((job.message === 'changed' || job.message === 'receipt') && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => other.message === job.message && other._creationTime > job._creationTime)) return 'replaced';
+	// A change or a cancellation written with the money, or after it, says it too.
+	if (job.message === 'receipt' && (await subjectJobs(ctx, 'stay', job.subjectId)).some((other) => (other.message === 'changed' || other.message === 'cancelled') && other.state !== 'skipped' && other.createdAt >= job.createdAt)) return 'replaced';
 	// One still to come is left out for a later one about the arrival; one that ended without reaching them stays on the staff's list.
 	const open = job.state === 'due' || job.state === 'trying' || job.state === 'held';
 	if (open && MESSAGE_KINDS[job.message].order && laterArrivals(await subjectJobs(ctx, 'stay', job.subjectId), job.message, job.version).length) return 'other_goes';
@@ -159,7 +189,7 @@ export async function jobRefusal(ctx: Read, job: Job, now: number): Promise<stri
  * Why the email outbox must not make another attempt for this job. Pause holds an email that is still
  * waiting for one; Stop lets it finish. Staff who send it again themselves are not held back by a pause.
  */
-export async function attemptRefusal(ctx: Read, jobId: Id<'notificationJobs'>, recipient: string, byStaff: boolean, now: number): Promise<string | null> {
+export async function attemptRefusal(ctx: QueryCtx, jobId: Id<'notificationJobs'>, recipient: string, byStaff: boolean, now: number): Promise<string | null> {
 	const job = await ctx.db.get(jobId);
 	if (!job) return 'gone';
 	const refusal = await jobRefusal(ctx, job, now), news = isAppointmentNews(job.message);
@@ -181,7 +211,7 @@ export const counts = (item: Job['tries'][number]) => (item.state !== 'failed' &
 export const wasTried = (job: Job) => job.tries.some((item) => counts(item) && item.state !== 'skipped');
 
 /** Why a message was skipped that can change back: how the stay was then, another going in its place, or the message being off. */
-const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'other_goes', 'messages_off', 'off']);
+const PASSING = new Set(['moved', 'cancelled', 'not_confirmed', 'already_here', 'already_left', 'over', 'nothing_to_say', 'other_goes', 'messages_off', 'off', 'never_came']);
 /** Whether a skipped message goes after all when it is due again: nobody decided against it, and no app ever tried it. */
 export const opensAgain = (job: Job) => job.state === 'skipped' && PASSING.has(job.reason ?? '') && !wasTried(job);
 
@@ -343,6 +373,17 @@ export async function appointmentBlocker(ctx: Read, message: Exclude<Appointment
 	return appointment.createdAt > appointment.start ? 'over' : appointmentRefusal(message, at, appointment, now);
 }
 
+/** The therapist a guest is told it is with; none for a ride, whose driver no message names. */
+const toldWith = async (ctx: Read, appointment: Appointment) => {
+	const name = namedTherapist(appointment);
+	return name && !isRideService((await ctx.db.get(appointment.serviceId))?.slug, appointment.serviceNameSnapshot) ? name : '';
+};
+/** The same, as a record of what a guest was told keeps it. */
+const toldName = async (ctx: Read, appointment: Appointment | null) => {
+	const name = appointment ? await toldWith(ctx, appointment) : '';
+	return name ? { with: name } : {};
+};
+
 /** An app took it, is being asked to, or may have. */
 const mayBeHeard = (item: Job['tries'][number]) => item.state !== 'failed' && item.state !== 'skipped';
 
@@ -406,16 +447,16 @@ export async function newsOf(ctx: Read, appointment: Appointment, now: number, {
 		...(knew && await isSamePerson(ctx, knew.who ?? [], marks) ? [{ ...knew, heard: true, sending: false }] : []),
 	];
 	const last = told[told.length - 1], known = [...told].reverse().find((item) => item.heard);
-	const heard = known ? { on: known.on, start: known.at } : null;
+	const heard = known ? { on: known.on, start: known.at, with: known.with } : null;
 	const nothing = { news: null, asTold: null, heard, unreached: false, told: last?.told ?? 0, sending: told.some((item) => item.sending) };
 	const refusal = await guestRefusal(ctx, appointment) ?? silentState(appointment);
 	if (refusal) return { ...nothing, refusal };
-	const standing = { on: appointment.status !== 'cancelled', start: appointment.start }, unreached = !heard && !standing.on && last?.on === true;
+	const standing = { on: appointment.status !== 'cancelled', start: appointment.start, with: await toldWith(ctx, appointment) }, unreached = !heard && !standing.on && last?.on === true;
 	const news = newsFor(unreached ? { on: true, start: last.at } : heard, standing);
 	if (!news) return { ...nothing, refusal: heard ? 'unchanged' : 'never_told' };
 	// Written down after it began: nobody has anything to learn from it.
 	if (standing.on && appointment.createdAt > news.start) return { ...nothing, refusal: 'over' };
-	return { ...nothing, news, asTold: newsFor(last ? { on: last.on, start: last.at } : null, standing), unreached, refusal: now > news.start ? 'too_late' : null };
+	return { ...nothing, news, asTold: newsFor(last ? { on: last.on, start: last.at, with: last.with } : null, standing), unreached, refusal: now > news.start ? 'too_late' : null };
 }
 
 type Covered = Cover & { appointment: Appointment };
@@ -450,8 +491,19 @@ export async function coveredNow(ctx: Read, job: Job, now: number): Promise<Cove
 	return lead ? (await stillRight(ctx, job, now)).filter((item) => sameGuest(item.appointment, lead)) : [];
 }
 
+/** What a confirmation or change says of a stay: villa, dates, guests and money. */
+export function stayAsWritten(stay: Doc<'bookings'>) {
+	const { net, owed } = stayMoney(stay);
+	return [stay.propertyId, stay.checkIn, stay.checkOut, stay.guests, stay.total, net, owed].join(' ');
+}
+
 /** Whether all this message lists is still as it was written. */
 export async function listsRight(ctx: Read, job: Job, now: number): Promise<boolean> {
+	// Staff may have changed the stay without telling the guest: a waiting message must not give the old details.
+	if (job.wrote !== undefined) {
+		const stay = await jobStay(ctx, job);
+		return !stay || job.wrote === stayAsWritten(stay);
+	}
 	const listed = job.covers ? await coveredNow(ctx, job, now) : [];
 	return (job.covers ?? []).every((item) => listed.some(({ id, at }) => id === item.id && at === item.at));
 }
@@ -485,7 +537,7 @@ export async function noteTold(ctx: MutationCtx, jobId: Id<'notificationJobs'>, 
 	const job = await ctx.db.get(jobId), { by } = how;
 	if (!job || job.message === 'thanks') return;
 	const before = (job.told ?? []).flatMap((item): Told[] => by === undefined || item.by !== by || item.heard ? [item] : mayBeHeard(job.tries[by]) ? [{ ...item, heard: true }] : []);
-	const told = covers.map(({ id, at, who }) => ({ id, on: job.message !== 'dropped', at, ...(who ? { who } : {}), told: now, ...how }));
+	const told = await Promise.all(covers.map(async ({ id, at, who }) => ({ id, on: job.message !== 'dropped', at, ...await toldName(ctx, await ctx.db.get(id)), ...(who ? { who } : {}), told: now, ...how })));
 	await ctx.db.patch(jobId, { told: [...before, ...told] });
 }
 
@@ -499,7 +551,7 @@ export async function noteAttempt(ctx: MutationCtx, jobId: Id<'notificationJobs'
 	const told = await Promise.all(job.told.map(async (item): Promise<Told[]> => {
 		if (item.by !== by || item.heard) return [item];
 		const appointment = again ? await ctx.db.get(item.id) : null;
-		return [...(lost ? [{ ...item, heard: true }] : []), ...(appointment ? [{ ...item, who: guestMarks(appointment), told: now }] : [])];
+		return [...(lost ? [{ ...item, heard: true }] : []), ...(appointment ? [{ ...item, ...await toldName(ctx, appointment), who: guestMarks(appointment), told: now }] : [])];
 	}));
 	await ctx.db.patch(jobId, { told: told.flat() });
 }
@@ -515,7 +567,7 @@ export async function noteKnown(ctx: MutationCtx, jobId: Id<'notificationJobs'>,
  * Has an appointment looked at, `wait` from now, if there is something to tell. One look waits for each at most:
  * another event before it goes only starts its wait again.
  */
-async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appointment: Appointment, now: number, wait: number, knew?: Told) {
+async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appointment: Appointment, now: number, wait: number, knew?: Told, quiet = false) {
 	const jobs = await subjectJobs(ctx, 'appointment', appointment._id), { news, refusal, sending } = await newsOf(ctx, appointment, now, { knew }), own = { id: appointment._id, who: guestMarks(appointment) };
 	// While a message is on its way nothing is settled: whatever comes of it, the look decides afterwards.
 	const what = news && news.start > now && (!refusal || sending) ? { message: news.message, version: String(news.start), last: news.start } : null;
@@ -523,6 +575,8 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 	const soonest = what ? Math.max(now, what.last - 60_000) : Infinity;
 	const waiting = jobs.find((job) => isLook(job) && job.state !== 'held');
 	if (waiting) {
+		// Kept on the message that waits, which then has nothing left to say.
+		if (knew && (quiet || !knew.on)) await ctx.db.patch(waiting._id, { told: [...(waiting.told ?? []), knew] });
 		if (!wait) return;
 		const due = Math.min(now + wait, waiting.createdAt + GATHER_MAX_MS, soonest);
 		await ctx.db.patch(waiting._id, { ...what, due, nextAt: Math.min(due, waiting.nextAt) });
@@ -530,7 +584,7 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 		return;
 	}
 	// Nothing goes: the owner sends no confirmation, and they know of it from booking it; or nothing is new, and only what they knew is kept.
-	const says = what ?? (knew && refusal !== 'erased' ? { message: 'booked' as const, version: String(knew.at), last: knew.at } : null);
+	const says = what ?? (knew && refusal !== 'erased' ? { message: knew.on ? 'booked' as const : 'dropped' as const, version: String(knew.at), last: knew.at } : null);
 	const unsaid = what?.message === 'booked' && row.config.messages.booked?.on === false && !sending && !await toldElse(ctx, { ...own, at: what.last }, now);
 	const silent = !what ? refusal ?? 'too_late' : unsaid ? 'off' : null;
 	if (!says || !hasContact(appointment)) return;
@@ -538,7 +592,7 @@ async function lookAt(ctx: MutationCtx, row: Doc<'notificationSettings'>, appoin
 	const revision = String(appointment.revision ?? 0), key = jobKey(message, 'appointment', appointment._id, 0, wait ? revision : `${revision}-${jobs.length}`);
 	if (await jobByKey(ctx, key)) return;
 	const stay = await appointmentStay(ctx, appointment), due = Math.min(now + wait, soonest);
-	const told = [...(knew ? [knew] : []), ...(unsaid ? [{ ...own, on: true, at: last, told: now }] : [])];
+	const told = [...(knew ? [knew] : []), ...(unsaid ? [{ ...own, on: true, at: last, ...await toldName(ctx, appointment), told: now }] : [])];
 	const jobId = await ctx.db.insert('notificationJobs', {
 		key, message, version, last, audience: 'guest', subjectType: 'appointment', subjectId: appointment._id,
 		person: personOf({ ...appointment, customerId: appointmentCustomer(appointment, stay) }, `appointment:${appointment._id}`),
@@ -561,16 +615,41 @@ export async function lookAgain(ctx: MutationCtx, ids: readonly Id<'appointments
 /**
  * An appointment was made, or changed in a way that may be news to its guest (`concernsGuest`): it is looked at after
  * a short wait, with the others of that day. In the transaction that writes it; `before` is how the appointment was
- * until then. False when sending is off.
+ * until then. `quiet`: staff cancelled it and chose not to tell the guest, who counts as knowing; `knew`: so does one
+ * who knew of it before a cancellation that is taken back now. False when sending is off.
  */
-export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment): Promise<boolean> {
+export async function notifyAppointment(ctx: MutationCtx, appointmentId: Id<'appointments'>, before?: Appointment, { quiet = false, knew = false } = {}): Promise<boolean> {
 	const row = maintenancePaused() ? null : await settingsRow(ctx);
 	if (!row?.on) return false;
 	const appointment = await ctx.db.get(appointmentId), now = Date.now();
 	if (!appointment) return true;
-	// Booked before sending was on: the first change finds a guest who knows the start it had until now.
-	const first = before && isBooked(before) && !(await subjectJobs(ctx, 'appointment', appointmentId)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
-		&& (await newsOf(ctx, before, now)).heard === null;
-	await lookAt(ctx, row, appointment, now, GATHER_MS, first ? { id: appointmentId, on: true, at: before.start, who: guestMarks(before), told: now } : undefined);
+	const off = appointment.status === 'cancelled';
+	// Staff said not to tell: the guest counts as knowing. A move only when they know the time it had until now,
+	// else they would never hear of it.
+	if (quiet && before && (off || knew || await knowsItsTime(ctx, row, before, now))) {
+		await lookAt(ctx, row, appointment, now, GATHER_MS, { id: appointmentId, on: !off, at: off ? before.start : appointment.start, ...await toldName(ctx, appointment), who: guestMarks(appointment), told: now }, true);
+		return true;
+	}
+	await lookAt(ctx, row, appointment, now, GATHER_MS, before && await knownFromBooking(ctx, row, before, now));
 	return true;
+}
+
+/** Booked before sending was on: the first change finds a guest who knows, from booking it, the start it had until now. */
+export async function knownFromBooking(ctx: Read, row: Doc<'notificationSettings'>, before: Appointment, now: number): Promise<Told | undefined> {
+	const told = !isBooked(before) || (await subjectJobs(ctx, 'appointment', before._id)).some((job) => isAppointmentNews(job.message) && job.createdAt >= row.since)
+		|| (await newsOf(ctx, before, now)).heard !== null;
+	return told ? undefined : { id: before._id, on: true, at: before.start, ...await toldName(ctx, before), who: guestMarks(before), told: now };
+}
+
+/** Whether the guest of this appointment knows of it now; false when sending is off. */
+export async function guestKnows(ctx: Read, appointment: Appointment): Promise<boolean> {
+	const row = maintenancePaused() ? null : await settingsRow(ctx);
+	return Boolean(row?.on) && await knowsItsTime(ctx, row!, appointment, Date.now());
+}
+
+/** Whether the guest has heard of this appointment as it is: nothing about it is still on its way to them. */
+export async function knowsItsTime(ctx: Read, row: Doc<'notificationSettings'>, appointment: Appointment, now: number): Promise<boolean> {
+	if (await knownFromBooking(ctx, row, appointment, now)) return true;
+	const { heard } = await newsOf(ctx, appointment, now);
+	return heard?.on === true && heard.start === appointment.start;
 }

@@ -216,9 +216,11 @@ function partPaper(line: PartLine, price: number, amount: number, earlier: Await
 }
 /** The row of a visit or a stay on every paper of it. */
 export type PartLine = Pick<PaperLine, 'key' | 'name' | 'nameTh' | 'detail'>;
-export function visitLine({ _id, start, serviceNameSnapshot: name }: Doc<'appointments'>): PartLine {
-  const { date, time } = resortLocalParts(start);
-  return { key: _id, name, nameTh: thaiName('service', name), detail: `${date} ${time}` };
+export function visitLine(visit: Doc<'appointments'>): PartLine {
+  const { _id, start, serviceNameSnapshot: name } = visit, { date, time } = resortLocalParts(start);
+  // One price for all of it, so the paper says what is in it: the add-ons it asks for, or was paid for.
+  const addOns = visit.paymentStatus === 'unpaid' || visit.addOnsPaid ? (visit.addOns ?? []).map(addOn => addOn.name) : [];
+  return { key: _id, name, nameTh: thaiName('service', name), detail: [`${date} ${time}`, ...addOns].join(' · ') };
 }
 export const stayDates = (stay: Pick<Doc<'bookings'>, 'checkIn' | 'checkOut'>) => `${stay.checkIn} → ${stay.checkOut}`;
 export async function stayLine(ctx: ReadCtx, stay: Doc<'bookings'>): Promise<PartLine> {
@@ -226,7 +228,7 @@ export async function stayLine(ctx: ReadCtx, stay: Doc<'bookings'>): Promise<Par
   return { key: stay._id, name, nameTh: thaiName('booking', name), detail: stayDates(stay) };
 }
 async function visitPaper(ctx: ReadCtx, visit: Doc<'appointments'>, payment: Doc<'appointmentPayments'>) {
-  return partPaper(visitLine(visit), payment.kind === 'deposit' ? payment.amount : Math.max(visit.price, payment.amount), payment.amount,
+  return partPaper(visitLine(visit), payment.kind === 'deposit' ? payment.amount : Math.max(visit.price + (visit.addOnsPaid ?? 0), payment.amount), payment.amount,
     await earlierOf(ctx, { appointmentId: visit._id }, payment._id), payment.kind === 'deposit' || payment.kind === 'balance' ? payment.kind : undefined, visit.receiptNumber ?? visit.confirmationCode);
 }
 async function stayPaper(ctx: ReadCtx, stay: Doc<'bookings'>, payment: Doc<'bookingPayments'>) {

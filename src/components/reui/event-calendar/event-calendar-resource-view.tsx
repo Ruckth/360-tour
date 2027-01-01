@@ -137,7 +137,7 @@ function EventCalendarResourceView({
         `${viewport ? viewport.offsetWidth - viewport.clientWidth : 0}px`
       )
     }
-    syncScrollbarGutter()
+    // The observer reports once by itself, after layout and before the first paint.
     const gutterObserver = viewport
       ? new ResizeObserver(syncScrollbarGutter)
       : null
@@ -269,7 +269,9 @@ function EventCalendarResourceView({
               "w-(--ec-gutter-width,4.5rem) shrink-0 border-e",
               contained && PINNED_GUTTER
             )}
-          />
+          >
+            {viewConfig.renderResourceCorner?.()}
+          </div>
           <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns }}>
             {resources.map((resource) => (
               <div
@@ -752,6 +754,7 @@ function EventCalendarResourceColumn({
           </div>
         )
       })}
+      {viewConfig.renderColumnOverlay?.({ resource, day: dayStart, boundsStartMin })}
       {/* Standardized ghost (EVENT_CALENDAR_GHOST): faint drop placeholder
           for moves (the cursor-attached carry clone owns the visual), dashed
           clone for resizes, destructive marking when invalid. */}

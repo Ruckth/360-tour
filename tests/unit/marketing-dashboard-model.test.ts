@@ -347,6 +347,9 @@ describe("dates", () => {
     expect(presetRange("lastweek", FIXTURE_TODAY)).toEqual({ from: "2026-10-26", to: "2026-11-01" });
     expect(presetRange("lastweek", "2026-11-02")).toEqual({ from: "2026-10-26", to: "2026-11-01" });
     expect(presetRange("lastweek", "2026-11-08")).toEqual({ from: "2026-10-26", to: "2026-11-01" });
+    expect(presetRange("lastmonth", FIXTURE_TODAY)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(presetRange("lastmonth", "2027-01-01")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(presetRange("lastmonth", "2027-03-01")).toEqual({ from: "2027-02-01", to: "2027-02-28" });
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 

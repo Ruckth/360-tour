@@ -6,6 +6,7 @@ import { AlertTriangle, Gauge, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { TONES } from "@/components/admin/status-tones";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/shared/format/errors";
 
 export type LinePushQuotaState =
   | { state: "idle" }
@@ -53,10 +54,7 @@ export function useLinePushQuota(
             sessionId,
             value: {
               state: "error",
-              message:
-                error instanceof Error && error.message.trim()
-                  ? error.message
-                  : "Could not check LINE push quota.",
+              message: errorText(error, "Could not check how many LINE messages are left. Try again."),
             },
           });
         }

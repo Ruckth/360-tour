@@ -31,8 +31,13 @@ export const propertiesFields = {
 				})
 			)
 		),
-		// Set when an admin edits name/tagline/description/amenities, so edited English beats bundled i18n copy.
+		// Older edits set this, which dropped the bundled copy of every language. No longer written.
 		contentEditedAt: v.optional(v.number()),
+		// Set when an admin edits name/tagline/description/amenities: edited English beats the bundled English
+		// copy, and every other language keeps its own until a translation replaces it.
+		englishEditedAt: v.optional(v.number()),
+		// The last change guests could see, for the sitemap's last-changed date. Unset on villas not edited since.
+		guestEditedAt: v.optional(v.number()),
 		/** Preset key from shared/calendarColors for the admin calendar; unset uses an automatic colour. */
 		calendarColor: v.optional(v.string()),
 		/** Hours promised to guests after an accepted callback request; unset says "as soon as possible". */
@@ -40,11 +45,19 @@ export const propertiesFields = {
 		revision: v.optional(v.number())
 	};
 
+/** A lighter copy of a 360 picture. `storageId` is set for Convex storage; without it the file is in the media store. */
+export const lighterCopyValidator = v.object({ url: v.string(), storageId: v.optional(v.id('_storage')) });
+
 export const tourScenesFields = {
 		propertyId: v.id('properties'),
 		slug: v.string(),
 		name: v.string(),
 		imagePath: v.string(),
+		// Copies of `of`, `width` pixels wide. They count only while the room still shows `of`.
+		lighter: v.optional(v.object({
+			of: v.string(), width: v.number(),
+			at2048: v.optional(lighterCopyValidator), at4096: v.optional(lighterCopyValidator),
+		})),
 		hotspots: v.array(
 			v.object({
 				id: v.string(),
@@ -82,12 +95,16 @@ const publicPropertyFields = {
   directDiscountPercent: propertiesFields.directDiscountPercent,
   translations: propertiesFields.translations,
   contentEditedAt: propertiesFields.contentEditedAt,
+  englishEditedAt: propertiesFields.englishEditedAt,
 };
 export const publicProperty = v.object({ ...publicPropertyFields, _id: v.id('properties'), _creationTime: v.number(), status: v.literal('active') });
 export const propertiesListResult = v.array(publicProperty);
-export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({ slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots })));
+export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({
+	slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots,
+	lighter: v.optional(v.object({ width: v.number(), at2048: v.optional(v.string()), at4096: v.optional(v.string()) })),
+})));
 export const propertiesGetOtaComparisonResult = v.union(v.null(), v.object({ currency: v.string(), pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), rates: v.array(v.object({ platform: otaRatesFields.platform, nightlyRate: otaRatesFields.nightlyRate, url: otaRatesFields.url, updatedAt: otaRatesFields.updatedAt })) }));
-const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()) });
+const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()), englishEditedAt: v.union(v.number(), v.null()), changedAt: v.union(v.number(), v.null()) });
 export const publicPropertiesListResult = v.object({ hasProperties: v.boolean(), villas: v.array(publicVilla) });
 export const publicPropertiesGetBySlugResult = v.union(v.null(), v.object({ villa: publicVilla }));
 

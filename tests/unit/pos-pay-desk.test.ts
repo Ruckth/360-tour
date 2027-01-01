@@ -2,7 +2,7 @@
 import { seedTestBranch } from '../../convex/testing/staff.test-support';
 import { useQuery } from "convex/react";
 import { act } from "../support/checkout-act";
-import { createElement, type ComponentProps } from "react";
+import { act as actNow, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "convex/_generated/api";
@@ -34,6 +34,9 @@ const START = "pos/commands/startPaymentAttempt:startPaymentAttempt";
 const ARM = "pos/commands/armPaymentLeg:armPaymentLeg";
 const RECORD = "pos/commands/recordPaymentLeg:recordPaymentLeg";
 const SETTLE = "pos/commands/settleOrder:settlePaymentAttempt";
+/** The panel's own two calls: start and arm, then record the last part and settle. The four above are for one step alone. */
+const START_ARM = "pos/commands/oneCallPayment:startAndArm";
+const RECORD_SETTLE = "pos/commands/oneCallPayment:recordAndSettle";
 
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
 const button = (text: string) => buttons().find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === text);
@@ -62,7 +65,10 @@ const chip = async (group: string, label: string) => {
   expect(el, group).toBeTruthy();
   await act(async () => [...el.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
 };
-const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.name === name).length;
+const count = (desk: Desk, ...names: string[]) => desk.calls.filter((call) => names.includes(call.name)).length;
+/** The next of these calls never reaches the server. */
+const neverArrives = (desk: Desk, name: string) => desk.sendFirst(name, async () => { throw new Error("Connection lost"); });
+const lost = () => document.querySelector('[data-testid="pay-offline"]')?.textContent;
 
 type CreditProps = Pick<ComponentProps<typeof PayPanel>, "credit" | "paidCreditTender">;
 
@@ -242,7 +248,7 @@ describe("this browser and this tab", () => {
     expect(text()).not.toContain("on the terminal");
     expect(text()).not.toContain("Check previous payment");
     expect(button("Taken")).toBeUndefined();
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START_ARM, ARM)).toBe(1);
   }, 30000);
 
   it("makes a new device a till as the pay panel opens, then takes the payment on it", async () => {
@@ -361,10 +367,10 @@ describe("taking a payment", () => {
     expect(text()).toContain("Card ฿4,900 · 14:00");
     expect(text()).not.toContain("on the terminal");
     expect(button("Cash")?.disabled).toBe(true);
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START_ARM, ARM)).toBe(1);
     await tap("Taken");
     expect(onPaid).toHaveBeenCalledOnce();
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START_ARM, ARM)).toBe(1);
     expect(await desk.payments()).toHaveLength(1);
   }, 30000);
 
@@ -401,14 +407,15 @@ describe("taking a payment", () => {
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
     const { onPaid } = await mount(desk, orderId, "promptpay");
     expect(text()).toContain("Request ฿1,200 by PromptPay");
+    desk.loseNext(RECORD_SETTLE);
     desk.loseNext(RECORD);
     await tap("Confirm ฿1,200");
-    expect(document.querySelector('[data-testid="pay-offline"]')?.textContent).toContain("No answer from the server");
+    expect(lost()).toContain("No answer from the server");
     expect(onPaid).not.toHaveBeenCalled();
     await tap("Retry");
     expect(onPaid).toHaveBeenCalledOnce();
-    expect(count(desk, RECORD)).toBe(2);
-    expect(count(desk, SETTLE)).toBe(1);
+    expect(count(desk, RECORD_SETTLE)).toBe(2);
+    expect(count(desk, SETTLE)).toBe(0);
     expect(await desk.payments()).toHaveLength(1);
   }, 30000);
 
@@ -464,7 +471,7 @@ describe("taking a payment", () => {
     await chip("Payment 1 method", "Card");
     await input('[aria-label="Payment 1 amount"]', "3000");
     // Another tab on this till taps the same Charge a moment earlier: its arm wins.
-    desk.sendFirst(ARM, (args) => desk.rawMutation(api.pos.commands.armPaymentLeg.armPaymentLeg, args as FunctionArgs<typeof api.pos.commands.armPaymentLeg.armPaymentLeg>));
+    desk.sendFirst(START_ARM, (args) => desk.rawMutation(api.pos.commands.oneCallPayment.startAndArm, args as FunctionArgs<typeof api.pos.commands.oneCallPayment.startAndArm>));
     await tap("Charge ฿3,000");
     expect(text()).not.toContain("Charge ฿3,000 on the terminal");
     expect(text()).toContain("Check previous payment");
@@ -599,7 +606,7 @@ describe("taking a payment", () => {
     await mount(desk, orderId, "split");
     expect(document.querySelector('[data-testid="pay-offline"]')?.textContent).toContain("New payments can't start until the connection is back");
     for (const label of ["Cash", "PromptPay", "Card", "Transfer", "Split payment"]) expect(button(label)?.disabled, label).toBe(true);
-    expect(count(desk, START)).toBe(0);
+    expect(count(desk, START_ARM, START)).toBe(0);
   }, 30000);
 
   it("shows Money taken · sale not saved with what was kept, and finishes the sale once", async () => {
@@ -655,59 +662,81 @@ describe("taking a payment", () => {
   }, 30000);
 
 
-  // Every step of a payment, with its answer lost after the server saved it: never a second sale, never a second charge.
-  it.each((["card", "cash"] as const).flatMap((method) => [START, ARM, RECORD, SETTLE].map((step) => [method, step] as const)))(
-    "records a %s payment once when the answer to %s is lost", async (method, step) => {
+  // Each of the two calls and each step alone, lost on the way there or on the way back: never a second sale, never a second charge.
+  const LOST = [
+    ["the answer to starting", { answers: [START_ARM], checks: true }],
+    ["starting, on its way there", { calls: [START_ARM] }],
+    ["every answer while starting", { answers: [START_ARM, START], retry: true, checks: true }],
+    ["starting at all", { calls: [START_ARM, START], retry: true }],
+    ["the answer to arming alone", { calls: [START_ARM], answers: [ARM], retry: true, checks: true }],
+    ["arming alone, on its way there", { calls: [START_ARM, ARM], retry: true }],
+  ] as [string, { calls?: string[]; answers?: string[]; retry?: boolean; checks?: boolean }][];
+  it.each((["card", "cash"] as const).flatMap((method) => LOST.map(([what, how]) => [method, what, how] as const)))(
+    "starts a %s payment once when this is lost: %s", async (method, _what, { calls = [], answers = [], retry = false, checks = false }) => {
       const desk = await createPayDeskBackend();
       const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-      desk.loseNext(step);
+      calls.forEach((name) => neverArrives(desk, name));
+      answers.forEach((name) => desk.loseNext(name));
       const { onPaid } = await mount(desk, orderId, method);
-      const lost = () => document.querySelector('[data-testid="pay-offline"]')?.textContent;
-      const confirm = method === "card" ? "Confirm ฿1,200" : "Confirm · ฿1,200 cash received";
-      if (step === START || step === ARM) {
+      if (retry) {
         expect(lost()).toContain("No answer from the server");
         expect(text()).not.toMatch(/on the terminal|Collect ฿1,200/);
         await tap("Retry");
+        // Nothing is known to have started: the same payment is sent again, not a new one.
+        const sent = desk.calls.filter((call) => call.name === START_ARM).map((call) => call.args);
+        if (answers.includes(START)) expect(sent).toEqual([sent[0], sent[0]]);
       }
-      if (step === ARM) {
+      expect(lost()).toBeUndefined();
+      expect((await desk.attempts()).map((attempt) => attempt.legs.map((leg) => leg.state))).toEqual([["instructed"]]);
+      if (checks) {
         // The instruction may have been acted on: it is checked, never shown a second time.
         expect(document.querySelector('[data-testid="check-previous"]')).not.toBeNull();
         expect(text()).not.toMatch(/on the terminal|Collect ฿1,200/);
         if (method === "cash") await input('[data-testid="check-previous"] input', "1200");
         await tap("Taken");
       } else {
-        await tap(confirm);
-      }
-      if (step === RECORD || step === SETTLE) {
-        expect(lost()).toContain("No answer from the server");
-        expect(onPaid).not.toHaveBeenCalled();
-        await tap("Retry");
+        expect(text()).toMatch(/Charge ฿1,200 on the terminal|Collect ฿1,200/);
+        await tap(method === "card" ? "Confirm ฿1,200" : "Confirm · ฿1,200 cash received");
       }
       expect(onPaid).toHaveBeenCalledOnce();
       expect(await desk.payments()).toMatchObject([{ method, amount: 120000 }]);
       expect(await desk.attempts()).toMatchObject([{ status: "settled", legs: [{ state: "taken" }] }]);
-      // Typing the cash handed over saves it on the part; that is not a second instruction.
-      const sent = desk.calls.filter((call) => call.name === step && !(call.args as { updateTendered?: boolean }).updateTendered).map((call) => call.args);
-      expect(sent).toHaveLength(2);
-      expect(sent[1]).toEqual(sent[0]);
     }, 30000);
 
-  it("shows no instruction until the server has saved it, and shows it on Retry when the request never arrived", async () => {
-    const desk = await createPayDeskBackend();
-    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    desk.sendFirst(ARM, async () => { throw new Error("Connection lost"); });
-    await mount(desk, orderId, "card");
-    expect(text()).not.toContain("on the terminal");
-    expect(buttons().some((b) => b.textContent?.startsWith("Confirm"))).toBe(false);
-    expect((await desk.attempts())[0].legs).toMatchObject([{ state: "planned" }]);
-    await tap("Retry");
-    expect(text()).toContain("Charge ฿1,200 on the terminal");
-  }, 30000);
+  it.each((["card", "cash"] as const).flatMap((method) => ([
+    ["the answer to Confirm", { answers: [RECORD_SETTLE] }],
+    ["Confirm, on its way there", { calls: [RECORD_SETTLE] }],
+    ["every answer after Confirm", { answers: [RECORD_SETTLE, RECORD], retry: true }],
+    ["Confirm at all", { calls: [RECORD_SETTLE, RECORD], retry: true, nothing: true }],
+    ["the answer to saving alone", { calls: [RECORD_SETTLE], answers: [SETTLE], retry: true }],
+    ["saving alone, on its way there", { calls: [RECORD_SETTLE, SETTLE], retry: true }],
+  ] as [string, { calls?: string[]; answers?: string[]; retry?: boolean; nothing?: boolean }][]).map(([what, how]) => [method, what, how] as const)))(
+    "records a %s payment once when this is lost: %s", async (method, _what, { calls = [], answers = [], retry = false, nothing = false }) => {
+      const desk = await createPayDeskBackend();
+      const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+      const { onPaid } = await mount(desk, orderId, method);
+      calls.forEach((name) => neverArrives(desk, name));
+      answers.forEach((name) => desk.loseNext(name));
+      await tap(method === "card" ? "Confirm ฿1,200" : "Confirm · ฿1,200 cash received");
+      if (retry) {
+        expect(lost()).toContain("No answer from the server");
+        expect(onPaid).not.toHaveBeenCalled();
+        // What the guest paid is on record as soon as one call got through, whether or not the sale is saved.
+        expect((await desk.attempts())[0].legs).toMatchObject([{ state: nothing ? "instructed" : "taken" }]);
+        await tap("Retry");
+      }
+      expect(lost()).toBeUndefined();
+      expect(onPaid).toHaveBeenCalledOnce();
+      expect(await desk.payments()).toMatchObject([{ method, amount: 120000 }]);
+      expect(await desk.attempts()).toMatchObject([{ status: "settled", legs: [{ state: "taken" }] }]);
+      const sent = desk.calls.filter((call) => call.name === RECORD_SETTLE).map((call) => call.args);
+      expect(sent).toEqual(sent.map(() => sent[0]));
+    }, 30000);
 
   it("takes no money when the bill changed a moment before the payment started", async () => {
     const desk = await createPayDeskBackend();
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
-    desk.sendFirst(START, () => desk.rawMutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: "extra", name: "Oil", price: 50000 } }));
+    desk.sendFirst(START_ARM, () => desk.rawMutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: "extra", name: "Oil", price: 50000 } }));
     await mount(desk, orderId, "card");
     expect(text()).toContain("The order changed");
     expect(text()).not.toContain("on the terminal");
@@ -771,6 +800,26 @@ describe("taking a payment", () => {
     expect(onBack).toHaveBeenCalledOnce();
     expect((await desk.attempts())[0].status).toBe("cancelled");
     expect((await desk.orderDoc(orderId))?.activeAttemptId).toBeUndefined();
+  }, 30000);
+
+  it.each([["cash", "Confirm · ฿1,200 cash received"], ["card", "Confirm ฿1,200"]] as const)("shows Saving on the tapped %s Confirm until the answer is there", async (mode, label) => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    const { onPaid } = await mount(desk, orderId, mode);
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-testid="pay-confirm"]');
+    // Getting ready is not saving: only the tapped button says so.
+    expect(confirm()!.textContent).toBe(label);
+    const answer = Promise.withResolvers<void>();
+    desk.sendFirst(RECORD_SETTLE, async () => { await answer.promise; });
+    // React's own act: the shared one waits for the answer.
+    await actNow(async () => confirm()!.click());
+    expect(confirm()!.disabled).toBe(true);
+    expect(confirm()!.textContent).toBe("Saving…");
+    expect(confirm()!.querySelector("svg, [data-slot=spinner]")).not.toBeNull();
+    expect(button("Not taken")?.textContent).toBe("Not taken");
+    await act(async () => answer.resolve());
+    await settle();
+    expect(onPaid).toHaveBeenCalledOnce();
   }, 30000);
 
   it("opens cash at the amount due; a note sets what was handed over, typing replaces it, and too little can't be confirmed", async () => {
@@ -898,7 +947,7 @@ describe("Hand over to another till", () => {
     await tap("Taken");
     expect(taps).toEqual(["Accept the payment", "Taken"]);
     expect(onPaid).toHaveBeenCalledOnce();
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START_ARM, ARM)).toBe(1);
     expect(await desk.payments()).toMatchObject([{ method: "card", amount: 120000 }]);
     expect((await desk.attempts())[0]).toMatchObject({ status: "settled", ownerRevision: 2, tillId: tillB.tillId });
   }, 30000);
@@ -951,7 +1000,7 @@ describe("Hand back and the booking email choice", () => {
     expect(buttons().some((b) => b.textContent?.startsWith("Confirm"))).toBe(false);
     await tap("Taken");
     expect(onPaid).toHaveBeenCalledOnce();
-    expect(count(desk, ARM)).toBe(1);
+    expect(count(desk, START_ARM, ARM)).toBe(1);
     expect(await desk.payments()).toMatchObject([{ method: "card", amount: 65000 }]);
   }, 30000);
 
@@ -970,6 +1019,23 @@ describe("Hand back and the booking email choice", () => {
     await tap("Taken");
     expect(onPaid).toHaveBeenCalledOnce();
     expect((await desk.t.run((ctx) => ctx.db.get(bookingId)))?.confirmationEmailsQueuedAt).toBeDefined();
+  }, 30000);
+
+  it.each([[true, false], [false, true]])("sends what the box says at Retry, not at the Confirm that got no answer (%s, then %s)", async (first, then) => {
+    const desk = await createPayDeskBackend();
+    const { orderId, bookingId } = await stayOrder(desk);
+    const { onPaid } = await mount(desk, orderId, "card");
+    if (first) await act(async () => emailBox()!.click());
+    await settle();
+    for (const name of [RECORD_SETTLE, RECORD]) neverArrives(desk, name);
+    await tap("Confirm ฿1,250");
+    expect(lost()).toContain("No answer from the server");
+    await act(async () => emailBox()!.click());
+    await settle();
+    expect(emailBox()?.checked).toBe(then);
+    await tap("Retry");
+    expect(onPaid).toHaveBeenCalledOnce();
+    expect((await desk.t.run((ctx) => ctx.db.get(bookingId)))?.confirmationEmailsQueuedAt !== undefined).toBe(then);
   }, 30000);
 
   it("hands a checked booking email to the accepting till, which settles with it (astra r3 B2)", async () => {

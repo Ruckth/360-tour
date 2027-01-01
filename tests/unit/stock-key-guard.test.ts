@@ -64,6 +64,21 @@ describe("a form that asks for Enter", () => {
     scans("8850000000017", "binName");
     expect(key("Enter", "binName", { gap: 10 })).toBe(false);
   });
+
+  it("doesn't submit on a slow scanner's Enter, and still takes a person's", () => {
+    const run = (text: string, gap: number, endGap = gap) => {
+      [...text].forEach((char, index) => key(char, "binName", { gap: index ? gap : 1000 }));
+      return key("Enter", "binName", { gap: endGap });
+    };
+    // A code of digits at 65 ms each: too slow to know it for a scan, far too long a number for a hand that fast.
+    expect(run("8850000000017", 65)).toBe(false);
+    expect(run("885123", 100)).toBe(false);
+    // Words typed that fast, a short number, a long one typed one key at a time, and a stop before Enter.
+    expect(run("Bamboo fan", 65)).toBe(true);
+    expect(run("Fan 1200", 65)).toBe(true);
+    expect(run("8850000000017", 130)).toBe(true);
+    expect(run("8850000000017", 65, 600)).toBe(true);
+  });
 });
 
 /** A scanner: characters as fast as it sends them, the first after `gap`. */
@@ -163,5 +178,28 @@ describe("a scanner's Enter", () => {
     expect(key("Enter", "post")).toBe(true);
     scans("8850", "note");
     expect(key("Tab", "note")).toBe(true);
+  });
+});
+
+describe("at Checkout, where Enter submits", () => {
+  beforeEach(async () => {
+    const input = (id: string, props: object) => createElement("input", { id, ...props });
+    await act(async () => root.render(createElement(StockKeyGuard, { enterSubmits: true } as Parameters<typeof StockKeyGuard>[0], createElement("form", null,
+      input("code", { type: "text" }), input("amount", { type: "text", inputMode: "decimal" }), createElement("button", { type: "button", id: "tile" }, "Tile")))));
+  });
+
+  it("takes a person's Enter in any field, and a scanner's in a text box such as a voucher code", () => {
+    key("5", "amount", { gap: 1000 });
+    expect(key("Enter", "amount", { gap: 200 })).toBe(true);
+    scans("GV7Q2M4K9T", "code");
+    expect(key("Enter", "code")).toBe(true);
+  });
+
+  it("submits no amount and presses no button on a scanner's Enter, and still presses on a person's", () => {
+    scans("8850000000017", "amount");
+    expect(key("Enter", "amount")).toBe(false);
+    scans("8850000000017", "tile");
+    expect(key("Enter", "tile")).toBe(false);
+    expect(key("Enter", "tile", { gap: 1000 })).toBe(true);
   });
 });

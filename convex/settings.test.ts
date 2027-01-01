@@ -75,6 +75,17 @@ describe('settings get/update', () => {
 		expect(profile).not.toHaveProperty('updatedByEmail');
 	});
 
+	it('publishes no phone, WhatsApp or LINE until one is saved, then exactly the saved one', async () => {
+		const { t, admin } = await setup();
+		const contacts = async () => {
+			const { contactPhone, whatsapp, lineId, lineUrl } = await t.query(api.settings.settings.publicProfile, {});
+			return { contactPhone, whatsapp, lineId, lineUrl };
+		};
+		expect(await contacts()).toEqual({ contactPhone: '', whatsapp: '', lineId: '', lineUrl: '' });
+		await admin.mutation(api.settings.settings.update, { business: { whatsapp: '+66 2 000 0000' } });
+		expect(await contacts()).toEqual({ contactPhone: '', whatsapp: '+66 2 000 0000', lineId: '', lineUrl: '' });
+	});
+
 	it('publishes the guest policy, and a Settings change reaches it at once', async () => {
 		const { t, admin } = await setup();
 		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy).toEqual({
@@ -539,9 +550,11 @@ describe('W10a guest info switches and public payment methods', () => {
 
 		vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_w10a');
 		vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_w10a');
+		vi.stubEnv('SITE_URL', 'https://example.com');
+		// Stripe being connected offers nothing by itself: card has its own switch and test.
 		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
 			rememberGuestDetails: false,
-			paymentMethods: ['card'],
+			paymentMethods: [],
 		});
 
 		// Adding the primary resort branch and enabling bank transfer with a saved account adds 'transfer'.
@@ -564,12 +577,13 @@ describe('W10a guest info switches and public payment methods', () => {
 			stayGuestTransfer: true,
 			transferAccount: { bankName: 'Kasikornbank', accountName: 'Auralis Co', accountNumber: '123-4-56789-0' },
 			stripeHostedPromptPay: true,
+			stripeHostedCard: true,
 		});
-		// PromptPay is still in trial (unproven), so only transfer and card are public.
+		// PromptPay and card are still in trial (unproven), so only transfer is public.
 		const withTransfer = await t.query(api.settings.guestPayments.publicSwitches, {});
 		expect(withTransfer).toEqual({
 			rememberGuestDetails: false,
-			paymentMethods: ['transfer', 'card'],
+			paymentMethods: ['transfer'],
 		});
 		expect(JSON.stringify(withTransfer)).not.toContain('123-4-56789-0');
 		expect(JSON.stringify(withTransfer)).not.toContain('Kasikornbank');
@@ -581,7 +595,7 @@ describe('W10a guest info switches and public payment methods', () => {
 		});
 		expect(await t.query(api.settings.guestPayments.publicSwitches, {})).toEqual({
 			rememberGuestDetails: false,
-			paymentMethods: ['card'],
+			paymentMethods: [],
 		});
 
 		// Confirmed PromptPay is advertised only once the unpaid stay hold is >= 60 minutes.
@@ -593,6 +607,7 @@ describe('W10a guest info switches and public payment methods', () => {
 			await ctx.db.patch(row._id, {
 				guestPaymentConfig: {
 					...row.guestPaymentConfig,
+					stripeCardProof: { configKey, paymentIntentId: 'pi_test_2', amountMinor: 1000, provedAt: Date.now(), confirmedAt: Date.now(), confirmedBy: 'admin@example.com' },
 					stripeHostedPromptPay: true,
 					stripePromptPayProof: {
 						configKey,

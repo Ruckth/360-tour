@@ -144,6 +144,9 @@ export const bookingsTables = {
   resolution: v.optional(v.string()), resolvedBy: v.optional(v.string()), resolvedAt: v.optional(v.number()),
  }).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
 
+ /** When the daily review request first ran with email set up: one row. Stays over by then are never asked. */
+ reviewRequestStart: defineTable({ key: v.literal('default'), since: v.number() }).index('by_key', ['key']),
+
  bookingCreateAttempts: defineTable({
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),
@@ -157,6 +160,8 @@ export const bookingsTables = {
 		// Exact-lookup forms of the guest's phone (digits only) and email (trimmed, lower case).
 
 		guestPhoneDigits: v.string(),
+		/** The digits' last four ('' below four), for "phone ends 4821" search. Absent: saved before it, until bookings/maintenance:fillGuestPhoneEndings. */
+		guestPhoneLast4: v.optional(v.string()),
 		guestEmailNormalized: v.optional(v.string()),
 		source: v.optional(
 			v.union(
@@ -193,6 +198,8 @@ export const bookingsTables = {
 		subtotal: v.number(),
 		discountAmount: v.number(),
 		total: v.number(),
+		/** Nights priced on different days (an extra night takes that day's price): see shared/pricing bookedNights. Absent: all at one price. */
+		nightPrices: v.optional(v.array(v.object({ nights: v.number(), subtotal: v.number(), discount: v.number() }))),
 		currency: v.string(),
 		paidAt: v.optional(v.number()),
 		// What the guest actually paid; the total can change later if an admin edits the stay.
@@ -242,6 +249,10 @@ export const bookingsTables = {
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
+		/** Cancelled because the guest never came; cleared on reopen. */
+		noShow: v.optional(v.boolean()),
+		/** Not here on the check-in day, and staff said on this resort day that the guest is still coming. */
+		stillComingOn: v.optional(v.string()),
 		rangeCancelRefundTarget: v.optional(v.number()),
 		/** Set when an owner or manager cancelled outside the cancellation policy; cleared on reopen (history keeps it). */
 		cancellationException: v.optional(cancellationExceptionValidator),
@@ -333,6 +344,7 @@ export const bookingsTables = {
 		.index('by_chatSession', ['chatSessionId'])
 		.index('by_guestPhone', ['guestPhone'])
 		.index('by_guestPhoneDigits', ['guestPhoneDigits'])
+		.index('by_guestPhoneLast4', ['guestPhoneLast4'])
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
 		// Find my trip reads each status in its own bounded range, so lapsed holds cannot crowd out a real stay.
 		.index('by_guestEmailNormalized_and_status', ['guestEmailNormalized', 'status'])
@@ -371,6 +383,8 @@ export const bookingsTables = {
 		rangeRefund: v.optional(v.object({
 			amount: v.number(), reason: v.string(), refundedBefore: v.number(),
 			status: v.union(v.literal('pending'), v.literal('failed'), v.literal('succeeded')),
+			/** Staff said not to tell the guest: no receipt when the provider confirms it. */
+			quiet: v.optional(v.boolean()),
 		})),
 		priceStage: v.optional(v.union(v.literal("deposit"), v.literal("balance"))),
 		// Older deposits may have no provable per-payment disclosure.
@@ -449,8 +463,71 @@ export const bookingsTables = {
 		syncGeneration: v.optional(v.number()),
 		// Bumped when a sync starts (before its fetch), on URL change and on removal. Only the sync
 		// holding the current ticket may apply its result or record its error.
-		syncTicket: v.optional(v.number())
+		syncTicket: v.optional(v.number()),
+		// Removed by staff: no longer read, but its coming nights stay closed until its new link is read or staff open them.
+		removedAt: v.optional(v.number()),
+		// Which of our links is this calendar's own (shared/siteStays nextLinkKey). It never changes: the site keeps that address.
+		linkKey: v.optional(v.string()),
+		// What was last applied, and when: a read that says the same is applied again only a few times a day.
+		feedHash: v.optional(v.string()),
+		appliedAt: v.optional(v.number()),
+		// Events of the last read that could not be taken over whole.
+		skipped: v.optional(v.array(v.object({
+			why: v.union(v.literal('repeats'), v.literal('no_date'), v.literal('bad_dates')), date: v.optional(v.string()), title: v.optional(v.string())
+		})))
 	}).index('by_property', ['propertyId']),
+
+
+	/** One closed range of another site's calendar, as its last read listed it. Its nights are `availability` rows. */
+	icalStays: defineTable({
+		propertyId: v.id('properties'),
+		sourceId: v.id('icalSources'),
+		/** Its site, kept for when the calendar itself is removed. */
+		site: v.string(),
+		start: v.string(),
+		end: v.string(),
+		uid: v.optional(v.string()),
+		title: v.optional(v.string()),
+		link: v.optional(v.string()),
+		/** Typed by staff ("Add name"). */
+		guestName: v.optional(v.string()),
+		/** When these dates were first seen in the calendar. */
+		seenAt: v.number(),
+		/** The part that is only our own nights sent back, of the ranges a site lists; the rest is its guest's. */
+		ours: v.optional(v.array(v.object({ start: v.string(), end: v.string() }))),
+		/** Overlapped something else when last looked at; Today looks again before it says so. */
+		clash: v.optional(v.literal(true)),
+		/** Overlaps staff said are no problem: the other side with its dates (private/siteStays pairKey). */
+		accepted: v.optional(v.array(v.string())),
+		/** Suddenly not in the calendar any more, since `leftAt`. All its nights are kept until `keptUntil`, then only tonight. */
+		left: v.optional(v.literal(true)),
+		leftAt: v.optional(v.number()),
+		keptUntil: v.optional(v.number()),
+		/** Staff opened its nights although the site still lists them, until it lists other dates. */
+		open: v.optional(v.literal(true)),
+		/** Cancelled there; its nights are open again. Kept two weeks for Today. */
+		goneAt: v.optional(v.number()),
+		/** A line on Today until staff press Done. */
+		news: v.optional(v.union(v.literal('new'), v.literal('moved'), v.literal('cancelled'))),
+		newsAt: v.optional(v.number()),
+		was: v.optional(v.object({ start: v.string(), end: v.string() }))
+	})
+		.index('by_propertyId_and_end', ['propertyId', 'end'])
+		.index('by_sourceId_and_goneAt_and_end', ['sourceId', 'goneAt', 'end'])
+		.index('by_clash_and_end', ['clash', 'end'])
+		.index('by_left_and_end', ['left', 'end'])
+		.index('by_newsAt', ['newsAt']),
+
+
+	/** What a site was told when it last read its link of ours; `key` is '' for the first link, made for no site in particular. */
+	icalLinkReads: defineTable({
+		propertyId: v.id('properties'),
+		key: v.string(),
+		readAt: v.optional(v.number()),
+		/** When `told` or our links last changed: the site's calendar is looked at again after that. */
+		changedAt: v.optional(v.number()),
+		told: v.array(v.object({ start: v.string(), end: v.string(), since: v.optional(v.number()), until: v.optional(v.number()), maybe: v.optional(v.literal(true)) }))
+	}).index('by_propertyId_and_key', ['propertyId', 'key']),
 
 
 	// Host date blocks (owner stay, maintenance); each night is mirrored as an availability row.
@@ -475,14 +552,22 @@ export const bookingsTables = {
 			v.literal('airbnb'),
 			v.literal('booking_com'),
 			v.literal('agoda'),
+			v.literal('expedia'),
+			v.literal('trip_com'),
+			v.literal('google'),
 			v.literal('manual')
 		),
 		bookingId: v.optional(v.id('bookings')),
 		icalSourceId: v.optional(v.id('icalSources')),
+		/** An imported night that is, or may be, our own sent back by the site (shared/siteStays Echo). */
+		echo: v.optional(v.union(v.literal('sure'), v.literal('unsure'), v.literal('again'))),
+		echoAt: v.optional(v.number()),
+		/** It showed up as our own would not, so a guest may have booked it there too. Stays with the night, however the site joins it later. */
+		doubt: v.optional(v.literal(true)),
 		dateBlockId: v.optional(v.id('dateBlocks'))
 	})
 		.index('by_property', ['propertyId'])
-		.index('by_icalSourceId', ['icalSourceId'])
+		.index('by_icalSourceId_and_date', ['icalSourceId', 'date'])
 		.index('by_dateBlockId', ['dateBlockId'])
 		.index('by_bookingId', ['bookingId'])
         .index('by_property_date', ['propertyId', 'date']),

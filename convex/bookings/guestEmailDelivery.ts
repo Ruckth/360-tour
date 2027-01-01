@@ -97,6 +97,7 @@ const FAILED_LIMIT = 50;
 
 /** Guest and owner emails that ended without going out, newest first, for the bookings desk. */
 export const failed = adminQuery({
+	right: ['operations', 'bookings'],
 	args: seenOnArg,
 	handler: async (ctx) => {
 		if (!await canAccessResortDesk(ctx, 'bookings')) return [];
@@ -124,6 +125,7 @@ export const failed = adminQuery({
 
 /** Staff send an ended email again, only to the address it was queued for; recorded on the job. */
 export const resend = adminMutation({
+	right: ['operations', 'bookings'],
 	args: { id: v.id('guestEmailDeliveries'), providerChecked: v.optional(v.boolean()) },
 	returns: v.null(),
 	handler: async (ctx, args) => {

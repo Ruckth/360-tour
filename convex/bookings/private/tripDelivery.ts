@@ -9,7 +9,7 @@ import { DAY_MS } from '../../shared/time';
 import type { EffectiveSettings } from '../../shared/siteSettings';
 import { normalizeEmail } from '../../shared/validation';
 import { fill, renderEmail, stayDate } from './guestEmailLayout';
-import { confirmTripLink, issueTripLink, withdrawTripLink } from './tripAccess';
+import { issueTripLink, tripLinkStands, withdrawTripLink } from './tripAccess';
 import { fromHeader } from '../../lib/email';
 import { readEnv } from '../../lib/env';
 
@@ -19,11 +19,10 @@ import { readEnv } from '../../lib/env';
  * attempts and nextAt; the provider id). Transactional only: one stay's link, to the address stored on
  * that stay, with nothing to sell in it.
  *
- * A dispatch issues its link on the first attempt without replacing the stay's current one, and keeps
- * the prepared email so every retry sends the same message under the same provider key (the provider
- * replays an accepted send instead of sending it twice). Once the provider accepts it, the older link
- * stops working. If every attempt fails, the new link is withdrawn and the old one still works. The
- * secret sits in the stored email only while the send is in flight.
+ * A dispatch issues its link on the first attempt and keeps the prepared email, so every retry sends the
+ * same message under the same provider key (the provider replays an accepted send instead of sending it
+ * twice). Earlier links keep working. If every attempt fails, the new link is withdrawn. The secret sits in
+ * the stored email only while the send is in flight.
  */
 
 type Delivery = Doc<'tripRecoveryDeliveries'>;
@@ -161,7 +160,7 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 		const base = guestSiteBase();
 		const from = readEnv('EMAIL_FROM');
 		if (!base || !from || !readEnv('RESEND_API_KEY')) return await end(ctx, row, now, { state: 'failed', issue: 'not_configured' });
-		const issued = await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: 'recovery', replace: false }, now);
+		const issued = await issueTripLink(ctx, { bookingId: booking._id, scope: 'trip_view', actor: 'recovery' }, now);
 		if (!issued) return await end(ctx, row, now, { state: 'failed', issue: 'link_unavailable' });
 		const [settings, property] = await Promise.all([getEffectiveSettings(ctx), ctx.db.get(booking.propertyId)]);
 		const locale = row.locale;
@@ -181,7 +180,7 @@ export async function prepareTripDelivery(ctx: MutationCtx, args: TripDeliveryAt
 	return { envelope, idempotencyKey: `trip-recovery/${row._id}`, attempt };
 }
 
-/** The provider's answer to one attempt: accepted retires the stay's older link; anything else retries. */
+/** The provider's answer to one attempt: accepted ends the dispatch; anything else retries. */
 export async function finishTripDelivery(
 	ctx: MutationCtx, args: TripDeliveryAttempt & { providerId?: string; issue?: string }, now = Date.now(),
 ): Promise<void> {
@@ -190,7 +189,7 @@ export async function finishTripDelivery(
 	if (args.providerId) {
 		// The email went out, but if another issuer replaced its link meanwhile, that link opens nothing: the
 		// dispatch is recorded as not delivering a link (so it neither holds the cooldown nor counts toward the cap).
-		if (row.grantId && !await confirmTripLink(ctx, row.grantId, now)) {
+		if (row.grantId && !await tripLinkStands(ctx, row.grantId)) {
 			await end(ctx, row, now, { state: 'failed', issue: 'link_replaced', keepGrant: true, providerId: args.providerId });
 		} else {
 			await end(ctx, row, now, { state: 'sent', providerId: args.providerId });
@@ -235,7 +234,7 @@ export async function sweepTripDeliveries(ctx: MutationCtx, now = Date.now()): P
 
 // ---------------------------------------------------------------- the email
 
-type RecoveryCopy = { subject: string; intro: string; button: string; replaces: string; keep: string; notYou: string };
+type RecoveryCopy = { subject: string; intro: string; button: string; keep: string; notYou: string };
 
 /** `{villa}`, `{checkIn}` and `{checkOut}` in `intro` are filled in (the layout escapes the HTML part). */
 const COPY: Record<MessageLanguage, RecoveryCopy> = {
@@ -243,7 +242,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Your My trip link',
 		intro: 'Here is a fresh link to your stay at {villa}, {checkIn} to {checkOut}.',
 		button: 'Open My trip',
-		replaces: 'It replaces any earlier link, which no longer works.',
 		keep: 'Anyone with this link can see your stay, so please keep it to yourself.',
 		notYou: "Didn't ask for it? You can ignore this email. We sent it only to this address.",
 	},
@@ -251,7 +249,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'ลิงก์ ทริปของฉัน ของคุณ',
 		intro: 'นี่คือลิงก์ใหม่สำหรับการเข้าพักของคุณที่ {villa} วันที่ {checkIn} ถึง {checkOut}',
 		button: 'เปิด ทริปของฉัน',
-		replaces: 'ลิงก์นี้ใช้แทนลิงก์ก่อนหน้า ซึ่งใช้ไม่ได้แล้ว',
 		keep: 'ทุกคนที่มีลิงก์นี้จะเห็นรายละเอียดการเข้าพักของคุณ โปรดเก็บไว้เป็นความลับ',
 		notYou: 'หากคุณไม่ได้ขอลิงก์นี้ ไม่ต้องทำอะไร เราส่งอีเมลนี้ถึงที่อยู่นี้เท่านั้น',
 	},
@@ -259,7 +256,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: '您的“我的行程”链接',
 		intro: '这是您在 {villa} 入住（{checkIn} 至 {checkOut}）的新链接。',
 		button: '打开“我的行程”',
-		replaces: '它取代之前的所有链接，旧链接已失效。',
 		keep: '任何拥有此链接的人都能查看您的入住信息，请勿转发他人。',
 		notYou: '如果这不是您申请的，请忽略此邮件。我们只把它发送到了这个地址。',
 	},
@@ -267,7 +263,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'マイトリップのリンク',
 		intro: '{villa}でのご滞在（{checkIn}〜{checkOut}）の新しいリンクをお送りします。',
 		button: 'マイトリップを開く',
-		replaces: 'これまでのリンクは使えなくなり、このリンクに置き換わります。',
 		keep: 'このリンクを知っている人は誰でもご滞在内容を見られます。他の人と共有しないでください。',
 		notYou: 'お心当たりがない場合は、このメールを無視してください。このアドレスにのみお送りしています。',
 	},
@@ -275,7 +270,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: '내 여행 링크',
 		intro: '{villa} 숙박({checkIn} ~ {checkOut})의 새 링크입니다.',
 		button: '내 여행 열기',
-		replaces: '이 링크가 이전 링크를 대신하며, 이전 링크는 더 이상 사용할 수 없습니다.',
 		keep: '이 링크가 있으면 누구나 숙박 정보를 볼 수 있으니 다른 사람과 공유하지 마세요.',
 		notYou: '요청하지 않으셨다면 이 이메일을 무시하셔도 됩니다. 이 주소로만 보냈습니다.',
 	},
@@ -283,7 +277,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Votre lien Mon voyage',
 		intro: 'Voici un nouveau lien vers votre séjour à {villa}, du {checkIn} au {checkOut}.',
 		button: 'Ouvrir Mon voyage',
-		replaces: 'Il remplace tout lien précédent, qui ne fonctionne plus.',
 		keep: 'Toute personne ayant ce lien peut voir votre séjour : gardez-le pour vous.',
 		notYou: "Vous n'avez rien demandé ? Ignorez simplement cet e-mail. Nous l'avons envoyé uniquement à cette adresse.",
 	},
@@ -291,7 +284,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Ihr Link zu „Meine Reise“',
 		intro: 'Hier ist ein neuer Link zu Ihrem Aufenthalt in {villa}, {checkIn} bis {checkOut}.',
 		button: '„Meine Reise“ öffnen',
-		replaces: 'Er ersetzt jeden früheren Link, der nicht mehr funktioniert.',
 		keep: 'Jeder mit diesem Link kann Ihren Aufenthalt sehen. Bitte geben Sie ihn nicht weiter.',
 		notYou: 'Nicht angefordert? Dann können Sie diese E-Mail ignorieren. Wir haben sie nur an diese Adresse gesendet.',
 	},
@@ -299,7 +291,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Tu enlace de Mi viaje',
 		intro: 'Aquí tienes un enlace nuevo a tu estancia en {villa}, del {checkIn} al {checkOut}.',
 		button: 'Abrir Mi viaje',
-		replaces: 'Sustituye a cualquier enlace anterior, que ya no funciona.',
 		keep: 'Cualquiera con este enlace puede ver tu estancia, así que no lo compartas.',
 		notYou: '¿No lo has pedido? Puedes ignorar este correo. Solo lo hemos enviado a esta dirección.',
 	},
@@ -307,7 +298,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Ваша ссылка «Моя поездка»',
 		intro: 'Вот новая ссылка на ваше проживание в {villa}, с {checkIn} по {checkOut}.',
 		button: 'Открыть «Моя поездка»',
-		replaces: 'Она заменяет все прежние ссылки, они больше не работают.',
 		keep: 'Любой, у кого есть эта ссылка, может видеть ваше бронирование, поэтому не передавайте её другим.',
 		notYou: 'Не запрашивали? Просто проигнорируйте это письмо. Мы отправили его только на этот адрес.',
 	},
@@ -315,7 +305,6 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: 'Il tuo link a Il mio viaggio',
 		intro: 'Ecco un nuovo link al tuo soggiorno presso {villa}, dal {checkIn} al {checkOut}.',
 		button: 'Apri Il mio viaggio',
-		replaces: 'Sostituisce qualsiasi link precedente, che non funziona più.',
 		keep: 'Chiunque abbia questo link può vedere il tuo soggiorno, quindi non condividerlo.',
 		notYou: "Non l'hai richiesto? Puoi ignorare questa email. L'abbiamo inviata solo a questo indirizzo.",
 	},
@@ -323,13 +312,12 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 		subject: "आपका 'मेरी यात्रा' लिंक",
 		intro: '{villa} में आपके ठहराव ({checkIn} से {checkOut}) के लिए यह नया लिंक है।',
 		button: "'मेरी यात्रा' खोलें",
-		replaces: 'यह पिछले किसी भी लिंक की जगह लेता है, जो अब काम नहीं करता।',
 		keep: 'इस लिंक वाला कोई भी व्यक्ति आपका ठहराव देख सकता है, इसलिए इसे किसी से साझा न करें।',
 		notYou: 'आपने यह नहीं माँगा? इस ईमेल को अनदेखा कर दें। हमने इसे केवल इसी पते पर भेजा है।',
 	},
 };
 
-/** The recovery email in the stay's language (else the requester's), in the common layout: the link, what it replaces, and nothing else. */
+/** The recovery email in the stay's language (else the requester's), in the common layout: the link and nothing else. */
 export function tripRecoveryEmail(input: {
 	locale: MessageLanguage; link: string; villa: string; checkIn: string; checkOut: string; settings: EffectiveSettings;
 }): { subject: string; html: string; text: string } {
@@ -340,7 +328,6 @@ export function tripRecoveryEmail(input: {
 		blocks: [
 			{ type: 'text', text: intro },
 			{ type: 'button', label: copy.button, href: input.link },
-			{ type: 'text', text: copy.replaces },
 			{ type: 'text', text: copy.keep },
 			{ type: 'text', text: copy.notYou, muted: true },
 		],

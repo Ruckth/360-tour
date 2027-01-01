@@ -27,6 +27,9 @@ import schema from '../../convex/schema';
 import { asTestOwner, seedTestBranch } from '../../convex/testing/staff.test-support';
 import { countDb } from '../support/count-reads';
 
+/** No month is closed in these rounds; they post today anyway. */
+const monthOpen = async () => false;
+
 const modules = import.meta.glob('/convex/**/*.ts');
 
 // Scheduled pages and lot-expiry timers run only when a test drains them; the clock itself stays real.
@@ -580,7 +583,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       }
       const { db, stats } = countDb(ctx.db);
       const wrapped = { ...ctx, db } as unknown as MutationCtx;
-      await postCountPage(wrapped, sessionId, '');
+      await postCountPage(wrapped, sessionId, '', monthOpen);
       const after = (await ctx.db.get(sessionId))!;
       return { ...stats, sessionId, posted: after.postedLines, state: after.state, cursor: after.postCursor, budgetRanges: readBudget(wrapped).ranges };
     });
@@ -609,7 +612,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       const { db, stats } = countDb(ctx.db);
       const wrapped = { ...ctx, db } as unknown as MutationCtx;
       const before = (await ctx.db.get(postStats.sessionId))!;
-      await postCountPage(wrapped, postStats.sessionId, postStats.cursor!);
+      await postCountPage(wrapped, postStats.sessionId, postStats.cursor!, monthOpen);
       const after = (await ctx.db.get(postStats.sessionId))!;
       return { ...stats, posted: after.postedLines - before.postedLines, budgetRanges: readBudget(wrapped).ranges };
     });
@@ -691,7 +694,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
       const before = (await ctx.db.get(sessionId))!;
       const { db, stats } = countDb(ctx.db);
       const wrapped = { ...ctx, db } as unknown as MutationCtx;
-      await postCountPage(wrapped, sessionId, before.postCursor ?? '');
+      await postCountPage(wrapped, sessionId, before.postCursor ?? '', monthOpen);
       const after = (await ctx.db.get(sessionId))!;
       const budget = readBudget(wrapped);
       return {
@@ -766,7 +769,7 @@ describe('stock read/write budgets & 1x->2x invariance (synthetic)', () => {
     });
     const page = await t.run(async (ctx) => {
       const { db, stats } = countDb(ctx.db);
-      await postCountPage({ ...ctx, db } as unknown as MutationCtx, sessionId, '');
+      await postCountPage({ ...ctx, db } as unknown as MutationCtx, sessionId, '', monthOpen);
       const stamped = (await ctx.db.query('stockLotBalances').collect()).filter((row) => row.countedAt === now).length;
       return { ...stats, stamped };
     });
@@ -895,7 +898,7 @@ describe('expired lot review budgets', () => {
         await ctx.db.insert('stockTracking', { variantId, enabledBy: 'seed', enabledAt: now });
         const lotIds: Id<'stockLots'>[] = [];
         for (let index = 0; index < shape.lots; index++) {
-          const expiresAt = index === 0 ? now - 60_000 : now + (index + 1) * day;
+          const expiresAt = index === 0 ? now - day : now + (index + 1) * day;
           const lotId = await ctx.db.insert('stockLots', { variantId, code: `I${item}-L${index}`, expiresAt, receivedAt: now - 300 * day });
           await ctx.db.insert('stockLotBalances', { branchId, variantId, lotId, expiresAt, onHand: 10, inStock: true, revision: 1 });
           lotIds.push(lotId);

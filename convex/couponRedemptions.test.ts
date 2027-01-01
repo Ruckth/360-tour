@@ -10,6 +10,9 @@ import { writeBooking } from './bookings/private/money';
 import { createBookingRecord } from './bookings/private/bookingWrites';
 import { takePayment } from './testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const email = 'admin@example.com';
 const NOW = Date.parse('2026-11-07T10:00:00Z');
@@ -483,7 +486,8 @@ describe('release 2a backend regressions', () => {
     const redemption = await s.row(id);
     const counters = await s.coupon();
     const quote = await s.admin.query(api.bookings.admin.quoteBookingEdit, { bookingId: id, propertySlug: 'mossbell', checkIn: before.checkIn, checkOut: '2026-11-13', guests: 2 });
-    expect(quote).toEqual({ subtotal: 1350000, discountAmount: 270000, total: 1080000, currency: 'THB', promotion: { code: 'DCNT-F1-20', couponVersion: 1, discount: 270000 }, couponRemoved: false, repriced: true });
+    expect(quote).toEqual({ subtotal: 1350000, discountAmount: 270000, total: 1080000, currency: 'THB', promotion: { code: 'DCNT-F1-20', couponVersion: 1, discount: 270000 }, couponRemoved: false, repriced: true,
+      nights: { groups: [{ nights: 2, total: 720000, added: false }, { nights: 1, total: 360000, added: true }], rateNow: 382500 } });
     expect(await s.get(id)).toEqual(before);
     expect(await s.row(id)).toEqual(redemption);
     expect(await s.coupon()).toEqual(counters);
@@ -581,7 +585,8 @@ describe('edit quote policy and lifecycle boundaries', () => {
     const s = await setup();
     const id = await s.create({ couponCode: '' });
     const quote = await s.admin.query(api.bookings.admin.quoteBookingEdit, { bookingId: id, propertySlug: 'mossbell', checkIn: s.input.checkIn, checkOut: '2026-11-13', guests: 2 });
-    expect(quote).toEqual({ subtotal: 1350000, discountAmount: 202500, total: 1147500, currency: 'THB', promotion: null, couponRemoved: false, repriced: true });
+    expect(quote).toEqual({ subtotal: 1350000, discountAmount: 202500, total: 1147500, currency: 'THB', promotion: null, couponRemoved: false, repriced: true,
+      nights: { groups: [{ nights: 2, total: 765000, added: false }, { nights: 1, total: 382500, added: true }], rateNow: 382500 } });
     await s.edit(id, { checkOut: '2026-11-13' });
     expect((await s.get(id)).total).toBe(quote.total);
   });
@@ -654,12 +659,12 @@ describe('edit save matches the reviewed quote', () => {
     const id = await s.create();
     const quote = await s.admin.query(api.bookings.admin.quoteBookingEdit, quoteArgs(id, '2026-11-13'));
     expect(quote.total).toBe(1080000);
-    // The villa rate changes between preview and save.
+    // The villa rate changes between preview and save: the two booked nights keep theirs, the new one costs more.
     await s.t.run(ctx => ctx.db.patch(s.propertyId, { pricePerNight: 600000 }));
     const before = await s.get(id);
     const redemption = await s.row(id);
     await expect(s.edit(id, { checkOut: '2026-11-13', expectedPrice: { total: quote.total, currency: quote.currency } }))
-      .rejects.toThrow('The price changed to THB 15,000 since you reviewed THB 10,800. Check the new price and save again.');
+      .rejects.toThrow('The price changed to THB 12,000 since you reviewed THB 10,800. Check the new price and save again.');
     expect(await s.get(id)).toEqual(before);
     expect(await s.row(id)).toEqual(redemption);
     const fresh = await s.admin.query(api.bookings.admin.quoteBookingEdit, quoteArgs(id, '2026-11-13'));

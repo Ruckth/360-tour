@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { StockSellMode } from "convex/shared/commerce/stock";
@@ -8,13 +7,14 @@ import { useTranslations } from "use-intl";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
-import { useConnected } from "@/components/checkout/pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { staffTime } from "@/shared/format/dates";
 import type { StockModeAccess } from "./StockSettingsSheet";
 import { nearby, StockSettingsSheet } from "./lazy-sheets";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /** StatusBadge tones for the checkout stock mode: Off neutral, Warn warning, Block danger. */
 const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning", block: "danger" };
@@ -26,7 +26,7 @@ const MODE_TONE: Record<StockSellMode, Tone> = { off: "neutral", warn: "warning"
 export function StockModeChip() {
   const { current: branch } = useAdminBranch();
   // The same subscription the Stock pages already hold for this branch.
-  const access = useQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
+  const access = useKeptQuery(api.commerce.stock.access, branch ? { branchId: branch.id } : "skip");
   if (!branch || !access || !(access.read || access.canChangeMode)) return null;
   return <ModeChip key={branch.id} branchId={branch.id} branchName={branch.name} access={access} />;
 }
@@ -52,20 +52,19 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
   const mode = access.sellMode;
   const label = t("chipLabel", { state: t(mode) });
   const help = t(`help.${mode}`);
-  // Offline, the chip keeps what was loaded, dimmed, with the time it was last read, and can't open.
-  const asOf = since === null ? null : t("asOf", { time: staffTime(since) });
+  // Offline, the chip keeps what was loaded, dimmed, and can't open. The page's own line says from when it is.
   const sentence = [`${label}. ${help}`, since === null ? null : t("offline", { time: staffTime(since) })].filter(Boolean).join(" ");
   const badge = (
     <StatusBadge
       aria-hidden
       tone={MODE_TONE[mode]}
-      label={asOf ? `${label} · ${asOf}` : label}
-      className={cn("text-sm", offline && "opacity-60")}
+      label={label}
+      className={cn("min-w-0 shrink whitespace-normal text-left text-sm", offline && "opacity-60")}
     />
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" data-testid="stock-mode-chip" data-mode={mode} data-offline={offline ? "" : undefined}>
       {access.canChangeMode ? (
         <button
           type="button"
@@ -73,10 +72,10 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
           aria-haspopup="dialog"
           disabled={offline}
           {...nearby(StockSettingsSheet)} onClick={() => setOpen(true)}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
+          className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
         >
           {badge}
-          <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground", offline && "opacity-60")} />
+          <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", offline && "opacity-60")} />
         </button>
       ) : (
         <TooltipProvider delayDuration={150}>
@@ -91,7 +90,7 @@ function ModeChip({ branchId, branchName, access }: { branchId: Id<"branches">; 
                 role="img"
                 aria-label={`${sentence} ${t("ownerOnly")}`}
                 aria-describedby={undefined}
-                className="inline-flex min-h-11 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 max-w-full items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {badge}
               </span>

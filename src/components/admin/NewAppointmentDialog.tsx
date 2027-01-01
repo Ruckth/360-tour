@@ -2,14 +2,17 @@ import { useForReach } from "@/components/admin/customers/use-for-today";
 import { GuestLanguageField, useNewGuestLanguage } from "@/components/admin/GuestLanguageField";
 import type { MessageLanguage } from "convex/shared/guestProfileOptions";
 import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
-import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
+import { applicableIntakeFields, validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime, staffDate } from "@/shared/format/dates";
 
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "convex/server";
+import { NextOpenTime } from "@/components/admin/NextOpenTime";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { BedDouble, Shuffle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
@@ -35,6 +38,13 @@ import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import { blockMinutes, serviceMinutes } from "convex/shared/appointmentWindow";
 import { addOnsForService } from "convex/shared/serviceAddOns";
 import { AddOnChecklist } from "@/components/admin/AddOnChecklist";
+import type { HeldForm } from "@/lib/admin/in-hand/hold";
+import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { SelectField } from "@/components/ui/select-field";
+import { Textarea } from "@/components/ui/textarea";
+import { PAY_PLAN_TITLE, PAY_PLANS, type PayPlan } from "convex/shared/payPlan";
+import { readLastLengths, readLastService, rememberMassage } from "@/components/admin/in-hand/last-massage";
 import { AppointmentTimeSection } from "@/components/admin/AppointmentTimeSection";
 import { useNow } from "@/lib/staff-bookings";
 import { DAY_MS, resortTodayIso, resortMidnight, resortTime24 } from "convex/shared/time";
@@ -52,40 +62,18 @@ export type AppointmentDraft = {
   staffId?: Id<"staff">;
   start?: number;
   rebook?: Doc<"appointments">;
+  /** "Add another person, same time": everything of the first booking but the name. Nothing is booked until Book. */
+  another?: { serviceId: Id<"services">; durationMin?: number; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage };
+  /** What was in the hand on the calendar, for a start or work the bar can't take. */
+  held?: HeldForm;
   stay?: { bookingId: Id<"bookings">; guestName: string; guestPhone: string; guestEmail?: string; guestLocale?: MessageLanguage; villaName: string };
 };
 
-const LAST_SERVICE_KEY = "admin.staff.lastServiceId";
-/** The last booked length per service, as `{ [serviceId]: minutes }`. */
-const LAST_DURATIONS_KEY = "admin.staff.lastDurations";
 /** Up to this many services show as one-tap chips; more get the searchable picker. */
 const SERVICE_CHIPS = 6;
 
-function readLastService() {
-  try {
-    return window.localStorage.getItem(LAST_SERVICE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function readLastDurations(): Record<string, number> {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(LAST_DURATIONS_KEY) ?? "{}");
-    return value && typeof value === "object" ? (value as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function rememberService(serviceId: string, durationMin: number) {
-  try {
-    window.localStorage.setItem(LAST_SERVICE_KEY, serviceId);
-    window.localStorage.setItem(LAST_DURATIONS_KEY, JSON.stringify({ ...readLastDurations(), [serviceId]: durationMin }));
-  } catch {
-    // Private mode or full storage: remembering is only a convenience.
-  }
-}
+/** What was just booked, for the offer to add the next person. `said`: what staff must read about this guest now. */
+export type BookedPerson = { guestName: string; serviceId: Id<"services">; durationMin?: number; someoneElseFree: boolean; said?: string };
 
 /**
  * Service → date → time; the least-busy qualified staff member is pre-assigned and can be changed.
@@ -102,28 +90,31 @@ export function NewAppointmentDialog({
   services: Service[];
   staff: Staff[];
   onClose: () => void;
-  onCreated: (id: Id<"appointments">, start: number) => void;
+  onCreated: (id: Id<"appointments">, start: number, booked: BookedPerson) => void;
 }) {
   const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
-  const { rebook, stay } = draft;
+  const { rebook, stay, another, held } = draft, { massage } = held ?? {}, { ownList } = useStaffAccess();
+  // Another day isn't the stay's: then it isn't linked, as in the bar.
+  const heldStay = held?.stay && held.stay.checkIn <= draft.date && draft.date <= held.stay.checkOut ? held.stay : undefined;
+  const openingName = rebook?.guestName ?? held?.name ?? "";
   const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
   const allServices = useQuery(api.services.admin.listServices, { includeArchived: true });
   const allStaff = useQuery(api.services.admin.listStaff, { includeArchived: true });
   const services = allServices ?? initialServices;
   const staff = allStaff ?? initialStaff;
-  const [wanted] = useState(() => rebook?.serviceId ?? readLastService());
+  const [wanted] = useState(() => another?.serviceId ?? rebook?.serviceId ?? massage?.serviceId ?? readLastService());
   const [pickedServiceId, setServiceId] = useState<Id<"services"> | undefined>();
   // The picked service, else the rebooked or last used one (once services load), as long as the
   // staff member picked on the calendar performs it.
   const fits = (s: Service) => !draft.staffId || s.staffIds.includes(draft.staffId);
   const serviceId = pickedServiceId ?? (services.find((s) => s._id === wanted && fits(s)) ?? services.find(fits) ?? services[0])?._id;
   const service = services.find((s) => s._id === serviceId);
-  const [lastDurations] = useState(readLastDurations);
+  const [lastDurations] = useState(readLastLengths);
   const [pickedDuration, setDuration] = useState<number | undefined>();
   // The picked length, else the rebooked one, else the last booked for this service, else the default.
   const option = service
-    ? serviceOption(service, pickedDuration ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? lastDurations[service._id])
+    ? serviceOption(service, pickedDuration ?? (another?.serviceId === service._id ? another.durationMin : undefined) ?? (rebook?.serviceId === service._id ? serviceMinutes(rebook) : undefined) ?? (massage?.serviceId === service._id ? massage.durationMin : undefined) ?? lastDurations[service._id])
     : undefined;
   const multiple = service ? hasDurations(service) : false;
   // Only a service with several lengths names one, so a single-length service books as before.
@@ -133,7 +124,7 @@ export function NewAppointmentDialog({
   const offered = service && catalogue ? addOnsForService(catalogue, service) : [];
   // Booking again starts with the add-ons booked last time, as long as they are still offered.
   const [picked, setPicked] = useState<{ serviceId?: Id<"services">; ids: Id<"serviceAddOns">[] }>(() => ({
-    serviceId: rebook?.serviceId, ids: rebook?.addOns?.map((addOn) => addOn.addOnId) ?? [],
+    serviceId: rebook?.serviceId ?? massage?.serviceId, ids: rebook?.addOns?.map((addOn) => addOn.addOnId) ?? massage?.addOnIds ?? [],
   }));
   const chosenAddOns = picked.serviceId === serviceId ? offered.filter((addOn) => picked.ids.includes(addOn._id)) : [];
   const addOnIds = chosenAddOns.map((addOn) => addOn._id);
@@ -169,13 +160,17 @@ export function NewAppointmentDialog({
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
   const [historicalReason, setHistoricalReason] = useState("");
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
-  const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
+  const [attachedStay, setAttachedStay] = useState<LinkedStay | null>(() => heldStay ? { _id: heldStay.bookingId, guestName: held?.found ? held.name : undefined, villaName: heldStay.villaName, checkIn: heldStay.checkIn, checkOut: heldStay.checkOut } : null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [contact, setContact] = useState({ phone: rebook?.guestPhone ?? "", email: rebook?.guestEmail ?? "" });
-  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, rebook?.guestLocale ?? stay?.guestLocale);
-  const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
+  const [opening] = useState(() => ({ phone: rebook?.guestPhone ?? another?.guestPhone ?? held?.contact.phone ?? "", email: rebook?.guestEmail ?? another?.guestEmail ?? held?.contact.email ?? "" }));
+  const [contact, setContact] = useState(opening);
+  const [language, setLanguage] = useNewGuestLanguage(stay ? { phone: stay.guestPhone, email: stay.guestEmail } : contact, another?.guestLocale ?? rebook?.guestLocale ?? stay?.guestLocale ?? held?.contact.language);
+  // Book spa: whose massage it is. The phone, messages and money stay with whoever booked the villa.
+  const [who, setWho] = useState(another ? "" : stay?.guestName ?? "");
+  const party = [...new Set([stay?.guestName, ...(linked?.appointments ?? []).map((appointment) => appointment.guestName)].filter(Boolean))] as string[];
+  const [guestName, setGuestName] = useState(openingName);
   /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
-  const [linkedByName, setLinkedByName] = useState(false);
+  const [linkedByName, setLinkedByName] = useState(heldStay !== undefined && held?.found === true);
   const [unlinked, setUnlinked] = useState(false);
   const setName = (value: string) => {
     if (nameInput.current) nameInput.current.value = value;
@@ -204,8 +199,16 @@ export function NewAppointmentDialog({
       setUnlinked(true);
     }
   };
+  // Another name is another person: what goes with the guest who was found stays behind.
+  const same = held?.found === true && guestName.trim() === openingName.trim();
+  const [notes, setNotes] = useState(held?.notes ?? ""), [pickedPlan, setPlan] = useState<PayPlan | undefined>(held?.payPlan);
   const stayOutsideDate = attachedStay !== null && (date < attachedStay.checkIn || date > attachedStay.checkOut);
   const pickable = services.filter(s => historicalDate || s.status === "active").map(s => s.status === "archived" ? { ...s, name: `${s.name} (archived)` } : s);
+
+  // As in the bar (hold.ts planFor): a villa bill needs the stay, a session this guest with this massage.
+  const plans = held && service && option ? (Object.keys(PAY_PLANS) as PayPlan[]).filter((plan) => plan === "villa_bill" ? attachedStay && !stayOutsideDate
+    : plan === "package" ? same && held.sessions.some((one) => one.left > 0 && one.serviceIds.includes(service._id) && (one.minutes?.includes(option.durationMin) ?? true)) : true) : [];
+  const payPlan = plans.find((plan) => plan === pickedPlan);
 
   const slots = useQuery(
     api.services.admin.findOpenSlots,
@@ -235,7 +238,17 @@ export function NewAppointmentDialog({
   const intake = useQuery(api.services.intake.bookingFields, serviceId && !completed ? { serviceId } : "skip");
   const intakeKey = `${serviceId}:${intake?.revision}`;
   const [intakeDraft, setIntakeDraft] = useState<{ key: string; answers: IntakeAnswers }>();
-  const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
+  // Said in the bar already, to the questions this massage asks too.
+  const said = intake && massage?.answers ? Object.fromEntries(applicableIntakeFields(intake.fields, "booking", "desk", massage.answers).flatMap(({ key }) => massage.answers?.[key] === undefined ? [] : [[key, massage.answers[key]]])) : {};
+  const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : said;
+  const pressure = !completed && massage?.serviceId === serviceId ? massage?.pressure : undefined;
+  // Only what was typed is worth a question on the way out; a tap on a chip is one tap to redo.
+  const [booked, setBooked] = useState(false);
+  const typed = !booked && (guestName.trim() !== openingName.trim() || contact.phone !== opening.phone || contact.email !== opening.email || who !== (another ? "" : stay?.guestName ?? "")
+    || Boolean(historicalReason.trim()) || notes.trim() !== (held?.notes ?? "").trim()
+    || Object.entries(intakeAnswers).some(([key, answer]) => answer !== "" && answer !== false && answer !== said[key]));
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const close = async () => { if (!submitting.current && await confirmDiscard()) onClose(); };
   // Chips or the typed time, never both: earlier days and "Other time…" type it.
   const typedTime = date < today || otherTime || (start !== null && start < now);
   const chooseStart = (next: number, isStruck = false) => {
@@ -275,13 +288,23 @@ export function NewAppointmentDialog({
         // Book exactly who the preview showed.
         staffId: assignedId,
         ...(stay
-          ? { guestName: stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
+          ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
           : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
-        ...(rebook ? { rebookedFromId: rebook._id } : {}),
+        ...(rebook || held?.again ? { rebookedFromId: rebook?._id ?? held?.again } : {}),
+        ...(same ? { found: true, ...(held?.customerId ? { customerId: held.customerId } : {}) } : {}),
+        ...(payPlan ? { payPlan } : {}),
+        ...(pressure ? { pressure } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
         guestLocale: language,
       });
-      rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
-      onCreated(result.appointmentId, selectedSlot.start);
+      rememberMassage(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
+      // Booked: nothing is lost by leaving, so where the page goes next is not asked about.
+      flushSync(() => setBooked(true));
+      onCreated(result.appointmentId, selectedSlot.start, {
+        guestName: stay ? who.trim() || stay.guestName : text("guestName"), serviceId, ...durationArg,
+        someoneElseFree: selectedSlot.staffIds.some((id) => id !== assignedId),
+        ...(result.rule ? { said: `${text("guestName") || "The guest"} is booked. ${RULE_TEXT[result.rule]}` } : {}),
+      });
     } catch (err) {
       if (!typedTime) chooseStart(selectedSlot.start);
       setError(errorText(err, "Could not create the appointment."));
@@ -340,7 +363,7 @@ export function NewAppointmentDialog({
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !submitting.current) onClose();
+        if (!next) void close();
       }}
     >
       <DialogContent
@@ -349,14 +372,14 @@ export function NewAppointmentDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {stay ? "Book spa" : rebook
+            {another ? "Add another person" : stay ? "Book spa" : rebook
               ? rebook.guestName
                 ? `Book ${rebook.guestName} again`
                 : "Book again"
               : "New appointment"}
           </DialogTitle>
           <DialogDescription>
-            {stay ? `For ${stay.guestName} · ${stay.villaName}` : rebook
+            {stay ? `On ${stay.guestName}’s stay · ${stay.villaName}` : rebook
               ? `Linked to ${rebook.confirmationCode} · open times only`
               : historicalDate ? "Past work · pick who did it" : "Only open times are shown."}
           </DialogDescription>
@@ -369,7 +392,7 @@ export function NewAppointmentDialog({
                   <h3 className="font-medium">Linked spa appointments</h3>
                   {!linked ? <p role="status">Loading appointments…</p> : linked.appointments.length ? (
                     <ul>{linked.appointments.map((appointment) => (
-                      <li key={appointment._id}>{appointment.serviceName} · {staffDateTime(appointment.start)} · {appointment.status.replaceAll("_", " ")}</li>
+                      <li key={appointment._id}>{[appointment.guestName, appointment.serviceName, staffDateTime(appointment.start), appointment.therapist, appointment.status.replaceAll("_", " ")].filter(Boolean).join(" · ")}</li>
                     ))}</ul>
                   ) : <p>No linked appointments.</p>}
                   {linked?.complete === false ? <p>Some linked appointments could not be shown.</p> : null}
@@ -537,29 +560,54 @@ export function NewAppointmentDialog({
               {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
               </div>
-              {stay ? null : (
+              {stay ? (
+                <div className="grid min-w-0 gap-2 lg:col-span-2">
+                  <Label htmlFor="na-who">Who is it for?</Label>
+                  <Input id="na-who" autoComplete="off" autoFocus={Boolean(another)} required={Boolean(another)} value={who} onChange={(event) => setWho(event.target.value)} />
+                  {party.length > 1 || (another && party.length) ? (
+                    <div role="group" aria-label="Already on this stay" className="flex flex-wrap gap-2">
+                      {party.map((name) => <Button key={name} type="button" variant={who === name ? "default" : "outline"} className="h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]" aria-pressed={who === name} onClick={() => setWho(name)}>{name}</Button>)}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">Messages and the bill stay with {stay.guestName}.</p>
+                </div>
+              ) : (
                 <div className="grid min-w-0 gap-4 lg:col-span-2">
                   <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" autoFocus={Boolean(another)} defaultValue={openingName} onChange={(event) => changeName(event.target.value)} />
                     {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
                     {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
                       <Label htmlFor="na-phone">Phone (optional)</Label>
-                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={rebook?.guestPhone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
+                      <Input id="na-phone" name="guestPhone" type="tel" defaultValue={opening.phone} onChange={(event) => { const phone = event.target.value; setContact((current) => ({ ...current, phone })); }} />
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="na-email">Email (optional)</Label>
-                      <Input id="na-email" name="guestEmail" type="email" defaultValue={rebook?.guestEmail} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
+                      <Input id="na-email" name="guestEmail" type="email" defaultValue={opening.email} onChange={(event) => { const email = event.target.value; setContact((current) => ({ ...current, email })); }} />
                     </div>
                   </div>
+                  {same && (held?.customerId || !ownList) ? <p className="text-xs text-muted-foreground">Leave phone and email empty to use the ones we have for {openingName}.</p> : null}
                 </div>
               )}
+              {held ? (
+                <div className="grid min-w-0 content-start gap-4 sm:grid-cols-2 lg:col-span-2">
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="na-plan">{PAY_PLAN_TITLE}</Label>
+                    <SelectField id="na-plan" value={payPlan ?? ""} options={[{ value: "", label: "Not said yet" }, ...plans.map((plan) => ({ value: plan, label: PAY_PLANS[plan] }))]} onValueChange={(plan) => setPlan(plan ? plan as PayPlan : undefined)} />
+                    {pressure ? <p className="text-sm">Pressure: {pressure}</p> : null}
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="na-note">Note for the therapist</Label>
+                    <Textarea id="na-note" rows={2} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} className="max-md:text-base" />
+                  </div>
+                </div>
+              ) : null}
               <div className="min-w-0 lg:col-span-2 sm:max-w-xs">
-                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} noticed={rebook?.noticedLocale} disabled={saving} />
+                <GuestLanguageField id="na-language" value={language} onChange={setLanguage} noticed={rebook?.noticedLocale} own={same} disabled={saving} />
               </div>
               {intake ? <div className="min-w-0 lg:col-span-2"><AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
                 onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /></div> : null}
@@ -583,32 +631,9 @@ export function NewAppointmentDialog({
   );
 }
 
-/** D20: the first open time on a later date for the chosen service, length and staff, within a bounded window. */
-export function NextOpenTime({ args, onChoose }: {
-  args: FunctionArgs<typeof api.services.admin.findNextOpenSlot>;
-  onChoose: (slot: { date: string; start: number }) => void;
-}) {
-  const next = useQuery(api.services.admin.findNextOpenSlot, args);
-  if (next === undefined) return <span role="status" className="w-full text-xs">Looking for the next open time…</span>;
-  if (!next.slot) {
-    return (
-      <span className="w-full text-xs">
-        No open times from {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })} for these choices. Change the date, staff or length.
-      </span>
-    );
-  }
-  const slot = next.slot;
-  return (
-    <>
-      <span className="w-full text-xs">Search window {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })}.</span>
-      <Button type="button" size="sm" className="w-full sm:w-auto" onClick={() => onChoose(slot)}>
-        Next open: {staffDate(slot.start, { weekday: true })} · {resortTime24(slot.start)}
-      </Button>
-    </>
-  );
-}
-
 type AttachableStay = FunctionReturnType<typeof api.bookings.admin.searchAttachableStays>["stays"][number];
+/** A stay from the calendar's bar comes without its status and code, and without the name on it when the massage is for somebody else. */
+type LinkedStay = Omit<AttachableStay, "status" | "confirmationCode" | "guestName"> & Partial<AttachableStay>;
 
 /**
  * Up to three staying guests whose name starts like the one being typed (after a short pause), so
@@ -656,11 +681,11 @@ function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: s
 }
 
 /** Guest, villa, status, dates and code: enough to tell two stays with the same guest name apart. */
-function stayLabel(stay: AttachableStay) {
-  return `${stay.guestName} · ${stay.villaName} · ${stay.status.replaceAll("_", " ")} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
+function stayLabel(stay: LinkedStay) {
+  return `${stay.guestName ? `${stay.guestName} · ` : ""}${stay.villaName}${stay.status ? ` · ${stay.status.replaceAll("_", " ")}` : ""} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
 }
 
-export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
+export function StayAttachPicker({ date, value, onChange }: { date: string; value: LinkedStay | null; onChange: (stay: AttachableStay | null) => void }) {
   const [query, setQuery] = useState("");
   const found = useQuery(api.bookings.admin.searchAttachableStays, useForReach(query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip"));
   const eligible = found?.stays ?? [];

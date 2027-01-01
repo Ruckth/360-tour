@@ -12,7 +12,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { ConfirmProvider, useConfirm } from "@/components/admin/ConfirmDialog";
-import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
+import { DISCARD_CHANGES, STAYS_SIGNED_OUT } from "@/hooks/use-unsaved-guard";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 // The real module, by path: "@/platform/navigation" is the fixtures' mock.
 import { createGuardedHistory, useNavigationBlocker } from "../../src/platform/navigation";
@@ -38,14 +38,16 @@ function flag() {
 }
 // Typed text in the editor, reported up to the one blocker as the admin's guards are.
 const dirty = flag();
+// The person's sign-in ended by itself: nothing may leave their page (`UnsavedChangesBlocker`).
+const signedOut = flag();
 // Another TanStack blocker, mounted on request, that refuses any change of page.
 const refusing = flag();
 
 function Blocker() {
   const confirm = useConfirm();
-  const unsaved = useSyncExternalStore(dirty.subscribe, dirty.get);
+  const unsaved = useSyncExternalStore(dirty.subscribe, dirty.get), stays = useSyncExternalStore(signedOut.subscribe, signedOut.get);
   // As in Chats: another page or another `session` loses the text, a search (`?q=`) keeps it.
-  useNavigationBlocker(unsaved, {
+  useNavigationBlocker(unsaved || stays, stays ? STAYS_SIGNED_OUT : {
     blocks: ({ pathChanges, changedSearch }) => pathChanges || changedSearch.includes("session"),
     ask: (signal) => confirm({ ...DISCARD_CHANGES, signal }),
   });
@@ -102,5 +104,5 @@ const router = createRouter({
   parseSearch: parseUrlSearch,
   stringifySearch: stringifyUrlSearch,
 });
-(window as unknown as { leaveGuard: unknown }).leaveGuard = { router, refusePageChanges: () => refusing.set(true) };
+(window as unknown as { leaveGuard: unknown }).leaveGuard = { router, refusePageChanges: () => refusing.set(true), signOut: (out: boolean) => signedOut.set(out) };
 createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);

@@ -12,6 +12,7 @@ export const SHARED_GUEST_NAMESPACES = [
   "A11y",
   "Booking",
   "Chat",
+  "Connection",
   "Consent",
   "Coupon",
   "Footer",
@@ -30,7 +31,7 @@ export const SHARED_GUEST_NAMESPACES = [
  * owning routes. The coupon scanner is admin only; its words are in messages/commerce.
  */
 export const ROUTE_SCOPED_NAMESPACES = {
-  // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
+  // Home opens the villa 360 tour overlay in place (HomeVillas → TourViewer), so it needs the tour text too.
   // `Invite`: a friend's invite banner on home, villa and booking pages.
   home: ["Home", "Invite", "Rooms", "Tour", "TourConclusions"],
   // Rooms, My trip and the booking page (its own `goodToKnow` loader) can show the Good to know panel.

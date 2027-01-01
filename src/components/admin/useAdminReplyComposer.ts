@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useHeldAuth } from "@/lib/react/held-session";
 import type { Id } from "convex/_generated/dataModel";
 import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -19,11 +19,15 @@ type ReplyEntry = {
   draft: string;
   replyToMessageId?: Id<"messages">;
   requestId?: string;
+  /** The newest transcript message's time when this draft was started. */
+  seenAt?: number;
   sending?: SendingReply;
   error?: string;
   status?: string;
 };
 type Entries = Partial<Record<SessionId, ReplyEntry>>;
+/** What the open transcript shows, to tell staff about a reply that came in while they were writing. */
+type Thread = { newestAt?: number; colleagueReply?: { at: number; name: string } };
 
 // Unsent replies are kept for this browser tab, so switching chats, leaving Chats or reloading never
 // asks and coming back restores the text. Each staff member has their own key, so a shared desk
@@ -50,12 +54,13 @@ function loadDrafts(userId: string): Entries {
   try {
     const saved: unknown = JSON.parse(window.sessionStorage.getItem(DRAFTS_KEY + userId) ?? "{}");
     if (!saved || typeof saved !== "object") return entries;
-    for (const [id, value] of Object.entries(saved as Record<string, { draft?: unknown; replyToMessageId?: unknown; requestId?: unknown } | null>)) {
+    for (const [id, value] of Object.entries(saved as Record<string, { draft?: unknown; replyToMessageId?: unknown; requestId?: unknown; seenAt?: unknown } | null>)) {
       if (typeof value?.draft !== "string" || !value.draft.trim()) continue;
       entries[id as SessionId] = {
         draft: value.draft,
         ...(typeof value.replyToMessageId === "string" ? { replyToMessageId: value.replyToMessageId as Id<"messages"> } : {}),
         ...(typeof value.requestId === "string" ? { requestId: value.requestId } : {}),
+        ...(typeof value.seenAt === "number" ? { seenAt: value.seenAt } : {}),
       };
     }
   } catch {
@@ -90,7 +95,7 @@ function saveDrafts(userId: string, entries: Entries) {
   // A reload while a reply is on its way brings it back to the box, unconfirmed, under the same request id.
   const drafts = Object.fromEntries(Object.entries(entries).flatMap(([id, current]) => {
     const entry = current && takeBack(current);
-    return entry?.draft.trim() ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId }]] : [];
+    return entry?.draft.trim() ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId, seenAt: entry.seenAt }]] : [];
   }));
   const text = Object.keys(drafts).length ? JSON.stringify(drafts) : null;
   try {
@@ -143,8 +148,8 @@ export type AdminReplyComposer = {
  * Staff reply composer, kept per conversation so a slow reply in one chat never blocks or clears
  * another. Drafts are saved for the browser tab (see `DRAFTS_KEY`) instead of guarding navigation.
  */
-export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessageId?: Id<'messages'>): AdminReplyComposer {
-  const { getToken, userId } = useAuth();
+export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessageId?: Id<'messages'>, thread?: Thread): AdminReplyComposer {
+  const { getToken, userId } = useHeldAuth();
   const owner = userId ?? "";
   const confirm = useConfirm();
   const entries = useSyncExternalStore(subscribeDrafts, () => draftsOf(owner), () => NO_DRAFTS);
@@ -180,8 +185,24 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
     }
     const targetMessageId = saved?.replyToMessageId;
     const requestId = saved?.requestId ?? crypto.randomUUID();
+    let seenAt = saved?.seenAt;
     sending.add(sendKey);
-    update(id, () => ({ draft: "", sending: { content, requestId, replyToMessageId: targetMessageId, after } }));
+    // A question, asked once: Send stays available whatever the colleague wrote.
+    const news = thread?.colleagueReply;
+    if (news && seenAt !== undefined && news.at > seenAt) {
+      seenAt = news.at;
+      update(id, (current) => ({ ...current, seenAt }));
+      if (!(await confirm({
+        title: `${news.name} replied while you were writing`,
+        description: "Read their reply above. Send yours as well?",
+        confirmLabel: "Send reply",
+        cancelLabel: "Keep editing",
+      }))) {
+        sending.delete(sendKey);
+        return;
+      }
+    }
+    update(id, () => ({ draft: "", seenAt, sending: { content, requestId, replyToMessageId: targetMessageId, after } }));
     let sent = false;
     try {
       const token = await getToken({ template: "convex" });
@@ -246,6 +267,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
         ...current,
         draft: value,
         replyToMessageId,
+        seenAt: current.draft.trim() ? current.seenAt : thread?.newestAt,
         requestId:
           value.trim() === current.draft.trim() && replyToMessageId === current.replyToMessageId
             ? current.requestId

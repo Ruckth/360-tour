@@ -222,4 +222,25 @@ describe("admin transcript", () => {
     expect(html).toContain(">Staff</span>");
     expect(html).toContain(">Web guest</span>");
   });
+
+  it("names who sent each desk reply and says who else is on the chat by the reply box", () => {
+    const at = 60 * 60 * 1000;
+    const line = (id: string, role: string, more: object = {}) => ({ _id: id, role, content: id, timestamp: at, ...more });
+    const desk = (id: string, name: string, mine: boolean, sentAt = at) => line(id, "assistant", { source: "admin", staff: { name, mine }, timestamp: sentAt });
+    const html = (session: Partial<NonNullable<DetailProps["selectedSession"]>>, messages: object[]) =>
+      renderToStaticMarkup(createElement(AdminSessionDetail, detailWith(session, {
+        now: at + 60_000, messages: messages as DetailProps["messages"], replyWindow: { applies: false } as DetailProps["replyWindow"],
+      }))).replace(/<!--.*?-->/g, "");
+    const shared = html({ assignedAdminEmail: "ben@example.com", assignedStaffName: "Ben" }, [
+      line("question", "user"), desk("first", "Nok", false), desk("second", "Ben", false), line("phone", "assistant", { source: "staff_native" }),
+    ]);
+    // Two people and the channel's own app in a row: each is named, none is hidden as a repeat.
+    for (const name of ["Nok", "Ben", "Staff"]) expect(shared).toMatch(new RegExp(`<span class="mb-1 block truncate[^"]*">${name}</span>`));
+    expect(shared).not.toMatch(/<span class="[^"]*sr-only[^"]*">(Nok|Ben|Staff)</);
+    expect(shared.match(/data-testid="who-is-answering"[^>]*>([^<]*)/)?.[1]).toBe("Assigned to Ben · Staff replied 1m ago");
+    // My own replies and an old colleague reply are not news; an unassigned chat says nothing.
+    const alone = html({}, [line("question", "user"), desk("old", "Nok", false, 1), desk("mine", "Me", true)]);
+    expect(alone).not.toContain('data-testid="who-is-answering"');
+  });
 });
+

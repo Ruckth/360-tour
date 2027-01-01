@@ -153,6 +153,14 @@ const openCount = (round: { sessionId: string; scopeLabel: string; variantIds: s
 /** Long enough that the next tap isn't the second of a double tap. */
 const pause = () => vi.setSystemTime(Date.now() + 600);
 
+/** What a row's menu offers, in order; the menu is closed again. */
+async function rowMenu(row: Element) {
+  const trigger = row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+  await act(async () => { trigger.focus(); trigger.click(); });
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent?.trim() ?? "");
+  await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  return items;
+}
 const submitForm = () => act(async () => {
   document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 });
@@ -245,9 +253,9 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     const neverStockedButtons = [...tableRows[0].querySelectorAll("button")].filter((b) => !b.getAttribute("aria-label")?.startsWith("More actions"));
     expect(neverStockedButtons.map((b) => b.textContent?.trim())).toEqual(["Record opening stock"]);
 
-    // S02: Lot-tracked row shows one "Open lots" link and no Adjust link
-    const lotLinks = [...tableRows[1].querySelectorAll("td:last-child a")].map((a) => a.textContent?.trim());
-    expect(lotLinks).toEqual(["Open lots"]);
+    // S02: a lot-tracked row's jobs are one menu, "Open lots" first in it; a wide table has that one in the row too
+    expect([...tableRows[1].querySelectorAll("td:last-child a")].map((link) => link.textContent)).toEqual(["Open lots"]);
+    expect((await rowMenu(tableRows[1])).filter((item) => /lots|Adjust/.test(item))).toEqual(["Open lots"]);
 
     // S06 + S20: Select never-stocked row -> BulkActionBar shows Receive 1, Request 1, Record opening stock (1); header Receive still opens empty form
     const checkbox = tableRows[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -257,8 +265,12 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(toolbar.textContent).toContain("Request 1");
     expect(toolbar.textContent).toContain("Record opening stock (1)");
 
-    // Count and Write off show without hovering, and Write off only with something on hand
-    expect([...tableRows[2].querySelectorAll("td:last-child button")].map((b) => b.textContent?.trim())).toEqual(["Count", ""]);
+    // On a phone an ordinary row has the one menu button beside its number, a wide table its everyday jobs too; Write off needs something on hand
+    const jobs = [...tableRows[2].querySelectorAll("td:last-child button")];
+    expect(jobs.map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Count", expect.stringMatching(/^More actions for /)]);
+    expect(jobs.map((b) => b.classList.contains("hidden"))).toEqual([true, false]);
+    expect(await rowMenu(tableRows[2])).toContain("Count");
+    expect(await rowMenu(tableRows[2])).not.toContain("Write off");
 
     const headerReceive = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Receive")!;
     await act(async () => headerReceive.click());
@@ -548,6 +560,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       ),
     );
 
+    expect(document.body.textContent).toContain("Choose who can do which stock jobs here");
     const s1Req = document.querySelector<HTMLInputElement>('input[aria-label="Requester for one@example.com"]')!;
     const s1Buyer = document.querySelector<HTMLInputElement>('input[aria-label="Buyer for one@example.com"]')!;
     const s2Req = document.querySelector<HTMLInputElement>('input[aria-label="Requester for two@example.com"]')!;
@@ -1618,7 +1631,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       await load("countVariantId=var_1", { receiver: true }, lots);
       expect(mockNav.replace).not.toHaveBeenCalledWith(expect.stringContaining("/admin/stock/expansion"), expect.anything());
       expect(document.body.textContent).toContain("A stock lead does this lot by lot.");
-      expect(document.querySelector("tbody td:last-child a")?.textContent).toBe("View lots");
+      expect((await rowMenu(document.querySelector("tbody tr")!))).toContain("View lots");
     });
 
     it("opens the expired lots review for a lead, and says who reviews them to others", async () => {
@@ -1658,6 +1671,124 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
       expect(dialog()).toContain("Low b");
       expect(dialog()).not.toContain("Low c");
       expect(mockNav.push).not.toHaveBeenCalled();
+    });
+
+    describe("ordering from Low stock", () => {
+      const low = (id: string, onHand: number) => makeRow({ variantId: id as Id<"productVariants">, productName: `Low ${id}`, onHand, reorderPoint: 10 });
+      const buttons = () => [...document.querySelectorAll("button")];
+      const press = (text: string) => act(async () => buttons().find((b) => b.textContent === text)!.click());
+
+      it("shows the reorder point and an Order button on the row, with writing off in the menu", async () => {
+        await load("view=low-stock", { lead: true, buyer: true, directOrder: true }, [low("a", 2)]);
+        const row = document.querySelector("tbody tr")!;
+        expect(row.textContent).toContain("Reorder at 10");
+        expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toContain("Order");
+        expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Write off");
+      });
+
+      it("offers a request where this person can't order, and neither to someone who can do neither", async () => {
+        await load("view=low-stock", { requester: true }, [low("a", 2)]);
+        expect([...document.querySelectorAll("tbody button")].map((b) => b.textContent)).toContain("Request");
+        await load("view=low-stock", { lead: true }, [low("a", 2)]);
+        expect([...document.querySelectorAll("tbody button")].map((b) => b.textContent)).not.toContain("Request");
+        expect(document.body.textContent).not.toContain("Order 1 low item");
+      });
+
+      type Held = { variantId: string; reference: string; orderId?: string; requestId?: string };
+      /** What the Order sheet reads, all from `state` as it is now. */
+      const answerOrdering = (state: { rows: ReturnType<typeof low>[]; suppliers: Record<string, string>; waiting: Held[]; onOrder: Record<string, number> }) => {
+        const page = mockConvex.query.getMockImplementation()!;
+        mockConvex.query.mockImplementation((name, args) => {
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.lastPurchases)) {
+            return state.rows.map(({ variantId }) => ({
+              variantId, price: null,
+              supplier: state.suppliers[variantId] ? { id: state.suppliers[variantId], name: state.suppliers[variantId] } : null,
+            }));
+          }
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.waitingItems)) return state.waiting;
+          if (name === getFunctionName(api.commerce.purchasingShortcuts.itemLevels)) {
+            return (args as { variantIds: string[] }).variantIds.map((variantId) => ({
+              variantId, onHand: state.rows.find((row) => row.variantId === variantId)!.onHand, onOrder: state.onOrder[variantId] ?? 0, reorderPoint: 10,
+            }));
+          }
+          return page(name, args);
+        });
+        return () => act(async () => root.render(wrap(createElement(StockBalancesView))));
+      };
+
+      it("saves one draft for each supplier at the suggested quantity and issues nothing", async () => {
+        const rows = [low("a", 2), low("b", 7), low("c", 1), low("d", 4)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        answerOrdering({
+          rows, suppliers: { a: "sup_1", b: "sup_2", d: "sup_1" },
+          waiting: [{ variantId: "d", orderId: "po_old", reference: "PO-OLD" }], onOrder: {},
+        });
+        const save = getMutationSpy(api.commerce.purchasingShortcuts.saveLowStockOrder).mockReset();
+        save.mockResolvedValueOnce({ id: "po_1", reference: "PO-1" }).mockResolvedValueOnce({ id: "po_2", reference: "PO-2" });
+        const issue = getMutationSpy(api.commerce.purchasing.issuePurchaseOrder).mockReset();
+
+        await act(async () => root.render(wrap(createElement(StockBalancesView))));
+        await press("Order 3 low items");
+        expect(dialog()).toContain("1 item with no supplier on record");
+        expect(dialog()).toContain("Already on a draft order");
+        expect(dialog()).toContain("PO-OLD");
+        await press("Save 2 drafts");
+
+        expect(save.mock.calls.map(([args]) => [args.supplierId, args.lines])).toEqual([
+          ["sup_1", [{ variantId: "a", quantity: 9, pack: undefined }]],
+          ["sup_2", [{ variantId: "b", quantity: 4, pack: undefined }]],
+        ]);
+        expect(issue).not.toHaveBeenCalled();
+        expect(dialog()).toContain("Saved 2 drafts. Nothing has been sent.");
+      });
+
+      it("never offers again what it saved, and drops what a colleague's order now covers", async () => {
+        const rows = [low("a", 2), low("b", 7), low("c", 1)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        const state = { rows, suppliers: { a: "sup_1", b: "sup_1" } as Record<string, string>, waiting: [] as Held[], onOrder: {} as Record<string, number> };
+        const rerender = answerOrdering(state);
+        const save = getMutationSpy(api.commerce.purchasingShortcuts.saveLowStockOrder).mockReset().mockResolvedValue({ id: "po_1", reference: "PO-1" });
+        await rerender();
+        await press("Order 3 low items");
+        await press("Save 1 draft");
+        expect(save).toHaveBeenCalledTimes(1);
+
+        // The draft is issued: it is no longer a draft, and its items are on order.
+        state.onOrder = { a: 9, b: 4 };
+        await rerender();
+        expect(dialog()).not.toContain("Low a");
+        expect(buttons().some((b) => /^Save \d/.test(b.textContent ?? ""))).toBe(false);
+
+        // Part of what is needed is on the way: only the rest is suggested. All of it on the way: nothing to save.
+        state.suppliers = { ...state.suppliers, c: "sup_2" };
+        state.onOrder = { ...state.onOrder, c: 4 };
+        await rerender();
+        expect(dialog()).toContain("Low c · 120 mL6");
+        state.onOrder = { ...state.onOrder, c: 12 };
+        await rerender();
+        expect(dialog()).toContain("Already on orderLow c");
+        expect(buttons().some((b) => /^Save \d/.test(b.textContent ?? ""))).toBe(false);
+      });
+
+      it("counts only what it will order, and says Requested where a request is open", async () => {
+        const rows = [low("a", 2), low("b", 3), low("c", 4)];
+        await load("view=low-stock", { buyer: true, directOrder: true }, rows);
+        const rerender = answerOrdering({
+          rows, suppliers: { a: "sup_1" }, onOrder: {},
+          waiting: [{ variantId: "b", requestId: "req_1", reference: "PR-1" }, { variantId: "c", orderId: "po_1", reference: "PO-1" }],
+        });
+        await rerender();
+        expect(document.body.textContent).toContain("2 items are already on a draft order or requested.");
+        const rowOf = (name: string) => [...document.querySelectorAll("tbody tr")].find((row) => row.textContent?.includes(name))!;
+        expect([...rowOf("Low b").querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Order");
+        expect([...rowOf("Low b").querySelectorAll("a")].find((a) => a.textContent === "Requested")?.getAttribute("href"))
+          .toContain("/admin/stock/purchasing/requests/req_1");
+        await press("Order 1 low item");
+        expect(dialog()).toContain("Low a · 120 mL9");
+        expect(dialog()).toContain("RequestedLow b");
+        expect(dialog()).toContain("PR-1");
+        expect(dialog()).toContain("Already on a draft order");
+      });
     });
 
     it("leaves out of the next Request all exactly what was saved, not what was removed in the editor", async () => {
@@ -1730,6 +1861,8 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     await act(async () => root.render(wrap(createElement(ReorderPointDialog, { branchId: "branch_1" as Id<"branches">, item, onClose: vi.fn(), onSaved }))));
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(true);
+    // It posts no stock, so it asks the Stock key guard for a typed Enter back.
+    expect(submit.form!.hasAttribute("data-enter-submits")).toBe(true);
     await act(async () => setInputValue(document.getElementById("reorder-point") as HTMLInputElement, "15"));
     expect(submit.textContent).toBe("Save 15");
     await submitForm();

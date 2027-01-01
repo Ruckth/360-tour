@@ -34,6 +34,9 @@ test("D19/D20 Spa-origin stay picker attaches an eligible villa stay and recover
   await page.evaluate((id) => localStorage.setItem("admin.staff.lastServiceId", id), service._id);
   await page.reload();
   await newAppointment.click();
+  // The form with every field is behind the bar's ⋯.
+  await page.getByRole("region", { name: "New booking" }).getByRole("button", { name: "How it’s paid, pressure and note" }).click();
+  await page.getByRole("button", { name: "Another start time, or work already done…" }).click();
   const dialog = page.getByRole("dialog", { name: "New appointment" });
   await dialog.getByText("Attach to a hotel stay (optional)", { exact: true }).click();
   await dialog.getByLabel("Find the stay by guest name, phone, email or code").fill(guestName);

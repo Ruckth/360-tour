@@ -13,6 +13,7 @@ import {
   type PortalDestination, type PortalService,
 } from '../shared/partnerPortal';
 import { CATEGORIES, categoryValidator, rateFor, rateValidator, type ProgrammeSettings } from '../shared/referralProgram';
+import { realPictures } from '../shared/pictures';
 import { refuse } from '../shared/refuse';
 import { resortMidnight, resortTodayIso } from '../shared/time';
 import { recordChanges } from './catalogModel';
@@ -454,7 +455,7 @@ export const mediaKit = partnerQuery({
     const properties = new Map((await Promise.all(propertyIds.map(id => ctx.db.get(id)))).flatMap(row => (row ? [[row._id, row] as const] : [])));
     const published = items.filter(item => {
       const property = item.propertyId ? properties.get(item.propertyId) : undefined;
-      return property?.status === 'active' && property.images.includes(item.url);
+      return property?.status === 'active' && realPictures(property.images).includes(item.url);
     });
     return { enabled: true, items: published.map(item => ({ id: item._id, url: item.url, alt: item.alt, caption: item.caption })) };
   },

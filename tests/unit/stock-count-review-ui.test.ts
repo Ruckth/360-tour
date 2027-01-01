@@ -13,6 +13,7 @@ import { CountSheet } from "@/components/stock/CountSheet";
 import type { CountHeader, CountLine } from "@/components/stock/count-display";
 import type { CountReview, CountReviewLine } from "@/components/stock/count-review";
 import { StockCountsView } from "@/components/stock/StockCountsView";
+import { askedAhead } from "../support/asked-ahead";
 import { preloadStockSheets } from "../support/preload-stock-sheets";
 
 preloadStockSheets();
@@ -51,6 +52,8 @@ const answer = (ref: FunctionReference<"query">, args: Args) => {
 };
 // These tests press a sheet's button the moment it opens; the double-tap guard has its own tests.
 vi.mock("@/components/stock/use-opening-guard", () => ({ useOpeningGuard: () => () => false }));
+const ahead = askedAhead();
+const client = { ...ahead.client, query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) };
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: Args | "skip") => (args === "skip" ? undefined : answer(ref, args)),
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: Args }>) =>
@@ -66,7 +69,7 @@ vi.mock("convex/react", () => ({
       loadMore: mock.loadMore,
     };
   },
-  useConvex: () => ({ query: async (ref: FunctionReference<"query">, args: Args) => answer(ref, args) }),
+  useConvex: () => client,
   useConvexConnectionState: () => ({ hasEverConnected: true, isWebSocketConnected: true }),
   useMutation: (ref: FunctionReference<"mutation">) => mutation(ref),
 }));
@@ -180,6 +183,8 @@ beforeEach(() => {
   mock.kept.clear();
   mock.loadMore = vi.fn();
   query(count.countStartOptions, () => ({ bins: [], counters: [{ staffGrantId: "grant_ben", label: "Ben" }, { staffGrantId: "grant_nok", label: "Nok" }] }));
+  // Nothing to ask about the date: the count was made this month.
+  query(count.countDating, () => null);
   query(api.commerce.stock.access, () => ({ read: true, lead: true, blockUnlocked: false, countRecountUnits: 4, lastFullCountAt: null, canStartCount: true, canCount: true }));
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -461,6 +466,53 @@ describe("review (lead)", () => {
     expect(call.operationKey).toEqual(expect.any(String));
     expect(call).not.toHaveProperty("confirmSelfApproval");
     expect(call).not.toHaveProperty("asPartial");
+  });
+
+  describe("a count made in an earlier month", () => {
+    const december = { month: "2026-12", closed: false, checked: 3, today: 0, more: false };
+    const confirm = () => [...document.querySelectorAll('[role="dialog"] button')].find((item) => item.textContent === "Approve and adjust stock")! as HTMLButtonElement;
+    async function open(dating: unknown) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.parse("2027-01-05T03:00:00Z"));
+      query(count.countDating, () => dating);
+      await showReview({}, { ...review(), startedAt: Date.parse("2026-12-29T03:00:00Z") });
+      await click(button("Approve and adjust stock")!);
+    }
+    const sent = () => mutation(count.approveCount).mock.calls[0][0] as Args;
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("asks which month it counts in, with the month it was counted already chosen", async () => {
+      await open({ ...december, today: 1 });
+      expect(text()).toContain("Count it in");
+      expect(text()).toContain("December 2026, dated the day it was counted");
+      expect(text()).toContain("January 2027, dated today (5 Jan)");
+      expect(text()).toContain("1 item changed since it was counted and is dated today.");
+      await click(confirm());
+      expect(sent()).toMatchObject({ dateAsCounted: true });
+    });
+
+    it("dates it today when the lead chooses this month", async () => {
+      await open(december);
+      await click([...document.querySelectorAll('input[name="count-date"]')][1]);
+      await click(confirm());
+      expect(sent()).not.toHaveProperty("dateAsCounted");
+    });
+
+    it.each([
+      ["closed", { ...december, closed: true, checked: 0 }, "December 2026 is closed, so this count is dated today, 5 Jan."],
+      ["changed since", { ...december, today: 3 }, "Stock changed since this count, so it is dated today, 5 Jan."],
+    ])("only says the date when the month is %s", async (_why, dating, sentence) => {
+      await open(dating);
+      expect(text()).toContain(sentence);
+      expect(document.querySelector('input[name="count-date"]')).toBeNull();
+      await click(confirm());
+      expect(sent()).not.toHaveProperty("dateAsCounted");
+    });
+
+    it("waits for the date before it can approve", async () => {
+      await open(undefined);
+      expect(confirm().disabled).toBe(true);
+    });
   });
 
   it("approves a whole-branch round with uncounted new stock only as partial", async () => {

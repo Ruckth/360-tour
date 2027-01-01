@@ -1,3 +1,4 @@
+import { LINK_CARD } from "@/lib/link-preview";
 import { ClerkProvider } from "@clerk/tanstack-react-start";
 import {
   createRootRoute,
@@ -20,12 +21,13 @@ import { isServerFnRpcRequest } from "../guest/room-route";
 import { isSecretPath } from "../guest/secret-route";
 import {
   loadShellData,
+  markShellAnswer,
   shellRequestForPath,
   validateShellInput,
 } from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
+import { preconnectLinks } from "../preconnect";
 import { documentLang, pathLocale } from "../request-locale";
-import { SHARED_ANSWER_HEADER } from "../shared-pages";
 import cssUrl from "../start.css?url";
 
 // Its own chunk: guest pages never load it.
@@ -63,19 +65,24 @@ const loadShell = createServerFn({ method: "GET" })
         siteUrl: () => "",
       });
     }
-    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }] = await Promise.all([
+    const [content, { siteUrl }, { getCookie, getRequest, setResponseHeader }, { contact, current }] = await Promise.all([
       import("@/lib/i18n/server-content"),
       import("@/lib/site-url"),
       import("@tanstack/react-start/server"),
+      import("@/lib/server/contact-facts").then((facts) => facts.getContactFacts()),
     ]);
     // Only sign-in pages read the visitor's cookie. In a document the page's own loader decides (shared-pages.ts).
-    if (!data.auth && isServerFnRpcRequest(getRequest())) setResponseHeader(SHARED_ANSWER_HEADER, "static");
-    return loadShellData(data, {
-      getCookie,
-      getSharedGuestMessages: content.getSharedGuestMessages,
-      getResortName: (locale) => content.getLocalizedResort(locale).name,
-      siteUrl,
-    });
+    // Without current contact details the answer is not kept.
+    markShellAnswer(data, current, isServerFnRpcRequest(getRequest()), setResponseHeader);
+    return {
+      ...loadShellData(data, {
+        getCookie,
+        getSharedGuestMessages: content.getSharedGuestMessages,
+        getResortName: (locale) => content.getLocalizedResort(locale).name,
+        siteUrl,
+      }),
+      contact,
+    };
   });
 
 export const Route = createRootRoute({
@@ -88,7 +95,7 @@ export const Route = createRootRoute({
   },
   head: ({ loaderData, match }) => {
     const seo = loaderData?.messages.SEO;
-    const photo = loaderData?.site ? new URL("/garden-image.webp", loaderData.site).href : undefined;
+    const photo = loaderData?.site ? new URL(LINK_CARD, loaderData.site).href : undefined;
     return {
       meta: withRootNotFoundHead([
         { charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -102,6 +109,7 @@ export const Route = createRootRoute({
         ] : []),
       ], match),
       links: [
+        ...preconnectLinks({ convexUrl: import.meta.env.VITE_CONVEX_URL, clerkKey: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY }),
         { rel: "stylesheet", href: cssUrl },
         { rel: "icon", href: "/favicon.ico", sizes: "256x256" },
         { rel: "icon", href: "/icon.png", type: "image/png", sizes: "512x512" },
@@ -195,7 +203,7 @@ function RootError({ reset }: ErrorComponentProps) {
 }
 
 function Site() {
-  const { locale, messages, publicShell } = Route.useLoaderData();
+  const { locale, messages, publicShell, contact } = Route.useLoaderData();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
   if (!convexUrl) throw new Error("VITE_CONVEX_URL is required");
@@ -203,7 +211,7 @@ function Site() {
   const staff = useRouterState({ select: (state) => state.matches.some((match) => isStaffRoute(match.routeId)) });
   const page = publicShell ? (
     <Suspense fallback={null}>
-      <LazyPublicSiteShell><Outlet /></LazyPublicSiteShell>
+      <LazyPublicSiteShell contact={contact}><Outlet /></LazyPublicSiteShell>
     </Suspense>
   ) : pathname.startsWith("/admin") ? (
     <div className="min-h-dvh bg-background text-foreground"><Outlet /></div>

@@ -16,6 +16,11 @@ import { balanceStatusBadges, stockLotHref } from "./stock-format";
 
 export type BalanceRow = FunctionReturnType<typeof api.commerce.stock.listBalances>["page"][number];
 
+/** The last two columns of a phone row's second line: beside its status. */
+const BESIDE_STATUS = "-col-start-3 -col-end-1";
+/** A row's everyday jobs stand in the row where it has the width; on a phone they are in ⋯, which has them everywhere. */
+const WIDE_ONLY = "hidden @2xl/balances:inline-flex";
+
 export function StockBalanceRow({
   row,
   checked,
@@ -23,6 +28,8 @@ export function StockBalanceRow({
   returnTo,
   access,
   canTransfer,
+  lowView = false,
+  requestedHref,
   onToggleSelect,
   onOpenOpening,
   onOpenCount,
@@ -40,6 +47,10 @@ export function StockBalanceRow({
   access: { receiver: boolean; lead: boolean; requester: boolean; directOrder: boolean };
   /** Another branch could take these units. */
   canTransfer: boolean;
+  /** On Low stock the row shows its reorder point and offers to order. */
+  lowView?: boolean;
+  /** The open request for this item, which takes the place of Order. */
+  requestedHref?: AppHref;
   onToggleSelect: () => void;
   onOpenOpening: () => void;
   onOpenCount: () => void;
@@ -54,27 +65,33 @@ export function StockBalanceRow({
   const lotsLabel = access.lead ? t("openLots") : t("viewLots");
   const statusBadges = balanceStatusBadges(row);
   const onHandPacks = packBreakdown(row.onHand, row);
+  // Ordering where the branch lets this person order, else a request.
+  const restock = !lowView ? null : access.directOrder ? "order" as const : access.requester ? "request" as const : null;
   const showCheckbox = mobileSelectMode || checked;
-  const showOpenLotsPrimary = row.hasBalance && row.lotTracked && (access.receiver || access.lead);
-  // The phone card's "Record opening stock" button already says the item was never stocked.
-  const neverStockedOnly = !row.hasBalance && access.receiver && !row.lotTracked && statusBadges.length === 1 && statusBadges[0].label === "Never stocked";
-  const hasStatus = (statusBadges.length > 0 || row.lotTracked) && !neverStockedOnly;
-  const statuses = statusBadges.length > 0 || row.lotTracked ? (
+  const openLotsFirst = row.hasBalance && row.lotTracked && (access.receiver || access.lead);
+  const canCount = access.receiver && !openLotsFirst;
+  const canWriteOff = access.lead && row.hasBalance && row.onHand > 0 && !openLotsFirst;
+  // The phone row's "Record opening stock" already says the item was never stocked.
+  const neverStockedOnly = !row.hasBalance && access.receiver && statusBadges.length === 1 && statusBadges[0].label === "Never stocked";
+  const statuses = statusBadges.length > 0 ? (
     <div className="flex flex-wrap items-center gap-1.5">
       {statusBadges.map((badge) => (
         <StatusBadge key={badge.label} tone={badge.tone} label={badge.label} />
       ))}
-      {row.lotTracked ? <StatusBadge tone="info" label="Lot-tracked" /> : null}
     </div>
   ) : (
     <span className="sr-only">In stock</span>
   );
+  // On a phone the second line shows only when it says something: what's low or coming, and the one job a row can start.
+  const nameColumn = showCheckbox ? "col-start-2" : "col-start-1";
+  const hasStatus = statusBadges.length > 0 && !neverStockedOnly;
+  const flat = "min-h-11 px-2 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11";
 
   return (
     <tr
       className={cn(
-        "group grid gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2.5 last:border-b-0 @2xl/balances:table-row @2xl/balances:p-0",
-        showCheckbox ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto]",
+        "group grid items-center gap-x-2 border-b border-border py-1.5 pr-1.5 pl-3.5 last:border-b-0 @2xl/balances:table-row @2xl/balances:p-0",
+        showCheckbox ? "grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]",
         checked && "bg-muted/40",
       )}
     >
@@ -93,8 +110,7 @@ export function StockBalanceRow({
       </td>
       <td
         className={cn(
-          "min-w-0 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
-          showCheckbox ? "col-start-2 row-start-1" : "col-start-1 row-start-1",
+          "row-start-1 min-w-0 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle", nameColumn,
         )}
       >
         <span className="block break-words font-medium leading-tight text-foreground">
@@ -103,13 +119,17 @@ export function StockBalanceRow({
         <span className="mt-0.5 block wrap-anywhere text-xs leading-tight text-muted-foreground">
           {row.label}
           {row.sku ? <span className="font-mono"> · {row.sku}</span> : null}
+          {row.lotTracked ? <span> · Lot-tracked</span> : null}
         </span>
+        {lowView && row.reorderPoint !== undefined ? (
+          <span className="mt-0.5 block text-xs font-medium leading-tight text-foreground">{t("reorderAt", { quantity: formatUnits(row.reorderPoint, row) })}</span>
+        ) : null}
         <div className="mt-1 hidden @2xl/balances:block @3xl/balances:hidden">{statuses}</div>
       </td>
       <td
         className={cn(
-          "self-start text-right font-mono tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
-          showCheckbox ? "col-start-3 row-start-1" : "col-start-2 row-start-1",
+          "row-start-1 text-right font-mono tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          showCheckbox ? "col-start-3" : "col-start-2",
           (row.stockUnit || row.purchasePack) && "max-w-44 break-words",
           row.onHand < 0
             ? "text-destructive"
@@ -123,23 +143,20 @@ export function StockBalanceRow({
             type="button"
             aria-label={t("movements", { quantity: formatUnits(row.onHand, row) })}
             onClick={onOpenMovements}
-            className="-mr-1 inline-flex min-h-11 min-w-11 items-center justify-end rounded-md px-1 text-right text-lg font-bold leading-tight underline decoration-border decoration-dotted underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @2xl/balances:text-sm @2xl/balances:font-semibold pointer-fine:@2xl/balances:min-h-8"
+            className="inline-flex min-h-11 min-w-11 items-center justify-end rounded-md px-1 text-right text-base font-bold leading-tight underline decoration-border decoration-dotted underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @2xl/balances:-mr-1 @2xl/balances:text-sm @2xl/balances:font-semibold pointer-fine:@2xl/balances:min-h-8"
           >
             {formatUnits(row.onHand, row)}
           </button>
         ) : (
-          <span className="text-lg font-bold leading-tight @2xl/balances:text-sm @2xl/balances:font-semibold">{formatUnits(row.onHand, row)}</span>
+          <span className="px-1 text-base font-bold leading-tight @2xl/balances:px-0 @2xl/balances:text-sm @2xl/balances:font-semibold">{formatUnits(row.onHand, row)}</span>
         )}
-        {onHandPacks ? <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground">{onHandPacks}</span> : null}
-        <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground @2xl/balances:hidden">
-          on hand
-        </span>
+        {onHandPacks ? <span className="-mt-1.5 block px-1 pb-1 font-sans text-[11px] font-normal leading-tight text-muted-foreground @2xl/balances:mt-0 @2xl/balances:px-0 @2xl/balances:pb-0">{onHandPacks}</span> : null}
       </td>
       <td
         className={cn(
           "font-mono text-xs tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:text-right @2xl/balances:align-middle",
           row.onOrder > 0
-            ? cn("row-start-2", showCheckbox ? "col-start-2" : "col-start-1")
+            ? cn("row-start-2 self-center", nameColumn)
             : "hidden @2xl/balances:table-cell",
         )}
       >
@@ -159,64 +176,49 @@ export function StockBalanceRow({
           the Status column returns once the table is wide enough. */}
       <td
         className={cn(
-          "@2xl/balances:hidden @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
-          hasStatus
-            ? row.onOrder > 0
-              ? "col-span-full"
-              : showCheckbox
-                ? "col-start-2 col-span-2 row-start-2"
-                : "col-span-full row-start-2"
-            : "hidden",
+          "py-0.5 @2xl/balances:hidden @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
+          nameColumn, hasStatus ? (row.onOrder > 0 ? "row-start-3" : "row-start-2") : "hidden",
         )}
       >
         {statuses}
       </td>
-      <td className="col-span-full pt-1 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
-        <div className="flex flex-wrap items-center gap-1.5 @2xl/balances:flex-nowrap @2xl/balances:justify-end">
-          {!row.hasBalance ? (
-            access.receiver ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
-                {...nearby(OpeningStockSheet)} onClick={onOpenOpening}
-              >
-                Record opening stock
-              </Button>
-            ) : null
-          ) : showOpenLotsPrimary ? (
-            <ButtonLink
-              href={stockLotHref(row.variantId, returnTo)}
-              variant="outline"
-              size="sm"
-              className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
-            >
-              {lotsLabel}
+      {/* On a phone the ⋯ stands beside the number and a row's own job on the line under it: the cell is no box there. */}
+      <td className="contents @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
+        <div className="contents @2xl/balances:flex @2xl/balances:items-center @2xl/balances:justify-end @2xl/balances:gap-1.5">
+          {restock === "order" && requestedHref ? (
+            <ButtonLink href={requestedHref} size="sm" variant="ghost" className={cn("row-start-2 justify-self-end", BESIDE_STATUS, flat)}>
+              {t("requested")}
             </ButtonLink>
+          ) : restock && row.hasBalance ? (
+            <Button type="button" size="sm" variant="ghost" className={cn("row-start-2 justify-self-end", BESIDE_STATUS, flat)}
+              {...nearby(restock === "order" ? OrderEditorSheet : RequestEditorSheet)} onClick={() => onPurchasingAction(restock)}>
+              {t(restock === "order" ? "orderNow" : "requestNow")}
+            </Button>
+          ) : !row.hasBalance && access.receiver ? (
+            <Button type="button" variant="ghost" size="sm" className={cn("row-start-2 -ml-2 justify-self-start", nameColumn, flat)}
+              {...nearby(OpeningStockSheet)} onClick={onOpenOpening}>
+              Record opening stock
+            </Button>
+          ) : restock ? null : openLotsFirst ? (
+            <ButtonLink href={stockLotHref(row.variantId, returnTo)} size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)}>{lotsLabel}</ButtonLink>
           ) : (
             <>
-              {access.receiver ? (
-                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" {...nearby(StockCountSheet)} onClick={onOpenCount}>
-                  {t("count")}
-                </Button>
-              ) : null}
-              {access.lead && row.onHand > 0 ? (
-                <Button type="button" variant="outline" size="sm" className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11" {...nearby(StockAdjustSheet)} onClick={() => onOpenAdjust("remove")}>
-                  {t("writeOff")}
-                </Button>
-              ) : null}
+              {canCount ? <Button type="button" size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)} {...nearby(StockCountSheet)} onClick={onOpenCount}>{t("count")}</Button> : null}
+              {canWriteOff ? <Button type="button" size="sm" variant="ghost" className={cn(WIDE_ONLY, flat)} {...nearby(StockAdjustSheet)} onClick={() => onOpenAdjust("remove")}>{t("writeOff")}</Button> : null}
             </>
           )}
           <MoreMenu
             label={`More actions for ${row.productName} ${row.label}`}
-            className="@2xl/balances:size-8 pointer-coarse:size-11"
+            className={cn("row-start-1 @2xl/balances:size-8 pointer-coarse:size-11", showCheckbox ? "col-start-4" : "col-start-3")}
             onOpen={whenOpened(
               access.lead && ReorderPointDialog, access.lead && !row.lotTracked && StockAdjustSheet, access.receiver && ReceiveDeliverySheet,
               access.requester && RequestEditorSheet, access.directOrder && OrderEditorSheet,
-              !row.hasBalance && access.receiver && !row.lotTracked && StockCountSheet,
+              canCount && StockCountSheet,
             )}
             items={[
+              { label: lotsLabel, hidden: !openLotsFirst, onSelect: () => onNavigate(stockLotHref(row.variantId, returnTo)) },
+              { label: t("writeOff"), hidden: !canWriteOff, onSelect: () => onOpenAdjust("remove") },
+              { label: t("count"), hidden: !canCount || (!row.hasBalance && row.lotTracked), onSelect: onOpenCount },
               {
                 label: t("transfer"),
                 hidden: !access.requester || !canTransfer || row.onHand <= 0,
@@ -239,7 +241,7 @@ export function StockBalanceRow({
               },
               {
                 label: t("request"),
-                hidden: !access.requester,
+                hidden: !access.requester || restock === "request",
                 onSelect: () => onPurchasingAction("request"),
               },
               {
@@ -248,7 +250,7 @@ export function StockBalanceRow({
               },
               {
                 label: t("order"),
-                hidden: !access.directOrder,
+                hidden: !access.directOrder || restock === "order",
                 onSelect: () => onPurchasingAction("order"),
               },
               {
@@ -256,13 +258,8 @@ export function StockBalanceRow({
                 onSelect: onOpenBin,
               },
               {
-                label: t("count"),
-                hidden: row.hasBalance || !access.receiver || row.lotTracked,
-                onSelect: onOpenCount,
-              },
-              {
                 label: lotsLabel,
-                hidden: !row.lotTracked || showOpenLotsPrimary,
+                hidden: !row.lotTracked || openLotsFirst,
                 onSelect: () => onNavigate(stockLotHref(row.variantId, returnTo)),
               },
             ]}

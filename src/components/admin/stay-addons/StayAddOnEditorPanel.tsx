@@ -801,7 +801,7 @@ export function StayAddOnEditorPanel({
                 unnamed="stay add-on"
                 thumb={<AddOnThumb imageUrl={item.imageUrl} name={item.name} className="size-12" />}
                 title={`${item.name} photo`}
-                description="Shown to guests in My trip and after booking."
+                description="Shown to the desk in Checkout."
                 disabled={isArchived}
                 onPhoto={async (photo) => {
                   await saveStatus.run(
@@ -883,7 +883,7 @@ export function StayAddOnEditorPanel({
             className="mt-3 grid gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 text-sm"
           >
             <p className="text-foreground">
-              <strong>Archive {item.name}?</strong> Guests can&apos;t add it any more, in My trip, after booking or at the desk. Any stays that already have it keep it.
+              <strong>Archive {item.name}?</strong> The desk can&apos;t sell it any more and Chat stops mentioning it. Any stays that already have it keep it.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button

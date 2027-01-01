@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useConfirm, type ConfirmOptions } from "@/components/admin/ConfirmDialog";
+import { useSignedOut } from "@/lib/react/held-session";
 import { useNavigationBlocker, type LeaveAttempt } from "@/platform/navigation";
 
 /** The one question the app asks before typed work is lost. */
@@ -10,6 +11,12 @@ export const DISCARD_CHANGES = {
   confirmLabel: "Discard",
   destructive: true,
 } satisfies ConfirmOptions;
+
+/** While the sign-in of the person at work is gone, nothing leaves their page: not Back, not a link. It asks nobody, since nobody is there to answer. */
+export const STAYS_SIGNED_OUT = {
+  blocks: ({ pathChanges, changedSearch }: LeaveAttempt) => pathChanges || changedSearch.length > 0,
+  ask: () => Promise.resolve(false),
+};
 
 /** Which search-param changes close the editor: any (`true`), none (`false`), or the named ones. */
 type SearchRule = boolean | readonly string[];
@@ -94,6 +101,7 @@ export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: Se
 export function UnsavedChangesBlocker() {
   const confirm = useConfirm();
   const dirty = useSyncExternalStore(subscribe, hasDirtyUnsavedGuard, () => false);
-  useNavigationBlocker(dirty, { blocks: losesWork, ask: (signal) => confirm({ ...DISCARD_CHANGES, signal }) });
+  const { signedOut } = useSignedOut();
+  useNavigationBlocker(dirty || signedOut, signedOut ? STAYS_SIGNED_OUT : { blocks: losesWork, ask: (signal) => confirm({ ...DISCARD_CHANGES, signal }) });
   return null;
 }

@@ -1,13 +1,11 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../services/model';
-
-/** The app's own airport service (shared/intakeCatalog). A service made by hand is known by "airport" in its name. */
-const AIRPORT_SERVICE = 'airport-transfer';
+import { MAX_STAY_APPOINTMENTS, readStayAppointments } from '../../bookings/model';
+import { isRideService } from '../../shared/notifications/appointment';
 
 export async function isAirportRide(ctx: QueryCtx, row: Doc<'appointments'>): Promise<boolean> {
   const service = await ctx.db.get(row.serviceId);
-  return service?.slug === AIRPORT_SERVICE || /airport/i.test(row.serviceNameSnapshot ?? service?.name ?? '');
+  return isRideService(service?.slug, row.serviceNameSnapshot ?? service?.name);
 }
 
 /** The stay's airport rides, earliest first: its appointments, not cancelled or missed. */

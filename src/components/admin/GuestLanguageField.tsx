@@ -10,11 +10,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
  * The language the guest is written to. Without a `value` it reads English, the language today's emails take;
  * or, when the guest was noticed using one, says nobody chose yet, so every pick (also English) counts.
  */
-export function GuestLanguageField({ id, value, onChange, noticed, emails, disabled }: {
+export function GuestLanguageField({ id, value, onChange, noticed, own = false, emails, disabled }: {
   id: string;
   value: MessageLanguage | undefined;
   onChange: (language: MessageLanguage) => void;
   noticed?: MessageLanguage;
+  /** The guest was found: while nobody picks one, the save takes the one saved for them. */
+  own?: boolean;
   /** Says that emails to the guest use it. Set by the stay forms; appointment messages use it too, once the owner starts them. */
   emails?: boolean;
   disabled?: boolean;
@@ -22,9 +24,9 @@ export function GuestLanguageField({ id, value, onChange, noticed, emails, disab
   return (
     <div className="grid content-start gap-1.5">
       <Label htmlFor={id}>{emails ? "Message language" : "Language"}</Label>
-      <Select value={value ?? (noticed ? "" : "en")} onValueChange={(next) => onChange(next as MessageLanguage)} disabled={disabled}>
+      <Select value={value ?? (noticed || own ? "" : "en")} onValueChange={(next) => onChange(next as MessageLanguage)} disabled={disabled}>
         <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder={noticed ? `Not chosen (guest used ${MESSAGE_LANGUAGE_NAMES[noticed]})` : undefined} />
+          <SelectValue placeholder={noticed ? `Not chosen (guest used ${MESSAGE_LANGUAGE_NAMES[noticed]})` : own ? "Their own, else English" : undefined} />
         </SelectTrigger>
         <SelectContent>
           {MESSAGE_LANGUAGES.map((language) => (

@@ -7,6 +7,9 @@ import schema from './schema';
 import { stayPaymentReversalPatch } from './bookings/private/stayCorrections';
 import { reserveOnlineAttempt } from './pos/private/onlinePayment';
 import { takePayment } from './testing/takePayment.test-support';
+
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
 const modules = import.meta.glob('./**/*.ts');
 const now = Date.UTC(2026, 10, 1, 5);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
@@ -174,7 +177,7 @@ it('preserves a non-provider deposit after a full provider refund and refuses la
   const { admin, bookingId, start, complete, refund, read } = await setup(5000);
   await start(); await complete(); await refund(15000);
   expect(await read()).toMatchObject({ amountPaid: 20000, amountRefunded: 15000, providerRefundWaived: 15000, paymentStatus: 'paid', status: 'confirmed' });
-  await expect(admin.mutation(api.bookings.commands.recordRefund.recordRefund, { bookingId, expectedRevision: (await read())!.revision!, amount: 100, currency: 'THB', method: 'stripe', reason: 'Duplicate dashboard refund', idempotencyKey: 'duplicate-stripe-001' })).rejects.toThrow('reconciled automatically');
+  await expect(admin.mutation(api.bookings.commands.recordRefund.recordRefund, { bookingId, expectedRevision: (await read())!.revision!, amount: 100, currency: 'THB', method: 'stripe', reason: 'Duplicate dashboard refund', idempotencyKey: 'duplicate-stripe-001' })).rejects.toThrow('Refund this in Stripe. It appears here');
 });
 it('expires pending bookings with an atomic system history and revision', async () => {
   const { t, bookingId, read } = await setup();
@@ -223,6 +226,7 @@ async function thaiQr(deposit = 0) {
   const base = await setup(deposit);
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_qr');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test_qr');
+  vi.stubEnv('SITE_URL', 'https://example.com');
   const { stripeConfigKey, STRIPE_API_VERSION } = await import('./bookings/model');
   const configKey = (await stripeConfigKey())!;
   await base.t.run(async ctx => {

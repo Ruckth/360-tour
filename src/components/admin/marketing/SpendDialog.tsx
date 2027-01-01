@@ -2,6 +2,7 @@ import type { Href } from "@/platform/href";
 import { parseMoneyInput } from "@/lib/money-input";
 import type { Id } from "convex/_generated/dataModel";
 import { reportDayCount, spendInRange, validateSpend, type ReportSpend, type SpendDraft } from "convex/shared/marketingReport";
+import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
 import { Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import Link from "@/platform/link";
@@ -17,7 +18,7 @@ import { useConfirm } from "../ConfirmDialog";
 import { useMarketingAccess } from "./MarketingAccess";
 import { FieldError, FieldHint, NumberField } from "./MarketingBits";
 import { wholeText } from "./coupon-form";
-import { SPEND_CHIPS, chipFor, rememberSpendChip, rememberedSpendChip, spendChipRange, type SpendChip } from "./spend-chips";
+import { SPEND_CHIPS, chipFor, rememberSpendChip, spendChipRange, startingSpendChip, type SpendChip } from "./spend-chips";
 import { formatDateRange, formatMoney } from "@/shared/format";
 import { resortTodayIso } from "convex/shared/time";
 import { errorText } from "@/shared/format/errors";
@@ -63,11 +64,14 @@ const VALID = { amount: 1, from: "2000-01-01", to: "2000-01-01" };
 
 function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete, now, reportScope }: SpendDialogProps) {
   const id = useId();
+  const access = useMarketingAccess();
+  // A saved note this person isn't shown has no box: saving keeps it.
+  const noteHidden = Boolean(entry) && !canReadMarketingPersonalData(access);
   const [opener] = useState(() => typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const confirm = useConfirm();
   const [today] = useState(() => resortTodayIso(now ?? Date.now()));
   // The chip picked (or remembered). Kept by name, since two chips can cover the same dates (on a Monday, Last week = Last 7 days).
-  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : (rememberedSpendChip() ?? "thisMonth")));
+  const [picked, setPicked] = useState<SpendChip | null>(() => (entry || defaults?.from || defaults?.to ? null : startingSpendChip(today)));
   const [form, setForm] = useState(() => {
     const start = entry ?? defaults;
     const chip = spendChipRange(picked ?? "thisMonth", today);
@@ -216,7 +220,7 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
 
         <fieldset className="grid min-w-0 gap-2" aria-describedby={`${id}-dates-error ${id}-dates-hint`}>
           <legend className="mb-2 text-sm font-medium text-foreground">Dates the spend covers</legend>
-          <ToggleGroup variant="segmented" tone="subtle" sizing="grid" value={chip} onValueChange={pickChip} aria-label="Quick dates">
+          <ToggleGroup variant="segmented" tone="subtle" sizing="fit" value={chip} onValueChange={pickChip} aria-label="Quick dates">
             {SPEND_CHIPS.map(({ id: value, label }) => (
               <ToggleGroupItem key={value} value={value} className="px-3">
                 {label}
@@ -243,13 +247,13 @@ function SpendForm({ onOpenChange, campaigns, entry, defaults, onSave, onDelete,
           </FieldHint>
         </fieldset>
 
-        <div className="grid gap-2">
+        {noteHidden ? null : <div className="grid gap-2">
           <Label htmlFor={`${id}-note`}>
             Note <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <Textarea id={`${id}-note`} rows={2} value={form.note} onChange={(event) => set("note", event.target.value)} placeholder="Invoice number or what it paid for" {...describe("note")} />
           <FieldError id={`${id}-note-error`}>{shown("note")}</FieldError>
-        </div>
+        </div>}
 
         {reportScope ? <div className="grid gap-1 rounded-lg border p-3 text-xs">
           <p role="status">{allocation === null ? "Enter an amount and dates to estimate report spend." : overlapDays && overlapFrom && overlapTo ? `${formatMoney(allocation)} counts in this report, across ${overlapDays} overlapping days (${formatDateRange(overlapFrom, overlapTo)}).` : "No overlap with this report. ฿0 counts in this range."}</p>

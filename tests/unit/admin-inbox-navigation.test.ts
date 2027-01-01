@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   nextCursor: null as string | null,
   listArgs: [] as Array<Record<string, unknown>>,
   detail: null as unknown,
+  lastSeen: [] as Array<{ sessionId: string; lastSeenAt: number }>,
   desktop: true,
   detailProps: [] as DetailProps[],
   // Stable like Convex: an unchanged subscription returns the same object between renders.
@@ -67,6 +68,8 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { paginationOpts: { cursor: string | null } } }>) =>
     Object.fromEntries(Object.entries(requests).map(([key, { query, args }]) => {
       if (getFunctionName(query) === "messaging/adminChat:queueCounts") return [key, mocks.queueResult];
+      if (getFunctionName(query) === "messaging/adminChat:getSessionDetail") return [key, mocks.detail];
+      if (getFunctionName(query) === "messaging/adminChat:lastSeen") return [key, mocks.lastSeen];
       mocks.listArgs.push(args);
       const { cursor } = args.paginationOpts;
       const result = cursor === "after-live-movement" ? mocks.reanchoredPage : cursor ? mocks.olderPage : mocks.listResult;
@@ -695,6 +698,17 @@ describe("inbox defaults and list rows", () => {
     expect(rowText("answered")).toContain("3h ago");
     expect(rowText("silent")).toContain("Unknown");
     expect(rowText("silent")).not.toContain("1m ago");
+  });
+
+  it("shows a guest online from their own small row, while the list and the chat stay as they were read", async () => {
+    mocks.page = [{ ...session("session-a"), lastOpenedAt: minutesAgo(40), lastSeenAt: minutesAgo(30) }];
+    mocks.detail = { session: mocks.page[0], messages: [] };
+    await render();
+    expect(latestDetail().selectedSession).toMatchObject({ isActive: false, lastSeenAt: minutesAgo(30) });
+    mocks.lastSeen = [{ sessionId: "session-a", lastSeenAt: Date.now() }];
+    await render();
+    mocks.lastSeen = [];
+    expect(latestDetail().selectedSession?.isActive).toBe(true);
   });
 });
 

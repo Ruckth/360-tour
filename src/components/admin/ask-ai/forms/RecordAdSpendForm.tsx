@@ -1,5 +1,5 @@
 import { MAX_SPEND_NOTE } from "convex/shared/marketingReport";
-import { spendChipRange, SPEND_CHIP_IDS, type SpendChip } from "convex/shared/spendRanges";
+import { spendChipRange, SPEND_CHIP_IDS } from "convex/shared/spendRanges";
 import { resortTodayIso } from "convex/shared/time";
 import { useId, useMemo, useState } from "react";
 import { ExpandableContent } from "@/components/ui/expandable";
@@ -8,7 +8,7 @@ import { formatCardValue, useCardFormat } from "@/lib/ask-ai/card-format";
 import { CampaignField, Field, PillChoice, initialArgs, stringArg, useOptional, useReportRequest } from "./marketing-fields";
 import type { TaskFormProps } from "./task-forms";
 
-type Range = SpendChip | "custom";
+type Range = (typeof SPEND_CHIP_IDS)[number] | "custom";
 const RANGES: readonly Range[] = [...SPEND_CHIP_IDS, "custom"];
 
 /** A typed baht amount with at most two decimals ("4,250.50"), or null. */

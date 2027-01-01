@@ -71,11 +71,13 @@ async function bookingTest(checkInOffset = 2, checkOutOffset = 5) {
 			currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 40,
 			images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active'
 		});
+		// Review requests have run for a long time, and the desk checked out whoever has left.
+		await ctx.db.insert('reviewRequestStart', { key: 'default', since: 0 });
 		return await insertFixture(ctx, 'bookings', {
 			propertyId, guestName: 'Guest', guestEmail: 'guest@example.com', guestPhone: '123',
 			checkIn: day(checkInOffset), checkOut: day(checkOutOffset), guests: 1, nights: 3, subtotal: 30000,
 			discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'paid',
-			status: 'confirmed', createdAt: Date.now()
+			status: 'confirmed', createdAt: Date.now(), ...(checkOutOffset < 0 ? { stayStatus: 'checked_out' as const } : {})
 		});
 	});
 	return { t, bookingId };

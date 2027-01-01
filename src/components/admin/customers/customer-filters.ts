@@ -4,21 +4,27 @@ import { cleanFilters, FILTER_TAGS_MAX, FILTER_TIERS, isConsentChannel, isFilter
 import type { CustomerLens } from "convex/shared/customerLens";
 import type { Tier } from "convex/shared/customerValue";
 import { withSearch, type AppHref } from "@/platform/href";
+import { monthNameLong } from "@/shared/format/dates";
 import { TIER_LABEL } from "./TierBadge";
 
 /**
  * The directory's filters as the URL keeps them (Customers redesign PR 3), so Back, refresh and a
  * shared link reopen the same list: `?tags=<id>,<id>&match=all&tier=gold,silver&unpaid=1&birthday=1&consent=email`.
- * Birthday is "this month" (the resort month of the day the list is read). Unknown values are dropped.
+ * Birthday is this month (`1`) or next month (`next`), counted from the resort month of the day the list
+ * is read. Unknown values are dropped.
  */
 export type UrlFilters = {
   tags?: string[];
   tagMode?: "all";
   tiers?: Tier[];
   unpaid?: true;
-  birthday?: true;
+  /** `true` is this month; "next" the month after. */
+  birthday?: true | "next";
   consent?: ConsentChannel[];
 };
+
+/** Customers asked at a time. */
+export const CUSTOMERS_PAGE = 20;
 
 /** Convex ids are lower-case letters and digits. */
 const ID = /^[a-z0-9]{8,64}$/;
@@ -38,7 +44,7 @@ export function parseUrlFilters(search: Record<string, unknown>): UrlFilters {
     ...(tags.length ? { tags, ...(search.match === "all" && tags.length > 1 ? { tagMode: "all" as const } : {}) } : {}),
     ...(tiers.length ? { tiers } : {}),
     ...(search.unpaid === "1" ? { unpaid: true as const } : {}),
-    ...(search.birthday === "1" ? { birthday: true as const } : {}),
+    ...(search.birthday === "1" ? { birthday: true as const } : search.birthday === "next" ? { birthday: "next" as const } : {}),
     ...(consent.length ? { consent } : {}),
   };
 }
@@ -58,7 +64,7 @@ export function filterSearch(filters: UrlFilters | undefined): string {
   if (filters.tagMode === "all" && (filters.tags?.length ?? 0) > 1) parts.push("match=all");
   if (filters.tiers?.length) parts.push(`tier=${FILTER_TIERS.filter((tier) => filters.tiers?.includes(tier)).join(",")}`);
   if (filters.unpaid) parts.push("unpaid=1");
-  if (filters.birthday) parts.push("birthday=1");
+  if (filters.birthday) parts.push(filters.birthday === "next" ? "birthday=next" : "birthday=1");
   if (filters.consent?.length) parts.push(`consent=${CONSENT_CHANNELS.filter((channel) => filters.consent?.includes(channel)).join(",")}`);
   return parts.join("&");
 }
@@ -69,14 +75,18 @@ export const withFilters = (href: AppHref, filters: UrlFilters | undefined): App
 /** A stable key for these filters: paging and the saved list reset when it changes. */
 export const filtersKey = (filters: UrlFilters | undefined) => filterSearch(filters);
 
-/** What the server is asked for: the birthday month is `today`'s month. Undefined when nothing is set. */
+/** The month (1-12) a birthday choice means on `today`. */
+const birthdayMonth = (choice: true | "next", today: string) => (Number(today.slice(5, 7)) - (choice === "next" ? 0 : 1)) % 12 + 1;
+export const birthdayLabel = (choice: true | "next", today: string) => `Birthday in ${monthNameLong(birthdayMonth(choice, today), "en-GB")}`;
+
+/** What the server is asked for, the birthday as a month counted from `today`. Undefined when nothing is set. */
 export function serverFilters(filters: UrlFilters | undefined, today: string): DirectoryFilters | undefined {
   if (!filters || !hasUrlFilters(filters)) return undefined;
   return {
     ...(filters.tags?.length ? { tags: filters.tags as Id<"customerTags">[], ...(filters.tagMode === "all" ? { tagMode: "all" as const } : {}) } : {}),
     ...(filters.tiers?.length ? { tiers: filters.tiers } : {}),
     ...(filters.unpaid ? { unpaid: true } : {}),
-    ...(filters.birthday ? { birthdayMonth: Number(today.slice(5, 7)) } : {}),
+    ...(filters.birthday ? { birthdayMonth: birthdayMonth(filters.birthday, today) } : {}),
     ...(filters.consent?.length ? { consent: filters.consent } : {}),
   };
 }
@@ -92,7 +102,7 @@ export function allowedFilters(lens: Pick<CustomerLens, "money" | "tagsView" | "
     ...(tags.length ? { tags, ...(clean.tagMode === "all" && tags.length > 1 ? { tagMode: "all" as const } : {}) } : {}),
     ...(clean.tiers?.length ? { tiers: clean.tiers.filter(isFilterTier) } : {}),
     ...(clean.unpaid ? { unpaid: true as const } : {}),
-    ...(clean.birthdayMonth !== undefined ? { birthday: true as const } : {}),
+    ...(clean.birthdayMonth !== undefined && filters.birthday ? { birthday: filters.birthday } : {}),
     ...(clean.consent?.length ? { consent: clean.consent.filter(isConsentChannel) } : {}),
   };
 }
@@ -103,7 +113,7 @@ export const CONSENT_OPTIONS = CONSENT_CHANNELS.map((channel) => ({ value: chann
 export type FilterPill = { key: string; label: string; without: UrlFilters };
 
 /** One removable pill per active filter, each with the filters left once it is removed. */
-export function filterPills(filters: UrlFilters, tagNames: ReadonlyMap<string, string>): FilterPill[] {
+export function filterPills(filters: UrlFilters, tagNames: ReadonlyMap<string, string>, today: string): FilterPill[] {
   const pills: FilterPill[] = [];
   const all = filters.tagMode === "all" && (filters.tags?.length ?? 0) > 1;
   for (const id of filters.tags ?? []) {
@@ -112,7 +122,7 @@ export function filterPills(filters: UrlFilters, tagNames: ReadonlyMap<string, s
   }
   for (const tier of filters.tiers ?? []) pills.push({ key: `tier:${tier}`, label: `Tier: ${TIER_LABEL[tier]}`, without: { ...filters, tiers: filters.tiers?.filter((item) => item !== tier) } });
   if (filters.unpaid) pills.push({ key: "unpaid", label: "Has unpaid", without: { ...filters, unpaid: undefined } });
-  if (filters.birthday) pills.push({ key: "birthday", label: "Birthday this month", without: { ...filters, birthday: undefined } });
+  if (filters.birthday) pills.push({ key: "birthday", label: birthdayLabel(filters.birthday, today), without: { ...filters, birthday: undefined } });
   for (const channel of filters.consent ?? []) pills.push({ key: `consent:${channel}`, label: `${CHANNEL_LABELS[channel]} opt-in`, without: { ...filters, consent: filters.consent?.filter((item) => item !== channel) } });
   return pills;
 }

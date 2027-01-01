@@ -7,7 +7,7 @@ type SwitchProps = Omit<ComponentProps<"input">, "type" | "role" | "className" |
 
 export function Switch({ checked, onCheckedChange, onKeyDown, ...props }: SwitchProps) {
   return (
-    <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center">
+    <span className="relative isolate inline-flex h-11 w-11 shrink-0 items-center justify-center">
       <input
         {...props}
         type="checkbox"

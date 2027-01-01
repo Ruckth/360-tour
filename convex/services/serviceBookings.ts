@@ -6,12 +6,13 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalQuery } from '../_generated/server';
 import { internalMutation } from '../auth/model';
 import { cancelAppointmentRecord } from './private/appointmentChanges';
-import { appointmentRevision, blockMinutes, serviceMinutes } from '../shared/appointmentWindow';
+import { appointmentRevision, blockMinutes, serviceMinutes, wasUndone } from '../shared/appointmentWindow';
 import { bookingsByPhone } from '../bookings/model';
 import { assertChatWriteAllowed } from '../messaging/model';
 import { assertSameProposalIdentity } from '../shared/chatWriteGuard';
 import { enforceRateLimit } from '../messaging/model';
-import { SLOT_CONFLICT, activeServiceStaff, assertAppointmentStart, createAppointmentRecord, openStarts, serviceDayAvailability, serviceRostered, type Slot } from './private/serviceSlots';
+import { SLOT_CONFLICT, activeServiceStaff, assertAppointmentStart, createAppointmentRecord, openStarts, serviceDayAvailability, serviceRostered, type Slot, type SlotAsk } from './private/serviceSlots';
+import { bedsFor } from './private/beds';
 import { localDateTimeUtc, localDayRange } from '../shared/schedule';
 import { resortLocalParts } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
@@ -27,7 +28,7 @@ import { resolveServiceOption } from './private/serviceCatalog';
 import { confirmServiceAttendee } from '../pos/model';
 import { refuse } from '../shared/refuse';
 import { appointmentMoney, guestDepositDue } from './private/appointmentFinance';
-import { appointmentTotalPrice } from '../shared/serviceAddOns';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 import { canonicalPhone } from '../shared/phone';
 import { whatsappUpdates } from '../shared/notifications/types';
 
@@ -56,6 +57,10 @@ function chatServiceOption(service: Doc<'services'>, durationMin?: number) {
 function firstName(name: string) {
 	return name.trim().split(/\s+/)[0];
 }
+
+/** The times a guest in a chat gets: Settings can keep those that are short of beds from them. */
+const guestAsk = async (ctx: ReadCtx, service: Doc<'services'>, durationMin: number): Promise<SlotAsk> =>
+	({ occupyMs: blockMinutes(durationMin, service.bufferMin) * MINUTE, beds: await bedsFor(ctx, service), guest: true });
 
 function nearestTimes(slots: Slot[], start: number) {
 	return slots.slice().sort((a, b) => Math.abs(a.start - start) - Math.abs(b.start - start) || a.start - b.start)
@@ -87,7 +92,7 @@ export const checkServiceAvailability = internalQuery({
 			: {};
 		assertValidIsoDate(args.date, 'Date');
 		const staff = await activeServiceStaff(ctx, service);
-		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), blockMinutes(option.durationMin, service.bufferMin) * MINUTE);
+		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), await guestAsk(ctx, service, option.durationMin));
 		const openTimes = slots.map((slot) => resortLocalParts(slot.start).time);
 		// Nobody rostered yet is not the same as fully booked.
 		if (!slots.length && !rostered) {
@@ -256,7 +261,7 @@ async function prepareQuote(
 	const staff = await activeServiceStaff(ctx, service);
 	const requestedName = args.staffPreference?.trim();
 	const preferred = requestedName ? staff.find((person) => firstName(person.name).toLowerCase() === requestedName.toLowerCase()) : undefined;
-	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), blockMinutes(option.durationMin, service.bufferMin) * MINUTE);
+	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), await guestAsk(ctx, service, option.durationMin));
 	if (!slots.some((slot) => slot.start === start)) {
 		if (!slots.length && !rostered) {
 			// A preferred therapist can be off even when another therapist is rostered.
@@ -325,7 +330,7 @@ async function appointmentResult(ctx: ReadCtx, quote: ServiceQuote, appointment:
 		paymentRequired: Boolean(appointment.rangeOffer),
 		depositPaid: appointment.amountPaid > 0,
 		...rangeOfferFields(appointment.rangeOffer),
-		service: quote.serviceName, durationMin: quote.durationMin ?? serviceMinutes(appointment), price: appointment.price, currency: appointment.currency, ...resortLocalParts(appointment.start),
+		service: quote.serviceName, durationMin: quote.durationMin ?? serviceMinutes(appointment), price: visitCost(appointment), currency: appointment.currency, ...resortLocalParts(appointment.start),
 		staff: firstName((await ctx.db.get(appointment.staffId))?.name ?? 'Staff'), alreadyConfirmed
 	};
 }
@@ -387,7 +392,7 @@ export const createChatServiceAppointments = internalMutation({
 			} catch (error) {
 				if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;
 				// Alternatives account for the items booked before this one, which roll back with this refusal.
-				const slots = service ? await openStarts(ctx, staff, resortLocalParts(input.start).date, blockMinutes(input.durationMin, service.bufferMin) * MINUTE) : [];
+				const slots = service ? await openStarts(ctx, staff, resortLocalParts(input.start).date, await guestAsk(ctx, service, input.durationMin)) : [];
 				refuse('service_item_conflict', SLOT_CONFLICT, { item: index, alternatives: nearestTimes(slots, input.start) });
 			}
 			// Each appointment spends one booking. Outside the try/catch: a refusal rolls back the whole list.
@@ -502,7 +507,7 @@ async function guestAppointments(ctx: ReadCtx, session: Doc<'conversations'>) {
 	const byPhone = phone
 		? await ctx.db.query('appointments').withIndex('by_guestPhone', (q) => q.eq('guestPhone', phone)).order('desc').take(20)
 		: [];
-	return [...new Map([...fromChat, ...byPhone].map((row) => [row._id, row])).values()];
+	return [...new Map([...fromChat, ...byPhone].map((row) => [row._id, row])).values()].filter((row) => !wasUndone(row));
 }
 
 export const listChatGuestServiceBookings = internalQuery({
@@ -519,13 +524,12 @@ export const listChatGuestServiceBookings = internalQuery({
 					|| (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
 			);
 			const money = appointmentMoney(row);
-			// A fixed-price visit is owed with its add-ons as sold; a ranged one is its deposit, then its balance.
-			const owed = money.owed > 0 && !row.rangeOffer ? appointmentTotalPrice(row) : money.owed;
+			const received = visitReceived(row);
 			return {
 				appointmentId: row._id,
-				amountPaid: money.net,
-				amountOwed: owed || await guestDepositDue(ctx, row, now),
-				...(money.refunded > 0 ? { amountRefunded: money.refunded } : {}),
+				amountPaid: received.net,
+				amountOwed: money.owed || await guestDepositDue(ctx, row, now),
+				...(received.refunded > 0 ? { amountRefunded: received.refunded } : {}),
 				...(money.pendingFinalPrice ? { priceNotFinal: true } : {}),
 				currency: row.currency,
 				...(payable ? { accessToken: row.accessToken } : {}),

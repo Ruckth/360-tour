@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
+import { LATE_VISIT_MS } from "convex/shared/customerToday";
 import { STATUS_LABELS } from "@/components/admin/labels";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, statusMeta } from "@/components/admin/status-tones";
 
@@ -66,11 +67,17 @@ export function useNow(intervalMs = 60_000) {
   return now;
 }
 
-export function isOpenAppointmentStartingIn(
-  appointment: { start: number; status: string },
+/**
+ * An open appointment of the day [from, to), or one from before it that is still going at `now`: its time
+ * runs into the day and has not ended, or the service is still running over.
+ */
+export function isOpenAppointmentOn(
+  appointment: { start: number; end: number; status: string },
   from: number,
   to: number,
+  now: number,
 ) {
-  return appointment.start >= from && appointment.start < to &&
-    (appointment.status === "booked" || appointment.status === "arrived" || appointment.status === "in_service");
+  if (appointment.status !== "booked" && appointment.status !== "arrived" && appointment.status !== "in_service") return false;
+  if (appointment.start >= from) return appointment.start < to;
+  return appointment.end > from && (now < appointment.end || (appointment.status === "in_service" && now < appointment.start + LATE_VISIT_MS));
 }

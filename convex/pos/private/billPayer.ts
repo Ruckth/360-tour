@@ -3,7 +3,8 @@ import type { QueryCtx } from '../../_generated/server';
 import { memberSharesMatch } from '../../shared/membership';
 import { billOwners, partDue, theirRows, type Bill, type Mine, type Owners } from './billOwners';
 import { linkedOpenOrder, type OrderSource } from './orderLinks';
-import { appointmentLine, bookingLine, priceRows } from './orderModel';
+import { appointmentLine, bookingLine, priceRows, visitAddOnLines } from './orderModel';
+import { billsLinked, openBillOf } from './stayExtras';
 import { readRoomRoute } from './stayPaymentRouting';
 
 /**
@@ -52,14 +53,13 @@ export async function quoteBill(ctx: QueryCtx, bill: Bill, mine: Mine, payer: Id
 	};
 }
 
-/** The row Take payment would add for a stay or visit, made by Checkout's own row makers. */
-export async function pendingRow(ctx: QueryCtx, order: Order, source: OrderSource): Promise<Line | null> {
-	const row = 'bookingId' in source
-		? await ctx.db.get(source.bookingId).then(booking => booking && bookingLine(ctx, booking))
-		: await ctx.db.get(source.appointmentId).then(visit => visit && appointmentLine(ctx, visit));
-	if (!row) return null;
+/** The rows Take payment would add for a stay or a visit with its add-ons, made by Checkout's own row makers. */
+export async function pendingRows(ctx: QueryCtx, order: Order, source: OrderSource): Promise<Line[]> {
+	const rows = 'bookingId' in source
+		? await ctx.db.get(source.bookingId).then(async booking => booking ? [await bookingLine(ctx, booking)] : [])
+		: await ctx.db.get(source.appointmentId).then(async visit => visit ? [await appointmentLine(ctx, visit), ...await visitAddOnLines(ctx, visit)] : []);
 	const now = Date.now();
-	return { ...row, _id: 'pending' as Id<'orderLines'>, _creationTime: now, createdAt: now, orderId: order._id };
+	return rows.map(row => ({ ...row, _id: 'pending' as Id<'orderLines'>, _creationTime: now, createdAt: now, orderId: order._id }));
 }
 
 /**
@@ -74,6 +74,9 @@ export async function billTarget(ctx: QueryCtx, source: OrderSource, charging: (
 		const held = 'bookingId' in source ? room : shop;
 		return held?.status === 'draft' ? { order: held } : { order: null, payer: room?.customerId };
 	}
-	if ('bookingId' in source) return { order: await linkedOpenOrder(ctx, source) };
+	if ('bookingId' in source) {
+		const booking = await ctx.db.get(source.bookingId);
+		return { order: booking && await openBillOf(ctx, booking, await billsLinked(ctx, booking._id, 'draft')) };
+	}
 	return { order: stayId ? await charging({ bookingId: stayId }) ?? await linkedOpenOrder(ctx, { bookingId: stayId }) : await linkedOpenOrder(ctx, source) };
 }

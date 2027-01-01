@@ -240,7 +240,7 @@ export async function expectInitialSuggestionsTracked(page: Page) {
     return id && localStorage.getItem(`sv_chat_session_id:token:${id}`);
   });
   const credentials = await storedGuestCredentials(page);
-  for (const batch of [["availability", "totalPrice", "direct", "tour", "guests"], ["contact"]] as const) {
+  for (const batch of [["availability", "totalPrice", "tour", "spa", "times"], ["directions"]] as const) {
     await expect.poll(() => localBackend().query(api.messaging.chatSuggestions.nextForSession, {
       ...credentials, candidateSuggestionIds: [...batch], limit: 5,
     })).toEqual([]);
@@ -259,7 +259,8 @@ export async function expectServerReplies(page: Page, count: number) {
     (row) => row.role === "assistant",
   );
   // The chat renders each line of a reply on its own.
-  for (const line of replies.flatMap((reply) => reply.content.split("\n")).filter(Boolean))
+  const lines = replies.flatMap((reply) => reply.content.split("\n"));
+  for (const line of lines.filter(Boolean))
     await expect(
       page.getByTestId("chat-messages").getByText(line, { exact: true }).first(),
     ).toBeVisible();

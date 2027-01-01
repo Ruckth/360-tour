@@ -5,8 +5,9 @@ import type { QueryCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { readCommerceSettings, type CommerceSettings } from '../../commerce/model';
 import { inGroups, readBudget, whileRoom } from '../../lib/readBudget';
-import { orderTitle, stillToCollect } from '../../shared/orderMath';
-import { resortMidnight } from '../../shared/time';
+import { lineBalance, orderTitle, stillToCollect } from '../../shared/orderMath';
+import { resortDayRange, resortMidnight } from '../../shared/time';
+import { stayLeftAt, visitOwed } from '../../shared/visitOwed';
 import { receiptTotals } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { isSourceRow, orderReads, sourceIssue, type JoinTable, type OrderReads } from './orderModel';
@@ -18,7 +19,8 @@ import { fundedAmounts } from './creditSpend';
 import { pendingApproval } from './staffApprovalState';
 
 /**
- * Where an open bill stands for the Customers Unpaid amount. Only `due` and `paying` are added up:
+ * Where an open bill stands for the Customers Unpaid amount. Only `due` and `paying` are added up. A visit on it that
+ * is over (a no-show, cancelled, paid elsewhere) is owed by nobody and never hides the rest (openBillDue):
  * - `checkPayment`: Checkout would ask staff to check or recover a payment first (a part whose outcome
  *   isn't known, or a refused or recovering payment), so what is left can't be known from here;
  * - `awaitingApproval`: a manager request is still pending (pendingApproval), so payment is refused;
@@ -68,6 +70,8 @@ export function countedReads(ctx: QueryCtx): OrderReads {
  * the totals getOrder returns: discounts, the coupon's row shares and deposits paid elsewhere), less
  * what a payment in progress has taken (stillToCollect, Checkout's still to collect), and whether
  * Checkout would take payment on it as it stands (the same checks it runs, read-only).
+ * A visit that is over (visitOver) stays on the bill until staff take it out, and Checkout waits for that; what the
+ * other rows ask is owed all the same, so the bill is priced and checked without it.
  * Reads: the bill's rows (one range of at most 100), its attempt (one get), its pending requests (at
  * most 201), its coupon, and each source row's joins through `reads`, all within the read budget.
  */
@@ -90,20 +94,33 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 }
 
 /** `quoted`: the rows as they would be once something is done to the bill (the Money tab's quote), in place of the stored ones. */
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings, quoted?: Doc<'orderLines'>[]): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number }> {
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings, quoted?: Doc<'orderLines'>[]): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[]; total: number; owed: number; lines: Doc<'orderLines'>[]; over: number }> {
 	const budget = readBudget(ctx);
 	budget.range();
-	const lines = quoted ?? await orderLines(ctx, order._id);
-	for (const line of lines) budget.document(line);
+	const rows = quoted ?? await orderLines(ctx, order._id);
+	for (const line of rows) budget.document(line);
+	// A payment in progress keeps the rows it was started with.
+	const over = order.activeAttemptId || budget.exhausted ? [] : await Promise.all(rows.map(line => visitOver(line, reads)));
+	const lines = rows.filter((_, index) => !over[index]);
 	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
 	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];
 	// `total`: the bill's total as Checkout shows it (receiptTotals), before deposits and payments in progress.
+	// `over`: what Checkout still shows for visits that are over, in none of the others.
 	// `owed`: what is left after deposits paid elsewhere, before a payment in progress (receiptTotals due).
 	const totals = receiptTotals(order, lines);
-	return { ...await billState(ctx, order, lines, reads, settings, budget), stays, total: totals.total, owed: totals.due };
+	return { ...await billState(ctx, order, lines, rows, reads, settings, budget), stays, total: totals.total, owed: totals.due, lines, over: over.includes(true) ? receiptTotals(order, rows).due - totals.due : 0 };
 }
 
-async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
+/** A visit's row Checkout takes no money for any more: a no-show, cancelled, paid elsewhere or gone. */
+async function visitOver(line: Doc<'orderLines'>, reads: OrderReads) {
+	const id = line.appointmentId ?? line.addOnAppointmentId;
+	if (!id) return false;
+	const visit = await reads.appointment(id);
+	return !visit || visit.status === 'no_show' || visit.status === 'cancelled' || visit.paymentStatus !== 'unpaid';
+}
+
+/** `rows`: all of them, which the coupon and the member prices were worked out on. */
+async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], rows: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
 	const due = receiptTotals(order, lines).due;
 	let still = due;
 	// A payment started but nothing instructed yet: staff can still cancel it, so the bill's own checks apply.
@@ -126,7 +143,7 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 			paying = true;
 		} else if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
 		try {
-			await checkMembershipPayment(ctx, order, lines, settings.commerce, settings.today);
+			await checkMembershipPayment(ctx, order, rows, settings.commerce, settings.today);
 		} catch (error) {
 			if (error instanceof ConvexError) return { due: still, state: 'reviewRows' };
 			throw error;
@@ -134,7 +151,7 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 		if (order.promotion) {
 			// The coupon and its versions: up to three reads, counted here.
 			budget.range(); budget.range(); budget.range();
-			if (order.promotion.problem || await couponCheck(ctx, order, lines, reads.booking, settings.today)) return { due: still, state: 'couponReview' };
+			if (order.promotion.problem || await couponCheck(ctx, order, rows, reads.booking, settings.today)) return { due: still, state: 'couponReview' };
 		}
 		if (await catalogueCollectionIssue(lines, reads)) return { due: still, state: 'reviewRows' };
 		if (lines.some(isCommerceLine) && await saleRowsChanged(ctx, order, lines, settings, due)) return { due: still, state: 'reviewRows' };
@@ -165,6 +182,17 @@ export const UNPAID_BILLS = 20;
 const BILLS_AT_ONCE = 10;
 const ROWS_AT_ONCE = 10;
 
+/** What a bill asks for visits still booked that are no debt today (visitOwed): Checkout can take it, but nobody owes it. */
+export async function notOwed(lines: readonly Doc<'orderLines'>[], reads: OrderReads, today: string) {
+	const day = resortDayRange(resortMidnight(today));
+	let sum = 0;
+	for (const line of lines) {
+		const visitId = line.appointmentId ?? line.addOnAppointmentId, visit = visitId ? await reads.appointment(visitId) : null;
+		if (visit?.status === 'booked' && visit.paymentStatus === 'unpaid' && !visitOwed(visit, day, visit.bookingId ? stayLeftAt(await reads.booking(visit.bookingId)) : undefined)) sum += lineBalance(line);
+	}
+	return sum;
+}
+
 export type UnpaidBill = { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number; createdAt: number; stays: Id<'bookings'>[] };
 
 /** Whether Unpaid adds a bill up: Checkout would take payment on it as it stands, in THB. */
@@ -184,7 +212,8 @@ export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, act
 		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1), billSettings(ctx, actor, today)]);
 	const reads = countedReads(ctx);
 	const bills = await inGroups(open.slice(0, UNPAID_BILLS).filter(include).map(order => async (): Promise<UnpaidBill> => {
-		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
+		const { due: asked, state, stays, lines } = await openBillDue(ctx, order, reads, settings);
+		const due = state === 'due' ? Math.max(0, asked - await notOwed(lines, reads, today)) : asked;
 		return { _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays };
 	}), whileRoom(ctx, BILLS_AT_ONCE));
 	return { bills, more: open.length > UNPAID_BILLS, reads };

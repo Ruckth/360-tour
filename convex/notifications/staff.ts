@@ -2,7 +2,8 @@
 import { v } from 'convex/values';
 import { internalMutation, staffQuery } from '../auth/model';
 import { unlinkOwner } from './private/staff/links';
-import { recipient } from './private/staff/people';
+import { notifyStaff } from './private/staff/events';
+import { deskRights, recipient } from './private/staff/people';
 import { tomorrowJobs } from './private/staff/tomorrow';
 import { DAY_MS } from '../shared/time';
 import { appId, messageId } from '../shared/notifications/types';
@@ -17,7 +18,7 @@ const TEAM = 500;
 export const choices = staffQuery({
 	capability: 'manageTeam', args: {},
 	returns: v.array(v.object({
-		ref: v.string(), refs: v.array(v.string()), name: v.string(), therapist: v.boolean(), team: v.boolean(), line: v.boolean(), email: v.boolean(),
+		ref: v.string(), refs: v.array(v.string()), name: v.string(), therapist: v.boolean(), team: v.boolean(), checkout: v.boolean(), approve: v.boolean(), line: v.boolean(), email: v.boolean(),
 	})),
 	handler: async (ctx) => {
 		const [grants, staff] = await Promise.all([
@@ -29,10 +30,10 @@ export const choices = staffQuery({
 			const one = await recipient(ctx, ref);
 			if (one && !found.has(one.ref)) found.set(one.ref, one);
 		}
-		return [...found.values()].filter((one) => one !== null).map((one) => ({
-			ref: one.ref, refs: one.refs, name: one.name, therapist: one.staffId !== undefined, team: one.refs.some((ref) => ref.startsWith('staffGrant:')),
+		return (await Promise.all([...found.values()].filter((one) => one !== null).map(async (one) => ({
+			...await deskRights(ctx, one.ref), ref: one.ref, refs: one.refs, name: one.name, therapist: one.staffId !== undefined, team: one.refs.some((ref) => ref.startsWith('staffGrant:')),
 			line: one.line !== undefined, email: one.email !== undefined,
-		})).sort((a, b) => a.name.localeCompare(b.name));
+		})))).sort((a, b) => a.name.localeCompare(b.name));
 	},
 });
 
@@ -74,6 +75,16 @@ export const accessRemoved = internalMutation({
 	handler: async (ctx, { grantId, staffId }) => {
 		await unlinkOwner(ctx, { ownerType: 'staffGrant', ownerId: grantId });
 		if (staffId) await unlinkOwner(ctx, { ownerType: 'staff', ownerId: staffId });
+		return null;
+	},
+});
+
+/** A cashier asked for an approval. A job of its own, so telling people can never fail the request. */
+export const approvalAsked = internalMutation({
+	args: { requestId: v.id('staffApprovalRequests') },
+	returns: v.null(),
+	handler: async (ctx, { requestId }) => {
+		await notifyStaff(ctx, { type: 'approval', requestId });
 		return null;
 	},
 });

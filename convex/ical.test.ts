@@ -3,18 +3,22 @@ import { addTestDateBlock } from './testing/dateBlocks.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { handleIcalExport } from './bookings/calendar/icalExport';
 import type { Id } from './_generated/dataModel';
+import { nightRuns } from './shared/siteStays';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
-/** Starts a sync (takes its ticket) and applies `dates`, as the sync action does after fetching. */
+// Calendars are read a year ahead, so the stays below are close enough to "today".
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-12-20T05:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
+/** Starts a sync (takes its ticket) and applies the nights `dates`, as the sync action does after fetching. */
 async function applyFeed(t: ReturnType<typeof convexTest>, sourceId: Id<'icalSources'>, dates: string[]) {
   const started = await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId });
   if (!started) throw new Error('Calendar not found');
-  return await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: started.ticket, dates });
+  return await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: started.ticket, stays: nightRuns(dates) });
 }
 
 it('keeps OTA sources separate and preserves other blocked dates when one is removed', async () => {
@@ -26,7 +30,10 @@ it('keeps OTA sources separate and preserves other blocked dates when one is rem
   await applyFeed(t, airbnb, ['2030-01-01', '2030-01-02']);
   await applyFeed(t, booking, ['2030-01-02', '2030-01-03']);
   expect(await t.query(api.bookings.calendar.availability.getBlockedDates, { propertyId, startDate: '2030-01-01', endDate: '2030-01-03' })).toContain('2030-01-02');
-  await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId: airbnb });
+  // Removing keeps its nights closed until staff open them.
+  expect(await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId: airbnb })).toEqual({ closedNights: 2 });
+  expect(await t.run(async ctx => (await ctx.db.query('availability').collect()).length)).toBe(4);
+  await admin.mutation(api.bookings.calendar.siteStays.openRemoved, { sourceId: airbnb });
   const remaining = await t.run(async ctx => await ctx.db.query('availability').collect());
   expect(remaining.map(row => row.date).sort()).toEqual(['2030-01-02', '2030-01-03']);
   expect(remaining.every(row => row.icalSourceId === booking)).toBe(true);
@@ -94,7 +101,7 @@ it('ignores a fetched feed after its source URL changes', async () => {
   await applyFeed(t, sourceId, ['2030-01-01']);
   const inFlight = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
   await admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'airbnb', icalUrl: 'https://example.com/new.ics' });
-  expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, dates: ['2030-01-02'] })).toBeNull();
+  expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, stays: nightRuns(['2030-01-02']) })).toBeNull();
   expect((await t.run(ctx => ctx.db.get(sourceId)))?.lastSyncedAt).toBeUndefined();
   expect((await t.run(ctx => ctx.db.query('availability').collect())).map(row => row.date)).toEqual(['2030-01-01']);
 });
@@ -108,8 +115,8 @@ it('syncs one source on demand and reports the result', async () => {
   expect(await admin.action(api.bookings.calendar.ical.syncSource, { sourceId })).toEqual({ ok: true, blockedNights: 2, conflicts: 0 });
   expect(await t.run(async ctx => (await ctx.db.query('availability').collect()).length)).toBe(2);
   vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })));
-  expect(await admin.action(api.bookings.calendar.ical.syncSource, { sourceId })).toEqual({ ok: false, error: 'Feed returned 500' });
-  expect((await t.run(async ctx => await ctx.db.get(sourceId)))?.lastSyncError).toBe('Feed returned 500');
+  expect(await admin.action(api.bookings.calendar.ical.syncSource, { sourceId })).toEqual({ ok: false, error: 'The other site did not answer. We try again every 30 minutes.' });
+  expect((await t.run(async ctx => await ctx.db.get(sourceId)))?.lastSyncError).toBe('The other site did not answer. We try again every 30 minutes.');
   await expect(t.action(api.bookings.calendar.ical.syncSource, { sourceId })).rejects.toThrow();
   vi.unstubAllGlobals();
 });
@@ -125,7 +132,7 @@ describe('sync tickets', () => {
     expect(fetchedA.icalUrl).toBe(urlA);
     await admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'airbnb', icalUrl: urlB });
     await admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'airbnb', icalUrl: urlA });
-    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: fetchedA.ticket, dates: ['2030-01-01'] })).toBeNull();
+    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: fetchedA.ticket, stays: nightRuns(['2030-01-01']) })).toBeNull();
     await t.mutation(internal.bookings.calendar.ical.recordSyncError, { sourceId, ticket: fetchedA.ticket, message: 'old failure' });
     expect(await rows(t)).toEqual([]);
     expect((await t.run(ctx => ctx.db.get(sourceId)))?.lastSyncError).toBeUndefined();
@@ -136,8 +143,8 @@ describe('sync tickets', () => {
     const first = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
     const second = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
     // The newer sync lands first; the older result and the older error are both stale.
-    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: second.ticket, dates: ['2030-02-01'] })).toMatchObject({ blockedNights: 1 });
-    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: first.ticket, dates: ['2030-01-01'] })).toBeNull();
+    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: second.ticket, stays: nightRuns(['2030-02-01']) })).toMatchObject({ blockedNights: 1 });
+    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: first.ticket, stays: nightRuns(['2030-01-01']) })).toBeNull();
     await t.mutation(internal.bookings.calendar.ical.recordSyncError, { sourceId, ticket: first.ticket, message: 'timeout' });
     const source = await t.run(ctx => ctx.db.get(sourceId));
     expect(source?.lastSyncError).toBeUndefined();
@@ -147,7 +154,7 @@ describe('sync tickets', () => {
     // The other order: the older sync finishes first but a newer one had already started.
     const third = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
     const fourth = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
-    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: third.ticket, dates: ['2030-03-01'] })).toBeNull();
+    expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: third.ticket, stays: nightRuns(['2030-03-01']) })).toBeNull();
     await t.mutation(internal.bookings.calendar.ical.recordSyncError, { sourceId, ticket: fourth.ticket, message: 'Feed returned 500' });
     expect((await t.run(ctx => ctx.db.get(sourceId)))?.lastSyncError).toBe('Feed returned 500');
     expect(await rows(t)).toEqual(['2030-02-01']);
@@ -158,7 +165,7 @@ describe('sync tickets', () => {
     const inFlight = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
     await admin.mutation(api.bookings.calendar.ical.updateSource, { sourceId, platform: 'agoda', icalUrl: urlA });
     // Same URL, so the fetched feed still applies, labelled with the current platform.
-    await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, dates: ['2030-04-01'] });
+    await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, stays: nightRuns(['2030-04-01']) });
     expect((await t.run(ctx => ctx.db.query('availability').collect())).map(row => row.source)).toEqual(['agoda']);
   });
 
@@ -169,7 +176,7 @@ describe('sync tickets', () => {
       const inFlight = (await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId }))!;
       await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId });
       expect(await t.mutation(internal.bookings.calendar.ical.beginSync, { sourceId })).toBeNull();
-      expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, dates: ['2030-05-01'] })).toBeNull();
+      expect(await t.mutation(internal.bookings.calendar.ical.applySource, { sourceId, ticket: inFlight.ticket, stays: nightRuns(['2030-05-01']) })).toBeNull();
       await t.mutation(internal.bookings.calendar.ical.recordSyncError, { sourceId, ticket: inFlight.ticket, message: 'late' });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect(await t.run(ctx => ctx.db.get(sourceId))).toBeNull();
@@ -195,13 +202,14 @@ it('keeps existing OTA nights when a 200 response holds a truncated calendar', a
 
     respond('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20300110\r\nDTEND;VALUE=DATE:20300112\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20300115\r\n');
     const truncated = await admin.action(api.bookings.calendar.ical.syncSource, { sourceId });
-    expect(truncated).toMatchObject({ ok: false, error: expect.stringContaining('Malformed calendar') });
+    expect(truncated).toMatchObject({ ok: false, error: expect.stringContaining('arrived incomplete') });
     expect(await rows()).toEqual(before);
-    expect((await t.run(async ctx => await ctx.db.get(sourceId)))?.lastSyncError).toContain('Malformed calendar');
+    expect((await t.run(async ctx => await ctx.db.get(sourceId)))?.lastSyncError).toContain('nothing was changed');
 
     respond('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
-    expect(await admin.action(api.bookings.calendar.ical.syncSource, { sourceId })).toEqual({ ok: true, blockedNights: 0, conflicts: 0 });
-    expect(await rows()).toEqual(['2030-01-20:b']);
+    // A blank calendar is no reason to open what was sold there.
+    expect(await admin.action(api.bookings.calendar.ical.syncSource, { sourceId })).toEqual({ ok: true, blockedNights: 2, conflicts: 0 });
+    expect(await rows()).toEqual(before);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -217,19 +225,21 @@ describe('OTA nights that overlap a host block or direct booking', () => {
     return { t, admin, sourceId, propertyId, free };
   }
 
-  it('stay blocked after the host block is removed, and free only once the feed is removed', async () => {
+  it('stay blocked after the host block is removed, and free only once staff open the nights of the removed feed', async () => {
     const { t, admin, sourceId, propertyId, free } = await conflictSetup();
     const blockId = await addTestDateBlock(admin, { propertyId, start: '2030-01-10', end: '2030-01-11', reason: 'Owner stay' });
-    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toEqual({ blockedNights: 1, conflicts: 1 });
+    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toMatchObject({ blockedNights: 1, conflicts: 1 });
     // Every later sync keeps reporting the overlap.
-    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toEqual({ blockedNights: 1, conflicts: 1 });
-    expect((await t.run(async ctx => await ctx.db.get(sourceId)))?.lastSyncError).toContain('1 date(s) overlap');
+    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toMatchObject({ blockedNights: 1, conflicts: 1 });
+    expect((await admin.query(api.bookings.calendar.siteStays.today, {})).clashes).toMatchObject([{ start: '2030-01-10', end: '2030-01-11', others: [{ kind: 'block', name: 'Owner stay' }] }]);
 
     await admin.mutation(api.bookings.calendar.removeDateBlock.removeDateBlock, { blockId });
     expect(await free(night)).toBe(false);
-    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toEqual({ blockedNights: 1, conflicts: 0 });
+    expect(await applyFeed(t, sourceId, ['2030-01-10'])).toMatchObject({ blockedNights: 1, conflicts: 0 });
 
     await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId });
+    expect(await free(night)).toBe(false);
+    await admin.mutation(api.bookings.calendar.siteStays.openRemoved, { sourceId });
     expect(await free(night)).toBe(true);
   });
 
@@ -251,7 +261,7 @@ describe('OTA nights that overlap a host block or direct booking', () => {
     const stay = { propertySlug: 'villa', guestName: 'Guest', guestPhone: '66911111111', guests: 2, ...night };
     const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
     if (status === 'pending') await t.run(ctx => ctx.db.patch(bookingId, { status, source: 'web' }));
-    expect(await applyFeed(t, sourceId, ['2030-01-10', '2030-01-11'])).toEqual({ blockedNights: 2, conflicts: 1 });
+    expect(await applyFeed(t, sourceId, ['2030-01-10', '2030-01-11'])).toMatchObject({ blockedNights: 2, conflicts: 1 });
 
     const propertyId = (await t.run(async ctx => await ctx.db.get(bookingId)))!.propertyId;
     const edit = { bookingId, propertyId, guestName: 'Guest Renamed', guestPhone: stay.guestPhone, guests: 1, ...night };
@@ -264,6 +274,8 @@ describe('OTA nights that overlap a host block or direct booking', () => {
     await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'cancel' });
     expect(await free(night)).toBe(false);
     await admin.mutation(api.bookings.calendar.ical.removeSource, { sourceId });
+    expect(await free(night)).toBe(false);
+    await admin.mutation(api.bookings.calendar.siteStays.openRemoved, { sourceId });
     expect(await free(night)).toBe(true);
   });
 });

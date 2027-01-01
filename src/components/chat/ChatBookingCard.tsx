@@ -249,7 +249,6 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
                   <PropertyImage
                     src={getChatVillaBackground(item)}
                     images={item.images}
-                    fallbackImages={[resort.heroImage]}
                     alt=""
                     sizes="(min-width: 640px) 16rem, 72vw"
                     className="absolute inset-0 h-full w-full bg-slate-950"

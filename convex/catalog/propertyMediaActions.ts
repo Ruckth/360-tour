@@ -2,6 +2,7 @@
 
 import {
   CopyObjectCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -11,14 +12,14 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminAction } from '../auth/model';
+import { adminAction, internalAction } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
 import { allowedImageUrl, propertyMediaHost } from '../shared/imageUrls';
+import { HIDDEN_DATA_PROBLEM, withoutHiddenData } from '../shared/pictureBytes';
 import { refuse } from '../shared/refuse';
 import { readEnv, type EnvName } from '../lib/env';
 
 const PRESIGN_MAX_SECONDS = 300;
-const MAGIC_BYTE_LIMIT = 32;
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const REQUIRED_SIGNED_HEADERS = ['content-length', 'content-type', 'host', 'if-none-match'] as const;
 const FORBIDDEN_SIGNED_QUERY_PARAMS = new Set([
@@ -157,17 +158,6 @@ function publicMediaUrl(publicBaseUrl: string, publicKey: string): string {
   return url;
 }
 
-export function detectImageContentType(bytes: Uint8Array): SupportedImageType | null {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  const header = String.fromCharCode(...bytes.subarray(0, 16));
-  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
-  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' &&
-      ['VP8 ', 'VP8L', 'VP8X'].includes(header.slice(12, 16))) return 'image/webp';
-  return null;
-}
-
 export function assertSignedPutUrl(uploadUrl: string): void {
   const parsed = new URL(uploadUrl);
   if (parsed.searchParams.get('X-Amz-Algorithm') !== 'AWS4-HMAC-SHA256') {
@@ -265,12 +255,6 @@ function isPreconditionFailedError(error: unknown): boolean {
   return status === 412 || name === 'PreconditionFailed';
 }
 
-function isInvalidRangeError(error: unknown): boolean {
-  const status = s3HttpStatus(error);
-  const name = s3ErrorName(error);
-  return status === 416 || name === 'InvalidRange';
-}
-
 async function headObjectOrNull(client: S3Client, bucket: string, key: string) {
   try {
     return await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
@@ -314,16 +298,9 @@ async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: s
 
   const etag = normalizeEtag(stagedHead.ETag);
 
-  let rangeResponse;
+  let response;
   try {
-    rangeResponse = await client.send(
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: stagingKey,
-        IfMatch: etag,
-        Range: `bytes=0-${MAGIC_BYTE_LIMIT - 1}`,
-      }),
-    );
+    response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: stagingKey, IfMatch: etag }));
   } catch (error) {
     if (isPreconditionFailedError(error)) {
       throw new Error('Upload changed during verification'); // invariant-only: transient: the client retries plain errors once
@@ -331,25 +308,21 @@ async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: s
     if (isNotFoundError(error)) {
       throw new Error('Uploaded image not found. Please retry.'); // invariant-only: transient: the client retries plain errors once
     }
-    if (isInvalidRangeError(error)) {
-      refuse('refused', 'Select a nonempty image');
-    }
     throw new Error('Could not verify uploaded image. Please retry.'); // invariant-only: transient: the client retries plain errors once
   }
 
-  if (rangeResponse.ETag && normalizeEtag(rangeResponse.ETag) !== etag) {
+  if (response.ETag && normalizeEtag(response.ETag) !== etag) {
     throw new Error('Upload changed during verification'); // invariant-only: transient: the client retries plain errors once
   }
-  const prefixLength = Math.min(receipt.size, MAGIC_BYTE_LIMIT);
-  if (rangeResponse.ContentLength !== prefixLength ||
-      rangeResponse.ContentRange !== `bytes 0-${prefixLength - 1}/${receipt.size}` || !rangeResponse.Body) {
+  if (response.ContentLength !== receipt.size || !response.Body) {
     throw new ConvexError('Uploaded image size does not match');
   }
-  const prefix = await rangeResponse.Body.transformToByteArray();
-  const detected = detectImageContentType(prefix);
-  if (!detected || detected !== receipt.contentType) {
+  // The whole picture, at most 12 MB: guests get this very file, so it may hold nothing but the picture.
+  const found = withoutHiddenData(await response.Body.transformToByteArray());
+  if (found?.type !== receipt.contentType) {
     throw new ConvexError('Uploaded file bytes do not match an accepted JPEG, PNG or WebP image');
   }
+  if (found.clean) refuse('refused', HIDDEN_DATA_PROBLEM);
   return etag;
 }
 
@@ -524,5 +497,26 @@ export const finish = adminAction({
     } finally {
       client.destroy();
     }
+  },
+});
+
+/** Deletes lighter copies of 360 pictures from the media store. Anything else at the given addresses stays. */
+export const removeCopies = internalAction({
+  args: { urls: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (_ctx, { urls }) => {
+    const config = readR2Config();
+    const copy = new RegExp('^properties/[A-Za-z0-9_-]+/panorama/[A-Za-z0-9_-]+\\.(jpg|webp)$');
+    const keys = urls.flatMap((url) => {
+      const key = url.startsWith(`${config.publicBaseUrl}/`) ? url.slice(config.publicBaseUrl.length + 1) : '';
+      return copy.test(key) ? [key] : [];
+    });
+    const client = createR2Client(config);
+    try {
+      for (const key of keys) await client.send(new DeleteObjectCommand({ Bucket: config.publicBucket, Key: key }));
+    } finally {
+      client.destroy();
+    }
+    return null;
   },
 });

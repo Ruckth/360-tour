@@ -11,15 +11,22 @@ const bundledPanoramaWidths = new Map([
 
 export type PanoramaWidth = 2048 | 4096;
 
+/** An uploaded room's own lighter copies, made beside its picture, which is `width` pixels wide. */
+export type LighterPictures = { width: number; at2048?: string; at4096?: string };
+
 export function choosePanoramaWidth(width: number, dpr: number, maxTextureSize: number): PanoramaWidth {
   // Small canvases use the measured 2K first view. Account for the renderer's pixel ratio
   // so a dense tablet or desktop gets the higher rendition when the GPU can accept it.
   return width * dpr >= 1024 && maxTextureSize >= 4096 ? 4096 : 2048;
 }
 
-export function panoramaRendition(original: string, width: PanoramaWidth) {
+export function panoramaRendition(original: string, width: PanoramaWidth, lighter?: LighterPictures) {
   const originalWidth = bundledPanoramaWidths.get(original);
-  if (originalWidth === undefined || originalWidth <= width) {
+  if (originalWidth === undefined) {
+    const copy = width === 2048 ? lighter?.at2048 : lighter?.at4096;
+    return copy ? { path: copy, originalWidth: lighter!.width } : { path: original, originalWidth: null };
+  }
+  if (originalWidth <= width) {
     return { path: original, originalWidth: null };
   }
   return {
@@ -40,8 +47,8 @@ export function isBundledMobileRendition(path: string) {
 export const TOUR_CANVAS_DPR: [number, number] = [1, 1.5];
 
 /** The fixed, full-screen canvas cannot exceed this viewport width or its DPR cap. */
-export function earlyMobilePanoramaPath(original: string, viewportWidth: number): string | undefined {
+export function earlyMobilePanoramaPath(original: string, viewportWidth: number, lighter?: LighterPictures): string | undefined {
   if (!Number.isFinite(viewportWidth) || viewportWidth <= 0 || choosePanoramaWidth(viewportWidth, TOUR_CANVAS_DPR[1], 4096) !== 2048) return;
-  const { path } = panoramaRendition(original, 2048);
+  const { path } = panoramaRendition(original, 2048, lighter);
   return path === original ? undefined : path;
 }

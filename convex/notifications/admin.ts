@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { adminAction, adminMutation, adminQuery, canAccessResortDesk, internalMutation } from '../auth/model';
+import { adminAction, adminMutation, adminQuery, canAccessResortDesk, deskCustomerQuery, internalMutation } from '../auth/model';
 import { readEnv } from '../lib/env';
 import { enforceRateLimit } from '../messaging/model';
 import { reachReader } from '../pos/model';
@@ -15,10 +15,12 @@ import { messageLanguage } from '../shared/guestProfileOptions';
 import { fromResortClock } from '../shared/notifications/clock';
 import { APPOINTMENT_MESSAGES, configProblem, sentNotificationConfig, STAY_MESSAGES, withTimeIds, type AppointmentMessage, type StayMessage } from '../shared/notifications/types';
 import { refuse } from '../shared/refuse';
+import { customerProfiles, requireReach } from '../pos/model';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { jobRefusal, jobStay, laterArrivals, noteKnown, noteTold, scheduleStep, stillRight, STUCK, subjectJobs } from './model';
 import { appointmentComing, guestKey, upcomingAppointments } from './private/appointmentViews';
 import { endJob, readConfig } from './private/engine';
+import { heardValidator, stayHears, visitHears } from './private/forChange';
 import { safely } from './private/safely';
 import { previewContent, sampleEmail } from './private/sample';
 import { settingsRow } from './private/settingsRow';
@@ -99,6 +101,7 @@ async function lineEnded(ctx: QueryCtx, stay: Doc<'bookings'>) {
 
 /** Everything about one stay or appointment: what went out or didn't, a stay's emails of today's kind, and what is still to come (`coming` null: something on it is broken). */
 export const forSubject = adminQuery({
+	right: ['operations', 'bookings'],
 	args: { subjectType: v.union(v.literal('stay'), v.literal('appointment')), subjectId: v.string(), ...seenOnArg },
 	handler: async (ctx, { subjectType, subjectId }) => {
 		if (subjectType === 'appointment') {
@@ -175,6 +178,7 @@ async function problemView(ctx: QueryCtx & { operationsAccess: Staff }, reach: R
  * others behind those of a list. `heldOnly` reads that last list alone and leaves the others empty.
  */
 export const problems = adminQuery({
+	right: ['operations', 'bookings'],
 	args: { ...seenOnArg, heldOnly: v.optional(v.boolean()) },
 	handler: async (ctx, { heldOnly }) => {
 		const more = { failed: false, unsure: false, stuck: false, held: false };
@@ -207,6 +211,7 @@ export const problems = adminQuery({
 
 /** Staff told the guest themselves: it leaves the list. */
 export const contacted = adminMutation({
+	right: ['operations', 'bookings'],
 	args: { id: v.id('notificationJobs') },
 	returns: v.null(),
 	handler: async (ctx, { id }) => {
@@ -224,6 +229,7 @@ export const contacted = adminMutation({
 
 /** Sends or skips held messages. One that is no use any more is skipped by itself, also when they choose Send. */
 export const decideHeld = adminMutation({
+	right: ['operations', 'bookings'],
 	args: { ids: v.array(v.id('notificationJobs')), send: v.boolean() },
 	returns: v.null(),
 	handler: async (ctx, { ids, send }) => {
@@ -251,6 +257,43 @@ export const decideHeld = adminMutation({
 const anyMessage = v.union(...[...STAY_MESSAGES, ...APPOINTMENT_MESSAGES].map((id) => v.literal(id)));
 
 /** One message as it would read, in one language, with an invented guest: no guest's data. */
+/** Before staff save a change to a stay: who would hear of it (private/forChange). */
+export const beforeStayChange = adminQuery({
+	right: ['operations', 'bookings'],
+	args: { bookingId: v.id('bookings'), message: v.union(v.literal('confirmed'), v.literal('changed'), v.literal('cancelled')), email: v.optional(v.string()), phone: v.optional(v.string()) },
+	returns: heardValidator,
+	handler: async (ctx, { bookingId, message, ...contact }) => {
+		const stay = await ctx.db.get(bookingId);
+		return stay ? await stayHears(ctx, stay, message, contact) : null;
+	},
+});
+
+/** `start`: the time it would be moved to; null: cancelled. */
+const visitChange = { appointmentId: v.id('appointments'), start: v.union(v.number(), v.null()), staffId: v.optional(v.id('staff')) };
+
+export const beforeVisitChange = adminQuery({
+	args: visitChange,
+	returns: heardValidator,
+	handler: async (ctx, { appointmentId, start, staffId }) => {
+		const appointment = await ctx.db.get(appointmentId);
+		return appointment ? await visitHears(ctx, appointment, start, staffId) : null;
+	},
+});
+
+/** The same on the customer page, for someone who may book there. */
+export const beforeCustomerVisitChange = deskCustomerQuery({
+	capability: 'operations',
+	permission: 'book',
+	args: { customerId: v.id('customers'), ...visitChange },
+	returns: heardValidator,
+	handler: async (ctx, { customerId, appointmentId, start, staffId }) => {
+		await requireReach(ctx, ctx.staff, customerId);
+		const appointment = await ctx.db.get(appointmentId);
+		const theirs = appointment?.attendeeId && (await customerProfiles(ctx, customerId)).some((profile) => profile._id === appointment.attendeeId);
+		return appointment && theirs ? await visitHears(ctx, appointment, start, staffId) : null;
+	},
+});
+
 export const preview = adminQuery({
 	args: { message: anyMessage, locale: messageLanguage },
 	handler: async (ctx, { message, locale }) => await previewContent(ctx, message as StayMessage | AppointmentMessage, locale),

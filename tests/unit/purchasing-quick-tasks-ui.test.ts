@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { resortMidnight } from "convex/shared/time";
+import { staffDate } from "@/shared/format/dates";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -155,6 +157,9 @@ describe("receive from the order row", () => {
     const receive = mutation(api.commerce.purchasing.receivePurchaseOrder).mockResolvedValue({ id: "rec_1" });
     await render(createElement(StockPurchasingHubView));
     await click("Receive PO-1");
+    // The row shows its expected day as every other date is shown.
+    expect(text()).toContain(staffDate(resortMidnight("2026-11-07")));
+    expect(text()).not.toContain("2026-11-07");
     expect([field("po-acc-a").value, field("po-acc-b").value]).toEqual(["24", "24"]);
     expect(submitButton()?.textContent).toBe("Receive 48 units");
     await click("Receive 48 units");
@@ -523,6 +528,17 @@ describe("the order sheet", () => {
     await click("Save draft");
     expect(onSaved).toHaveBeenCalledExactlyOnceWith("po_1", "draft");
     expect(mutation(api.commerce.purchasing.issuePurchaseOrder)).not.toHaveBeenCalled();
+  });
+
+  it("marks every unpriced line Price to be confirmed with one switch", async () => {
+    signIn({ buyer: true, directOrder: true });
+    const save = mutation(api.commerce.purchasing.saveOrder).mockResolvedValue({ id: "po_1", revision: 1, reference: "PO-1" });
+    mutation(api.commerce.purchasing.issuePurchaseOrder).mockResolvedValue({ id: "po_1" });
+    await render(sheet({ initialLines: [line("v1", ""), line("v2", ""), line("v3")] }));
+    const all = [...document.querySelectorAll("label")].find((label) => label.textContent === "All 2: price to be confirmed")!;
+    await act(async () => all.querySelector("input")!.click());
+    await click("Issue order");
+    expect(save.mock.calls[0][0].lines.map((row: { priceTbc?: boolean }) => Boolean(row.priceTbc))).toEqual([true, true, false]);
   });
 
   it("says Send for approval above the branch's limit before the tap", async () => {

@@ -35,7 +35,9 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { id: state.user } }),
-  UserButton: () => null,
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: state.user }),
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
@@ -63,8 +65,8 @@ vi.mock('convex/react', () => ({
       summary: { amount: 100 },
     }));
     return { results, status: 'Exhausted', loadMore: () => undefined };
-  }, useQueries: (queries: Record<string, unknown>) => Object.fromEntries(
-    Object.keys(queries).map((id) => [id, state.stale && id === `appr${state.pending + 1}` ? 'revoked' : 'pending']),
+  }, useQueries: (queries: Record<string, { query: FunctionReference<'query'> }>) => Object.fromEntries(
+    Object.entries(queries).map(([id, { query }]) => [id, getFunctionName(query) === 'pos/staffApprovals:recentExpired' ? [] : state.stale && id === `appr${state.pending + 1}` ? 'revoked' : 'pending']),
   ) }));
 vi.mock('@/platform/navigation', () => ({
   useSettledEntry: () => 0,
@@ -226,9 +228,8 @@ it('shows owners every section and Approvals without a count when nothing waits'
   as('owner');
   await render();
   expect(state.replace).not.toHaveBeenCalled();
-  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Guest transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Ask AI', 'Settings', 'My services']);
-  expect(document.querySelector('[data-sidebar="sidebar"] a[href="/service-fulfillment"]')?.textContent?.trim()).toBe('My services');
-  // My pay appears beside it only once the person has it.
+  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Guest transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Ask AI', 'Settings']);
+  // My services is for someone linked to a therapist, My pay for someone who has it.
   expect(document.querySelector('a[href="/my-pay"]')).toBeNull();
   expect(approvals()?.textContent).toBe('Approvals');
   expect(document.querySelector('[data-approval-count]')).toBeNull();

@@ -18,7 +18,9 @@
     "book": "予約",
     "language": "言語",
     "services": "サービス",
-    "account": "マイアカウント"
+    "account": "マイアカウント",
+    "copyAddress": "住所をコピー",
+    "addressCopied": "住所をコピーしました"
   },
   "Home": {
     "welcome": "ようこそ",
@@ -28,7 +30,8 @@
     "villasIntro": "3つの個性ある滞在体験。すべてに没入型 360° バーチャルツアーがあります。",
     "experience": "体験",
     "amenitiesTitle": "リゾート設備",
-    "amenitiesIntro": "思い出に残る滞在に必要なものを、すべてのヴィラにご用意しています。",
+    "amenityFrom": "{price}から",
+    "amenityPickup": "{nights}泊以上で到着時の送迎無料",
     "location": "ロケーション",
     "locationCopy": "{resortName} はタイ湾を見渡す丘の上にあり、美しいビーチ、世界級のダイビングスポット、活気あるローカルマーケットまで数分です。敷地に入ると、日常の喧騒は自然と遠ざかります。",
     "beginStay": "滞在を始める",
@@ -36,7 +39,7 @@
     "contactUs": "お問い合わせ",
     "viewVillas": "ヴィラを見る",
     "openInMaps": "Google マップで開く",
-    "showInteractiveMap": "インタラクティブ地図を表示"
+    "fromPrice": "1泊{price}から"
   },
   "Experiences": {
     "eyebrow": "体験",
@@ -131,14 +134,14 @@
     "directRate": "直接予約料金",
     "bookDirect": "直接予約",
     "explore360First": "先に 360°を見る",
-    "directBenefits": "直接予約の特典",
     "unavailableTitle": "ヴィラの詳細を一時的に読み込めません",
     "unavailableDetail": "現在ヴィラカタログに接続できません。しばらくしてからもう一度お試しください。",
     "loadErrorTitle": "エラーが発生しました",
     "loadErrorDetail": "現在このヴィラを読み込めません。もう一度お試しください。",
     "tryAgain": "もう一度試す",
     "pageUnavailableTitle": "ページを一時的に表示できません",
-    "pageUnavailableDetail": "もう一度お試しください。"
+    "pageUnavailableDetail": "もう一度お試しください。",
+    "pageTitle": "{name} — サムイ島のヴィラ"
   },
   "Booking": {
     "confirmAndPay": "確定して支払う",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "キャンセルポリシー",
     "loadingTerms": "予約条件を読み込んでいます…",
     "agreeTerms": "<link>予約条件</link>と上記のキャンセルポリシーを読み、同意します。",
+    "agreeFirst": "お支払いに進むには、ここにチェックを入れてください。",
     "termsChanged": "予約条件またはキャンセルポリシーが変更されました。内容を確認し、もう一度同意してください。",
     "holdAfterConfirm": "確定後、日程は{minutes}分間仮押さえされます。支払いを開始すると、決済セッションの有効期限まで延長されます。",
     "holdUntil": "日程は{time}まで仮押さえされています。",
@@ -185,15 +189,13 @@
     "email": "メール",
     "phone": "電話 / WhatsApp",
     "required": "必須",
-    "guestDetailsIntro": "この予約でホストが連絡に使う情報を入力してください。",
-    "fullNameHint": "チェックイン時に使う名前を入力してください。例: Maya Chen。",
     "fullNameExample": "Maya Chen",
     "fullNameError": "2文字以上で入力してください。",
     "emailExample": "maya@example.com",
     "emailError": "有効なメールアドレスを入力してください。",
+    "emailSlip": "{domain} ではありませんか？",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "選択した国の有効な電話番号またはWhatsApp番号を入力するか、+と国番号を付けてください。",
-    "livePaymentNote": "次に日程を仮押さえし、お支払い前にお支払い金額を表示します。",
     "payLinkReady": "予約は保存され、日程は仮押さえ済みです。お支払いに進んで完了してください。",
     "datesBlocked": "予約不可の日程",
     "notAvailable": "{propertyName} はこの滞在期間の一部で利用できません。別のヴィラまたは日程を選択してください。",
@@ -229,7 +231,7 @@
     "missingConfirmationToken": "この確認リンクには安全なアクセストークンがありません。",
     "bookingNotFound": "予約が見つかりません。",
     "unableToVerify": "この予約を確認できません。",
-    "paymentCouldNotConfirm": "支払いを確認できませんでした。",
+    "paymentCouldNotConfirm": "支払いを確認できませんでした。もう一度お支払いになる前に、このページを再読み込みしてください。",
     "verifyingBooking": "予約を確認中",
     "bookingConfirmed": "予約が確認されました",
     "bookingNotConfirmed": "予約は確認されていません",
@@ -255,11 +257,13 @@
     "paySettled": "このご予約はお支払い済みです。追加のお支払いは不要です。",
     "payHoldExpired": "この日程の仮押さえは終了しました。新しくご予約ください。",
     "payClosed": "このご予約はオンラインでお支払いいただけなくなりました。お困りの際はお問い合わせください。",
+    "noOnlinePay": "現在、オンラインでのお支払いはご利用いただけません。お支払いについてご案内しますので、お問い合わせください。",
     "viewConfirmation": "確認内容を見る",
     "stayAcceptUpdatedOffer": "変更後の見積もりに同意する",
     "stayPriceRange": "宿泊料金の範囲：{range}",
     "stayDeposit": "予約金：{amount}",
-    "stayCouponLater": "最終料金の確定時にクーポン {code} を確認します。",
+    "stayCouponLater": "クーポン {code} は、その時点で利用できれば、最終料金の確定時に割引します。",
+    "includesTax": "付加価値税・サービス料込み",
     "stayDepositPaid": "支払い済みのデポジット：{amount}",
     "stayDepositTermsUnavailable": "この支払いに適用された条件は保存されていません。",
     "stayDepositHistoryTruncated": "残りのデポジット履歴についてはリゾートにお問い合わせください。",
@@ -271,7 +275,21 @@
     "proposalHoldExpired": "この日程の仮押さえは終了しました。チャットで新しい見積もりをご依頼ください。",
     "proposalSettled": "このご予約はお支払い済みです。追加のお支払いは不要です。",
     "proposalUnavailable": "この支払いリンクはご利用いただけません。最新のリンクを開くか、新しくご予約ください。",
-    "viewInAccount": "マイアカウントで予約を見る"
+    "viewInAccount": "マイアカウントで予約を見る",
+    "share": "共有",
+    "linkCopied": "リンクをコピーしました",
+    "continueStay": "続きから：{villa}、{dates}",
+    "linkDatesPast": "このリンクの日付は過ぎています。新しい日付を選んでください。",
+    "linkDatesFar": "このリンクの日付はまだ予約できません。もっと早い日付を選んでください。",
+    "changeVilla": "変更",
+    "needMoreRoom": "もっと広さが必要ですか？この予約の後に2棟目を追加できます。",
+    "needMoreRoomTaken": "もっと広さが必要ですか？他のヴィラはこの日程では満室です。",
+    "bookAnotherVilla": "同じ日程で別のヴィラを予約",
+    "anotherVillaTaken": "他のヴィラはこの日程では満室です。",
+    "stepHeld": "日程を{duration}確保",
+    "stepPay": "{amount}を支払う",
+    "stepConfirmed": "入金確認後に予約確定",
+    "nextSteps": "この後の流れ"
   },
   "Coupon": {
     "haveCode": "コードをお持ちですか？",
@@ -342,6 +360,7 @@
     "allowEmailFollowUp": "このチャットについてメールで連絡を受け取る",
     "sendRateLimited": "チャットの1時間あたりのメッセージ上限に達しました。メッセージは送信されていません。後でもう一度お試しいただくか、メールでお問い合わせください。",
     "sendFailed": "メッセージが送信されたか確認できませんでした。下書きは保存されていますので、もう一度お試しください。",
+    "messageTooLong": "メッセージが{over}文字長すぎます。短くするか、2回に分けて送ってください。",
     "propertyTitle": "{propertyName} コンシェルジュ",
     "open": "コンシェルジュチャットを開く",
     "close": "チャットを閉じる",
@@ -412,6 +431,9 @@
     "suggestionAirport": "空港送迎はお願いできますか？",
     "suggestionAmenitiesIncluded": "ヴィラには何が含まれますか？",
     "suggestionLocation": "ビーチやレストランまで近いですか？",
+    "suggestionSpa": "マッサージのメニューと料金",
+    "suggestionTimes": "チェックインとチェックアウトの時間",
+    "suggestionDirections": "アクセス方法は？",
     "restartConfirmTitle": "この会話を最初からやり直しますか？",
     "restartConfirmBody": "メッセージと未送信のテキストは消去されます。",
     "restartKeep": "会話を続ける",
@@ -456,7 +478,6 @@
     "tagline": "海と静けさが出会う場所",
     "description": "Koh Samui の丘に佇むブティック・ラグジュアリーヴィラ。タイ湾のパノラマビュー、プライベートプール、思い出に変わるゆったりしたサービスをご用意しています.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Koh Samui, Thailand 航拍景观",
     "amenities": {
       "infinityPool": "インフィニティプール",
       "spaWellness": "スパ＆ウェルネス",
@@ -481,7 +502,6 @@
     "pool-villa": {
       "tagline": "インフィニティプール付きのプライベートな楽園",
       "description": "広々とした Tideglass Pool Residence で、専用インフィニティプール、開放的なリビング、緑豊かなトロピカルガーデンをお楽しみください。床から天井までの窓が景色を室内へ招きます。",
-      "storyTagline": "開放的な空の下、専用プールから始まる朝",
       "amenities": {
         "privatePool": "プライベートプール",
         "wifi": "WiFi",
@@ -494,7 +514,6 @@
     "garden-suite": {
       "tagline": "自然に包まれた静かな隠れ家",
       "description": "Mossbell Garden Suite はトロピカルガーデンに囲まれ、広いベッドルーム、モダンなバスルーム、専用テラスを備えています。鳥の声とフランジパニの香りで目覚めます。",
-      "storyTagline": "緑に包まれた島の静かな一角",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "エアコン",
@@ -506,7 +525,6 @@
     "penthouse": {
       "tagline": "木々の窓に囲まれたボーホーなロフト滞在",
       "description": "Canopy Halo Loft は高い格子窓、温かな木、柔らかなニュートラルの布地、ボーホーなディテールに包まれた明るいロフトヴィラです。",
-      "storyTagline": "柔らかな光、温かな木、木々の窓のそばで目覚める",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "エアコン",
@@ -573,7 +591,7 @@
     "leadBody": "直接予約リンクと、今見たヴィラのリマインダーを受け取れます。",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "有効なメールアドレスを入力してください。",
-    "saveError": "このメールを保存できません。",
+    "saveError": "このメールを保存できません。もう一度お試しください。",
     "save": "保存",
     "viewerLabel": "{propertyName} 360° ツアー",
     "emailLabel": "メールアドレス",
@@ -647,7 +665,7 @@
       "holdTitle": "見積もり、仮押さえ、お支払い",
       "holdQuote": "予約フォームやチャットで表示される料金の概要は見積もりであり、日程は確保されません。",
       "holdMinutes": "予約を確定すると、お支払いの間{minutes}分間日程を仮押さえします。仮押さえの終了時刻は予約ページに表示されます。",
-      "holdPay": "カード決済を開始すると、その決済ページの有効期限まで日程は仮押さえされます。お支払い前に仮押さえが終了した場合、日程は解放され、改めてご予約いただけます。",
+      "holdPay": "安全な決済ページを開くと、そのページの有効期限まで日程は仮押さえされます。お支払い前に仮押さえが終了した場合、日程は解放され、改めてご予約いただけます。",
       "holdConfirmed": "お支払いの確認後、または当館スタッフが確定した時点で予約は確定します。",
       "arrivalTitle": "到着と出発",
       "arrivalTimes": "チェックインは{checkIn}から、チェックアウトは{checkOut}まで（リゾート現地時間、サムイ島）です。",
@@ -678,6 +696,12 @@
       "none": "ご予約時にキャンセル条件は設定されていませんでした。お支払い前に当館スタッフにお問い合わせください。",
       "unavailable": "このご予約とともに保存されたキャンセル条件はここに表示できません。当館スタッフにお問い合わせください。",
       "noPolicySet": "この予約にはキャンセルポリシーが設定されていません。"
+    },
+    "payBy": "{methods}でお支払い",
+    "payWith": {
+      "card": "カード",
+      "promptpay": "タイQR（PromptPay）",
+      "transfer": "銀行振込"
     }
   },
   "ServiceCatalog": {
@@ -746,6 +770,10 @@
     "stripe": "Stripe",
     "other": "その他"
   },
+  "Connection": {
+    "saving": "接続がありません。まだ保存されていません。このページを開いたままにしてください。",
+    "shown": "接続がありません。{time}に読み込んだ内容を表示しています。"
+  },
   "Consent": {
     "label": "計測の選択",
     "message": "ページの閲覧数を数え、30日間ご訪問を記憶して、当サイトのどのリンクやQRコードが役立っているかを確認してもよろしいですか？広告主と共有することはありません。同意いただくまでオフのままです。",
@@ -754,7 +782,7 @@
     "accept": "許可する"
   },
   "Legal": {
-    "lastUpdated": "最終更新日：2026年12月8日",
+    "lastUpdated": "最終更新日：2026年12月30日",
     "returnHome": "ホームに戻る",
     "contactTitle": "お問い合わせ",
     "privacy": {
@@ -1225,8 +1253,9 @@
     "transferHint": "銀行アプリからお支払いください。入金を確認しだい確定します。",
     "payByCard": "代わりにカードで支払う",
     "tryAgain": "もう一度試す",
-    "error": "うまくいきませんでした。もう一度お試しいただくか、カードでお支払いください。",
+    "error": "うまくいきませんでした。もう一度お試しいただくか、別のお支払い方法をお選びください。",
     "sentError": "お振り込み済みであることを記録できませんでした。もう一度お試しください。すでにお振り込み済みの場合は、再度お支払いにならず、下の「お問い合わせ」をタップして参照番号をお知らせください。",
+    "anotherWaiting": "お客様の別のお振り込みを確認中です。追加でお振り込みになる前に、当方からのご連絡をお待ちください。今回の分もすでにお振り込み済みの場合などは、お問い合わせください。",
     "loadError": "振込先情報を読み込めませんでした。ページを再読み込みして、もう一度お試しください。",
     "reload": "ページを再読み込み",
     "copy": "コピー",
@@ -1244,6 +1273,8 @@
     "sendBy": "{time}までにお振り込みのうえ、「振り込みました」をタップしてください。",
     "sent": "振り込みました",
     "checking": "当方でのお振り込み確認をお待ちください。{time}までに確認を完了します。",
+    "checkingStay": "ありがとうございます。当方の口座でお振り込みを確認しています。ご連絡するまでご希望の日程は確保されていますので、ほかのお手続きは不要です。",
+    "partPaid": "{received}を受け取りました。残りのお支払いは{left}です。",
     "confirmed": "お振り込みを受け取りました。領収番号は{receipt}です。",
     "closed": {
       "not_found": "お振り込みを確認できませんでした。お振り込み済みの場合は、下の「お問い合わせ」をタップして参照番号をお知らせください。照合いたします。",
@@ -1356,7 +1387,14 @@
     "call": "{phone}に電話",
     "termsTitle": "キャンセル規定",
     "termsNone": "このご滞在にはキャンセル規定が設定されていません。ご不明な点はお問い合わせください。",
-    "termsUnknown": "このご滞在のキャンセル規定についてはお問い合わせください。"
+    "termsUnknown": "このご滞在のキャンセル規定についてはお問い合わせください。",
+    "addMassage": "マッサージを追加",
+    "aboutBooking": "予約 {reference} について：",
+    "changeDates": "日程を変更",
+    "askCancel": "キャンセルを相談",
+    "changeDatesMessage": "日程を変更したいです。",
+    "askCancelMessage": "キャンセルしたいです。",
+    "staffDecide": "メッセージが送られます。スタッフが返信するまで何も変わりません。"
   },
   "FindTrip": {
     "pageTitle": "マイトリップを探す",
@@ -1386,8 +1424,8 @@
     "opening": "タイQRを開いています…",
     "refundNote": "この支払いが返金される場合、Stripeからお支払いに使った銀行口座を尋ねるメールが届き、その口座に返金されます。",
     "processing": "お支払いを確認しています。完了するとこのページが更新されます。",
-    "unavailable": "このご予約ではタイQRをご利用いただけません。カードまたは銀行振込でお支払いください。",
-    "error": "タイQRを開けませんでした。もう一度お試しいただくか、カードまたは銀行振込でお支払いください。"
+    "unavailable": "このご予約ではタイQRをご利用いただけません。別のお支払い方法をお選びください。",
+    "error": "タイQRを開けませんでした。もう一度お試しいただくか、別のお支払い方法をお選びください。"
   },
   "GoodToKnow": {
     "title": "ご予約前のご案内",
@@ -1606,7 +1644,13 @@
     "paperAsk": "正しい書類が必要な場合は、フロントにお申し付けください。",
     "paperShow": "詳細を表示",
     "paperHidden": "内容はタップするまで表示されません。",
-    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。"
+    "paperKeep": "このリンクは1年間有効です。それ以降も保管するにはPDFを保存してください。",
+    "helpTitle": "お困りですか？",
+    "chat": "チャットで相談",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "メール",
+    "call": "{phone} に電話"
   },
   "Invite": {
     "title": "友だちを招待",

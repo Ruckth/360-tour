@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import de from "../../messages/de.json" with { type: "json" };
 import en from "../../messages/en.json" with { type: "json" };
+import th from "../../messages/th.json" with { type: "json" };
 
 // The guest funnel is two steps: the stay (villa, dates, party), then contact details with the
 // price and Continue to Pay. Its one primary action sits in a sticky bar at every size.
@@ -23,7 +25,6 @@ async function fillContact(page: Page) {
   await page.getByLabel(en.Booking.fullName).fill("Mali Somchai");
   await page.getByLabel(en.Booking.email).fill("mali@example.com");
   await page.getByLabel(en.Booking.phone).fill("081 234 5678");
-  await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeDisabled();
   await page.locator("#booking-terms-agree").check();
 }
 
@@ -70,10 +71,11 @@ for (const viewport of viewports) {
       await expect(current).toBeFocused();
       const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
       const back = actions(page).getByRole("button", { name: en.Booking.back });
-      await expect(pay).toBeDisabled();
+      await expect(pay).toBeEnabled();
       await expect(page.getByTestId("booking-review-property")).toHaveText("Tideglass Pool Residence");
       await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
-      await expect(page.getByText(en.Booking.livePaymentNote)).toBeAttached();
+      // What follows Pay, in order, with the resort's own hold length and the amount due.
+      await expect(page.getByTestId("booking-pay-steps").getByRole("listitem")).toHaveText([/Dates held for \d+ (minutes|hours)$/, /Pay ฿14,450$/, new RegExp(`${en.Booking.stepConfirmed}$`)]);
 
       await fillContact(page);
       await expect(page.getByTestId("booking-phone-hint")).toHaveText(en.Booking.phoneConfirm.replace("{phone}", "+66 81 234 5678"));
@@ -106,6 +108,109 @@ for (const viewport of viewports) {
       await actions(page).getByRole("button", { name: en.Booking.continue, exact: true }).click();
       await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
       await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeEnabled();
+    });
+
+    test("Pay with something missing goes to it and says what to do", async ({ page }) => {
+      await open(page);
+      await toDetails(page);
+      const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
+      await pay.click();
+      const name = page.getByLabel(en.Booking.fullName);
+      await expect(name).toBeFocused();
+      await expect(name).toHaveAttribute("aria-invalid", "true");
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await name.fill("Mali Somchai");
+      await page.getByLabel(en.Booking.email).fill("mali@example.com");
+      await page.getByLabel(en.Booking.phone).fill("081 234 5678");
+      await pay.click();
+      const box = page.locator("#booking-terms-agree");
+      await expect(box).toBeFocused();
+      const [said, bar] = await Promise.all([page.getByText(en.Booking.agreeFirst).boundingBox(), actions(page).boundingBox()]);
+      expect(said!.y + said!.height).toBeLessThanOrEqual(bar!.y);
+      await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await box.check();
+      await expect(page.getByText(en.Booking.agreeFirst)).toHaveCount(0);
+    });
+
+    test("a refresh keeps the step, the stay and the contact, and Back goes to the stay", async ({ page }) => {
+      await open(page);
+      await page.getByRole("button", { name: en.Booking.addChild }).click();
+      await toDetails(page);
+      await fillContact(page);
+      await page.reload();
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("mali@example.com");
+      await expect(page.getByLabel(en.Booking.phone)).toHaveValue("081 234 5678");
+      await expect(page.getByTestId("booking-review-guests")).toHaveText("3 guests");
+      // Agreeing is never remembered.
+      await expect(page.locator("#booking-terms-agree")).not.toBeChecked();
+      await page.goBack();
+      await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
+      await page.goForward();
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      // The page's own Back is the same step: nothing piles up in history.
+      const entries = await page.evaluate(() => history.length);
+      await actions(page).getByRole("button", { name: en.Booking.back }).click();
+      await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
+      await toDetails(page);
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+    });
+
+    test("a mistyped mail domain is one tap to put right", async ({ page }) => {
+      await open(page);
+      await toDetails(page);
+      await page.getByLabel(en.Booking.email).fill("mali@gmail.con");
+      const offer = page.getByRole("button", { name: en.Booking.emailSlip.replace("{domain}", "gmail.com") });
+      expect((await offer.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await offer.click();
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("mali@gmail.com");
+      await expect(offer).toHaveCount(0);
+    });
+
+    test("a signed-in guest finds their own details filled in", async ({ page }) => {
+      await open(page, "?signedIn");
+      await toDetails(page);
+      await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Nok Dee");
+      await expect(page.getByLabel(en.Booking.email)).toHaveValue("nok@example.com");
+      await expect(page.getByLabel(en.Booking.phone)).toHaveValue("+66 81 234 5678");
+    });
+
+    test("on a shared browser the next guest starts empty", async ({ page }) => {
+      const kept = () => page.evaluate(() => sessionStorage.getItem("booking-draft:v1") ?? "");
+      const contact = async (name: string, email: string, phone: string) => {
+        await expect(page.getByLabel(en.Booking.fullName)).toHaveValue(name);
+        await expect(page.getByLabel(en.Booking.email)).toHaveValue(email);
+        await expect(page.getByLabel(en.Booking.phone)).toHaveValue(phone);
+      };
+      const signIn = (who: string) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("fixture-sign-in", { detail })), who);
+      await open(page, "?signedIn");
+      await toDetails(page);
+      await contact("Nok Dee", "nok@example.com", "+66 81 234 5678");
+      // Their own refresh keeps what they changed next to their account's details, which are never stored.
+      await page.getByLabel(en.Booking.fullName).fill("Nok D. Dee");
+      await expect.poll(kept).toContain("Nok D. Dee");
+      expect(await kept()).not.toMatch(/nok@|234/i);
+      await page.reload();
+      await contact("Nok D. Dee", "nok@example.com", "+66 81 234 5678");
+      // Another account on the same page, before and after a refresh; then nobody.
+      await signIn("ada");
+      await contact("Ada Lind", "ada@example.com", "+66 89 999 9999");
+      await page.getByLabel(en.Booking.fullName).fill("Ada L.");
+      await expect.poll(kept).toContain("Ada L.");
+      await page.evaluate(() => sessionStorage.setItem("fixture-account", "nok"));
+      await page.reload();
+      await contact("Nok Dee", "nok@example.com", "+66 81 234 5678");
+      expect(await kept()).not.toContain("Ada");
+      await signIn("none");
+      await contact("", "", "");
+      // What a guest typed signed out belongs to that visit of the form, not to the tab.
+      await fillContact(page);
+      await expect.poll(kept).toContain("Mali Somchai");
+      await open(page);
+      await toDetails(page);
+      await contact("", "", "");
     });
   });
 }
@@ -179,6 +284,19 @@ test.describe("submit", () => {
     // Still locked until the pay page replaces the funnel.
     await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
     await expect(page.getByLabel(en.Booking.email)).toBeDisabled();
+  });
+
+  test("Back while the booking is written stays on the details, and nothing is written twice", async ({ page }) => {
+    await open(page, "?holdAvailability=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
+    await page.evaluate(() => history.back());
+    await expect.poll(() => page.evaluate(() => (history.state as { guestBookingStep?: { step: string } }).guestBookingStep?.step)).toBe("info");
+    await expect(page.getByLabel(en.Booking.email)).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-availability")));
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
   });
 });
 
@@ -405,6 +523,91 @@ test.describe("coupon refused at submit on a small phone (390×568)", () => {
   });
 });
 
+test("the comparison card says the total beside it, with the coupon and what it includes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, "?coupon=SPRING&compare&allIn");
+  await toDetails(page);
+  const card = page.getByRole("region", { name: en.Pricing.compareTitle });
+  await expect(page.getByTestId("price-total").last()).toHaveText("฿12,000");
+  await expect(card).toContainText(`${en.Pricing.directLabel}฿12,000`);
+  await expect(card).toContainText("฿7,000");
+  await expect(page.getByText(en.Booking.includesTax).last()).toBeVisible();
+});
+
+test("the villa picker shows the direct price with the full one struck through", async ({ page }) => {
+  await open(page, "?unit=");
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ });
+  await expect(villa.locator("s")).toHaveText("฿8,500");
+  await expect(villa).toContainText("฿7,225");
+});
+
+for (const [lang, copy] of Object.entries({ th, de })) test(`the prices read right on a phone in ${lang}`, async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  // Germans write ฿8.500.
+  const baht = (amount: string) => `฿${lang === "de" ? amount.replace(",", ".") : amount}`;
+  const fits = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  const next = () => actions(page).getByRole("button", { name: copy.Booking.continue, exact: true }).click();
+  const shot = async (name: string) => { if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/${name}-${lang}-390.png`, fullPage: true }); };
+  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&compare&allIn&unit=`);
+  const villa = page.getByRole("button", { name: /Tideglass Pool Residence/ });
+  await expect(villa.locator("s")).toHaveText(baht("8,500"));
+  await expect(villa).toContainText(baht("7,225"));
+  await fits();
+  await shot("villa-picker");
+  await next();
+  await expect(page.getByTestId("price-total").last()).toHaveText(baht("14,450"));
+  await expect(page.getByText(copy.Booking.includesTax).locator("visible=true").first()).toBeVisible();
+  await fits();
+  await shot("total-vat");
+  await page.goto(`/tests/browser/guest-booking.html?lang=${lang}&ranged&unit=garden-suite&coupon=SPRING`);
+  await next();
+  await expect(page.getByTestId("coupon-attached")).toContainText(copy.Booking.stayCouponLater.replace("{code}", "SPRING"));
+  await fits();
+  await shot("range-code");
+});
+
+test.describe("a code on a price-range villa", () => {
+  test.use({ viewport: viewports[0] });
+
+  test("is accepted with what happens next, and sent", async ({ page }) => {
+    await open(page, "?ranged&unit=garden-suite&coupon=SPRING");
+    await toDetails(page);
+    await expect(page.getByTestId("coupon-attached")).toContainText(en.Booking.stayCouponLater.replace("{code}", "SPRING"));
+    await expect(page.getByTestId("coupon-attached")).not.toContainText("฿");
+    await expect(page.getByTestId("coupon-attached").getByText(en.Coupon.applied, { exact: true })).toHaveCount(0);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ propertySlug: "garden-suite", couponCode: "SPRING" });
+  });
+
+  test("is refused with the reason when it can't be used", async ({ page }) => {
+    await open(page, "?ranged&unit=garden-suite&coupon=SPRING&couponProblem=expired");
+    await toDetails(page);
+    await expect(page.getByTestId("booking-details")).toContainText("This code ended on");
+    await expect(page.getByTestId("coupon-attached")).toHaveCount(0);
+  });
+});
+
+for (const width of [390, 1280]) test(`a guest who came for a villa sees one row, and Change shows the others at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await open(page, "?unit=garden-suite");
+  const row = page.getByTestId("booking-villa-row");
+  await expect(row).toContainText("Mossbell Garden Suite");
+  await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
+  await row.getByRole("button", { name: en.Booking.changeVilla }).click();
+  await expect(page.getByRole("button", { name: /Mossbell Garden Suite/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /Tideglass Pool Residence/ }).click();
+  await expect(page.getByRole("button", { name: /Tideglass Pool Residence/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a villa page's link without dates shows the one row too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/browser/guest-booking.html?unit=garden-suite&noDates");
+  await expect(page.getByTestId("booking-check-in")).toBeVisible();
+  await expect(page.getByTestId("booking-villa-row")).toContainText("Mossbell Garden Suite");
+});
+
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/rooms/pool-villa");
@@ -412,4 +615,84 @@ test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await expect(book).toHaveAttribute("href", "/booking?unit=pool-villa");
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/services");
   await expect(page.getByRole("banner").getByRole("link", { name: "Book", exact: true }).first()).toHaveAttribute("href", "/booking");
+});
+
+for (const width of [390, 1280]) test(`the villas show before the live list answers, and one tapped then stays chosen at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto("/tests/browser/guest-booking.html?opening&unit=");
+  const garden = page.getByRole("button", { name: /Mossbell Garden Suite/ }).filter({ visible: true });
+  await expect(page.getByRole("button", { name: /Tideglass Pool Residence/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByTestId("booking-check-in")).toHaveCount(0);
+  await garden.click();
+  await expect(garden).toHaveAttribute("aria-pressed", "true");
+  const before = await garden.boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-villas-live")));
+  // The live page has the date fields; the opening one only their outline.
+  await expect(page.getByTestId("booking-check-in")).toBeVisible();
+  await expect(garden).toHaveAttribute("aria-pressed", "true");
+  await expect(garden).toBeFocused();
+  // Nothing under the guest's finger moved.
+  const after = await garden.boundingBox();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
+});
+
+test.describe("a villa tapped before the live list", () => {
+  const villa = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(name) }).filter({ visible: true });
+  const tell = (page: Page, event: string, detail = "") => page.evaluate(([name, value]) => window.dispatchEvent(new CustomEvent(name, { detail: value })), [event, detail]);
+  const open = async (page: Page, unit: string) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(`/tests/browser/guest-booking.html?opening&unit=${unit}`);
+  };
+
+  test("that has just been taken off sale is not swapped for another", async ({ page }) => {
+    await open(page, "");
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-archive", "garden-suite");
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(page.locator("button[aria-pressed=true]")).toHaveCount(0);
+    await expect(page.getByTestId("booking-villa-missing")).toHaveText(en.Booking.villaNoLongerAvailable);
+    await expect(page.getByTestId("booking-actions").getByRole("button", { name: en.Booking.continue, exact: true })).toBeDisabled();
+    await villa(page, "Tideglass").click();
+    await expect(villa(page, "Tideglass")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("counts once: the guest's later choice and a link come before it", async ({ page }) => {
+    await open(page, "pool-villa");
+    await page.getByRole("button", { name: en.Booking.changeVilla, exact: true }).click();
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+    await villa(page, "Tideglass").click();
+    await tell(page, "fixture-follow");
+    await tell(page, "fixture-follow", "pool-villa");
+    await expect(page.getByTestId("booking-villa-row")).toContainText("Tideglass");
+  });
+
+  test("is still chosen after a refresh", async ({ page }) => {
+    await open(page, "pool-villa");
+    await page.getByRole("button", { name: en.Booking.changeVilla, exact: true }).click();
+    await villa(page, "Mossbell").click();
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await page.reload();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+    await tell(page, "fixture-villas-live");
+    await expect(page.getByTestId("booking-check-in")).toBeVisible();
+    await expect(villa(page, "Mossbell")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("is not asked of a guest who refreshes on their details", async ({ page }) => {
+    await open(page, "pool-villa");
+    await tell(page, "fixture-villas-live");
+    await page.locator("button[data-booking-continue]").filter({ visible: true }).first().click();
+    await page.locator("[data-testid=booking-details] input").first().fill("Nok Dee");
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
+    await expect(villa(page, "Mossbell")).toHaveCount(0);
+    await tell(page, "fixture-villas-live");
+    await expect(page.locator("[data-testid=booking-details] input").first()).toHaveValue("Nok Dee");
+  });
 });

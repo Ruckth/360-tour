@@ -453,7 +453,7 @@ export function StayAddOnFieldsForm({
         <label htmlFor={`${fieldPrefix}-confirm`} className="grid min-w-0 cursor-pointer gap-0.5">
           <span className="text-sm font-medium text-foreground">Needs staff to confirm</span>
           <span className="text-xs text-muted-foreground">
-            Guests send a request. When you confirm, they get a pay link. No money moves before that.
+            Checkout marks it “staff confirm”: check it can be done before you sell it.
           </span>
         </label>
         <Switch

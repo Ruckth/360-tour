@@ -12,9 +12,11 @@ import { satangToBaht } from "convex/shared/money";
 import { cn } from "@/lib/utils";
 import type { LegOutcome, OrderView, PaymentAttemptView, PaymentLeg } from "./types";
 import { amountInput } from "./checkout-ui";
+import { useScanIgnored } from "./cash-scan";
 import { payProblem, type Problem } from "./pay-desk-problem";
 import { methodName, payCopy, payRefusalText } from "./pay-desk-copy";
-import { useConnected, useHandoverTills, usePayActions } from "./pay-desk-backend";
+import { useHandoverTills, usePayActions } from "./pay-desk-backend";
+import { useConnected } from "@/shared/convex/use-connected";
 
 /*
  * Recovery layers for the attempt flow (v27 Paying, D18): check a previous instruction, another
@@ -58,7 +60,7 @@ export function ConnectionNotice({ lost, busy, onRetry }: { lost: boolean; busy:
   if (online && !lost) return null;
   const text = online ? t("pay.noAnswer") : busy ? t("pay.offlineSending") : lost ? t("pay.offlineRetry") : t("pay.offline");
   return (
-    <Alert data-testid="pay-offline" className={cn("grid gap-2 rounded-xl p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
+    <Alert data-offline-line={online ? undefined : ""} data-testid="pay-offline" className={cn("grid gap-2 rounded-xl p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
       <AlertDescription className="flex items-start gap-2"><CloudOff aria-hidden className="mt-0.5 size-4 shrink-0" />{text}</AlertDescription>
       {lost && onRetry ? <Button variant="outline" className="h-11 bg-transparent" disabled={busy || !online} onClick={onRetry}>{busy ? <Spinner className="text-current" /> : <RefreshCw aria-hidden className="size-4" />}{t("pay.retry")}</Button> : null}
     </Alert>
@@ -97,12 +99,15 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
 }) {
   const id = useId();
   const cash = leg.method === "cash";
+  // PromptPay and a transfer land in the bank: there is no terminal to read, nor a slip number from one.
+  const card = leg.method === "card";
   const tendered = draft === undefined ? leg.tendered : draft;
   const [received, setReceived] = useState(() => tendered == null ? "" : amountInput(String(satangToBaht(tendered))));
   const [reference, setReference] = useState(leg.reference ?? "");
   const value = parseMoneyInput(received) || 0;
   const giveBack = leg.direction === "giveBack";
   const at = leg.instructedAt ?? 0;
+  const scan = useScanIgnored(!cash || giveBack);
   const title = giveBack ? (cash ? "pay.checkPreviousCashBack" : "pay.checkPreviousRefund") : cash ? "pay.checkPreviousCash" : "pay.checkPreviousPayment";
   return (
     <section aria-labelledby={`${id}-title`} data-testid="check-previous" className="grid gap-3">
@@ -110,21 +115,23 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
         <h3 id={`${id}-title`} className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert aria-hidden className="size-4 shrink-0" />{t(title)}</h3>
         <p className="pl-6 text-[15px] font-medium tabular-nums">{t("pay.previousLeg", { method: methodName(leg.method), amount: money(leg.amount), time: at ? payCopy.time(at) : "" }).replace(/ · $/, "")}</p>
         {giveBack ? <p className="pl-6 text-sm">{t("pay.previousGiveBackHint")}</p> : null}
-        <p className="pl-6 text-sm">{t(cash ? "pay.drawerShows" : "pay.terminalShows")}</p>
-        {leg.state === "unknown" ? <p className="pl-6 text-xs">{t("pay.unknownHint")}</p> : null}
+        <p className="pl-6 text-sm">{t(cash ? "pay.drawerShows" : card ? "pay.terminalShows" : giveBack ? "pay.moneyReturned" : "pay.moneyArrived")}</p>
+        {leg.state === "unknown" ? <p className="pl-6 text-xs">{t(cash || card ? "pay.unknownHint" : "pay.unknownBankHint")}</p> : null}
       </div>
       {cash && !giveBack ? (
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-cash`} className="text-xs text-muted-foreground">{t("pay.cashReceived")}</Label>
           <Input id={`${id}-cash`} inputMode="decimal" autoComplete="off" className="h-12 text-right font-sans text-lg tabular-nums" value={received} onChange={(e) => {
+            scan.clear();
             const text = amountInput(e.target.value);
             setReceived(text);
             const tendered = parseMoneyInput(text);
             onTendered?.(tendered >= leg.amount ? tendered : null);
           }} />
+          {scan.note}
           <CashChange received={value} due={leg.amount} />
         </div>
-      ) : !cash ? (
+      ) : card ? (
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-ref`} className="text-xs text-muted-foreground">{t("pay.referenceOptional")}</Label>
           <Input id={`${id}-ref`} autoComplete="off" maxLength={160} className="h-11" value={reference} onChange={(e) => setReference(e.target.value)} />

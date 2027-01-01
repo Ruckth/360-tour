@@ -5,7 +5,7 @@ import { isMarketingLocale } from '../../shared/marketingSlugs';
 import type { RecordOrigin } from '../../shared/staffTasks';
 import { requireActorPermission, requireEditableDraft, type MarketingActor } from '../accessPolicy';
 import { auditFields, destination, getOrThrow, recordChanges, slugCheck, validateLinkDestination } from '../catalogModel';
-import { refuse } from '../../shared/refuse';
+import { refuse, refuseOlderSave } from '../../shared/refuse';
 
 const saveLinkArgs = {
 	linkId: v.optional(v.id('marketingLinks')),
@@ -24,7 +24,9 @@ const saveLinkArgs = {
 	 * With `publish`: also start the link's campaign while it is still a draft (one made in the same
 	 * form), in the same step. Undo of the link (setLinkStatus → draft) puts both back.
 	 */
-	startCampaign: v.optional(v.boolean())
+	startCampaign: v.optional(v.boolean()),
+	/** The `updatedAt` the form was opened with; a save over a newer one is refused. */
+	expectedUpdatedAt: v.optional(v.number())
 };
 export type SaveLinkArgs = ObjectType<typeof saveLinkArgs>;
 
@@ -34,7 +36,7 @@ export type SaveLinkArgs = ObjectType<typeof saveLinkArgs>;
  * written for an Ask AI card.
  */
 export async function saveLinkFor(ctx: MutationCtx, admin: MarketingActor, args: SaveLinkArgs, origin?: RecordOrigin): Promise<Id<'marketingLinks'>> {
-	const { linkId, publish, startCampaign, ...fields } = args;
+	const { linkId, publish, startCampaign, expectedUpdatedAt, ...fields } = args;
 	const live = publish === true;
 	if (live) requireActorPermission(admin, 'publish');
 	if (fields.affiliateId) { requireActorPermission(admin, 'partners'); const affiliate = await ctx.db.get(fields.affiliateId); if (!affiliate || affiliate.status === 'archived') refuse('refused', 'Partner unavailable'); if (live && affiliate.status !== 'active') refuse('refused', 'Activate the partner first'); }
@@ -58,7 +60,11 @@ export async function saveLinkFor(ctx: MutationCtx, admin: MarketingActor, args:
 		if (existing.status !== 'draft' && existing.slug !== checked.slug) throw new ConvexError({ code: 'slug_locked', message: 'Slug is locked after publishing. Create a new link to use a different slug.' });
 		const changed = await recordChanges(ctx, 'marketingLink', linkId, admin.email, existing, { ...fields, slug: checked.slug, placement: fields.placement, locale: fields.locale, couponId: fields.couponId, ...status }, undefined, origin);
 		// A Save that changes nothing writes nothing: no new version, and no way to move Undo's window.
-		if (changed) await ctx.db.patch(linkId, { ...values, ...status });
+		if (changed) {
+			// After the comparison, so a lost answer sent again finds nothing to change. A refusal takes the history entry back with it.
+			refuseOlderSave(existing.updatedAt, expectedUpdatedAt);
+			await ctx.db.patch(linkId, { ...values, ...status });
+		}
 		if (live && startCampaign) await startDraftCampaign(ctx, admin.email, campaign, origin);
 		return linkId;
 	}

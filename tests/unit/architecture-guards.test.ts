@@ -109,6 +109,32 @@ it.each([
   expect(rawHtml(code)).toEqual([]);
 });
 
+const rawText = (code: string) => new Linter().verify(code, {
+  files: ['**/*.tsx'],
+  plugins: { architecture },
+  languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+  rules: { 'architecture/raw-error-text': 'error' },
+}, 'view.tsx').map(message => message.ruleId);
+
+it.each([
+  'setError(err instanceof Error ? err.message : "Could not save.");',
+  'setError(failure instanceof Error && failure.message ? failure.message : "Could not save.");',
+  'const text = error instanceof Error && error.message;',
+  'setError(failure instanceof Error ? failure.message.replace(/^.*Uncaught /, "") : "x");',
+  'setError(error instanceof Error ? error.message.trim() : "x");',
+])('rejects showing an error’s own message: %s', code => {
+  expect(rawText(code)).toEqual(['architecture/raw-error-text']);
+});
+
+it.each([
+  'setError(errorText(err, "Could not save. Try again."));',
+  'const old = error instanceof Error && error.message.includes("InvalidCursor");',
+  'const known = failure instanceof Error && /^(Choose|Take)/.test(failure.message) ? failure.message : "Take it again.";',
+  'setError(error instanceof DocumentPhotoError ? error.message : "Try another photo.");',
+])('allows a checked or shared sentence: %s', code => {
+  expect(rawText(code)).toEqual([]);
+});
+
 const plainError = (code: string) => new Linter().verify(code, {
   files: ['**/*.ts'],
   plugins: { architecture },
@@ -458,6 +484,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "pos/onlinePayments:closeRecovery": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen closes an online bill payment after its hold.",
   "pos/onlinePayments:issues": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen lists online bill payments and refunds that need a person.",
   "pos/onlinePayments:resolveRefund": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen resolves a failed or manual online refund.",
+  "pos/onlinePayments:confirmEmbeddedPromptPayProof": "Staged: Settings › Guest payments confirms the Thai QR test for bills again once the desk can send a bill's pay link.",
   "branches/branches:setState": "Staged: Settings › Branches state actions return with the Phuket launch (plan step 7).",
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
@@ -470,6 +497,8 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",
   "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
 
+  "bookings/admin:searchBookings": "Compatibility for staff pages opened before the release, which expect a plain list. Remove it in the next release.",
+  "bookings/calendar/ical:continueRemoveSource": "Compatibility for a calendar removal the prior version scheduled and had not finished at deploy. Remove it in the next release.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 

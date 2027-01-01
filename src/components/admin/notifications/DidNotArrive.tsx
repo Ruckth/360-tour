@@ -1,8 +1,9 @@
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { MESSAGE_NAMES } from "convex/shared/notifications/names";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { useForReach } from "@/components/admin/customers/use-for-today";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { staffDateTime } from "@/shared/format/dates";
 import { FailedEmailRow, ResendButton, type FailedEmail } from "./FailedEmail";
 import { useRows } from "./useRows";
 import { APP_NAMES, endWords, reasonWords, tryWords } from "./words";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 type Problem = FunctionReturnType<typeof api.notifications.admin.problems>["failed" | "unsure"][number];
 
@@ -35,8 +37,8 @@ const sameMessage = (email: FailedEmail, row: Problem) => email.kind === "notifi
  * that can be sent again. Nothing shows until there is something to show.
  */
 export function DidNotArrive() {
-  const problems = useQuery(api.notifications.admin.problems, useForReach({}));
-  const emails = useQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
+  const problems = useKeptQuery(api.notifications.admin.problems, useForReach({}));
+  const emails = useKeptQuery(api.bookings.guestEmailDelivery.failed, useForReach({}));
   // Stuck ones are still tried, but the guest has not heard yet either.
   const contacts = [...(problems?.failed ?? []), ...(problems?.stuck ?? [])];
   const unsure = problems?.unsure ?? [];
@@ -90,6 +92,7 @@ function Contacts({ title, hideTitle = false, note, rows, emails, more }: {
 }
 
 function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
+  const linked = useLinkedRow("message", row.id);
   const contacted = useMutation(api.notifications.admin.contacted);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -105,7 +108,7 @@ function ContactRow({ row, email }: { row: Problem; email?: FailedEmail }) {
   }
   const lastTry = [...row.tries].reverse().find((item) => item.state !== "skipped") ?? row.tries.at(-1);
   return (
-    <li tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
+    <li ref={linked} tabIndex={-1} className="space-y-1 rounded-md border border-border p-3 text-sm">
       <p className="flex flex-wrap items-center justify-between gap-x-4">
         <span className="min-w-0 break-words font-medium">{row.guestName}</span>
         <span className="font-semibold">{row.contactAt ? `Contact by ${staffDateTime(row.contactAt)}` : "Still not sent"}</span>

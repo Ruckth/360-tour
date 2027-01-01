@@ -2,6 +2,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { useSyncExternalStore } from "react";
 import { unsent } from "./unsent";
 import { NotSent, sendFile, type FilePurpose, type Prepared, type UploadDeps, type UploadJob } from "./upload";
+import { errorText } from "@/shared/format/errors";
 
 /**
  * Files waiting to be sent. Kept in memory outside the screens, so closing the camera or changing page does
@@ -47,7 +48,7 @@ async function send(key: string) {
     await sendFile(job, deps);
     drop(key);
   } catch (error) {
-    update(key, { ticket: job.ticket, purpose: job.purpose, status: error instanceof NotSent ? "waiting" : "refused", problem: error instanceof Error ? error.message : "Not sent." });
+    update(key, { ticket: job.ticket, purpose: job.purpose, status: error instanceof NotSent ? "waiting" : "refused", problem: errorText(error, "Not sent. Try again.") });
   }
 }
 

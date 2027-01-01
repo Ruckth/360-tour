@@ -3,6 +3,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { appendRecordHistory } from '../audit/model';
 import { marketingMutation, marketingQuery } from '../auth/model';
+import { realPictures } from '../shared/pictures';
 import { refuse } from '../shared/refuse';
 import { programmeAt } from './private/programme';
 
@@ -71,7 +72,7 @@ export const list = marketingQuery({
         id: row._id, url: row.url, propertyId: row.propertyId ?? null, propertyName: row.propertyId ? names.get(row.propertyId) ?? null : null,
         alt: row.alt, caption: row.caption, order: row.order,
       })),
-      photos: properties.filter(property => property.images.length).map(property => ({ propertyId: property._id, name: property.name, urls: property.images })),
+      photos: properties.map(property => ({ propertyId: property._id, name: property.name, urls: realPictures(property.images) })).filter(({ urls }) => urls.length),
     };
   },
 });
@@ -83,7 +84,7 @@ export const add = marketingMutation({
   returns: v.id('partnerKitItems'),
   handler: async (ctx, args) => {
     const property = await ctx.db.get(args.propertyId);
-    if (!property || property.status !== 'active' || !property.images.includes(args.url))
+    if (!property || property.status !== 'active' || !realPictures(property.images).includes(args.url))
       refuse('NOT_FOUND', 'Choose one of the villa’s published photos.');
     const rows = await kitItems(ctx);
     if (rows.length >= MAX_ITEMS) refuse('KIT_FULL', `The media kit holds up to ${MAX_ITEMS} photos. Remove one first.`);

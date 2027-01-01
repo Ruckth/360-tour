@@ -18,8 +18,20 @@ let storeVersion = 0;
 const storeListeners = new Set<() => void>();
 const subscribeStore = (listener: () => void) => { storeListeners.add(listener); return () => { storeListeners.delete(listener); }; };
 const readStoreVersion = () => storeVersion;
+/** `?late=300`: the first answer to each new question takes this long, as on a real line. After that it is there, as a subscription is. */
+const late = Number(new URLSearchParams(location.search).get("late"));
+const known = new Map<string, boolean>();
+const answeredLate = (name: string, handler: Handler): Handler => !late ? handler : (args) => {
+  const question = `${name} ${JSON.stringify(args)}`;
+  if (known.get(question)) return handler(args);
+  if (!known.has(question)) {
+    known.set(question, false);
+    setTimeout(() => { known.set(question, true); notifyFixtureStore(); }, late);
+  }
+  return undefined;
+};
 export function registerFixtureFunctions(handlers: { queries?: Record<string, Handler>; mutations?: Record<string, Handler>; actions?: Record<string, Handler> }) {
-  for (const [name, handler] of Object.entries(handlers.queries ?? {})) queryHandlers.set(name, handler);
+  for (const [name, handler] of Object.entries(handlers.queries ?? {})) queryHandlers.set(name, answeredLate(name, handler));
   for (const [name, handler] of Object.entries(handlers.mutations ?? {})) mutationHandlers.set(name, handler);
   for (const [name, handler] of Object.entries(handlers.actions ?? {})) actionHandlers.set(name, handler);
 }
@@ -34,6 +46,8 @@ type FixtureBackend = {
   write: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   /** Told of every read on screen, until the returned function is called: over a slow line (`?net=`) one nobody watches is forgotten. */
   watch?: (name: string, args: Record<string, unknown>) => () => void;
+  /** A one-off question over a slow line: always asked again, unless the page has that answer on screen. */
+  once?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
 };
 let fixtureBackend: FixtureBackend | undefined;
 export function registerFixtureBackend(backend: FixtureBackend) {
@@ -78,17 +92,30 @@ const availabilityQueries = new Set([
   "bookings/calendar/availability:getBlockedDates",
   "bookings/calendar/availability:getAdminBlockedDates",
 ]);
+/** The real client tells one paged list from another by an id beside the cursor; `usePaginatedQuery` below asks without. */
+const withoutPageId = (args: unknown) => {
+  const { paginationOpts } = args as { paginationOpts?: { numItems: number; cursor: string | null } };
+  // In its own place: the fixture knows a question by its text.
+  return paginationOpts ? { ...args as Record<string, unknown>, paginationOpts: { numItems: paginationOpts.numItems, cursor: paginationOpts.cursor } } : args as Record<string, unknown>;
+};
 /** Reads and writes as the page does. */
 export const client = {
   /** As the real client: asks now, and holds the answer for five seconds (or as long as asked). */
   prewarmQuery({ query, args = {}, extendSubscriptionFor = 5_000 }: { query: Parameters<typeof getFunctionName>[0]; args?: Record<string, unknown>; extendSubscriptionFor?: number }) {
     const name = getFunctionName(query), backend = backendFor(name, queryHandlers);
-    if (!backend) return;
+    if (!backend) {
+      if (late) void queryHandlers.get(name)?.(args);
+      return;
+    }
     try { backend.read(name, args); } catch { /* the page that asks says so */ }
     const end = backend.watch?.(name, args);
     if (end) setTimeout(end, extendSubscriptionFor);
   },
-  watchQuery(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+  /** Never connected, so what the 360 tour reads live stays unconfirmed. */
+  connectionState: () => ({ isWebSocketConnected: false, connectionCount: 0 }),
+  subscribeToConnectionState: () => () => {},
+  watchQuery(_query: unknown, asked: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+    const args = withoutPageId(asked) as typeof asked;
     const named = getFunctionName(_query as Parameters<typeof getFunctionName>[0]), database = backendFor(named, queryHandlers);
     // A read of the fixture database, held while somebody listens (kept-queries.tsx).
     if (database) return {
@@ -123,6 +150,7 @@ export const client = {
   async query(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
     const name = getFunctionName(_query as Parameters<typeof getFunctionName>[0]);
     const backend = backendFor(name, queryHandlers);
+    if (backend?.once) return await backend.once(name, args) as never;
     if (backend) {
       // A one-shot read: wait for the cached answer.
       for (;;) {
@@ -226,6 +254,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (args === "skip") return undefined;
   const name = getFunctionName(query);
   if (name === "bookings/bookings:getBookingTerms") return { version: "fixture-terms", cancellationPolicy: "Free cancellation." };
+  // Guest messages are off in fixtures, so a change dialog has nobody to name, as today.
+  if (name.startsWith("notifications/admin:before")) return null;
   // WIRE-1c: the guest switches stay off in fixtures (the footer's My trip and Google review links, My trip's Find offer).
   if (name === "bookings/tripRecovery:status") return { available: false };
   if (name === "settings/googleReviews:publicLinks") return null;
@@ -242,7 +272,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "settings/intakeProfiles:getAppointmentDefaults") return { ...appointmentIntakeProfile, services: [], moreServices: false };
   if (name === "settings/intakeProfiles:getServiceProfile") return { ...appointmentIntakeProfile, preset: {} };
   if (name === "settings/intakeProfiles:getPropertyProfile") return propertyIntakeProfile;
-  if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
+  if (name === "bookings/admin:stayAppointments") return { appointments: [], spaDue: 0, complete: true };
   // Customers Phase 2: a booking with no linked guest profile.
   if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };
   // The signed-in person's saved calendar layout: ?calendarView= picks a saved view, else none saved.
@@ -250,7 +280,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     const view = params.get("calendarView");
     return view ? { calendar: (args as { calendar: string }).calendar, view, updatedAt: 0 } : null;
   }
-  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [], patternHistory: [] };
+  if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [] };
   if (name === "pos/orders:ordersForBooking") return {
     balance: { total: 28900, paid: 28900, owed: 0, refunded: 0, credit: 0 },
     activeOrder: null,
@@ -266,6 +296,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     revision: 0, money, payments: [], refunds: [],
     hasStripePayment: false, complete: true,
   };
+  if (name === "bookings/admin:quoteStayFinal" || name === "bookings/admin:datesHeldUntil") return null;
   if (name === "bookings/admin:findGuests" && params.has("returning")) return [{
     guestName: "Returning Guest", guestPhone: params.get("phone") ?? "0812345678",
     guestEmail: "returning@example.com", stays: 2, lastCheckIn: "2025-01-30",
@@ -280,7 +311,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "bookings/admin:getForAdmin") return {
     _id: "booking-id", createdAt: 1738231200000, propertyId: "pool-id", guestName: "Historical Guest", guestPhone: "0812345678",
     checkIn: "2025-01-30", checkOut: "2025-02-03", guests: 2, nights: 4,
-    subtotal: 34000, discountAmount: 5100, total: 28900, owed: 0, currency: "THB",
+    subtotal: 34000, discountAmount: 5100, total: 28900, owed: 0, villaDue: 0, spaDue: 0, extrasDue: 0, extrasApart: 0, spaApart: 0, spaBooked: 0, unmarked: [], stillBooked: [], dueComplete: true, spaComplete: true, heldUntil: null, payingUntil: null, currency: "THB",
     status: "completed", paymentStatus: "paid", amountPaid: 28900, source: "admin",
     propertyName: "Tideglass Pool Residence", hasStripePayment: false, checkoutLive: false,
     revision: 0, propertyStatus: "active", priceOverride: null, money, historical: true,
@@ -301,14 +332,27 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     on: false, since: null, paused: null, revision: 0, updatedAt: null, updatedBy: null,
     config: configFrom(undefined, BOOKING_RULE_DEFAULTS), apps: APPS.map((id) => ({ id, ready: id === "email", code: id === "email" ? null : "not_set_up", tells: false })), desk: true,
   };
+  // No guest says a bank transfer is sent: no Today row, no count in the menu.
+  if (name === "bookings/transferChecks:waiting") return { count: 0, more: false, rows: [] };
+  if (name === "bookings/calendar/siteStays:today") return { clashes: [], left: [], silent: [], news: [] };
   if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: { failed: false, unsure: false, stuck: false, held: false }, paused: false };
+  // Nothing booked on the stay, no visit left open, no money to show.
+  if (name === "services/admin:stayVisits") return { more: false, visits: [] };
+  if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
+  if (name === "marketing/report:dayMoney") return null;
+  if (name === "pos/customerValue:notBackCounts") return { 3: { count: 0, more: false }, 6: { count: 0, more: false }, 12: { count: 0, more: false } };
   if (name === "notifications/whatsapp:overview") return { code: "not_set_up", keys: false, askedAt: null, readAt: null, checkedAt: null, readCode: null, missing: 0, texts: [] };
   if (name === "notifications/admin:forSubject" || name === "notifications/admin:preview") return null;
   return [];
 }
 export function useConvexAuth() { return { isLoading: false, isAuthenticated: true }; }
-/** Always connected: the fixture has no socket to drop. */
-export function useConvexConnectionState() { return { isWebSocketConnected: true, hasEverConnected: true }; }
+/** Connected until a spec takes the line away: `window.fixtureLine({ isWebSocketConnected: false, inflightMutations: 1 })`. */
+let line = { isWebSocketConnected: true, hasEverConnected: true, hasInflightRequests: false, inflightMutations: 0, inflightActions: 0 };
+Object.assign(window, { fixtureLine: (next: Partial<typeof line>) => { line = { ...line, ...next }; notifyFixtureStore(); } });
+export function useConvexConnectionState() {
+  useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);
+  return line;
+}
 /** As the real hook: a query called without arguments reads with `{}`. */
 export function useQuery(query: Parameters<typeof getFunctionName>[0], args: unknown = {}) {
   useSyncExternalStore(subscribeStore, readStoreVersion, readStoreVersion);

@@ -36,7 +36,8 @@ const buttons = (label: string) => [...document.querySelectorAll("button")].filt
 const render = (orderId: string | null | undefined) => act(async () => root.render(createElement(CustomerDisplayControl, { orderId })));
 const openDialog = async (orderId: string | null | undefined, trigger = "Display ·") => {
   await render(orderId);
-  await act(async () => button(trigger).click());
+  // The panel is fetched when the dialog is asked for, not with Checkout.
+  await act(async () => { button(trigger).click(); await import("@/components/admin/DisplayPairing"); });
 };
 /** Types into a React-controlled input. */
 const type = (input: HTMLInputElement, value: string) =>

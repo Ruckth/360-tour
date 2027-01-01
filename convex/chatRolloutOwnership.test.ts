@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import { asAdmin, createHarness, guestSession } from './testing/harness';
+import { asAdmin, createHarness, guestSession, aiAnswersChatApps } from './testing/harness';
 import { seedTestBranch } from './testing/staff.test-support';
 import { acceptTestEvent } from './testing/turn.test-support';
 
@@ -62,6 +62,7 @@ it('blocks provider delivery after staff take over between prepare and begin', a
   vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'test-token');
   const transport = vi.fn();
   vi.stubGlobal('fetch', transport);
+  await aiAnswersChatApps(t);
   const { sessionId, eventId } = await acceptTestEvent(t, 'facebook', {
     eventKey: 'takeover-fixture',
     eventType: 'message',

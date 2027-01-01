@@ -1,8 +1,11 @@
 import { Menu } from "@base-ui/react/menu";
 import { CalendarCheck, Landmark, LogOut, Wallet } from "lucide-react";
 import { SignOutButton } from "@clerk/tanstack-react-start";
+import { releaseSession } from "@/lib/react/held-session";
 import Link from "@/platform/link";
+import { MY_SERVICES } from "@/components/admin/admin-access";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { useWaitingTransfers } from "@/components/admin/waiting-transfers";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
 import { Badge } from "@/components/ui/badge";
 
@@ -13,16 +16,18 @@ const initials = (email: string) =>
 
 /**
  * A till-only cashier's account, in the till's own bar (the admin has no top bar and gives them no
- * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services,
- * My pay (when they have it) and Sign out.
+ * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services (when
+ * they are a therapist), My pay (when they have it) and Sign out.
  */
 export function CashierAccountMenu() {
-  const email = useStaffAccess().email ?? "Staff";
+  const access = useStaffAccess(), email = access.email ?? "Staff", { therapist } = access;
   const myPay = useMyPayAvailable();
+  const transfers = useWaitingTransfers(true);
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label="Account menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring">
+      <Menu.Trigger aria-label={transfers?.count ? `Account menu, ${transfers.count} transfers to check` : "Account menu"} className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring">
         <span aria-hidden>{initials(email)}</span>
+        {transfers?.count ? <span aria-hidden className="absolute top-0 right-0 size-2.5 rounded-full bg-destructive ring-2 ring-background" /> : null}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={6} className="z-50">
@@ -35,17 +40,20 @@ export function CashierAccountMenu() {
             {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
             <Menu.Item render={<Link href="/admin/transfers" />} className={ITEM}>
               <Landmark aria-hidden className="size-4" /> Guest transfers
+              {transfers?.count ? <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{transfers.count}<span className="sr-only"> to check</span></span> : null}
             </Menu.Item>
-            <Menu.Item render={<Link href="/service-fulfillment" />} className={ITEM}>
-              <CalendarCheck aria-hidden className="size-4" /> My services
-            </Menu.Item>
+            {therapist ? (
+              <Menu.Item render={<Link href={MY_SERVICES} />} className={ITEM}>
+                <CalendarCheck aria-hidden className="size-4" /> My services
+              </Menu.Item>
+            ) : null}
             {myPay ? (
               <Menu.Item render={<Link href="/my-pay" />} className={ITEM}>
                 <Wallet aria-hidden className="size-4" /> My pay
               </Menu.Item>
             ) : null}
             <SignOutButton redirectUrl="/admin">
-              <Menu.Item className={ITEM}>
+              <Menu.Item className={ITEM} onClick={releaseSession}>
                 <LogOut aria-hidden className="size-4" /> Sign out
               </Menu.Item>
             </SignOutButton>

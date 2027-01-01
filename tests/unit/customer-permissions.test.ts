@@ -24,7 +24,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
   any: [
     'pos/customers:customerLens', 'pos/customers:getCustomer', 'pos/customers:listCustomers', 'pos/customerSearch:customerSuggest', 'pos/customerTags:customerTags', 'pos/customerTags:listTags',
     'bookings/guestLinks:customerStays',
-    'visits/access:mine', 'visits/access:until', 'visits/activities:list', 'visits/forms:list', 'visits/answers:compare', 'visits/answers:last', 'visits/answers:save', 'visits/care:packages', 'visits/day:list', 'visits/day:next', 'visits/pageLink:target', 'visits/pageLink:erased',
+    'visits/access:mine', 'visits/access:until', 'visits/activities:list', 'visits/forms:list', 'visits/answers:compare', 'visits/answers:last', 'visits/answers:save', 'visits/care:packages', 'visits/day:list', 'visits/day:next', 'visits/pageLink:target', 'visits/pageLink:today', 'visits/pageLink:erased',
     'visits/files:list', 'visits/files:correct', 'visits/files:mark', 'visits/warnings:close', 'visits/stay:details', 'visits/stay:registrationState', 'visits/visit:open', 'visits/visit:pastForms', 'visits/visit:pastBookings', 'visits/visit:completeStep', 'visits/visit:skipStep', 'visits/visit:undoStep',
   ],
   care: ['visits/answers:prepare', 'visits/care:current', 'visits/care:history', 'visits/warnings:list', 'pos/guestProfileOptions:forCustomer'],
@@ -47,6 +47,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
     'pos/customerTags:addTag', 'pos/customerTags:removeTag',
     'visits/day:bookNext', 'visits/day:bookOptions', 'visits/day:cancelNext', 'visits/day:contact', 'visits/day:createCustomer', 'visits/day:freeTimes', 'visits/day:linkCustomer', 'visits/day:moveNext', 'visits/day:updateContact',
     'visits/stay:handKey', 'visits/visit:arrive',
+    'notifications/admin:beforeCustomerVisitChange',
   ],
   // The till itself is measured against a cashier's below.
   money: [
@@ -56,7 +57,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
   ],
   refund: ['pos/customerMoney:refundTargets', 'pos/taxDocuments:cancel', 'pos/taxDocuments:creditFor', 'pos/taxDocuments:replace', 'pos/taxDocuments:skipCredit'],
   setup: ['visits/activities:archive', 'visits/activities:options', 'visits/activities:save', 'visits/forms:archive', 'visits/forms:save', 'visits/files:openedBy', 'pos/taxDocuments:settings', 'pos/taxDocuments:saveSettings'],
-  openAll: ['pos/customerValue:listCustomerValues', 'visits/files:moveTargets'],
+  openAll: ['pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts', 'visits/files:moveTargets'],
 };
 /** What anyone with a grant gets, also with an empty list: their own access, their own guest account, and counting a how-to guide as watched (no names). */
 const OWN_ACCOUNT = ['auth/staffAccess:claimInvite', 'auth/staffAccess:myAccess', 'marketing/access:current', 'pos/guestAccount:account', 'pos/guestEnrollment:status', 'settings/howTo:used'];
@@ -253,7 +254,7 @@ test('without openAll, someone who isn\'t here today is closed in every endpoint
   expect([...new Set(closed)].sort()).toEqual([...new Set([
     ...Object.values(OPENS).flat().filter(name => names.has(name) && !name.startsWith('visits/')), 'marketing/invites:forCustomer', 'pos/customers:setCustomerArchived', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
     'pos/customers:customerQuickView', 'pos/customers:payerPreview', 'pos/commands/addItem:addItem', 'pos/commands/createOrder:createOrder', 'pos/commands/linkCustomer:linkCustomer', 'pos/commands/linkTripStay:linkTripStay',
-    'pos/commands/openStayCheckout:openStayCheckout',
+    'pos/commands/openStayCheckout:openStayCheckout', 'services/commands/createAppointment:createAppointment',
   ])].sort());
 });
 
@@ -315,8 +316,10 @@ test('a manager keeps running the branch; a list closes only what its switches s
   }
   // Leads, like chats, are about anybody: they take `openAll`.
   expect(closed.sort()).toEqual([
-    'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues',
-    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'services/commands/createAppointment:createAppointment', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    'messaging/leads:list', 'messaging/leads:exportRows', 'messaging/leads:remove', ...OPENS.ids, ...OPENS.book.filter(name => !newPage(name) && name !== 'pos/customers:createCustomer'), 'pos/customerValue:listCustomerValues', 'pos/customerValue:notBackCounts',
+    'bookings/commands/createBooking:createBooking', 'bookings/commands/updateBooking:recordStayStatus', 'bookings/commands/updateBooking:stillComing', 'services/commands/createAppointment:createAppointment', 'services/commands/bookTogether:bookTogether', 'services/guests:guestsToBook', 'services/commands/setAppointmentAttendee:setAppointmentAttendee',
+    // Stays from other sites' calendars: `book`, like a stay of our own.
+    ...['allowOverlap', 'guestStays', 'openRemoved', 'openStays', 'seen', 'setName'].map(name => `bookings/calendar/siteStays:${name}`),
     // What a guest answered: `care` or `treat`.
     'services/intake:saveBeforeServiceAnswers',
     // Booking details: a guest's WhatsApp yes and saved message language.

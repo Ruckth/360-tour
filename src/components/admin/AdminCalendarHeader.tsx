@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { toZoned } from "@/components/reui/event-calendar/event-calendar-lib";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,31 +33,41 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTranslations } from "use-intl";
 
-/** Phones get date navigation and a compact view picker; tablets share the segmented header. */
+/**
+ * Phones get date navigation and a compact view picker; tablets share the segmented header. `compact` is one row on
+ * a phone: its page puts the views in its ⋯ menu. Only the primary action looks like a button; the rest is flat.
+ */
 export function AdminCalendarHeader({
   children,
   compact = false,
   primaryAction,
   search,
   layoutLoading = false,
+  bare = false,
 }: {
   children?: ReactNode;
   compact?: boolean;
+  /** One row with the days and the views only, while a booking is in the hand. */
+  bare?: boolean;
   primaryAction?: ReactNode;
   search?: ReactNode;
   /** The person's saved view is still loading: the view switch waits rather than drop a choice. */
   layoutLoading?: boolean;
 }) {
-  const { view, dayCount, availableViews, setView } = useEventCalendarView();
-  const { title, date } = useEventCalendarNavigation();
+  const { view, viewName } = useViews();
+  const { title, date, activeRange } = useEventCalendarNavigation();
   const { i18n, timeZone } = useEventCalendarSettings();
-  const shortTitle = format(toZoned(date, timeZone), compact ? "MMM yyyy" : "d MMM");
-  const viewName = (option: (typeof availableViews)[number]) =>
-    option === "days" ? i18n.viewNames.days(dayCount) : i18n.viewNames[option];
+  const oneRow = useIsMobile(640) && compact;
+  const [first, last] = [activeRange.start, new Date(activeRange.end.getTime() - 1)].map((day) => toZoned(day, timeZone));
+  const shortTitle = view === "week"
+    ? `${format(first, first.getMonth() === last.getMonth() ? "d" : "d MMM")}–${format(last, "d MMM")}`
+    : format(toZoned(date, timeZone), compact ? "MMM yyyy" : "d MMM");
   const picker = (
     <EventCalendarDatePicker
-      aria-label={`${shortTitle}, ${title}, ${i18n.labels.goToDate.toLowerCase()}`}
+      // In one row nothing on screen names the open view, so the title says it to a screen reader.
+      aria-label={`${shortTitle}, ${title}${oneRow ? `, ${viewName(view)} view` : ""}, ${i18n.labels.goToDate.toLowerCase()}`}
       showToday
+      weekStartsOn={0}
       className="h-9 w-auto min-w-0 shrink-0 gap-1 px-1 pointer-coarse:min-h-11"
     >
       <span className="text-[13px] font-semibold sm:hidden">{shortTitle}</span>
@@ -72,25 +83,25 @@ export function AdminCalendarHeader({
       <span className="max-sm:sr-only">{t("loadingLayout")}</span>
     </span>
   ) : null;
-  const mobileView = (
-    <Select value={view} onValueChange={(next) => setView(next as typeof view)} disabled={layoutLoading}>
-      <SelectTrigger
-        aria-label="Calendar view"
-        className="h-9 w-auto gap-1 rounded-full px-2 text-sm pointer-coarse:min-h-11"
-      >
-        <SelectValue>{viewName(view)}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {availableViews.map((option) => (
-          <SelectItem key={option} value={option}>
-            {viewName(option)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+  const mobileView = <CalendarViewSelect disabled={layoutLoading} />;
+  // Beats the calendar card's `[&_*]:border-border`, which would outline every flat button in here.
+  const toolbar = "border-b border-border [&_button]:border-transparent [&_button]:text-[13px] [&_button]:shadow-none pointer-coarse:[&_button]:text-sm";
+  if (oneRow) return (
+    <div className={cn(toolbar, "flex flex-wrap items-center gap-x-0.5 px-1.5 py-1.5")} data-testid="calendar-toolbar">
+      <TooltipProvider delay={400}>
+        <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
+        {picker}
+        <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />
+        <div className="ms-auto flex shrink-0 items-center gap-0.5">
+          {layoutLoading ? <span role="status" className="sr-only">{t("loadingLayout")}</span> : null}
+          {children}
+          {primaryAction}
+        </div>
+      </TooltipProvider>
+    </div>
   );
   return (
-    <div className="border-b border-border [&_button]:text-[13px] pointer-coarse:[&_button]:text-sm" data-testid="calendar-toolbar">
+    <div className={toolbar} data-testid="calendar-toolbar">
       <TooltipProvider delay={400}>
         {/* The view switch and the primary action wrap together under the date navigation. */}
         <div className="hidden px-4 py-3 sm:block">
@@ -106,42 +117,67 @@ export function AdminCalendarHeader({
             actions={
               <>
                 {loading}
-                <ToggleGroup
-                  variant="segmented"
-                  tone="subtle"
-                  value={view}
-                  onValueChange={setView}
-                  aria-label="Calendar view"
-                  disabled={layoutLoading}
-                  className="p-0.5"
-                >
-                  {availableViews.map((option) => (
-                    <ToggleGroupItem key={option} value={option} className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!">
-                      {viewName(option)}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                <CalendarViewSwitch disabled={layoutLoading} />
                 {primaryAction}
               </>
             }
           />
         </div>
-        <div className={compact ? "flex min-w-0 items-center gap-0.5 px-2 pt-2 sm:hidden" : "flex items-center gap-0.5 px-2 py-2 sm:hidden"}>
+        <div className="flex flex-wrap items-center gap-0.5 px-2 pt-2 pb-1 sm:hidden">
           <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
           {picker}
           <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />
-          <div className="ms-auto flex shrink-0 items-center gap-1">{compact ? <>{loading}{mobileView}</> : primaryAction}</div>
+          <div className="ms-auto flex shrink-0 items-center gap-1">{bare ? mobileView : primaryAction}</div>
         </div>
-        <div className={compact
-          ? "flex min-w-0 flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-2 sm:gap-2 sm:border-t sm:border-border sm:px-4 sm:py-2"
-          : "flex flex-wrap items-center gap-1.5 border-t border-border px-2 py-2 sm:gap-2 sm:px-4"}>
-          {compact ? <div className="shrink-0 sm:hidden">{primaryAction}</div> : null}
+        {bare ? null : <div className="flex min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-1.5 sm:gap-2 sm:border-t sm:border-border sm:px-4 sm:py-2">
           {search}
-          {compact ? null : <div className="flex items-center gap-1 sm:hidden">{loading}{mobileView}</div>}
+          <div className="flex items-center gap-1 sm:hidden">{loading}{mobileView}</div>
           {children}
-        </div>
+        </div>}
       </TooltipProvider>
     </div>
+  );
+}
+
+function useViews() {
+  const { view, dayCount, availableViews, setView } = useEventCalendarView();
+  const { i18n } = useEventCalendarSettings();
+  return { view, views: availableViews, setView, viewName: (option: typeof view) => option === "days" ? i18n.viewNames.days(dayCount) : i18n.viewNames[option] };
+}
+
+/** Day, Week and List side by side. */
+export function CalendarViewSwitch({ disabled }: { disabled?: boolean }) {
+  const { view, views, setView, viewName } = useViews();
+  return (
+    <ToggleGroup variant="segmented" tone="subtle" value={view} onValueChange={setView} aria-label="Calendar view" disabled={disabled} className="p-0.5">
+      {views.map((option) => (
+        <ToggleGroupItem key={option} value={option} className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!">
+          {viewName(option)}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** The same in one word, where there is no room for all of them. */
+export function CalendarViewSelect({ disabled, icon, className }: { disabled?: boolean; /** Instead of the word. */ icon?: ReactNode; className?: string }) {
+  const { view, views, setView, viewName } = useViews();
+  return (
+    <Select value={view} onValueChange={(next) => setView(next as typeof view)} disabled={disabled}>
+      <SelectTrigger
+        aria-label={icon ? `Calendar view: ${viewName(view)}` : "Calendar view"}
+        className={cn("h-9 w-auto gap-1 border-0 bg-transparent px-2 text-sm font-semibold shadow-none pointer-coarse:min-h-11", className)}
+      >
+        {icon ?? <SelectValue>{viewName(view)}</SelectValue>}
+      </SelectTrigger>
+      <SelectContent>
+        {views.map((option) => (
+          <SelectItem key={option} value={option}>
+            {viewName(option)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -171,5 +207,5 @@ export function AdminCalendarSearch({ label, placeholder, value, onChange, inlin
     ) : null}
     {children}
   </div>;
-  return phone && !inline ? <Popover open={open} onOpenChange={onOpenChange}><PopoverTrigger asChild><Button size="icon" variant="outline" aria-label={label}><SearchIcon aria-hidden className="size-4" /></Button></PopoverTrigger><PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">{content}</PopoverContent></Popover> : content;
+  return phone && !inline ? <Popover open={open} onOpenChange={onOpenChange}><PopoverTrigger asChild><Button size="icon" variant="ghost" aria-label={label}><SearchIcon aria-hidden className="size-4" /></Button></PopoverTrigger><PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))]">{content}</PopoverContent></Popover> : content;
 }

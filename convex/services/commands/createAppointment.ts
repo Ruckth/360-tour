@@ -1,24 +1,22 @@
-import { intakeAnswersValidator } from '../../shared/intakeRules';
-import { rangedPriceValidator } from '../../shared/rangedPrice';
 import { v } from 'convex/values';
 import { adminMutation, canAccessResortDesk, requireListed } from '../../auth/model';
 import { createDeskAppointment } from '../private/appointmentCommands';
-import { messageLanguage } from '../../shared/guestProfileOptions';
+import { bookedFor, requirePeople, withContacts } from '../private/deskGuests';
+import { deskAppointmentFields } from '../validators';
 
+/**
+ * One appointment, also in the past or for work already done. `customerId` and `pressure` as in bookTogether, and so is
+ * the doctor's `rule` it answers. `found`: the guest was found, not typed, so what is empty comes from their stay or profile.
+ */
 export const createAppointment = adminMutation({
-	args: {
-		serviceId: v.id('services'), durationMin: v.optional(v.number()), start: v.number(),
-		addOnIds: v.optional(v.array(v.id('serviceAddOns'))), expectedAddOns: v.optional(v.object({ minutes: v.number(), price: v.number() })), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(),
-		expectedPrice: v.optional(v.number()), expectedRange: v.optional(v.union(rangedPriceValidator, v.null())), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
-		guestEmail: v.optional(v.string()), bookingId: v.optional(v.id('bookings')), chatSessionId: v.optional(v.id('conversations')),
-		rebookedFromId: v.optional(v.id('appointments')), historicalReason: v.optional(v.string()),
-		/** The language to write to the guest in. */
-		guestLocale: v.optional(messageLanguage)
-	},
-	handler: async (ctx, args) => {
+	args: { ...deskAppointmentFields, start: v.number(), chatSessionId: v.optional(v.id('conversations')), historicalReason: v.optional(v.string()), customerId: v.optional(v.id('customers')), pressure: v.optional(v.string()), found: v.optional(v.boolean()) },
+	handler: async (ctx, { customerId, pressure, found, ...args }) => {
 		requireListed(ctx.operationsAccess, 'book');
 		// Stays belong to the resort branch: an actor without resort desk access cannot attach one by ID.
 		const canAttachStay = Boolean(args.bookingId) && await canAccessResortDesk(ctx, 'bookings');
-		return await createDeskAppointment(ctx, args, { actor: ctx.admin.email, canAttachStay, past: 'record' });
+		await requirePeople(ctx, [{ customerId, pressure }]);
+		const [person] = found ? await withContacts(ctx, [{ ...args, customerId }], { canAttachStay }) : [args];
+		const created = await createDeskAppointment(ctx, person, { actor: ctx.admin.email, canAttachStay, past: 'record' });
+		return { ...created, rule: await bookedFor(ctx, created.appointmentId, { customerId, pressure }) };
 	}
 });

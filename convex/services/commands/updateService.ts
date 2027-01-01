@@ -12,7 +12,7 @@ import { serviceOptionArgs } from '../validators';
 import { refuse } from '../../shared/refuse';
 
 export const updateService = adminMutation({
-	args: { supplies: v.optional(supplyList), serviceId: v.id('services'), slug: v.optional(v.string()), name: v.optional(v.string()), description: v.optional(v.string()), category: v.optional(v.string()), ...serviceOptionArgs, bufferMin: v.optional(v.number()), currency: v.optional(v.string()), staffIds: v.optional(v.array(v.id('staff'))), status: v.optional(serviceStatus),
+	args: { supplies: v.optional(supplyList), serviceId: v.id('services'), slug: v.optional(v.string()), name: v.optional(v.string()), description: v.optional(v.string()), category: v.optional(v.string()), ...serviceOptionArgs, bufferMin: v.optional(v.number()), usesBed: v.optional(v.boolean()), currency: v.optional(v.string()), staffIds: v.optional(v.array(v.id('staff'))), status: v.optional(serviceStatus),
 		// An uploaded photo to attach, or null to remove the photo. Omitted keeps the current one.
 		imageStorageId: v.optional(v.union(v.id('_storage'), v.null())), expectedRevision: v.optional(v.number()) },
 	handler: async (ctx, args) => {

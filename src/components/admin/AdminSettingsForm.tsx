@@ -20,6 +20,7 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { Input } from "@/components/ui/input";
 import { FieldLabel as Label } from "@/components/ui/label";
 import { Toast } from "@/components/ui/toast";
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
@@ -28,7 +29,8 @@ import { AiModelsCard } from "./AiModelsCard";
 import { useConfirm } from "./ConfirmDialog";
 import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./RecordHistoryPanel";
 import { useStaffAccess } from "./staff-access";
-import { NumberField } from "./marketing/MarketingBits";
+import { ChoiceGroup, NumberField } from "./marketing/MarketingBits";
+import { bedsText } from "./massage-rules";
 import { restoredSwitchesNote } from "./WebsiteSettings";
 import { personLabel } from "./person-label";
 import { Panel } from "./AdminSettingsPanel";
@@ -293,8 +295,26 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
           : "Default recipient is managed in server configuration (OWNER_NOTIFICATION_EMAIL in Channels → Backend services)."
       : null;
 
+  const setValue = (name: string, value: string) => {
+    setValues((current) => ({ ...current, [name]: value }));
+    setState((current) => ({ ...current, saved: false }));
+  };
   const renderField = (field: FieldDef) => {
     const id = `settings-${section}-${field.name}`;
+    if (field.type === "count") return (
+      <div key={field.name} role="group" aria-label={field.label} className={cn("grid min-w-0 content-start justify-items-start gap-2", field.wide && "sm:col-span-2")}>
+        <p className="flex items-center gap-1.5 text-sm font-medium leading-none">{field.label}{field.hint ? <InfoTip label={`About ${field.label.toLowerCase()}`}>{field.hint}</InfoTip> : null}</p>
+        <QuantityStepper
+          value={Number(values[field.name])} max={field.max ?? 99} formatValue={bedsText} disabled={state.saving || readOnly}
+          onChange={(value) => setValue(field.name, String(value))} decreaseLabel="One bed less" increaseLabel="One bed more"
+        />
+      </div>
+    );
+    if (field.type === "choice") return (
+      <div key={field.name} className={cn("min-w-0", field.wide && "sm:col-span-2")}>
+        <ChoiceGroup name={id} label={field.label} value={values[field.name]} options={field.options ?? []} onChange={(value) => setValue(field.name, value)} columns="lg:grid-cols-3" />
+      </div>
+    );
     const error = errorFor(field.name);
     const showEmailFallback = section === "email" && field.name === "ownerNotificationEmail" && emailFallbackContext;
     const describedBy = [field.unit && `${id}-unit`, showEmailFallback && `${id}-fallback`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -309,10 +329,7 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       placeholder: field.placeholder,
       "aria-invalid": error ? true : undefined,
       "aria-describedby": describedBy,
-      onChange: (event: { target: { value: string } }) => {
-        setValues((current) => ({ ...current, [field.name]: event.target.value }));
-        setState((current) => ({ ...current, saved: false }));
-      },
+      onChange: (event: { target: { value: string } }) => setValue(field.name, event.target.value),
       onBlur: () => setTouched((current) => new Set(current).add(field.name)),
     };
     return (
@@ -399,6 +416,11 @@ export function SettingsForm({ section, settings, readOnly = false, onDirtyChang
       title: "Booking limits",
       description: "Villa and service bookings each have their own hourly count",
       names: ["guestBookingsPerHour", "siteBookingsPerHour"],
+    },
+    {
+      title: "Massages",
+      // Without a number they are never full; what was chosen comes back with one.
+      names: Number(values.beds) > 0 ? ["beds", "whenBedsFull", "firstPlace"] : ["beds", "firstPlace"],
     },
   ];
 

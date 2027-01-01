@@ -16,12 +16,17 @@ import type { Href } from "@/platform/href";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
+import { ArchiveAccess, linkedAccess, SignInPicker, StaffSignIn, type LinkedAccess } from "@/components/admin/StaffSignIn";
 import { LineLinkPanel } from "@/components/admin/LineLinkPanel";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
 import { useTranslations } from "use-intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
+import { useLiveDraft } from "@/components/admin/use-live-draft";
+import { NEW_WEEK, dayOf, editWeek, openWeek, planWeek, sameWeek, settleWeek, shownWeek, toggleDay, type Break, type Shift, type Week, type WeekClash, type WeekDraft, type WeekEdit } from "@/components/admin/staff-week";
+import { ConflictNotice, showClash } from "@/components/admin/ConflictNotice";
+import { isCalendarColorKey } from "convex/shared/calendarColors";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { formatMoney } from "@/shared/format";
 import { Button } from "@/components/ui/button";
@@ -78,6 +83,8 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const [matrixDirty, setMatrixDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
   const archiveStaff = useMutation(api.services.commands.archiveStaff.archiveStaff);
+  const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
+  const setMarketingGrant = useMutation(api.marketing.access.setGrant);
   const archiveService = useMutation(api.services.commands.archiveService.archiveService);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const updateService = useMutation(api.services.commands.updateService.updateService);
@@ -162,22 +169,42 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
     }
     const theirServices = services!.filter((s) => s.status === "active" && s.staffIds.includes(person._id));
     const orphaned = theirServices.filter((s) => s.staffIds.length === 1);
+    // Whoever manages the team also sees which sign-in they leave behind, and ends it here.
+    const access: LinkedAccess | null = canManageTeam ? await linkedAccess(convex, person._id) : null;
+    let endAccess = access?.removable ?? false;
     const confirmed = await confirm({
       title: `Archive ${person.name}?`,
-      description: [
-        "They can no longer be booked. Past appointments stay on the calendar.",
-        theirServices.length ? `They'll be removed from ${plural(theirServices.length, "service")}.` : "",
-        orphaned.length ? `${orphaned.map((s) => s.name).join(", ")} will have no staff until you assign someone.` : "",
-      ].join(" "),
+      description: <>
+        {[
+          "They can no longer be booked. Past appointments stay on the calendar.",
+          theirServices.length ? `They'll be removed from ${plural(theirServices.length, "service")}.` : "",
+          orphaned.length ? `${orphaned.map((s) => s.name).join(", ")} will have no staff until you assign someone.` : "",
+        ].join(" ")}
+        {access ? <ArchiveAccess access={access} onChange={(next) => { endAccess = next; }} /> : null}
+      </>,
       confirmLabel: "Archive",
       destructive: true,
     });
     if (confirmed) await run(async () => {
       const { archivedAt } = await archiveStaff({ staffId: person._id });
-      archiveNotice.show(`${person.name} archived`, {
+      const undo = {
         label: "Undo",
         run: () => updateStaff({ staffId: person._id, status: "active", expectedArchivedAt: archivedAt }),
-      });
+      };
+      if (!access || !endAccess) return archiveNotice.show(`${person.name} archived`, undo);
+      try {
+        if (access.staffGrant) await setStaffGrant({ email: access.email, role: null, branchIds: [], expectedGrant: access.staffGrant });
+        if (access.marketingGrant) {
+          const { email, ...expectedGrant } = access.marketingGrant;
+          await setMarketingGrant({ email, role: null, expectedGrant });
+        }
+      } catch (err) {
+        archiveNotice.show(`${person.name} archived`, undo);
+        setError(`${person.name} is archived but still has access. ${errorText(err, "Remove it in Settings → Team.")}`);
+        return;
+      }
+      // Undo brings back the therapist, not the sign-in: access is only ever given in Team.
+      archiveNotice.show(`${person.name} archived, access removed`, { ...undo, label: "Undo archive" });
     }, "Could not archive.");
   }
 
@@ -329,7 +356,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         <BulkTimeOffDialog staff={staff.filter((s) => s.status === "active")} onClose={() => setBulkTimeOff(false)} />
       ) : null}
       {editing?.kind === "staff" ? (
-        <StaffDialog key={editing.staff?._id ?? "new"} staff={editing.staff} onClose={() => setEditing(null)} />
+        <StaffDialog key={editing.staff?._id ?? "new"} staff={staff.find((person) => person._id === editing.staff?._id) ?? editing.staff} onClose={() => setEditing(null)} />
       ) : null}
       {editing?.kind === "service" ? (
         <ServiceDialog
@@ -423,6 +450,38 @@ function Field({ label, htmlFor, children, className }: { label: string; htmlFor
   );
 }
 
+const shiftText = (row: Shift) => `${row.start}–${row.end}`;
+const breakText = (row: Break) => `${row.label || "Break"} ${shiftText(row)}`;
+
+/** One part of some days, days with the same rows together: "Mon, Tue 09:00–18:00; Sat off". */
+function daysText(rows: readonly { weekday: number; part: WeekClash["part"]; day: Week }[]) {
+  const same = new Map<string, number[]>();
+  for (const { weekday, part, day } of rows) {
+    const hours = day.workingHours.map(shiftText).join(", ") || "off", rest = day.breaks.map(breakText).join(", ");
+    const text = part === "hours" ? hours : part === "break" ? rest || "no break" : hours === "off" ? hours : [hours, rest].filter(Boolean).join(", ");
+    same.set(text, [...(same.get(text) ?? []), weekday]);
+  }
+  return [...same].map(([text, days]) => `${days.length === 7 ? "Every day" : days.map((day) => WEEKDAYS[day]).join(", ")} ${text}`).join("; ");
+}
+
+const CLASH_LABELS: Record<WeekClash["part"], string> = { hours: "Working hours", break: "Break", day: "Working days" };
+
+/** What the form holds about a person. The week has its own rule, day by day (staff-week). */
+function staffFields(staff?: Staff) {
+  return {
+    name: staff?.name ?? "",
+    role: staff?.role ?? "",
+    // Older profiles keep their hex colour until someone picks a preset.
+    color: staff?.color ?? "green",
+    /** The saved photo's address; "new" once one is chosen here. */
+    photo: staff?.avatarUrl ?? "",
+  };
+}
+type StaffFields = ReturnType<typeof staffFields>;
+type StaffField = keyof StaffFields;
+
+const STAFF_LABELS: Record<StaffField, string> = { name: "Name", role: "Role", color: "Colour", photo: "Photo" };
+
 /** The form edits one shift and one break for the chosen days; anything richer is kept as-is. */
 function isSimpleSchedule(staff?: Staff) {
   if (!staff) return true;
@@ -437,83 +496,82 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
-function FulfillmentAccount({ staffId }: { staffId: Id<"staff"> }) {
-  const save = useMutation(api.services.intake.setFulfillmentAccount);
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function update(next: string | null) {
-    if (saving) return;
-    setStatus("");
-    setSaving(true);
-    try {
-      await save({ staffId, email: next });
-      setStatus(next ? `Linked ${next}` : "Account unlinked.");
-      setEmail("");
-    } catch (err) {
-      setStatus(errorText(err, "Could not update the linked account."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <fieldset className="grid gap-2 rounded-md border p-3" disabled={saving}>
-      <legend className="px-1 text-sm font-medium">Assigned staff access</legend>
-      <Field label="Accepted team account email" htmlFor="st-service-account">
-        <Input id="st-service-account" type="email" value={email} onChange={event => setEmail(event.target.value)} />
-      </Field>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" disabled={!email.trim()} onClick={() => void update(email.trim())}>Link account</Button>
-        <Button type="button" variant="ghost" onClick={() => void update(null)}>Unlink account</Button>
-      </div>
-      {status ? <p role="status" className="text-sm">{status}</p> : null}
-    </fieldset>
-  );
-}
-
 function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
   const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
+  const linkSignIn = useMutation(api.services.intake.setFulfillmentAccount);
+  const [signIn, setSignIn] = useState("");
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
+  // What the form opened with: the time pickers keep its minute steps.
+  const [opened] = useState(() => staffFields(staff));
+  const [openedWeek] = useState(() => planWeek(openWeek(staff ?? NEW_WEEK), staff ?? NEW_WEEK));
+  // A new person has nothing saved yet, so the form compares with what it opened with.
+  const live = staff ? staffFields(staff) : opened;
+  const form = useLiveDraft<StaffFields>(live, staff?.updatedAt ?? 0);
+  const { draft, set } = form;
+  // Hours and breaks, compared day by day (staff-week). Untouched, the week shown is the one stored now.
+  const stored: Week = staff ?? NEW_WEEK;
+  const [weekDraft, setWeekDraft] = useState<WeekDraft | null>(null);
+  const plan = planWeek(weekDraft ?? openWeek(stored), stored);
+  const weekClashes = plan.clashes;
+  const weekChanged = weekClashes.length > 0 || !sameWeek(plan.week, stored);
+  const shown = shownWeek(plan.week);
   // The form edits one shift and one daily break applied to the chosen days.
-  const firstShift = staff?.workingHours[0];
-  const firstBreak = staff?.breaks[0];
-  const [days, setDays] = useState<Set<number>>(
-    () => new Set(staff ? staff.workingHours.map((row) => row.weekday) : [0, 1, 2, 3, 4, 5, 6]),
-  );
-  const [hasBreak, setHasBreak] = useState(staff ? Boolean(firstBreak) : true);
-  const simpleSchedule = isSimpleSchedule(staff);
+  const simpleSchedule = isSimpleSchedule(staff) || weekDraft !== null;
+  const days = new Set(shown.days);
+  const change = (patch: Partial<WeekEdit>) => setWeekDraft((current) => editWeek(current ?? openWeek(stored), stored, patch));
+  const setShift = (patch: Partial<Shift>) => change({ shift: { ...plan.shift, ...patch } });
+  const setRest = (patch: Partial<typeof plan.rest>) => change({ rest: { ...plan.rest, ...patch } });
+  const settle = (keep: "mine" | "theirs") => { if (weekClashes.length) setWeekDraft((current) => current && settleWeek(current, stored, keep)); };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Set once a new person is saved, so retrying a failed time off updates them instead of adding them again.
   const [createdId, setCreatedId] = useState<Id<"staff"> | null>(null);
+  const [createdAs, setCreatedAs] = useState("");
   const photo = usePhotoDraft(staff?.avatarUrl);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const [offTyped, setOffTyped] = useState(false);
   const calendarT = useTranslations("Commerce.calendar");
-  // Older profiles keep their hex colour until someone picks a preset.
-  const [color, setColor] = useState(staff?.color ?? "green");
+
+  // Closing mid-save would hide whether the save (and its photo upload) went through.
+  const busy = saving || photoBusy;
+  const typed = JSON.stringify([draft, plan.week]);
+  const unsaved = createdAs ? typed !== createdAs : form.mine.length > 0 || weekChanged || photo.changed;
+  const { confirmDiscard } = useUnsavedGuard(unsaved || signIn !== "" || offTyped);
+  const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
+
+  const say = (key: StaffField, values: StaffFields) => {
+    if (key === "color") return isCalendarColorKey(values.color) ? calendarT(`colours.${values.color}`) : calendarT("currentColour");
+    if (key === "photo") return values.photo ? "a new photo" : "no photo";
+    return values[key];
+  };
+  const useTheirs = () => {
+    if (form.clash.includes("photo")) photo.reset();
+    form.takeTheirs();
+    settle("theirs");
+    setError("");
+  };
+  const differences = [
+    ...form.clash.map((key) => ({ label: STAFF_LABELS[key], theirs: say(key, live), mine: say(key, draft) })),
+    ...(["day", "hours", "break"] as const).flatMap((part) => {
+      const rows = weekClashes.filter((clash) => clash.part === part);
+      const text = (whose: "theirs" | "mine") => daysText(rows.map((row) => ({ weekday: row.weekday, part, day: row[whose] })));
+      return rows.length ? [{ label: CLASH_LABELS[part], theirs: text("theirs"), mine: text("mine") }] : [];
+    }),
+  ];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
-    const weekdays = [...days].sort();
-    const profile = {
-      name: text("name"),
-      role: text("role"),
-      color: text("color"),
-    };
-    const schedule = {
-      workingHours: weekdays.map((weekday) => ({ weekday, start: text("start"), end: text("end") })),
-      breaks: hasBreak
-        ? weekdays.map((weekday) => ({ weekday, start: text("breakStart"), end: text("breakEnd"), label: text("breakLabel") }))
-        : [],
-    };
-    const off = readTimeOff(form);
+    if (weekClashes.length) {
+      setError("Someone else changed the same day. Choose which to keep, then save.");
+      showClash();
+      return;
+    }
+    const profile = { name: draft.name.trim(), role: draft.role.trim(), color: draft.color };
+    const schedule = plan.week;
+    const off = readTimeOff(new FormData(event.currentTarget));
     const offFrom = off.from;
     const offRange = timeOffRange(off);
     // Check before saving anything, so a bad range can't leave a half-saved new person behind.
@@ -534,53 +592,81 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
       // failed time-off insert (e.g. a clash with a booking) can't duplicate the time off.
       // No photo argument keeps the current photo, including one set by URL.
       const saveStaff = async (avatarStorageId?: Id<"_storage"> | null) => {
+        if (staff) {
+          // Only what this person changed is sent: hours nobody touched here can never put an old roster back.
+          // The two lists hold every day: a colleague's days as they are now, mine as edited (planWeek).
+          const changed = new Set(form.mine);
+          const moved = (key: keyof Week) => !sameWeek({ workingHours: [], breaks: [], [key]: schedule[key] }, { workingHours: [], breaks: [], [key]: stored[key] });
+          const args = {
+            ...(changed.has("name") ? { name: profile.name } : {}),
+            ...(changed.has("role") ? { role: profile.role } : {}),
+            ...(changed.has("color") ? { color: profile.color } : {}),
+            ...(moved("workingHours") ? { workingHours: schedule.workingHours } : {}),
+            ...(moved("breaks") ? { breaks: schedule.breaks } : {}),
+            ...(avatarStorageId === undefined ? {} : { avatarStorageId }),
+          };
+          if (Object.keys(args).length) {
+            await form.send(Object.fromEntries(form.mine.map((key) => [key, draft[key]])) as Partial<StaffFields>,
+              () => updateStaff({ staffId: staff._id, ...args, expectedUpdatedAt: form.revision }));
+            // Stored now. Anything edited while it was saving goes on from there.
+            setWeekDraft((current) => current === weekDraft ? null : current && { opened: schedule, mine: schedule, edit: current.edit });
+          }
+          return staff._id;
+        }
         if (existingId) {
-          await updateStaff({ staffId: existingId, ...profile, ...(simpleSchedule ? schedule : {}), avatarStorageId });
+          await updateStaff({ staffId: existingId, ...profile, ...schedule, avatarStorageId });
+          setCreatedAs(typed);
           return existingId;
         }
         const staffId = await createStaff({ ...profile, ...schedule, avatarStorageId: avatarStorageId ?? undefined });
         setCreatedId(staffId);
+        setCreatedAs(typed);
         return staffId;
       };
       const staffId = await photo.save(saveStaff);
+      if (!staff && signIn) await linkSignIn({ staffId, email: signIn });
       if (offFrom) await timeOff(staffId);
       onClose();
     } catch (err) {
       setError(errorText(err, "Could not save."));
+      showClash();
     } finally {
       setSaving(false);
     }
   }
 
-  // Closing mid-save would hide whether the save (and its photo upload) went through.
-  const busy = saving || photoBusy;
-
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{staff ? `Edit ${staff.name}` : "Add staff"}</DialogTitle>
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
+          {differences.length && !saving ? (
+            <ConflictNotice onReload={() => { form.keepMine(); settle("mine"); setError(""); }} onTakeTheirs={useTheirs} differences={differences}>
+              Someone else changed this while you were editing. Choose which to keep.
+            </ConflictNotice>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name" htmlFor="st-name">
-              <Input id="st-name" name="name" defaultValue={staff?.name} required />
+              <Input id="st-name" name="name" value={draft.name} onChange={(event) => set("name", event.target.value)} required />
             </Field>
             <Field label="Role" htmlFor="st-role">
-              <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
+              <Input id="st-role" name="role" value={draft.role} onChange={(event) => set("role", event.target.value)} placeholder="Massage therapist" required />
             </Field>
           </div>
           {staff && canManageTeam ? <>
-            <FulfillmentAccount staffId={staff._id} />
+            <StaffSignIn staffId={staff._id} name={staff.name} />
             {staff.status === "active" ? <fieldset className="grid min-w-0 gap-2 rounded-md border p-3">
               <legend className="px-1 text-sm font-medium">Work messages on LINE</legend>
               <LineLinkPanel ownerType="staff" ownerId={staff._id} />
             </fieldset> : null}
           </> : null}
+          {!staff && canManageTeam ? <SignInPicker value={signIn} onChange={setSignIn} disabled={saving} /> : null}
           <div className="grid gap-2">
             <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
-            <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
+            <CalendarColorPicker label={calendarT("calendarColour")} value={draft.color} onChange={(next) => next && set("color", next)} disabled={saving} />
             <p className="text-xs text-muted-foreground">{calendarT("staffColourHelp")}</p>
           </div>
           <div className="grid justify-items-start gap-2">
@@ -589,13 +675,13 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               label
               staff={{
                 name: staff?.name ?? "",
-                color,
+                color: draft.color,
                 avatarUrl: photo.url,
               }}
               avatarClassName="size-14"
               disabled={saving}
-              onPhoto={photo.choose}
-              onRemove={photo.remove}
+              onPhoto={(blob) => { photo.choose(blob); set("photo", "new"); }}
+              onRemove={() => { photo.remove(); set("photo", ""); }}
               onError={setPhotoError}
               onBusyChange={setPhotoBusy}
             />
@@ -619,14 +705,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
                       size="sm"
                       variant={days.has(weekday) ? "default" : "outline"}
                       aria-pressed={days.has(weekday)}
-                      onClick={() =>
-                        setDays((current) => {
-                          const next = new Set(current);
-                          if (next.has(weekday)) next.delete(weekday);
-                          else next.add(weekday);
-                          return next;
-                        })
-                      }
+                      onClick={() => setWeekDraft((current) => toggleDay(current ?? openWeek(stored), stored, weekday))}
                     >
                       {label}
                     </Button>
@@ -635,28 +714,33 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               </fieldset>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Starts" htmlFor="st-start">
-                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={firstShift?.start ?? "09:00"} required />
+                  <TimePicker id="st-start" label="Shift start" name="start" minuteStep={15} defaultValue={openedWeek.shift.start} value={plan.shift.start} onValueChange={(start) => setShift({ start })} required />
                 </Field>
                 <Field label="Ends" htmlFor="st-end">
-                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={firstShift?.end ?? "18:00"} required />
+                  <TimePicker id="st-end" label="Shift end" name="end" minuteStep={15} defaultValue={openedWeek.shift.end} value={plan.shift.end} onValueChange={(end) => setShift({ end })} required />
                 </Field>
               </div>
               <label className="flex items-center gap-2 text-sm font-medium">
-                <input type="checkbox" className="size-4 accent-foreground" checked={hasBreak} onChange={(e) => setHasBreak(e.target.checked)} />
+                <input type="checkbox" className="size-4 accent-foreground" checked={plan.rest.on} onChange={(e) => setRest({ on: e.target.checked })} />
                 Daily break
               </label>
-              {hasBreak ? (
+              {plan.rest.on ? (
                 <div className="grid grid-cols-3 gap-3">
                   <Field label="Label" htmlFor="st-break-label">
-                    <Input id="st-break-label" name="breakLabel" defaultValue={firstBreak?.label ?? "Lunch"} required />
+                    <Input id="st-break-label" name="breakLabel" value={plan.rest.label} onChange={(event) => setRest({ label: event.target.value })} required />
                   </Field>
                   <Field label="From" htmlFor="st-break-start">
-                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={firstBreak?.start ?? "12:00"} required />
+                    <TimePicker id="st-break-start" label="Break start" name="breakStart" minuteStep={15} defaultValue={openedWeek.rest.start} value={plan.rest.start} onValueChange={(start) => setRest({ start })} required />
                   </Field>
                   <Field label="To" htmlFor="st-break-end">
-                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={firstBreak?.end ?? "13:00"} required />
+                    <TimePicker id="st-break-end" label="Break end" name="breakEnd" minuteStep={15} defaultValue={openedWeek.rest.end} value={plan.rest.end} onValueChange={(end) => setRest({ end })} required />
                   </Field>
                 </div>
+              ) : null}
+              {shown.differs.length && !weekClashes.length ? (
+                <p className="text-sm text-muted-foreground">
+                  Different on {daysText(shown.differs.map((weekday) => ({ weekday, part: "day" as const, day: dayOf(plan.week, weekday) })))}. Those days stay as they are.
+                </p>
               ) : null}
             </>
           ) : (
@@ -672,15 +756,15 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           </> : null}
           <fieldset className="grid gap-3 border-t border-border pt-4">
             <legend className="text-sm font-medium">Add time off (optional)</legend>
-            <TimeOffFields idPrefix="st-off" />
+            <TimeOffFields idPrefix="st-off" onTyped={setOffTyped} />
           </fieldset>
           {simpleSchedule && days.size === 0 ? <p className="text-sm text-muted-foreground">Pick at least one working day to save.</p> : null}
           {createdId ? (
-            <p className="text-sm text-muted-foreground">Staff member added. Fix the time off and save again, or cancel to skip it.</p>
+            <p className="text-sm text-muted-foreground">Staff member added. Fix what is left and save again, or cancel to skip it.</p>
           ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            <Button type="button" variant="outline" onClick={() => void close()} disabled={busy}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || (simpleSchedule && days.size === 0)}>
@@ -767,6 +851,9 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
   const busy = useRef(false);
   const [error, setError] = useState("");
   const confirm = useConfirm();
+  const [typed, setTyped] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(typed);
+  const close = async () => { if (!busy.current && await confirmDiscard()) onClose(); };
 
   async function act(kind: "save" | "remove", action: () => Promise<unknown>) {
     if (busy.current) return;
@@ -807,14 +894,14 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy.current && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && void close()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit time off{staffName ? ` · ${staffName}` : ""}</DialogTitle>
           <DialogDescription>{formatTimeOff(timeOff)}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required />
+          <TimeOffFields idPrefix="to-edit" defaults={{ ...timeOffInput(timeOff), label: timeOff.label }} required onTyped={setTyped} />
           <HistoryDisclosure>
             <RecordHistoryPanel entityType="timeOff" entityId={timeOff._id} title="Time off history" />
           </HistoryDisclosure>
@@ -825,7 +912,7 @@ export function TimeOffDialog({ timeOff: initialTimeOff, staffName, onClose }: {
               Remove
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={onClose} disabled={pending !== null}>
+              <Button type="button" variant="outline" onClick={() => void close()} disabled={pending !== null}>
                 Cancel
               </Button>
               <Button type="submit" disabled={pending !== null}>

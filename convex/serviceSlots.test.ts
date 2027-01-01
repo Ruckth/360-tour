@@ -5,6 +5,7 @@ import { convexTest } from 'convex-test';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import { findOpenSlots } from './services/admin';
 import { localDateTimeUtc } from './services/model';
@@ -136,9 +137,10 @@ describe('service slots', () => {
 			};
 		});
 		expect(slots.find(slot => slot.start === at('14:00'))).toEqual({ start: at('14:00'), staffIds, autoStaffId: staffIds[1] });
-		expect(documents).toBeLessThanOrEqual(7);
+		// Settings' booking rules, and the services on sale: the shortest decides which hole is too small to sell.
+		expect(documents).toBeLessThanOrEqual(8);
 		expect(bytes).toBeLessThan(5000);
-		expect(queries).toBeLessThanOrEqual(14);
+		expect(queries).toBeLessThanOrEqual(17);
 	});
 
 	it('does not offer archived staff or services', async () => {
@@ -377,5 +379,34 @@ describe('the Day rail and the ways out of a clash', () => {
 			serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice: { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' } }], defaultDurationMin: 60,
 		});
 		await expect(create([hot])).rejects.toThrow('Thai massage can’t take add-ons: it has a price range.');
+	});
+});
+
+describe('a time that runs past the therapist’s shift', () => {
+	it('says when the shift ends, before saving and on saving, and names the day whose hours are missing', async () => {
+		const { t, admin, staffIds: [mali], serviceId, booking } = await setup();
+		await t.run((ctx) => ctx.db.insert('staffDays', { staffId: mali, date, shifts: [{ start: '15:00', end: '24:00' }], breaks: [], updatedAt: Date.now() }));
+		const preview = (start: number, appointmentId?: Id<'appointments'>) => admin.query(api.services.admin.previewAppointmentTime, { serviceId, staffId: mali, start, ...(appointmentId ? { appointmentId } : {}) });
+		const create = (start: number) => admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, staffId: mali, start });
+		// The service itself runs past midnight: the next day has no 00:00 shift.
+		expect(await preview(at('23:30'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-09-26' });
+		await expect(create(at('23:30'))).rejects.toThrow('Mali’s shift ends at 00:00.');
+		// The massage fits and its turnaround doesn't.
+		expect(await preview(at('23:00'))).toMatchObject({ problem: 'Mali’s shift ends at 00:00, before the 30 min turnaround is over.', shiftDay: '2026-09-26' });
+		// Moving a booking there says the same, in the preview and on saving.
+		const made = await create(at('20:00'));
+		expect(await preview(at('23:30'), made.appointmentId)).toMatchObject({ problem: 'Mali’s shift ends at 00:00.', shiftDay: '2026-09-26' });
+		await expect(admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, {
+			appointmentId: made.appointmentId, expectedRevision: 0, staffId: mali, start: at('23:30'),
+		})).rejects.toThrow('Mali’s shift ends at 00:00.');
+		// A booking in the way is not a shift that ended.
+		expect((await preview(at('19:30'))).problem).not.toContain('shift ends');
+		// With a shift from 00:00 the next day, the night goes on as before.
+		await t.run((ctx) => ctx.db.insert('staffDays', { staffId: mali, date: '2026-09-26', shifts: [{ start: '00:00', end: '02:00' }], breaks: [], updatedAt: Date.now() }));
+		expect(await preview(at('23:30'))).toMatchObject({ problem: null });
+		await expect(create(at('23:30'))).resolves.toMatchObject({ staffId: mali });
+		// A shift that ends before midnight is missing hours on its own day.
+		await t.run(async (ctx) => ctx.db.insert('staffDays', { staffId: mali, date: '2026-09-28', shifts: [{ start: '15:00', end: '22:00' }], breaks: [], updatedAt: Date.now() }));
+		expect(await preview(localDateTimeUtc('2026-09-28', '21:30'))).toMatchObject({ problem: 'Mali’s shift ends at 22:00.', shiftDay: '2026-09-28' });
 	});
 });

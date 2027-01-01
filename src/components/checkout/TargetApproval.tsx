@@ -100,12 +100,18 @@ export default function TargetApprovalItem({ row, detail, onSelect, onResult }: 
   );
 }
 
+/** "asks to extend · Package sessions": an edit request from its queue row alone. */
+export function TargetAsk({ row }: { row: { target: AdjustTarget; summary: { adjustmentKind: AdjustKind } } }) {
+  const copy = useCommerceCopy();
+  return copy.t("approvals.edit", { what: copy.t(`approvals.what.${row.summary.adjustmentKind}`), target: copy.t(`approvals.targets.${row.target.targetType}`) });
+}
+
 function Decide({ requestId, what, stale, onResult }: { requestId: ApprovalId; what: string; stale: string; onResult: (text: string) => void }) {
   const { decide, busy, error } = useDecision(requestId, what, undefined, stale);
   return (
     <>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { void decide(choice).then((result) => { if (result) onResult(result); }); }} />
+      <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { onResult(""); void decide(choice).then((result) => { if (result) onResult(result); }); }} />
     </>
   );
 }

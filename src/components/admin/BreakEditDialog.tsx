@@ -134,7 +134,7 @@ export function BreakEditDialog({
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
       {conflicts.length ? (
         <div role="alert" className="grid gap-1 text-sm text-destructive">
-          <p>Reschedule or cancel these bookings first; the break would overlap them or their turnaround:</p>
+          <p>Move or cancel these bookings first; the break would overlap them or their turnaround:</p>
           <ul className="list-disc ps-5">
             {conflicts.map((conflict) => (
               <li key={`${conflict.appointmentId}-${conflict.date}`}>

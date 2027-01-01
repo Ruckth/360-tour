@@ -8,7 +8,7 @@ import { paginationOptsValidator, paginationResultValidator } from 'convex/serve
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
-import { readCommerceSettings } from '../commerce/model';
+import { readCommerceSettings, readSellMode, readStockAvailability } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
 import { MAX_QTY } from '../shared/orderMath';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder } from './private/orderModel';
@@ -55,6 +55,29 @@ export const browse = staffQuery({
     }));
     budget.assert();
     return { ...page, page: results };
+  },
+});
+
+/** Bills rarely hold more products than this; a row past it is only stopped by the server, as before. */
+const MAX_LIMITS = 20;
+
+/**
+ * How many of each product on a bill this branch can sell, for a till that blocks sales past its stock; null while it
+ * doesn't. What this bill itself holds counts as free. A hint for the plus button: the sale is still checked on its own.
+ */
+export const sellable = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), orderId: v.id('orders'), variantIds: v.array(v.id('productVariants')) },
+  returns: v.union(v.null(), v.array(v.object({ variantId: v.id('productVariants'), units: v.number() }))),
+  handler: async (ctx, { branchId, orderId, variantIds }) => {
+    await requireBranchAccess(ctx, ctx.staff, branchId);
+    if (await readSellMode(ctx, branchId) !== 'block') return null;
+    return await Promise.all([...new Set(variantIds)].slice(0, MAX_LIMITS).map(async variantId => {
+      const stock = await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
+        q.eq('variantId', variantId).eq('branchId', branchId)).unique();
+      const { sellable: units } = await readStockAvailability(ctx, { branchId, variantId, orderId, onHand: stock?.onHand ?? 0 });
+      return { variantId, units: Math.max(0, units) };
+    }));
   },
 });
 

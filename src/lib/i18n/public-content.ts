@@ -1,8 +1,8 @@
+import { realPictures } from "convex/shared/pictures";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
 import { properties, type Property } from "@/lib/data/properties";
 import { resort } from "@/lib/data/resort-config";
 import { rooms, type Room } from "@/lib/data/rooms";
-import { getPropertyTagline } from "@/lib/data/stories";
 import { getConclusionForProperty, type TourConclusion } from "@/lib/data/tourflow";
 
 /**
@@ -116,10 +116,6 @@ export function withGuestPolicyFallback(messages: PublicMessages, english: Publi
   };
 }
 
-export function getLocationImageAlt(messages: PublicMessages) {
-  return messages.Resort.locationImageAlt;
-}
-
 type PropertyTranslation = {
   locale: string;
   tagline?: string;
@@ -129,9 +125,11 @@ type PropertyTranslation = {
 
 /** Villa copy as stored in Convex: English fields plus optional per-locale overrides. */
 export type LocalizableProperty = Property & {
+  _id?: string;
   slug?: string;
   translations?: PropertyTranslation[];
   contentEditedAt?: number | null;
+  englishEditedAt?: number | null;
 };
 
 /**
@@ -142,13 +140,18 @@ export type LocalizableProperty = Property & {
  * `messages` is the ACTIVE locale's dictionary; `localeTag` is the normalized locale string
  * used to match a per-locale DB translation entry.
  */
+/** Whether the bundled copy of this language still stands: an English edit replaces English only. */
+function usesBundledCopy(property: { contentEditedAt?: number | null; englishEditedAt?: number | null }, localeTag: string) {
+  return !property.contentEditedAt && !(property.englishEditedAt && normalizeTag(localeTag) === defaultLocale);
+}
+
 export function localizePropertyLike<T extends LocalizableProperty>(
   property: T,
   messages: PublicMessages,
   localeTag: string,
 ): T {
   const translation = property.translations?.find((item) => matchesLocaleTag(item.locale, localeTag));
-  const key = property.contentEditedAt ? undefined : propertyKeyFrom(property);
+  const key = usesBundledCopy(property, localeTag) ? propertyKeyFrom(property) : undefined;
   const bundled = key ? messages.Properties[key] : undefined;
   const bundledAmenities = key && bundled ? valuesFromKeys(bundled.amenities, propertyAmenityKeys[key]) : undefined;
 
@@ -157,6 +160,7 @@ export function localizePropertyLike<T extends LocalizableProperty>(
     tagline: translation?.tagline?.trim() || bundled?.tagline || property.tagline,
     description: translation?.description?.trim() || bundled?.description || property.description,
     amenities: translation?.amenities?.length ? translation.amenities : bundledAmenities ?? property.amenities,
+    images: realPictures(property.images),
   };
 }
 
@@ -178,11 +182,6 @@ function matchesLocaleTag(entryLocale: string, localeTag: string) {
 
 export function getLocalizedProperties(messages: PublicMessages, localeTag: string) {
   return properties.map((property) => localizePropertyLike(property, messages, localeTag));
-}
-
-export function getLocalizedPropertyTagline(propertyId: string, messages: PublicMessages) {
-  const key = propertyKeyFrom(propertyId);
-  return key ? messages.Properties[key].storyTagline : getPropertyTagline(propertyId);
 }
 
 export function localizeRooms(baseRooms: Room[], messages: PublicMessages): Room[] {

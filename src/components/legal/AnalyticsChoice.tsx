@@ -14,7 +14,7 @@ export function AnalyticsChoice() {
   return (
     <p className="mt-2">
       {t(status)}{' '}
-      <Button type="button" variant="link" className="h-auto p-0 text-base underline pointer-coarse:min-h-11" onClick={() => setConsent(on ? 'no' : 'yes')}>
+      <Button type="button" variant="link" className="h-auto max-w-full whitespace-normal p-0 text-left text-base underline pointer-coarse:min-h-11" onClick={() => setConsent(on ? 'no' : 'yes')}>
         {t(on ? 'turnOff' : 'turnOn')}
       </Button>
     </p>

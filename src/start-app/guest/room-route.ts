@@ -2,6 +2,8 @@ import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routi
 import type { ShellMessages } from "@/lib/i18n/route-messages";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
+import { isUploadedPhoto, previewPicture } from "@/lib/link-preview";
+import { villaStructuredData, type JsonObject, type ResortFacts } from "@/lib/structured-data";
 import type { TourRenderer } from "@/lib/tour/renderer";
 import { SHARED_ANSWER_HEADER } from "../shared-pages";
 
@@ -11,7 +13,8 @@ const MAX_ROOM_SLUG_LENGTH = 200;
 const SAFE_SLUG_PATTERN = /^[^\s/\\?#\u0000-\u001f]+$/;
 const FALLBACK_RESORT_TITLE = "Auralis Cove Retreat";
 
-export type StartRoomSearch = { tour?: "1"; tourRenderer?: "pannellum" };
+/** `tourRenderer=three` opens the older, heavier viewer: for comparing, and the retry after both failed to load. */
+export type StartRoomSearch = { tour?: "1"; tourRenderer?: "three" };
 export type StartRoomInput = { slug: string; locale: Locale };
 
 /**
@@ -52,8 +55,7 @@ export type StartRoomLoaderData = {
   /** Route-scoped namespaces (`Rooms`, `Tour*`) loaded for this villa page. */
   messages?: ShellMessages;
   tourModulePreloads?: readonly string[];
-  tourModulePreloadRenderer?: "pannellum";
-  pannellumAvailable?: true;
+  tourModulePreloadRenderer?: "three";
   /** Present only when Preview cache header diagnostics are enabled. */
   cacheHeader?: string;
 };
@@ -89,7 +91,9 @@ export type StartRoomLocaleResolution =
 export type StartHeadMetaTag =
   | { title: string }
   | { name: string; content: string }
-  | { property: string; content: string };
+  | { property: string; content: string }
+  // The router writes this as an escaped JSON-LD script. `name` only tells TypeScript it belongs among meta tags.
+  | { "script:ld+json": JsonObject; name?: never };
 
 export type StartRouteHead = {
   meta: StartHeadMetaTag[];
@@ -186,12 +190,12 @@ export function resolveRoomLocale(rawLocale: string | undefined): StartRoomLocal
 export function validateRoomSearch(search: Record<string, unknown>): StartRoomSearch {
   return {
     ...(search.tour === "1" && { tour: "1" }),
-    ...(search.tourRenderer === "pannellum" && { tourRenderer: "pannellum" }),
+    ...(search.tourRenderer === "three" && { tourRenderer: "three" }),
   };
 }
 
-export function roomTourRenderer(available: true | undefined, search: StartRoomSearch): TourRenderer {
-  return available && search.tourRenderer === "pannellum" ? "pannellum" : "three";
+export function roomTourRenderer(search: StartRoomSearch): TourRenderer {
+  return search.tourRenderer ?? "pannellum";
 }
 
 export function validateRoomInput(input: unknown): StartRoomInput {
@@ -258,7 +262,7 @@ function resolveAbsoluteImageUrl(baseUrl: string, image: string | undefined): st
   }
 }
 
-export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, search?: StartRoomSearch): StartRouteHead {
+export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, search?: StartRoomSearch, facts?: ResortFacts): StartRouteHead {
   if (!loaderData) {
     return { meta: [{ title: FALLBACK_RESORT_TITLE }] };
   }
@@ -288,8 +292,13 @@ export function buildRoomHead(loaderData: StartRoomLoaderData | undefined, searc
     meta.push({ name: "twitter:image", content: roomMeta.ogImage });
   }
 
-  const requestedRenderer = roomTourRenderer(loaderData.pannellumAvailable, search ?? {});
-  const preloads = search?.tour === "1" && requestedRenderer === (loaderData.tourModulePreloadRenderer ?? "three")
+  if (facts) {
+    const image = roomMeta.ogImage && isUploadedPhoto(roomMeta.ogImage) ? roomMeta.ogImage : undefined;
+    meta.push({ "script:ld+json": villaStructuredData(loaderData.villa, facts, roomMeta.canonicalUrl, image) });
+  }
+
+  const requestedRenderer = roomTourRenderer(search ?? {});
+  const preloads = search?.tour === "1" && requestedRenderer === (loaderData.tourModulePreloadRenderer ?? "pannellum")
     ? loaderData.tourModulePreloads
     : undefined;
 
@@ -401,19 +410,13 @@ export async function loadStartRoomData(
   if (!read.recovery) deps.setResponseHeader(SHARED_ANSWER_HEADER, "villas");
   const { villa } = read.page;
   const baseUrl = deps.siteUrl();
-  const ogImage = resolveAbsoluteImageUrl(baseUrl, villa.images[0]);
+  const ogImage = resolveAbsoluteImageUrl(baseUrl, previewPicture(villa.images));
   const url = new URL(request.url);
   const expectedPath = localizeHref(`/rooms/${encodeURIComponent(slug)}`, locale);
   const [tour, ...duplicate] = url.searchParams.getAll("tour");
   const directTour = request.method === "GET" && url.pathname === expectedPath && tour === "1" && duplicate.length === 0;
-  const env = deps.env ?? process.env;
-  const localTrial = !env.VERCEL_ENV && env.START_PANNELLUM_TRIAL === "1" &&
-    (url.hostname === "localhost" || url.hostname === "127.0.0.1");
-  const pannellumAvailable = !read.recovery && slug === "pool-villa" && (env.VERCEL_ENV === "preview" || localTrial)
-    ? true
-    : undefined;
   const [tourRenderer, ...additionalRenderers] = url.searchParams.getAll("tourRenderer");
-  const renderer = roomTourRenderer(pannellumAvailable, validateRoomSearch({
+  const renderer = roomTourRenderer(validateRoomSearch({
     tourRenderer: additionalRenderers.length === 0 ? tourRenderer : undefined,
   }));
   const tourModulePreloads = directTour && !read.recovery
@@ -427,7 +430,7 @@ export async function loadStartRoomData(
       slug,
       villa,
       meta: {
-        title: `${villa.name} — ${resort.name}`,
+        title: `${villaCopy.pageTitle.replace("{name}", villa.name)} — ${resort.name}`,
         description: villa.description || resort.description,
         resortName: resort.name,
         canonicalUrl: buildRoomCanonicalUrl(baseUrl, villa.slug ?? villa.id ?? slug, locale),
@@ -436,9 +439,8 @@ export async function loadStartRoomData(
       loadingLabel: villaCopy.loadingVilla,
       ...(tourModulePreloads?.length ? {
         tourModulePreloads,
-        ...(renderer === "pannellum" && { tourModulePreloadRenderer: renderer }),
+        ...(renderer === "three" && { tourModulePreloadRenderer: renderer }),
       } : {}),
-      ...(pannellumAvailable ? { pannellumAvailable } : {}),
       ...(cacheHeader ? { cacheHeader } : {}),
     },
   };

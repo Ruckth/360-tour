@@ -3,6 +3,7 @@ import type { Doc, Id, TableNames } from '../../../_generated/dataModel';
 import type { MutationCtx } from '../../../_generated/server';
 import { eraseGuestLine } from '../../../notifications/model';
 import { unlinkTag } from '../../../pos/model';
+import { phoneLast4 } from '../../../shared/phone';
 import { answersLeftBy, askedAgain } from '../../../services/model';
 import { dropUnownedBytes } from '../fileRules';
 import { closedChat, rememberChat, rememberEvent, rememberNumber } from './echoes';
@@ -25,6 +26,9 @@ const SPENT = 'erased';
 async function save(ctx: MutationCtx, subject: Subject, table: TableNames, row: Row, next: Row) {
   // Erasing never moves an appointment: its status is changed only by services/model (appointment-status-writes).
   if (table === 'appointments') next.status = row.status;
+  // The last four a chat is searched by go with the number they were made from.
+  if (table === 'conversations' && 'visitorPhoneLast4' in next) next.visitorPhoneLast4 = phoneLast4(next.visitorPhoneDigits as string | undefined);
+  if (table === 'bookings' && 'guestPhoneLast4' in next) next.guestPhoneLast4 = phoneLast4(next.guestPhoneDigits as string | undefined) ?? '';
   if (!differs(row, next)) return false;
   // A form opened before can no longer save over it.
   if (table === 'bookings' || table === 'appointments' || table === 'customers' || table === 'appointmentIntakeAnswers') next.revision = ((row.revision as number | undefined) ?? 0) + 1;

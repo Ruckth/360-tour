@@ -176,7 +176,7 @@ export const CONVERSATION_MARK = '\n\nTHIS CONVERSATION:\n';
 const USUAL_REPLY_WORDS = 45;
 
 export type PromptInput = { userMessage: string; locale?: string; siteUrl?: string; propertySlug?: string; channel?: Doc<'conversations'>['channel']; burstText?: string };
-export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings, recentHistory: Array<{role: 'user' | 'assistant'; content: string; about?: MessageAbout}>, now: number): ChatMessage[] {
+export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings & { cardForGuests?: boolean }, recentHistory: Array<{role: 'user' | 'assistant'; content: string; about?: MessageAbout}>, now: number): ChatMessage[] {
  // The same facts the Terms and booking summary show (shared/guestPolicy).
  const policy = guestPolicyFrom(settings);
  // 'demo' (the default) keeps the demonstration framing; 'live' is the owner's launch switch (W11).
@@ -229,7 +229,7 @@ ${live ? 'BUSINESS PROFILE (current resort policy):' : `BUSINESS PROFILE (demo d
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
 ${policy.cancellationText ? `- Cancellation policy for new bookings: ${policy.cancellationText}\n` : ''}- Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
 - Check-in from ${policy.checkInLocal}, check-out by ${policy.checkOutLocal} (${RESORT_TIME_ZONE} time)
-- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for ${policy.newStayHoldMinutes} minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for ${policy.newStayHoldMinutes} minutes${settings.cardForGuests ? '; starting card payment keeps them held until that payment page expires' : ''}. Then unpaid dates are released.${settings.cardForGuests ? '' : ' Online card payment is not offered now: never offer it.'}
 - Direct-booking perks: ${perks.join('; ')}.
 - ${settings.allInRates ? 'Our direct rates are all-in: VAT and service charge are included and nothing is added at payment. Prices on other booking sites are their own and may differ.' : 'The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.'}
 - For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.

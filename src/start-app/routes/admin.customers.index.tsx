@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import LoadFailed, { lazyPart } from "@/components/admin/customer-visit/load/lazy-part";
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
-import { CHASE_FILTERS, DIRECTORY_SORTS, parseQuickView, VALUE_VIEWS, type ChaseFilter, type DirectorySort, type ValueView } from "@/components/admin/customers/customer-ui";
+import { CHASE_FILTERS, DIRECTORY_SORTS, parseMonths, parseQuickView, VALUE_VIEWS, type ChaseFilter, type DirectorySort, type ValueView } from "@/components/admin/customers/customer-ui";
 import { listScope } from "@/components/admin/customer-visit/list/parts/scope";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { UnfinishedErasures } from "@/components/admin/customers/EraseCustomer";
@@ -13,7 +13,7 @@ const VisitList = lazyPart(() => import("@/components/admin/customer-visit/list/
   failed: ({ children }, failure) => <><div className="px-4 py-2 sm:px-6"><LoadFailed {...failure} /></div>{children}</>,
 });
 
-type DirectorySearch = { view?: "archived" | "review" | "chase" | ValueView; sort?: DirectorySort; filter?: ChaseFilter; tags?: string; match?: "all"; tier?: string; unpaid?: "1"; birthday?: "1"; consent?: string; qv?: string };
+type DirectorySearch = { view?: "archived" | "review" | "chase" | ValueView; months?: 3 | 6; sort?: DirectorySort; filter?: ChaseFilter; tags?: string; match?: "all"; tier?: string; unpaid?: "1"; birthday?: "1" | "next"; consent?: string; qv?: string };
 
 export const Route = createFileRoute("/admin/customers/")({
   // The saved view, sort and filters live in the URL, so Back, refresh and a shared link reopen the same
@@ -23,6 +23,7 @@ export const Route = createFileRoute("/admin/customers/")({
     return {
       ...search,
       view: search.view === "archived" || search.view === "review" || search.view === "chase" || VALUE_VIEWS.includes(search.view as ValueView) ? search.view as "archived" | "review" | "chase" | ValueView : undefined,
+      months: parseMonths(search.months),
       sort: DIRECTORY_SORTS.includes(search.sort as DirectorySort) ? search.sort as DirectorySort : undefined,
       filter: CHASE_FILTERS.includes(search.filter as ChaseFilter) ? search.filter as ChaseFilter : undefined,
       // The customer whose quick view is open: an opaque id, so refresh and a shared link reopen it.
@@ -42,7 +43,7 @@ function StartAdminCustomersRoute() {
   // To chase and Needs review are their own queues: the directory filters don't apply there.
   const listFilters = view === "chase" || view === "review" || !hasUrlFilters(filters) ? undefined : filters;
   const visitPage = useStaffAccess().customerSwitches?.visit === true;
-  const directory = <CustomersDirectory archived={view === "archived"} review={view === "review"} chase={view === "chase" ? filter ?? "all" : undefined} view={valueView} sort={view ? undefined : sort} filters={listFilters} qv={qv} />;
+  const directory = <CustomersDirectory archived={view === "archived"} review={view === "review"} chase={view === "chase" ? filter ?? "all" : undefined} view={valueView} months={view === "lapsed" ? search.months : undefined} sort={view ? undefined : sort} filters={listFilters} qv={qv} />;
   // Today's list for people who have it; everyone else gets the directory (VisitList decides).
   return <><UnfinishedErasures />{visitPage ? <Suspense><VisitList scope={listScope(search)}>{directory}</VisitList></Suspense> : directory}</>;
 }

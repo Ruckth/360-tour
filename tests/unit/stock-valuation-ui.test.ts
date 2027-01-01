@@ -79,7 +79,12 @@ const mutation = (ref: FunctionReference<"mutation">) => {
 const overview = (over: Record<string, unknown> = {}) => ({
   canRead: true, isOwner: true, settingsRevision: 4, method: null, since: null, pendingChange: null, backfill: null, ...over,
 });
-const totals = (over: Record<string, unknown> = {}) => ({ value: 0, items: 0, needsCost: 0, belowZero: 0, inTransit: null, partial: false, limit: 4000, ...over });
+/** The totals as the server pages them; `status` other than "Exhausted" is a sum still being counted. */
+function setTotals(over: { rows?: number; value?: number; items?: number; needsCost?: number; belowZero?: number; inTransit?: number } = {}) {
+  const { inTransit = 0, ...sum } = over;
+  mock.paginated.set(name(sv.totalsPage), [{ rows: 1, value: 0, items: 0, needsCost: 0, belowZero: 0, ...sum }]);
+  mock.paginated.set(name(sv.transitPage), [{ value: inTransit }]);
+}
 const needsCostRow = (over: Record<string, unknown> = {}) => ({
   layerId: "layer_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
   stockUnit: "ml", purchasePack: BOTTLE, balance: null, kind: "purchase_receipt", sourceId: "receipt_1", sourceRef: "GR-0001", createdAt: started,
@@ -95,7 +100,7 @@ const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
 const answer = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((item) => item.textContent?.trim() === label)!;
 const click = (element: HTMLElement) => act(async () => element.click());
-const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent === label)!;
+const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent?.replace(/ [\d,]+$/, "") === label)!;
 async function chooseOption(ariaLabel: string, optionLabel: string) {
   const trigger = document.querySelector<HTMLButtonElement>(`button[role="combobox"][aria-label="${ariaLabel}"]`)!;
   await act(async () => {
@@ -152,9 +157,8 @@ describe("stock valuation view", () => {
     mock.queries.set(name(sv.overview), overview({ isOwner: false }));
     await render(createElement(StockValuationView));
     expect(text()).toContain("Ask your accountant which one your books use.");
-    expect(text()).toContain("Each sale or service uses the cost of the oldest stock on the shelf");
-    // Each help text names its method itself: no "FIFO." or "Weighted average." before it.
-    expect([...document.querySelectorAll("li")].map((item) => item.textContent?.split(".")[0])).toEqual(["First in, first out", "Weighted average"]);
+    // What each method means is said once, where it is chosen.
+    expect(text()).not.toContain("Each sale or service uses the cost of the oldest stock on the shelf");
     expect(text()).toContain("The owner starts it.");
     expect(button("Start valuation…")).toBeUndefined();
 
@@ -164,6 +168,7 @@ describe("stock valuation view", () => {
     expect(text()).toContain("You can't undo this");
     expect(text()).toContain("The method locks for the whole company. Changing it later needs Revenue Department approval.");
     expect(text()).toContain("Suggested if your company has never reported stock in its accounts.");
+    expect(text()).toContain("Each sale or service uses the cost of the oldest stock on the shelf");
     expect(button("FIFO (suggested)")!.getAttribute("data-state")).toBe("on");
     expect(button("FIFO (suggested)")!.className).toContain("min-h-11");
     const start = mutation(sv.start).mockResolvedValue({ method: "average", startedAt: started });
@@ -196,7 +201,7 @@ describe("stock valuation view", () => {
 
   it("shows the locked method, totals and items, and every branch for the owner", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1, needsCost: 1, inTransit: { value: 13_500 } }));
+    setTotals({ value: 142_000, items: 1, needsCost: 1, inTransit: 13_500 });
     mock.paginated.set(name(sv.listItems), [{
       id: "values_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "Massage oil · 1 L", sku: "OIL-1",
       stockUnit: "ml", purchasePack: BOTTLE, quantity: 3000, value: 142_000, estimatedQty: 1000, missingQty: 0, estimatedRows: 1, missingRows: 0,
@@ -206,9 +211,12 @@ describe("stock valuation view", () => {
     }]);
     await render(createElement(StockValuationView));
     expect(text()).toContain("Locked: FIFO · since 18 Dec 2026 · existing stock valued");
-    expect(text()).toContain("Items in stock");
-    expect(text()).toContain("Items needing a cost");
-    expect(text()).toContain("Items below zero");
+    // What the list holds is over it, how many need a cost is on their tab, and a count of zero isn't said.
+    expect(text()).toContain("1 item in stock");
+    expect(tab("Needs a cost").textContent).toBe("Needs a cost 1");
+    expect(text()).not.toContain("Items below zero");
+    // Each value has its share of the biggest one beside it.
+    expect([...document.querySelectorAll<HTMLElement>("li [data-slot=value-bar] > span")].map((bar) => bar.style.width)).toEqual(["100%", `${2_000 / 142_000 * 100}%`]);
     expect(text()).toContain("฿1,420.00");
     expect(text()).toContain("฿0.47 per ml · ฿473.33 per 1 L bottle");
     expect(text()).toContain("Estimated · 1,000 ml");
@@ -220,24 +228,118 @@ describe("stock valuation view", () => {
     expect(tab("All branches").getAttribute("aria-controls")).toBe("valuation-scope-content");
     expect(document.getElementById("valuation-scope-content")).not.toBeNull();
     await click(tab("All branches"));
-    expect(mock.queryArgs).toContainEqual([name(sv.totals), { branchId, allBranches: true }]);
+    expect(mock.queryArgs).toContainEqual([name(sv.totalsPage), { branchId, allBranches: true }]);
     expect(text()).toContain("In transit");
     expect(text()).toContain("฿135.00");
   });
 
-  it("says when totals are incomplete, for one branch and for all", async () => {
-    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals({ partial: true, limit: 2500 }));
+  it("loads every page of the totals and says it is still counting until the last is in", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
+    setTotals({ rows: 500, value: 142_000, items: 400, needsCost: 3 });
+    mock.statuses.set(name(sv.totalsPage), "CanLoadMore");
     await render(createElement(StockValuationView));
-    expect(text()).toContain("Totals are incomplete");
-    expect(text()).toContain("This branch has more than 2,500 items, so these totals count the first 2,500.");
-    await click(tab("All branches"));
-    expect(text()).toContain("There are more than 2,500 items across branches, so these totals count the first 2,500. Choose one branch for its exact total.");
+    expect(mock.loadMore).toHaveBeenCalledWith(500);
+    expect(figures()["Stock value"]).toEqual(["Counting…", "500 lines counted so far"]);
+    // Nothing of the part counted so far is shown as a total.
+    expect(text()).not.toContain("฿1,420.00");
+    expect(text()).not.toContain("items in stock");
+    mock.statuses.set(name(sv.totalsPage), "Exhausted");
+    await render(createElement(StockValuationView));
+    expect(figures()["Stock value"]).toEqual(["฿1,420.00", "Not final, some costs are missing or estimated"]);
+    expect(text()).toContain("400 items in stock");
+    // More units used than recorded: said, with one tap to those items.
+    setTotals({ rows: 500, value: 142_000, items: 400, belowZero: 2 });
+    await render(createElement(StockValuationView));
+    await click(button("Items below zero 2")!);
+    expect(lastCall(name(sv.listItems))).toEqual({ branchId, flag: "belowZero" });
+  });
+
+  it("looks through further pages by itself for what wasn't used, instead of showing an empty one", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
+    setTotals({ value: 142_000, items: 400 });
+    url.search = "show=idle";
+    mock.statuses.set(name(sv.listItems), "CanLoadMore");
+    mock.loadMore.mockClear();
+    await render(createElement(StockValuationView));
+    expect(lastCall(name(sv.listItems))).toEqual({ branchId, flag: "idle" });
+    expect(mock.loadMore).toHaveBeenCalled();
+    expect(text()).not.toContain("No matches on this page");
+    expect(button("Load more items")).toBeUndefined();
+  });
+
+  it("shows December's value on top and item by item, with what it can't know, and keeps the month in the address", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { ...doneBackfill, oversized: 0, doneAt: started } }));
+    setTotals({ value: 999_00, items: 2 });
+    mock.queries.set(name(sm.margins), marginReport());
+    mock.queries.set(name(sm.losses), lossReport());
+    const item = (id: string, over: Record<string, unknown>) => ({
+      id, branchId, branchName: "Beach shop", variantId: id, itemLabel: id, stockUnit: "piece", quantity: 0, value: 0,
+      estimatedQty: 0, missingQty: 0, estimatedRows: 0, missingRows: 0, ...over,
+    });
+    mock.paginated.set(name(sv.monthEndItemsPage), [
+      item("Towel", { quantity: 4, value: 40_000 }), item("Soap", { quantity: 9, value: 9_900, missingRows: 1 }),
+      // Delivered for the first time after the month: nothing then.
+      item("Robe", { quantity: 2, value: 50_000 }),
+      // Five came without a price and have all been sold since: nothing about it looks unfinished today.
+      item("Balm", { quantity: 0, value: 0 }),
+    ]);
+    mock.paginated.set(name(sv.sinceMonthPage), [
+      { branchId, variantId: "Towel", quantity: -6, value: -55_000, transit: 0, later: 0, rebuilt: false, unsure: false },
+      { branchId, variantId: "Robe", quantity: 2, value: 50_000, transit: 0, later: 0, rebuilt: false, unsure: false },
+      { branchId, variantId: "Soap", quantity: 0, value: 1_200, transit: 0, later: 1_200, rebuilt: false, unsure: true },
+      { branchId, variantId: "Balm", quantity: -5, value: 0, transit: 0, later: 0, rebuilt: false, unsure: true },
+    ]);
+    const last = shiftMonth(resortMonth(Date.now()), -1);
+    await render(createElement(StockValuationView));
+    await chooseOption("Month", formatMonthSpan(last, last, "en"));
+    expect(url.search).toBe(`month=${last}`);
+    expect(mock.queryArgs).toContainEqual([name(sv.sinceMonthPage), { branchId, month: last }]);
+    const label = Object.keys(figures())[0];
+    expect(label).toMatch(/^Value on /);
+    // 40,000 + 55,000 for towels, 9,900 − 1,200 for soap, nothing for robes.
+    expect(figures()[label][0]).toBe("฿1,037.00");
+    expect(text()).toContain("฿12.00 of cost for goods from before");
+    expect(text()).toContain("2 items here have costs that aren't final.");
+    expect(text()).not.toContain("Robe");
+    expect([...document.querySelectorAll("li")].map((row) => row.textContent)).toEqual(["Balm฿0.00Not final5 piece", "Soap฿87.00Not final9 piece", "Towel฿950.0010 piece"]);
+    expect(button("Download CSV")).toBeDefined();
+    // Today's counters are about now, so they leave the page for a past month.
+    expect(text()).not.toContain("Items below zero");
+    await click(tab("Losses"));
+    expect(lastCall(name(sm.losses))).toEqual({ branchId, month: last });
+  });
+
+  it("says items it can't rebuild aren't in a past month's total", async () => {
+    const after = Date.UTC(2099, 0, 1);
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { ...doneBackfill, oversized: 2, doneAt: after } }));
+    setTotals();
+    mock.paginated.set(name(sv.monthEndItemsPage), [{
+      id: "seeded", branchId, branchName: "Beach shop", variantId: "seeded", itemLabel: "Old stock", quantity: 5, value: 0,
+      estimatedQty: 0, missingQty: 5, estimatedRows: 0, missingRows: 1,
+    }]);
+    mock.paginated.set(name(sv.sinceMonthPage), [{ branchId, variantId: "seeded", quantity: 0, value: 0, transit: 0, later: 0, rebuilt: true, unsure: false }]);
+    url.search = `month=${shiftMonth(resortMonth(Date.now()), -1)}`;
+    await render(createElement(StockValuationView));
+    expect(text()).toContain("2 items couldn't be rebuilt from history");
+    expect(text()).toContain("Old stockNot known");
+  });
+
+  it("keeps the item search and filter in the address, so a reload shows the same list", async () => {
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
+    setTotals();
+    url.search = "q=towel&show=belowZero";
+    await render(createElement(StockValuationView));
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Search items by name or SKU"]')!.value).toBe("towel");
+    expect(mock.queryArgs).toContainEqual([name(sv.listItems), { branchId, search: "towel", flag: "belowZero" }]);
+    await type(document.querySelector<HTMLInputElement>('input[aria-label="Search items by name or SKU"]')!, "soap");
+    expect(url.search).toBe("q=soap&show=belowZero");
+    await click(button("Clear filters")!);
+    expect(url.search).toBe("");
   });
 
   it("searches names and SKUs after a pause, within 100 characters, and clears filters from an empty list", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     await render(createElement(StockValuationView));
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search items by name or SKU"]')!;
     expect(search.maxLength).toBe(100);
@@ -253,7 +355,7 @@ describe("stock valuation view", () => {
 
   it("stops with a Resume for the owner when valuing existing stock fails", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "running", variantsDone: 120, oversized: 0, stopped: true } }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     await render(createElement(StockValuationView));
     expect(text()).toContain("Valuing existing stock has stopped");
     expect(text()).toContain("It stopped after 120 items. Items it hasn't reached have no cost yet and are missing from the totals.");
@@ -271,7 +373,7 @@ describe("stock valuation view", () => {
 
   it("points items set aside by the backfill to Needs a cost, labelling stock from before valuation", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 9, oversized: 1, stopped: false } }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ balance: "seed", kind: "opening", sourceId: undefined, sourceRef: undefined, cost: "missing", remainingValue: 0 })]);
     await render(createElement(StockValuationView));
     expect(text()).toContain("1 item had a history the app couldn't replay, so their stock starts with no cost.");
@@ -284,7 +386,7 @@ describe("stock valuation view", () => {
 
   it("enters a cost per pack for a needs-a-cost row and previews the new value", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals({ value: 27_000, items: 1, needsCost: 1 }));
+    setTotals({ value: 27_000, items: 1, needsCost: 1 });
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow()]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
@@ -306,7 +408,7 @@ describe("stock valuation view", () => {
 
   it("prices plain items per unit, and says when someone else entered the cost first", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({
       stockUnit: undefined, purchasePack: undefined, cost: "missing", remainingQty: 4, remainingValue: 0, unitCost: { value: 0, quantity: 4 },
     })]);
@@ -328,7 +430,7 @@ describe("stock valuation view", () => {
 
   it("lists an estimate already used up but still in the average, priced at what it came in at", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
-    mock.queries.set(name(sv.totals), totals({ value: 1_000, items: 1, needsCost: 1 }));
+    setTotals({ value: 1_000, items: 1, needsCost: 1 });
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 0, remainingValue: 0, usedUp: true, averaged: true, unitCost: { value: 45_000, quantity: 1000 } })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
@@ -344,7 +446,7 @@ describe("stock valuation view", () => {
 
   it("lists an estimate returned to the supplier past its share as still moving the average", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
-    mock.queries.set(name(sv.totals), totals({ value: 3_000, items: 1, needsCost: 1 }));
+    setTotals({ value: 3_000, items: 1, needsCost: 1 });
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({
       remainingQty: 0, remainingValue: 0, usedUp: true, returned: true, averaged: true, unitCost: { value: 45_000, quantity: 1000 },
     })]);
@@ -360,7 +462,7 @@ describe("stock valuation view", () => {
 
   it("marks an estimate with units left but a return past its share, without a preview", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
-    mock.queries.set(name(sv.totals), totals({ value: 200, items: 1, needsCost: 1 }));
+    setTotals({ value: 200, items: 1, needsCost: 1 });
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ remainingQty: 2, remainingValue: 200, returned: true, averaged: true, unitCost: { value: 200, quantity: 2 } })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
@@ -375,7 +477,7 @@ describe("stock valuation view", () => {
 
   it("under moving average, shows no new value for an estimate still in stock: its cost moves the value by its share", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
-    mock.queries.set(name(sv.totals), totals({ value: 27_000, items: 1, needsCost: 1 }));
+    setTotals({ value: 27_000, items: 1, needsCost: 1 });
     mock.paginated.set(name(sv.listNeedsCost), [needsCostRow({ averaged: true })]);
     await render(createElement(StockValuationView));
     await click(tab("Needs a cost"));
@@ -406,7 +508,7 @@ describe("stock valuation view", () => {
 
   it("shows retail margins by item, marking a margin whose cost isn't actual, for whole Bangkok months", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.queries.set(name(sm.margins), marginReport({
       filling: true, items: 2,
       rows: [margin(), margin({ variantId: "variant_2", itemLabel: "Face mask", sku: "MASK-1", units: 2, revenue: 56_075, cost: 0, margin: 56_075, marginBp: 10_000, missing: 1, incomplete: true })],
@@ -437,7 +539,7 @@ describe("stock valuation view", () => {
 
   it("words a packed item with no unit of its own in Thai on a margins row, with no English left", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.queries.set(name(sm.margins), marginReport({
       rows: [margin({ itemLabel: "ถุงมือ", sku: "BOX-1", stockUnit: undefined, purchasePack: { label: "กล่อง", size: 3 }, units: 7 })],
     }));
@@ -450,7 +552,7 @@ describe("stock valuation view", () => {
 
   it("asks margins for the chosen period, keeps it across tabs, and opens Needs a cost from an incomplete margin", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { state: "done", variantsDone: 3, oversized: 0, stopped: false } }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.queries.set(name(sm.losses), lossReport());
     mock.queries.set(name(sm.margins), marginReport({ totals: { revenue: 84_112, cost: 30_000, margin: 54_112, marginBp: 6_433, estimated: 1, missing: 0, incomplete: true, incompleteItems: 1 } }));
     await render(createElement(StockValuationView));
@@ -477,13 +579,14 @@ describe("stock valuation view", () => {
     expect(tab("Needs a cost").getAttribute("aria-selected")).toBe("true");
   });
 
-  const figures = () => Object.fromEntries([...document.querySelector("[data-slot=stat-strip]")!.querySelectorAll("dl > div")]
-    .map((item) => [item.querySelector("dt")!.textContent, [...item.querySelectorAll("dd")].map((value) => value.textContent)]));
+  const figures = () => Object.fromEntries([...document.querySelector("[data-slot=valuation-figures]")!.children]
+    // The hint's full words: the line may show a shorter one and read the full one out.
+    .map((item) => [item.querySelector("dt")!.textContent, [...item.querySelectorAll("dd")].map((value) => value.title || value.textContent)]));
   const doneBackfill = { state: "done", variantsDone: 3, oversized: 0, stopped: false };
 
   it("puts the stock value and this month's margin and net loss on top of every tab, from the tabs' own queries", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1 }));
+    setTotals({ value: 142_000, items: 1 });
     mock.queries.set(name(sm.margins), marginReport());
     mock.queries.set(name(sm.losses), lossReport());
     await render(createElement(StockValuationView));
@@ -510,11 +613,13 @@ describe("stock valuation view", () => {
     const asked = () => mock.queryArgs.map(([query]) => query).filter((query) => query === name(sm.margins) || query === name(sm.losses));
     const month = resortMonth(Date.now());
     const monthName = formatMonthSpan(month, month, "en");
+    mock.statuses.set(name(sv.totalsPage), "LoadingFirstPage");
     await render(createElement(StockValuationView));
-    expect(mock.queryArgs.map(([query]) => query)).toContain(name(sv.totals));
+    expect(mock.queryArgs.map(([query]) => query)).toContain(name(sv.totalsPage));
     expect(asked()).toEqual([]);
-    expect(figures()).toEqual({ "Stock value": ["…"], Margin: ["…", monthName], "Net loss": ["…", monthName] });
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1 }));
+    expect(figures()).toEqual({ "Stock value": ["Counting…", "0 lines counted so far"], Margin: ["…", monthName], "Net loss": ["…", monthName] });
+    mock.statuses.clear();
+    setTotals({ value: 142_000, items: 1 });
     await render(createElement(StockValuationView));
     expect(new Set(asked())).toEqual(new Set([name(sm.margins), name(sm.losses)]));
     expect(figures()).toEqual({ "Stock value": ["฿1,420.00"], Margin: ["฿541.12", monthName], "Net loss": ["฿200.00", monthName] });
@@ -522,7 +627,7 @@ describe("stock valuation view", () => {
 
   it("says a figure isn't final when a cost is estimated or missing, and shows no figure that isn't whole", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: doneBackfill }));
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 1, needsCost: 1 }));
+    setTotals({ value: 142_000, items: 1, needsCost: 1 });
     mock.queries.set(name(sm.margins), marginReport({ totals: { revenue: 84_112, cost: 30_000, margin: 54_112, marginBp: 6_433, estimated: 1, missing: 0, incomplete: true, incompleteItems: 1 } }));
     mock.queries.set(name(sm.losses), lossReport({ totals: { lostUnits: 2, lostValue: 20_000, foundUnits: 0, foundValue: 0, movements: 1, estimated: 0, missing: 1, net: 20_000, incomplete: true } }));
     await render(createElement(StockValuationView));
@@ -533,15 +638,21 @@ describe("stock valuation view", () => {
 
     const month = resortMonth(Date.now());
     const incomplete = `${formatMonthSpan(month, month, "en")} · Not complete yet`;
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 2500, partial: true }));
+    setTotals({ rows: 1500, value: 142_000, items: 1400 });
+    mock.statuses.set(name(sv.totalsPage), "LoadingMore");
     mock.queries.set(name(sm.losses), lossReport({ valuing: true }));
     for (const state of [{ filling: true }, { filling: true, stalled: true }, { valuing: true, filling: true }, { partial: true }]) {
       mock.queries.set(name(sm.margins), marginReport(state));
       await render(createElement(StockValuationView));
-      expect(figures()).toEqual({ "Stock value": ["—", "Not complete yet"], Margin: ["—", incomplete], "Net loss": ["—", incomplete] });
+      expect(figures()).toEqual({ "Stock value": ["Counting…", "1,500 lines counted so far"], Margin: ["—", incomplete], "Net loss": ["—", incomplete] });
     }
-    // The Value tab still says what is counted so far, beside why it is partial.
-    expect(text()).toContain("Stock value so far฿1,420.00");
+    expect(text()).not.toContain("฿1,420.00");
+    // While existing stock is still being valued, the Value tab says what is counted so far.
+    mock.statuses.clear();
+    mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, backfill: { ...doneBackfill, state: "running" } }));
+    await render(createElement(StockValuationView));
+    expect(figures()["Stock value"]).toEqual(["Counting…"]);
+    expect(text()).toContain("Stock value so far ฿1,420.00");
   });
 
   it("opens the tab, scope and period a link names, and reads anything else as the default", async () => {
@@ -701,7 +812,7 @@ describe("stock valuation view", () => {
 
   it("keeps the page when a report fails: its figure is empty and its tab says why", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     mock.queries.set(name(sm.losses), lossReport());
     mock.failed.set(name(sm.margins), new Error("boom"));
     await render(createElement(StockValuationView));
@@ -849,7 +960,7 @@ describe("stock valuation view", () => {
 
   it("dates the method in the reader's language", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     await act(async () => root.render(createElement(IntlProvider, { ...intl, locale: "th", messages: thai as typeof commerce }, createElement(StockValuationView))));
     expect(text()).toContain("2569");
     expect(text()).not.toContain("Dec 2026");
@@ -875,7 +986,7 @@ describe("stock valuation in Thai", () => {
       method: "fifo", since: started, pendingChange: { to: "average", effectiveAt: started + 86_400_000 * 30 },
       backfill: { state: "running", variantsDone: 3, oversized: 2, stopped: false },
     }));
-    mock.queries.set(name(sv.totals), totals({ value: 142_000, items: 3, needsCost: 2, belowZero: 1, partial: true, limit: 2500, inTransit: { value: 13_500 } }));
+    setTotals({ value: 142_000, items: 3, needsCost: 2, belowZero: 1, inTransit: 13_500 });
     mock.paginated.set(name(sv.listItems), [{
       id: "values_1", branchId, branchName: "Beach shop", variantId: "variant_1", itemLabel: "น้ำมันนวด · 1 ลิตร", sku: "OIL-1",
       stockUnit: "มล.", purchasePack: { label: "ขวด 1 ลิตร", size: 1000 }, quantity: 3000, value: 142_000, estimatedQty: 1000, missingQty: 0, estimatedRows: 1, missingRows: 1,
@@ -897,26 +1008,24 @@ describe("stock valuation in Thai", () => {
     expect(text()).toContain("ประมาณการ · 1,000 มล.");
     expect(text()).toContain("ไม่มีต้นทุน · ใช้หมดแล้ว");
     expect(text()).toContain("ติดลบ");
-    expect(text()).toContain("ยอดรวมยังไม่ครบ");
-    expect(text()).toContain("ทุกสาขารวมกันมีมากกว่า 2,500 รายการ");
     expect(text()).toContain("ตีมูลค่าแล้ว 3 รายการ");
     expect(text()).toContain("มีประวัติที่แอปย้อนคำนวณไม่ได้");
     expect(text()).not.toContain("Dec 2026");
     expect(englishLeft()).toEqual([]);
 
-    // The filter's choices, open.
-    const trigger = document.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+    // The filter's choices, open (the month picker is the page's other choice).
+    const trigger = [...document.querySelectorAll<HTMLButtonElement>('button[role="combobox"]')].at(-1)!;
     await act(async () => {
       trigger.focus();
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["สินค้าทั้งหมด", "ต้องใส่ต้นทุน", "ติดลบ"]);
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["สินค้าทั้งหมด", "ต้องใส่ต้นทุน", "ติดลบ", "ไม่ได้ใช้ 90 วัน"]);
     expect(englishLeft()).toEqual([]);
   });
 
   it("leaves no English on a stock list that is empty, filtered to nothing or not valued yet", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "fifo", since: started, isOwner: false }));
-    mock.queries.set(name(sv.totals), totals());
+    setTotals();
     await renderThai(createElement(StockValuationView));
     expect(text()).toContain("ยังไม่มีสต็อกที่ตีมูลค่า");
     expect(englishLeft()).toEqual([]);
@@ -928,7 +1037,7 @@ describe("stock valuation in Thai", () => {
 
   it("leaves no English on Needs a cost: every source, state, note and the Enter cost sheet", async () => {
     mock.queries.set(name(sv.overview), overview({ method: "average", since: started }));
-    mock.queries.set(name(sv.totals), totals({ needsCost: 5 }));
+    setTotals({ needsCost: 5 });
     const thaiRow = (over: Record<string, unknown> = {}) => needsCostRow({
       itemLabel: "น้ำมันนวด · 1 ลิตร", stockUnit: "มล.", purchasePack: { label: "ขวด 1 ลิตร", size: 1000 }, sourceRef: undefined, ...over,
     });

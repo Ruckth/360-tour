@@ -14,6 +14,7 @@ import {
   assignmentOptions,
   assignmentTabs,
   type AssignmentFilter,
+  CHATS_PAGE,
   FILTER_DEFAULTS,
   readOption,
   dateTimeInputToMillis,
@@ -28,9 +29,13 @@ import { useSafeQueueCounts } from "./waiting-chats";
 import { CheckCheck, ChevronRight, Filter, Search } from "lucide-react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { isChatSessionActive } from "convex/shared/chatPresence";
-import { useMutation, usePaginatedQuery, useQueries, useQuery } from "convex/react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { isChatSessionActive, withLastSeen } from "convex/shared/chatPresence";
+import { Toast, useToast } from "@/components/ui/toast";
+import { useAdminNav } from "@/components/admin/staff-access";
+import { useKeepAfterClose } from "@/shared/convex/kept-queries";
+import { useQueryStatus } from "@/shared/convex/use-query-status";
+import { useMutation, usePaginatedQuery, useQueries } from "convex/react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { RemovableBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -57,6 +62,7 @@ import {
   relativeTime,
   truncate,
   visitorLabel,
+  latestColleagueReply,
 } from "@/components/admin/admin-chat-format";
 import type {
   AdminMessage,
@@ -94,10 +100,10 @@ function usePresenceClock(intervalMs = PRESENCE_CLOCK_MS) {
   return now;
 }
 
-/** "Live now" follows the local clock, so the queries don't resubscribe on every presence tick. */
-function withLivePresence<T extends AdminSession>(session: T, now: number): T {
-  const isActive = isChatSessionActive(session, now);
-  return session.isActive === isActive ? session : { ...session, isActive };
+/** "Live now" follows the guests' heartbeats and the local clock, so the queries don't resubscribe on every presence tick. */
+function withLivePresence<T extends AdminSession>(session: T, now: number, lastSeen: ReadonlyMap<string, number>): T {
+  const seen = withLastSeen(session, lastSeen.get(session._id)), isActive = isChatSessionActive(seen, now);
+  return seen.isActive === isActive ? seen : { ...seen, isActive };
 }
 
 /** `undefined` until the browser has answered, so neither layout is assumed on first paint. */
@@ -123,6 +129,9 @@ function useLatestDefined<T>(value: T | undefined, resetKey: string) {
   if (latest.resetKey !== resetKey || latest.value !== next) setLatest({ resetKey, value: next });
   return next;
 }
+
+// Loaded when staff first press Book: the booking form is not part of reading chats.
+const ChatBooking = lazy(() => import("@/components/admin/ChatBooking"));
 
 type ToolDialog = "quality" | "sms" | "shortcuts";
 
@@ -165,10 +174,14 @@ export function ChatsView() {
   );
   // Saved answers are retired: a guest question can seed a draft business fact instead.
   const [factTarget, setFactTarget] = useState<FactFormTarget | null>(null);
-  const factProperties = useQuery(api.catalog.properties.adminList, factTarget ? {} : "skip") as
+  // Read without throwing: a failure here must not replace the whole page.
+  const factProperties = useQueryStatus(api.catalog.properties.adminList, factTarget ? {} : "skip").data as
     | AdminFactProperty[]
     | undefined;
   const settleGuestMessageMutation = useMutation(api.messaging.adminChat.settleGuestMessage);
+  const canBook = useAdminNav().some((page) => page.href === "/admin/hotel");
+  const [booking, setBooking] = useState<AdminSession | null>(null);
+  const toast = useToast();
   // The ref guards repeat clicks and `e` before React commits; the state drives the buttons.
   const settlingRef = useRef(new Set<Id<"messages">>());
   const [settlingMessageIds, setSettlingMessageIds] = useState<ReadonlySet<Id<"messages">>>(() => new Set());
@@ -207,14 +220,17 @@ export function ChatsView() {
   }
   const queueCounts = useSafeQueueCounts();
   const queryText = urlSearchQuery.trim();
+  // A search looks through every chat, finished ones too. A filter someone chose in the panel still applies.
+  const listStatus: SessionStatus = queryText && status !== "active" && status !== "inactive" ? "all" : status;
+  const listState: InboxStateFilter | "all" = queryText && adminStatus !== "resolved" && adminStatus !== "archived" ? "all" : adminStatus;
   const listRequests = useMemo(() => Object.fromEntries(
     (invalidMessageDateRange ? [] : pageCursors).map((cursor, index) => [String(index), {
       query: api.messaging.adminChat.listSessions,
       args: {
-        paginationOpts: { numItems: 10, cursor },
+        paginationOpts: { numItems: CHATS_PAGE, cursor },
         ...(retryKeys[index] ? { retryKey: retryKeys[index] } : {}),
-        status,
-        adminStatus,
+        status: listStatus,
+        adminStatus: listState,
         empty: emptyFilter,
         channel: channelFilter,
         ...(assignment === "all" ? {} : { assignment }),
@@ -224,9 +240,13 @@ export function ChatsView() {
         ...(status === "active" || status === "inactive" ? { now: presenceMinute } : {}),
       },
     }]),
-  ), [invalidMessageDateRange, pageCursors, retryKeys, status, adminStatus, emptyFilter, channelFilter, assignment, queryText, parsedMessageStartAt, parsedMessageEndAt, presenceMinute]);
+  ), [invalidMessageDateRange, pageCursors, retryKeys, status, listStatus, listState, emptyFilter, channelFilter, assignment, queryText, parsedMessageStartAt, parsedMessageEndAt, presenceMinute]);
   const listResults = useQueries(listRequests) as Record<string, SessionListResult | Error | undefined>;
   const firstPage = listResults["0"];
+  const heartbeats = useQueryStatus(api.messaging.adminChat.lastSeen, {}).data;
+  const lastSeen = useMemo(() => new Map<string, number>(heartbeats?.map((row) => [row.sessionId, row.lastSeenAt])), [heartbeats]);
+  // The queue they leave is there at once when they come back.
+  useKeepAfterClose(api.messaging.adminChat.listSessions, [listRequests["0"]?.args ?? "skip"]);
   const { sessions, lastPage, failedPage, replacementCursors, loadingOlder } = useMemo(() => {
     const loadedPages: SessionListResult[] = [];
     let failedPage: number | undefined;
@@ -253,7 +273,7 @@ export function ChatsView() {
     const byId = new Map<Id<"conversations">, AdminSession>();
     for (const page of loadedPages) {
       for (const session of page.sessions) {
-        if (!byId.has(session._id)) byId.set(session._id, withLivePresence(session, now));
+        if (!byId.has(session._id)) byId.set(session._id, withLivePresence(session, now, lastSeen));
       }
     }
     return {
@@ -265,7 +285,7 @@ export function ChatsView() {
         replacementCursors !== undefined || loadedPages.length < pageCursors.length
       ),
     };
-  }, [listResults, pageCursors, pageDepth, now]);
+  }, [listResults, pageCursors, pageDepth, now, lastSeen]);
   useEffect(() => {
     if (!replacementCursors) return;
     let live = true;
@@ -274,17 +294,27 @@ export function ChatsView() {
     });
     return () => { live = false; };
   }, [pageCursors, replacementCursors]);
-  const liveSessionDetail = useQuery(
+  // "Try again" drops the subscription for one tick, so the chat is read afresh.
+  const [rereading, setRereading] = useState(false);
+  const detailRead = useQueryStatus(
     api.messaging.adminChat.getSessionDetail,
-    selectedSessionId ? { sessionId: selectedSessionId } : "skip",
-  ) as SessionDetailResult | null | undefined;
+    selectedSessionId && !rereading ? { sessionId: selectedSessionId } : "skip",
+  );
+  const detailFailed = detailRead.status === "error";
+  const liveSessionDetail = detailRead.data as SessionDetailResult | null | undefined;
+  // A chat that cannot be read is not asked for its messages either: that read would replace the page.
   const transcriptPagination = usePaginatedQuery(
     api.messaging.adminChat.listTranscriptMessages,
-    selectedSessionId ? { sessionId: selectedSessionId } : "skip",
+    selectedSessionId && !rereading && !detailFailed ? { sessionId: selectedSessionId } : "skip",
     { initialNumItems: 10 },
   ) as TranscriptPaginationResult;
   const sessionDetail = useLatestDefined(liveSessionDetail, selectedSessionId ?? "none");
-  const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId);
+  const transcriptMessages = useMemo(
+    () => chronologicalTranscriptMessages(transcriptPagination.results),
+    [transcriptPagination.results],
+  );
+  const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId,
+    { newestAt: transcriptMessages.at(-1)?.timestamp, colleagueReply: latestColleagueReply(transcriptMessages) });
   const unqualifiedDeepLink =
     Boolean(selectedSessionId) &&
     incomingSessionId === selectedSessionId &&
@@ -310,10 +340,6 @@ export function ChatsView() {
       session: selectedSessionId,
     });
   }, [incomingSessionId, unqualifiedDeepLink, sessionDetail, searchParams, selectedSessionId, updateChatParams, isCurrentQuery]);
-  const transcriptMessages = useMemo(
-    () => chronologicalTranscriptMessages(transcriptPagination.results),
-    [transcriptPagination.results],
-  );
   const loadingSessions = !invalidMessageDateRange && firstPage === undefined;
   const loadingTranscript =
     Boolean(selectedSessionId) &&
@@ -321,10 +347,10 @@ export function ChatsView() {
     transcriptMessages.length === 0;
   const selectedSession = useMemo(() => {
     const candidate =
-      (sessionDetail?.session && sessionDetail.session._id === selectedSessionId ? withLivePresence(sessionDetail.session, now) : null) ??
+      (sessionDetail?.session && sessionDetail.session._id === selectedSessionId ? withLivePresence(sessionDetail.session, now, lastSeen) : null) ??
       sessions.find((session) => session._id === selectedSessionId);
     if (!candidate) return null;
-    if (unqualifiedDeepLink || candidate.inboxState) return candidate;
+    if (unqualifiedDeepLink || queryText || candidate.inboxState) return candidate;
     const candidateStatus = candidate.adminStatus ?? "open";
     if (adminStatus === "done" ? candidateStatus === "open" : candidateStatus !== adminStatus) return null;
     if (status === "needs_reply" && !candidate.needsReply && !reply.pending) return null;
@@ -334,9 +360,11 @@ export function ChatsView() {
     sessions,
     sessionDetail,
     now,
+    lastSeen,
     adminStatus,
     status,
     unqualifiedDeepLink,
+    queryText,
     reply.pending,
   ]);
 
@@ -393,6 +421,7 @@ export function ChatsView() {
     now,
     selectedSession,
     replyDraft: reply.draft,
+    onBook: canBook && selectedSession ? () => setBooking(selectedSession) : undefined,
     onReplyDraftChange: reply.setDraft,
     onSendReply: sendAdminReply,
     replyPending: reply.pending,
@@ -411,7 +440,19 @@ export function ChatsView() {
     onAddBusinessFact: (message: AdminMessage) => setFactTarget({ fromMessage: { question: message.content, propertySlug: selectedSession?.propertySlug } }),
   };
 
+  function rereadChat() {
+    setRereading(true);
+    window.setTimeout(() => setRereading(false), 0);
+  }
+
   function renderDetail(compact = false) {
+    if (detailFailed) return (
+      <div role="alert" className="grid content-start justify-items-start gap-3 p-4 text-sm">
+        <p className="text-destructive">This chat couldn’t load.</p>
+        <Button type="button" variant="outline" className="min-h-11" onClick={rereadChat}>Try again</Button>
+        {compact ? <Button type="button" variant="ghost" className="min-h-11" onClick={closeQueueSession}>Back to chats</Button> : null}
+      </div>
+    );
     const detail = (actions?: ReactNode, followUp?: ReactNode, actionError?: ReactNode, replyAction?: ReactNode, handoff?: ReactNode) => (
       <AdminSessionDetail
         key={selectedSession?._id ?? "none"}
@@ -497,6 +538,11 @@ export function ChatsView() {
             </Button>
           ),
         }
+      : queryText && activeFilterCount === 0
+        ? {
+            message: "No chat matches this search.",
+            action: <Button type="button" size="sm" onClick={() => setSearchQuery("")}>Clear search</Button>,
+          }
       : trimmedSearchQuery || activeFilterCount > 0
         ? {
             message: "No chats match this search and these filters.",
@@ -648,7 +694,11 @@ export function ChatsView() {
                   ]}
                 />
               </div>
-              <SegmentedTabs
+              {queryText ? (
+                <p role="status" className="flex min-h-9 items-center text-sm font-medium text-muted-foreground pointer-coarse:min-h-11">
+                  Searching all chats
+                </p>
+              ) : <SegmentedTabs
                 tabs={queueTabs.map(tab => {
                   const count = tab.value === "waiting" ? queueCounts?.waiting : tab.value === "open" ? queueCounts?.inProgress : undefined;
                   return { ...tab, label: count === undefined ? tab.label : `${tab.label} · ${count >= 100 ? "99+" : count}` };
@@ -658,7 +708,7 @@ export function ChatsView() {
                 label="Chat queue"
                 controls="admin-chat-list"
                 fill
-              />
+              />}
               <div className="mt-1 flex gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search
@@ -869,7 +919,9 @@ export function ChatsView() {
               {sessions.map((session) => {
                 const unansweredMessageId = session.needsReply && session.inboxReason !== "sending" ? (session.latestGuestMessageId ?? (session.latestMessage?.role === "user" ? session.latestMessage._id : undefined)) : undefined;
                 const selected = selectedSessionId === session._id;
-                const preview = session.latestMessage ? plainText(session.latestMessage.content) : "No messages yet";
+                const preview = session.match ? plainText(session.match) : session.latestMessage ? plainText(session.latestMessage.content) : "No messages yet";
+                // Search results come from every queue, so each says which it is in.
+                const hitState = !queryText ? null : (session.adminStatus ?? "open") !== "open" || session.inboxState === "done" ? "Done" : session.needsReply ? "Needs you" : "In progress";
                 const overdue = session.staffTask && session.staffTaskDueAt !== undefined && session.staffTaskDueAt <= now;
                 const waiting = session.needsReply && (session.adminStatus ?? "open") === "open";
                 const place = session.propertyName ?? session.propertySlug;
@@ -914,7 +966,11 @@ export function ChatsView() {
                         ) : null}
                         {/* In the Needs-you queue every row needs you; elsewhere (search, other tabs) say so. */}
                         {overdue ? <span className="text-xs text-destructive">Follow-up overdue</span> : null}
-                        {waiting && queue !== "waiting" ? (
+                        {hitState ? (
+                          <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-medium", hitState === "Needs you" ? [TONES.warning.bg, TONES.warning.text] : "bg-muted text-muted-foreground")}>
+                            {hitState}
+                          </span>
+                        ) : waiting && queue !== "waiting" ? (
                           <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-medium", TONES.warning.bg, TONES.warning.text)}>
                             Needs you
                           </span>
@@ -946,6 +1002,8 @@ export function ChatsView() {
               })}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+              {lastPage?.limited ? <p role="status" className="basis-full font-medium">Showing the first matches. Type more to narrow them.</p> : null}
+              {lastPage?.older && sessions.length < 3 ? <p role="status" className="basis-full">Older chats are found by whole words and phone numbers, not by parts of a word.</p> : null}
               <span>{loadingSessions ? "Loading chats…" : `${sessions.length} ${sessions.length === 1 ? "chat" : "chats"} loaded`}</span>
               {failedPage !== undefined ? (
                 <>
@@ -987,7 +1045,7 @@ export function ChatsView() {
       >
         <DialogContent
           data-testid="admin-chat-detail-dialog"
-          className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 max-md:rounded-none max-md:border-0 max-md:max-h-dvh max-md:pb-0 sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-3xl sm:rounded-xl"
+          className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 pt-(--strip) max-md:rounded-none max-md:border-0 max-md:max-h-dvh max-md:pb-0 sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-3xl sm:rounded-xl"
           showCloseButton={false}
           onCloseAutoFocus={restoreQueueFocus}
         >
@@ -1000,6 +1058,21 @@ export function ChatsView() {
           {renderDetail(true)}
         </DialogContent>
       </Dialog>
+      {booking ? (
+        <Suspense fallback={null}>
+          <ChatBooking
+            session={booking}
+            onClose={() => setBooking(null)}
+            onBooked={(summary) => {
+              setBooking(null);
+              // Offered, never sent: it waits in the reply box for staff to read.
+              if (summary && booking._id === selectedSessionId) reply.setDraft([reply.draft.trim(), summary].filter(Boolean).join("\n\n"));
+              toast.show(summary ? "Booked. The summary is in the reply box." : "Booked.");
+            }}
+          />
+        </Suspense>
+      ) : null}
+      <Toast {...toast} />
       <BusinessFactFormDialog
         target={factTarget}
         properties={factProperties ?? []}

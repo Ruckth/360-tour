@@ -2,7 +2,7 @@
  * Pure display rules for Stock › Purchasing: resort-time relative dates and urgency, request item summaries and
  * human-readable history entries. No React, no Convex; tested directly.
  */
-import { resortTodayIso } from "convex/shared/time";
+import { resortDateLabel, resortTodayIso } from "convex/shared/time";
 
 export type Urgency = "overdue" | "soon" | "later" | "none";
 
@@ -83,6 +83,10 @@ const value = (v: HistoryChange["before"]) => (v === null ? "Not set" : typeof v
 export function historyChangeText(change: HistoryChange) {
   if (change.field === "changes.omitted") return `+${value(change.after)} more changes`;
   const label = historyFieldLabel(change.field);
+  if (change.field === "expectedDate") {
+    const day = (v: HistoryChange["before"]) => (typeof v === "string" && v ? resortDateLabel(v) : value(v));
+    return `${label}: ${day(change.before)} → ${day(change.after)}`;
+  }
   if (/^lines\[.+\]$/.test(change.field)) {
     if (change.before === null) return `Added ${label}: ${value(change.after)}`;
     if (change.after === null) return `Removed ${label} (was ${value(change.before)})`;
@@ -103,3 +107,11 @@ export function historyRevision(changes: readonly HistoryChange[] | undefined) {
   const revision = changes?.find(change => change.field === "issuedRevision")?.after;
   return typeof revision === "number" ? revision : null;
 }
+
+/** "10 accepted · 6 held": what became of a delivery, leaving out what didn't happen. */
+export const deliveryWords = ({ acceptedUnits, heldUnits, rejectedUnits }: { acceptedUnits: number; heldUnits: number; rejectedUnits: number }) =>
+  [
+    acceptedUnits > 0 ? `${acceptedUnits} accepted` : "",
+    heldUnits > 0 ? `${heldUnits} held` : "",
+    rejectedUnits > 0 ? `${rejectedUnits} rejected` : "",
+  ].filter(Boolean).join(" · ") || "Nothing accepted";

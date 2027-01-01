@@ -1,11 +1,12 @@
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import { CalendarDays, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { accountBookingHref, accountHref } from "@/lib/account/account-links";
 import { daysBetween } from "@/lib/account/account-format";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { formatDate, formatMoney, formatNumber } from "@/shared/format";
 import { cn } from "@/lib/utils";
 import { useLocale, useTranslations } from "use-intl";
@@ -21,6 +22,14 @@ import { walletCards } from "./AccountWallet";
 import { useResortToday } from "./useResortToday";
 
 export function AccountOverview() {
+  const today = useResortToday();
+  // Beside the account itself. To a sign-in without a guest record the server answers nothing.
+  useAskAlongside(useCallback((ask: AskEarly) => {
+    ask(api.pos.guestAccount.overview, { today });
+    ask(api.pos.guestAccount.bills, { today });
+    ask(api.pos.guestAccount.wallet, { today });
+    ask(api.marketing.invites.myFriends, {});
+  }, [today]));
   return <AccountGate>{() => <SectionBoundary><OverviewBody /></SectionBoundary>}</AccountGate>;
 }
 
@@ -126,7 +135,7 @@ function GuestPass({ overview, today }: { overview: Overview; today: string }) {
   const { points, membership } = overview;
   const expiryDays = points.expiresOn ? daysBetween(today, points.expiresOn) : null;
   const expiry = points.expiresOn && points.balance > 0
-    ? t("pointsExpireOn", { date: formatDate(points.expiresOn, { locale, year: false }) })
+    ? t("pointsExpireOn", { date: formatDate(points.expiresOn, { locale }) })
     : null;
   const pointsLabel = [t("pointsBalance", { points: formatNumber(points.balance, { locale }) }), expiry, t("pointsHistory")].filter(Boolean).join(". ");
 

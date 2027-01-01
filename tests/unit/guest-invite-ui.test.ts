@@ -361,7 +361,7 @@ describe("friend landing", () => {
       state = useBookingCouponState({
         initialCoupon: "", liveClient: { query: async (ref: unknown, args: unknown) => answer(nameOf(ref), args) } as never,
         property: { slug: "villa", source: "live", currency: "THB" }, checkIn: "2026-11-20", checkOut: "2026-11-22", nights: 2,
-        isRange: false, quote: { subtotal: 900_000, discountAmount: 0 }, setError: () => {}, setPriceRaise: () => {},
+        quote: { subtotal: 900_000, discountAmount: 0 }, setError: () => {}, setPriceRaise: () => {},
       });
       return null;
     }

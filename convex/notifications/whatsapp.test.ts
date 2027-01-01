@@ -66,6 +66,16 @@ describe('a guest who said yes', () => {
 		expect(grants.map((grant) => [grant.scope, grant.revokedAt])).toEqual([['trip_view', undefined]]);
 	});
 
+	it('a part-paid stay is confirmed by email, which can say what is left; without an email WhatsApp still tells them', async () => {
+		const { book, confirm, sent, mails } = await whatsappResort();
+		await confirm(await book({ whatsappUpdates: yes, amountPaid: 500_000 }));
+		expect(sent).toHaveLength(0);
+		expect(mails()).toHaveLength(1);
+		expect(mails()[0].text).toContain('We received ฿5,000');
+		await confirm(await book({ whatsappUpdates: yes, amountPaid: 500_000, guestEmail: undefined, guestPhone: '+66810000002', checkIn: day(20), checkOut: day(23) }));
+		expect(sent).toHaveLength(1);
+	});
+
 	it('a message without the link leaves the guest’s My trip page open', async () => {
 		const { t, book, confirm, until, receipt, texts } = await whatsappResort();
 		await confirm(await book({ whatsappUpdates: yes }));
@@ -122,6 +132,15 @@ describe('staff take a yes away', () => {
 			row: () => world.t.run((ctx) => ctx.db.get(appointmentId)),
 		};
 	}
+
+	it('a manager with Bookings switched off reads it in a massage, not on a stay', async () => {
+		const { t, appointmentId, bookingId } = await onStay(), { whatsappSaid } = api.notifications.booking;
+		const identity = { email: 'spa@example.com', tokenIdentifier: 'issuer|spa', emailVerified: true };
+		await t.run(async (ctx) => ctx.db.insert('staffGrants', { email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'manager', branchIds: [(await ctx.db.query('branches').first())!._id], displayName: null, customerAccess: ['today', 'noBookings'], createdAt: 1, updatedAt: 1, updatedByEmail: 'desk@example.com' }));
+		const spaManager = t.withIdentity(identity);
+		expect(await spaManager.query(whatsappSaid, { record: { appointmentId } })).toMatchObject({ is: 'yes', ofStay: true });
+		expect(await spaManager.query(whatsappSaid, { record: { bookingId } })).toBeNull();
+	});
 
 	it('from an appointment whose stay has one: nothing about it goes on WhatsApp, and everybody can see why', async () => {
 		const { onVisit, visit, stay, row, gathered, texts, sentMail, cancel, appointmentId } = await onStay();
@@ -530,12 +549,22 @@ describe('never without a yes, never a text that isn’t approved', () => {
 		['no yes', {}, 'no_yes'],
 		['no number', { whatsappUpdates: yes, guestPhone: '' }, 'no_phone'],
 		['a number that can’t be read', { whatsappUpdates: yes, guestPhone: '12' }, 'no_phone'],
-		['Thai: we have no Thai text', { whatsappUpdates: yes, guestLocale: 'th' as const }, 'no_text'],
+		['Thai: no Thai text is approved', { whatsappUpdates: yes, guestLocale: 'th' as const }, 'no_text'],
 	])('%s: the email goes as always', async (_name, guest, code) => {
 		const { book, until, sent, states } = await whatsappResort();
 		await book({ status: 'confirmed', ...guest });
 		await until(at(3, '09:00'));
 		expect([sent, await states()]).toEqual([[], [`trip sent whatsapp:${code} email:sent`]]);
+	});
+
+	it('a Thai guest with no email gets our Thai text once Meta approved it, with the flight question and no arrival card', async () => {
+		const { book, until, texts, sent } = await whatsappResort(undefined, ['th']);
+		await book({ status: 'confirmed', whatsappUpdates: yes, guestLocale: 'th', guestEmail: undefined });
+		await until(at(3, '09:00'));
+		expect(texts()).toEqual(['3 09:00 stay_trip_pickup_v1 th']);
+		expect([sent[0].values.check_in, sent[0].suffix]).toEqual(['ศุกร์ 13 พ.ย. 2569', undefined]);
+		await until(at(7, '09:00'));
+		expect(texts().slice(1)).toEqual(['7 09:00 stay_before_pickup_v1 th']);
 	});
 
 	it('approved in English only: a German guest gets their German email, not English on WhatsApp', async () => {

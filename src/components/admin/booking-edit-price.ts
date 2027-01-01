@@ -11,6 +11,10 @@ export type BookingEditQuote = {
   promotion: { code: string; couponVersion: number; discount: number } | null;
   couponRemoved: boolean;
   repriced: boolean;
+  /** Each run of nights at one price, `added` the new ones; absent for another villa, which prices every night. */
+  nights?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["nights"];
+  /** A price-range stay whose guest leaves early: the nights slept at its final rate, null while it has none. */
+  leaving?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["leaving"];
 };
 
 /** The live quote: loading, a refusal, or the answer. */

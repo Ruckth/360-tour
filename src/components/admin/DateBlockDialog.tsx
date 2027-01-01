@@ -23,13 +23,14 @@ import { resortTodayIso } from 'convex/shared/time';
 import { errorText } from "@/shared/format/errors";
 import { displayDate, isoNights, type AdminProperty, type DateBlock } from "./admin-bookings-shared";
 import { sourceLabel } from "./labels";
+import { SiteStayDetails } from "./SiteStayDetails";
 
 export type BlockTarget =
   | { kind: "new"; propertyId?: string; start?: string; end?: string }
   | { kind: "host"; block: DateBlock }
-  | { kind: "ota"; propertyId: string; start: string; end: string; source: string };
+  | { kind: "ota"; propertyId: string; start: string; end: string; source: string; stay?: Id<"icalStays"> };
 
-/** Add / edit / remove a host date block. OTA-imported nights open read-only. */
+/** Add / edit / remove a host date block. Nights of another site open with what that site says, and a name staff can add. */
 export function DateBlockDialog({
   target,
   properties,
@@ -55,8 +56,9 @@ export function DateBlockDialog({
           <p className="text-sm text-muted-foreground">
             {target.source === "manual" || target.source === "direct"
               ? "This older block has no editable record."
-              : `These nights come from the ${source} calendar feed and are read-only here. Change them on ${source}, or remove the feed under OTA calendars.`}
+              : `Closed on ${source}, so closed here too. Change the dates on ${source}.`}
           </p>
+          {target.stay ? <SiteStayDetails stayId={target.stay} site={source} /> : null}
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               Close
@@ -242,7 +244,7 @@ function HostBlockForm({
         <DialogHeader>
           <DialogTitle>{block ? "Edit date block" : "Block dates"}</DialogTitle>
           <DialogDescription>
-            Close a villa for an owner stay, maintenance or similar. Blocked nights cannot be booked and are shared with OTA calendars.
+            Close a villa for an owner stay, maintenance or similar. Blocked nights cannot be booked and are closed on the other sites too.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit}>

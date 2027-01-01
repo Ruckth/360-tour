@@ -5,7 +5,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { adminMutation, adminQuery, internalMutation } from '../auth/model';
 import { patternForDate, patternsForRange, writeWeeklyPattern } from './private/rosterHistory';
-import { APPOINTMENT_LOOKBACK } from './private/serviceSlots';
+import { blocksStaffTime } from './private/beds';
+import { APPOINTMENT_LOOKBACK, overlappingTimeOff } from './private/serviceSlots';
 import { blocksTime, effectivePlan, localDayRange, patternDay, planUncovers } from '../shared/schedule';
 import { addDays, weekdayOf } from '../shared/dates';
 import { type DayPlan, type RosterBreak } from '../shared/serviceScheduleTypes';
@@ -14,7 +15,7 @@ import { assertValidIsoDate } from '../shared/validation';
 import { STALE_ROSTER } from './private/administration';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory } from '../audit/model';
-import { type ReadCtx, type Staff, type Appointment, cellKey, snapshot, samePlan, normalizePlan, activeStaff, overridesByCell, appointmentsByCell, timeOffByCell, uncovered, describeConflicts, newBatch, assertRosterIdle, writeCell, setCells } from './private/rosterCells';
+import { type ReadCtx, type Staff, type Appointment, assertBreakMinutes, cellKey, snapshot, samePlan, normalizePlan, activeStaff, overridesByCell, appointmentsByCell, timeOffByCell, uncovered, describeConflicts, newBatch, assertRosterIdle, writeCell, setCells } from './private/rosterCells';
 
 /**
  * Staff roster: the weekly pattern on `staff` plus per-date overrides in `staffDays`.
@@ -466,18 +467,23 @@ type BreakChange = {
 
 const sameBreak = (a: RosterBreak, b: RosterBreak) => a.start === b.start && a.end === b.end && a.label === b.label;
 
+/** Somebody's day as it is planned now. */
+async function dayNow(ctx: ReadCtx, staffId: Id<'staff'>, date: string) {
+	const person = await ctx.db.get(staffId);
+	if (!person) refuse('not_found', 'Staff member not found');
+	if (person.status !== 'active') refuse('refused', `${person.name} is archived`);
+	const override = await ctx.db.query('staffDays').withIndex('by_staff_date', (q) => q.eq('staffId', staffId).eq('date', date)).unique();
+	const { pattern } = await patternForDate(ctx, person, date);
+	return { person, override, current: effectivePlan(pattern, date, override), usual: patternDay(pattern, date) };
+}
+
 /**
  * One break moved, resized or removed, keeping every other shift, break and note of the day.
  * Refused when the day no longer matches what was shown; conflicts are returned, not thrown.
  */
 async function planBreakChange(ctx: ReadCtx, input: BreakChange) {
 	assertValidIsoDate(input.date, 'Date');
-	const person = await ctx.db.get(input.staffId);
-	if (!person) refuse('not_found', 'Staff member not found');
-	if (person.status !== 'active') refuse('refused', `${person.name} is archived`);
-	const override = await ctx.db.query('staffDays').withIndex('by_staff_date', (q) => q.eq('staffId', person._id).eq('date', input.date)).unique();
-	const evidence = await patternForDate(ctx, person, input.date);
-	const current = effectivePlan(evidence.pattern, input.date, override);
+	const { person, override, current } = await dayNow(ctx, input.staffId, input.date);
 	if (!samePlan(current, input.expectedPlan)) refuse('refused', STALE_ROSTER);
 	const index = current.breaks.findIndex((b) => sameBreak(b, input.original));
 	if (index < 0) refuse('refused', STALE_ROSTER);
@@ -545,5 +551,30 @@ export const editBreak = adminMutation({
 		const versionId = await writeWeeklyPattern(ctx, person, change.pattern, admin.email);
 		await ctx.db.patch(batchId, { patternVersionIds: [{ staffId: person._id, versionId }] });
 		return { ok: true as const, batchId };
+	}
+});
+
+/**
+ * A break put in an empty place on the calendar, that day only: added to whatever the day holds by now. Undo in
+ * Roster, or `undo` with the batch it answers. Sent again after a lost answer it is not added twice (`batchId` null).
+ */
+export const addBreak = adminMutation({
+	args: { staffId: v.id('staff'), start: v.number(), minutes: v.number() },
+	handler: async (ctx, args) => {
+		assertBreakMinutes(args.minutes);
+		await assertRosterIdle(ctx);
+		const { date, time: start } = resortLocalParts(args.start), until = args.start + args.minutes * 60_000;
+		const end = until === localDayRange(date)[1] ? '24:00' : resortLocalParts(until).time;
+		const { person, override, current, usual } = await dayNow(ctx, args.staffId, date);
+		if (!current.shifts.length) refuse('refused', `${person.name} is off that day. Choose another place.`);
+		const added = { start, end, label: 'Break' };
+		if (current.breaks.some(b => sameBreak(b, added))) return { batchId: null };
+		const plan = normalizePlan({ ...current, breaks: [...current.breaks, added] }), now = Date.now();
+		const booked = uncovered(date, plan, (await appointmentsByCell(ctx, date, date)).get(cellKey(person._id, date)), now).find(row => blocksStaffTime(row, row.blockedUntil, now) && row.start < until && row.blockedUntil > args.start);
+		if (booked) refuse('refused', `${person.name} has a booking ${resortLocalParts(booked.start).time} to ${resortLocalParts(booked.blockedUntil).time}. Choose another place.`);
+		for await (const off of overlappingTimeOff(ctx, person._id, args.start, until)) refuse('refused', `${person.name} is away until ${resortLocalParts(off.end).time}. Choose another place.`);
+		const batchId = await newBatch(ctx, ctx.admin.email, `Add a break ${start}–${end} for ${person.name} on ${date}`);
+		await writeCell(ctx, batchId, person._id, date, override, samePlan(plan, usual) ? null : plan, ctx.admin.email);
+		return { batchId };
 	}
 });

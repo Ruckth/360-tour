@@ -4,12 +4,15 @@ import { holdForTransferCheck } from './testing/transferCheck.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { resortDay } from './shared/time';
 import { takePayment } from './testing/takePayment.test-support';
+
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
 
 /**
  * Booking corrections and financial records: refunds, payment entries and their corrections,
@@ -321,7 +324,8 @@ describe('payment entries and their corrections', () => {
 		const voidKey = key('void');
 		await admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: voidKey, reason: 'Card machine declined; nothing received' });
 		expect(await admin.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, { orderId, expectedCorrectionRevision: 0, idempotencyKey: voidKey, reason: 'again' })).toEqual({ replayed: true });
-		expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid', amountPaid: 2550000, total: 3400000 });
+		// The extension is owed again, so the stay is part paid, not paid.
+		expect(await get(bookingId)).toMatchObject({ paymentStatus: 'pending', amountPaid: 2550000, total: 3400000 });
 		const after = await financials(bookingId);
 		expect(after.money).toMatchObject({ net: 2550000, owed: 850000 });
 		expect(after.payments.find((p) => p.origin === 'online')).toMatchObject({ status: 'recorded', amount: 2550000 });

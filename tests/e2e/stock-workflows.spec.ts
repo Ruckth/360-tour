@@ -10,6 +10,14 @@ const stock = api.commerce.stock;
 const purchasing = api.commerce.purchasing;
 const firstPage = { cursor: null, numItems: 25 };
 
+/** Picks from a row's ⋯. A list still answering what was typed takes an open menu with it, so it is opened again. */
+async function fromRowMenu(row: import('@playwright/test').Locator, name: string) {
+  await expect(async () => {
+    await row.getByRole('button', { name: /^More actions/ }).click({ timeout: 2_000 });
+    await row.page().getByRole('menuitem', { name, exact: true }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 const isStalePolicy = (error: unknown) => (error as { data?: { code?: unknown } } | null)?.data?.code === 'STALE_STOCK_POLICY';
 
 /**
@@ -149,7 +157,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
-  await row.getByRole('link', { name: 'Open lots', exact: true }).click();
+  await fromRowMenu(row, 'Open lots');
   await expect(page.getByRole('tab', { name: 'Lots', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(`LOT-${token}`, { exact: true })).toBeVisible();
   const lot = page.getByRole('row').filter({ hasText: `LOT-${token}` });
@@ -191,7 +199,7 @@ test('bad adjust shows inline preview error without crashing and balance-to-requ
   await expect(row).toBeVisible();
 
   // 1. Writing off more than is on hand says so in the sheet instead of crashing the route
-  await row.getByRole('button', { name: 'Write off', exact: true }).click();
+  await fromRowMenu(row, 'Write off');
   const writeOffDialog = page.getByRole('dialog', { name: /Write off/ });
   await expect(writeOffDialog).toBeVisible();
   const qtyInput = writeOffDialog.getByLabel('Units', { exact: true });
@@ -448,12 +456,14 @@ test.describe('Stock touch layouts', () => {
         const titleButton = product.getByRole('button', { name, exact: true });
         await expect(titleButton).toBeVisible();
         await expect(menu).toBeVisible();
+        // A tap anywhere on the row opens the product, so the row is the name's target.
         await expect.poll(async () => {
-          const [title, action] = await Promise.all([titleButton.boundingBox(), menu.boundingBox()]);
-          if (!title || !action) return null;
+          const [title, action, row] = await Promise.all([titleButton.boundingBox(), menu.boundingBox(), product.boundingBox()]);
+          if (!title || !action || !row) return null;
+          const under = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent, [row.x + 4, row.y + row.height - 4]);
           return {
             actionOk: action.height >= 44,
-            titleOk: title.height >= 44,
+            titleOk: row.height >= 44 && under === name,
             sameRow: Math.min(title.y + title.height, action.y + action.height) > Math.max(title.y, action.y),
           };
         }).toEqual({ actionOk: true, titleOk: true, sameRow: true });

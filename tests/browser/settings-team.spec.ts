@@ -265,7 +265,7 @@ test.describe("Settings panels", () => {
     const tip = page.getByRole("button", { name: "About cancellation policy" });
     await tip.scrollIntoViewIfNeeded();
     await tip.click();
-    await expect(page.getByRole("tooltip")).toHaveText("The AI concierge quotes this to guests. Leave blank to not mention a policy.");
+    await expect(page.getByRole("tooltip")).toHaveText("Guests read this on the website and hear it from the AI concierge. Leave blank to not mention a policy.");
   });
 
   test("Channels explains an unchecked setup in two plain sentences, with service hints behind info", async ({ page }) => {
@@ -307,6 +307,27 @@ test("phone picker guards drafts and hides owner-only sections from managers", a
   await expect(picker.getByRole("button", { name: "Booking rules", exact: true })).toBeVisible();
 });
 
+for (const [device, size] of Object.entries(SIZES)) {
+  test(`Massages: beds and the two choices are set by thumb and discarded again on the ${device}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, "?view=settings&tab=bookingRules");
+    const beds = page.getByRole("group", { name: "Beds", exact: true });
+    await expect(beds).toContainText("No limit");
+    await beds.getByRole("button", { name: "One bed more" }).click();
+    await beds.getByRole("button", { name: "One bed more" }).click();
+    await expect(beds).not.toContainText("No limit", { useInnerText: true });
+    await page.getByRole("radio", { name: /^Don’t allow/ }).check();
+    await page.getByRole("radio", { name: /^Fill gaps/ }).check();
+    for (const label of await page.locator("label").filter({ has: page.getByRole("radio") }).all()) expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByTestId("settings-save-bar").getByRole("button", { name: "Discard" }).click();
+    await expect(beds).toContainText("No limit");
+    // Beds that are not counted are never full: nothing to choose.
+    await expect(page.getByRole("radio", { name: /^Warn only/ })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: /^Soonest/ })).toBeChecked();
+  });
+}
+
 test.describe("Round 1 settings drafts", () => {
   test.use({ viewport: SIZES.ipad });
 
@@ -346,6 +367,8 @@ test.describe("Round 1 settings drafts", () => {
     await open(page, "?view=settings&tab=business");
     await page.getByRole("combobox", { name: "Currency", exact: true }).click();
     await page.getByRole("option", { name: "THB", exact: true }).click();
+    // The closing list gives the focus back first; typing before that would be undone by it.
+    await expect(page.getByRole("combobox", { name: "Currency", exact: true })).toBeFocused();
     const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
     await zone.fill("Tokyo");
     await page.getByRole("option", { name: "Asia/Tokyo", exact: true }).click();

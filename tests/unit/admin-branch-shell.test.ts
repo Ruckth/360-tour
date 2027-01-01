@@ -7,22 +7,30 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConvexError } from 'convex/values';
 import { getFunctionName, type FunctionReference } from 'convex/server';
+import { api } from 'convex/_generated/api';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAdminBranch } from '@/components/admin/branch/branch-context';
+import { useKeptQuery } from '@/shared/convex/kept-queries';
 import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { AdminViewErrorCard } from '@/start-app/admin/AdminBoundaries';
 import { KOH_SAMUI, PHUKET, staffAccessFor } from './admin-shell-convex';
 
 const EMAIL = 'niran@example.com';
-const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, replace: vi.fn() }));
+const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, replace: vi.fn(),
+  /** How many reads of closed pages are still live. */
+  kept: 0,
+  client: { watchQuery: () => ({ localQueryResult: () => undefined, onUpdate: () => { state.kept++; return () => { state.kept--; }; } }) },
+}));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
-  UserButton: () => null,
+  useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: 'user_1' }),
+  UserButton: Object.assign(() => null, { MenuItems: () => null, Action: () => null }),
+  useClerk: () => ({ signOut: () => Promise.resolve() }),
   SignInButton: () => null,
   SignOutButton: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('convex/react', () => ({
-  useConvex: () => ({}),
+  useConvex: () => state.client,
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined;
@@ -58,6 +66,12 @@ function Page() {
 
 let root: Root;
 const render = () => act(async () => root.render(createElement(AdminShell, null, createElement(Page))));
+/** The same shell with a page on it that stays ready after it closes, or with that page closed. */
+const renderKept = (open: boolean) => act(async () => root.render(createElement(AdminShell, null, open ? createElement(KeptPage) : null)));
+function KeptPage() {
+  useKeptQuery(api.settings.settings.publicProfile, {});
+  return null;
+}
 const manager = (branches = [KOH_SAMUI, PHUKET]) => { state.access = staffAccessFor('manager', EMAIL, branches); };
 const page = () => document.getElementById('page');
 const buttons = () => [...document.querySelectorAll('button')];
@@ -89,6 +103,45 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+});
+
+describe('pages kept ready', () => {
+  /** Reads the frame itself keeps are none of a page's: what a closed page adds is counted from here. */
+  const closePage = async () => {
+    await renderKept(true);
+    const before = state.kept;
+    await renderKept(false);
+    expect(state.kept).toBe(before + 1);
+  };
+  it('drops them all when the person’s rights change', async () => {
+    manager([KOH_SAMUI]);
+    await closePage();
+    const access = staffAccessFor('manager', EMAIL, [KOH_SAMUI]);
+    state.access = { ...access, capabilities: { ...access.capabilities, chats: false } };
+    await renderKept(false);
+    expect(state.kept).toBe(0);
+  });
+  it('drops them all when another branch is chosen', async () => {
+    manager();
+    localStorage.setItem(`admin:last-branch:${EMAIL}`, KOH_SAMUI.id);
+    await closePage();
+    await openBranchSheet();
+    await click(sheetRow('Phuket'));
+    expect(state.kept).toBe(0);
+  });
+  it('drops them all when access ends', async () => {
+    manager([KOH_SAMUI]);
+    await closePage();
+    state.access = staffAccessFor(null, EMAIL);
+    await renderKept(false);
+    expect(state.kept).toBe(0);
+  });
+  it('keeps nothing for someone with their own list', async () => {
+    state.access = { ...staffAccessFor('manager', EMAIL, [KOH_SAMUI]), ownList: true };
+    await renderKept(true);
+    await renderKept(false);
+    expect(state.kept).toBe(0);
+  });
 });
 
 describe('branch switcher', () => {
@@ -561,4 +614,12 @@ describe('branch-denied record', () => {
     expect(document.querySelector('[role="alert"] h2')?.textContent).toBe('You don’t have access to this branch’s records');
     expect(document.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/admin/hotel');
   });
+});
+
+it('tells somebody whose invitation ran out what happened and who renews it', async () => {
+  state.access = { ...staffAccessFor(null, EMAIL), invitationExpired: true };
+  await render();
+  expect(document.body.textContent).toContain('Your invitation expired');
+  expect(document.body.textContent).toContain(`${EMAIL} was invited, and the invitation ran out. Ask the owner to renew it`);
+  expect(page()).toBeNull();
 });

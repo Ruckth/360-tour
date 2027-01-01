@@ -6,8 +6,9 @@ import { localizeHref } from "@/i18n/routing";
 import { usePathname } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { useInitialContactFacts, useResortContact } from "@/components/global/ResortContact";
 import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
-import { buildEmailHref } from "@/lib/contact-links";
+import { buildEmailHref, buildLineHref, buildWhatsAppHref } from "@/lib/contact-links";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 
@@ -29,6 +30,24 @@ function ReviewsLink() {
   return <GoogleReviewLink href={reviews?.readUrl} variant="text" className="md:justify-end" />;
 }
 
+/** WhatsApp, LINE and phone, only those the owner filled in Settings: never the stand-ins from the code. */
+function ContactLinks({ message, lineLabel, whatsAppLabel }: { message: string; lineLabel: string; whatsAppLabel: string }) {
+  const initial = useInitialContactFacts();
+  const settings = useQuery(api.settings.settings.publicProfile, {}) ?? initial;
+  const whatsapp = settings?.whatsapp?.trim();
+  const phone = settings?.contactPhone?.trim();
+  const lineId = settings?.lineId?.trim();
+  const line = settings?.lineUrl?.trim() || (lineId ? buildLineHref({ lineId }) : "");
+  return <>
+    {whatsapp ? <a className={contactClass} href={buildWhatsAppHref(whatsapp, message)} target="_blank" rel="noopener noreferrer">{whatsAppLabel}</a> : null}
+    {line ? <a className={contactClass} href={line} target="_blank" rel="noopener noreferrer">{lineLabel}</a> : null}
+    {phone ? <a className={contactClass} href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a> : null}
+  </>;
+}
+
+/** A contact is tapped from a phone: 44px tall there. */
+const contactClass = "inline-flex min-h-11 items-center [overflow-wrap:anywhere] transition hover:text-foreground md:min-h-0 md:justify-end";
+
 /**
  * On every guest page, in the guest shell chunk (admin pages never load it); keep its imports small anyway.
  * The switch-gated links stay hidden until their live setting answers, and a failed read just
@@ -42,6 +61,7 @@ export function SiteFooter() {
   const locale = useLocale();
   const pathname = usePathname();
   const resort = getLocalizedResort(usePublicMessages());
+  const contact = useResortContact();
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
 
@@ -55,7 +75,7 @@ export function SiteFooter() {
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
             {resort.tagline}. {resort.location}
           </p>
-          <p className="mt-4 text-xs text-muted-foreground">{resort.address}</p>
+          <p className="mt-4 text-xs text-muted-foreground">{contact.address}</p>
         </div>
         <div className="flex flex-col gap-2 text-sm text-muted-foreground md:text-right">
           <Link
@@ -97,11 +117,14 @@ export function SiteFooter() {
           <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
             <ReviewsLink />
           </InlineErrorBoundary>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
+            <ContactLinks message={enquiryBody} lineLabel="LINE" whatsAppLabel="WhatsApp" />
+          </InlineErrorBoundary>
           <a
-            className="transition hover:text-foreground"
-            href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}
+            className={contactClass}
+            href={buildEmailHref(contact.email, enquiryBody, enquirySubject)}
           >
-            {resort.contactEmail}
+            {contact.email}
           </a>
         </div>
       </div>

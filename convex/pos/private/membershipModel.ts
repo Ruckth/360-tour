@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { readCommerceSettings, type CommerceSettings } from '../../commerce/model';
-import { membershipCategory, membershipEndsOn, memberShares, memberSharesMatch, type MemberLine } from '../../shared/membership';
+import { membershipCategory, membershipEndsOn, memberShares, memberSharesMatch, membershipsOn, type MemberLine } from '../../shared/membership';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
 // The standing reads live in a leaf with no commerce import, so pos/model can export them.
@@ -26,11 +26,6 @@ type Membership = Doc<'customerMemberships'>;
 export const MEMBERSHIP_MERGE_BATCH = 50;
 
 export const MEMBERSHIP_SWITCHED_OFF = 'Memberships are switched off at this till.';
-
-/** Member prices apply while the `memberships` switch is on (for anyone). */
-export function membershipsOn(settings: Pick<CommerceSettings, 'saleSwitches'>) {
-  return (settings.saleSwitches.memberships ?? 'off') !== 'off';
-}
 
 /** Whether this staff member may sell a plan: the switch allows their role. */
 export function membershipSellable(settings: Pick<CommerceSettings, 'saleSwitches'>, actor: Pick<StaffActor, 'role'>) {

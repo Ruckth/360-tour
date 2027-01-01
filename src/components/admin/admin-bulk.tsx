@@ -76,7 +76,7 @@ export function BulkActionBar({
     <div
       role="toolbar"
       aria-label={`Actions for selected ${noun}`}
-      className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur"
+      className="sticky top-(--strip) z-10 flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur"
     >
       <span className="text-sm font-medium text-foreground">
         {count} {noun} selected
@@ -148,7 +148,7 @@ export function EmptyState({ children, action, compact = false }: { children: Re
 /** Search field for list toolbars; grows to fill the space left of the filters. */
 export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string }) {
   return (
-    <div className={`relative min-w-[14rem] flex-1 ${className}`}>
+    <div className={`relative min-w-[min(100%,14rem)] flex-1 ${className}`}>
       <Search
         aria-hidden="true"
         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"

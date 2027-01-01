@@ -3,7 +3,7 @@ import type { QueryCtx } from '../_generated/server';
 import { normalizeStaffReplyHours } from '../shared/handoffCopy';
 
 export { preparePropertyPriceEdit } from './private/propertyEdits';
-export { scheduleServicePagesInvalidation } from './private/villaInvalidation';
+export { scheduleContactPagesInvalidation, scheduleServicePagesInvalidation } from './private/villaInvalidation';
 
 /**
  * The callback time promised by the conversation's own resort. Each property keeps its own value, so two
@@ -48,6 +48,7 @@ export function toPublicProperty(property: Doc<'properties'> | null) {
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations,
 		contentEditedAt: property.contentEditedAt,
+		englishEditedAt: property.englishEditedAt,
 		status: property.status,
 	};
 }

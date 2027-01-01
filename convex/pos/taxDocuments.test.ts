@@ -257,7 +257,7 @@ describe('who may', () => {
     await expect(s.owner.mutation(papers.issue, { customerId: other, paper: { kind: 'invoice', source: { orderId }, expectedRevision: (await s.order(orderId)).revision!, dueDate: '2026-11-10' }, buyer: PERSON, language: 'en', operationKey: 'y' })).rejects.toThrow('isn\'t open to you');
     // A tap of one person is no answer to another.
     await expect(s.taxInvoice(snapshotId, { operationKey: 'mine' })).resolves.toBeTruthy();
-    await expect(s.taxInvoice(snapshotId, { operationKey: 'mine' }, money)).rejects.toThrow('already used');
+    await expect(s.taxInvoice(snapshotId, { operationKey: 'mine' }, money)).rejects.toThrow('This was not saved');
   });
 
   it('companies belong to their customer', async () => {
@@ -287,7 +287,7 @@ describe('prints and links', () => {
     expect(view.actions.print).toBe('copy');
     expect(view.events.map(event => [event.kind, event.copy]).sort()).toEqual([['printed', 'copy'], ['printed', 'original']]);
     const other = await s.pay(await s.bill([['Tea', 100]]));
-    await expect(s.owner.mutation(papers.printed, { paper: { snapshotId: other }, copy: 'copy', operationKey: 'p3' })).rejects.toThrow('already used');
+    await expect(s.owner.mutation(papers.printed, { paper: { snapshotId: other }, copy: 'copy', operationKey: 'p3' })).rejects.toThrow('This was not saved');
   });
 
   it('a link opens its own paper only, with nothing about staff or how to reach the customer', async () => {

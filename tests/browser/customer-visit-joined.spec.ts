@@ -130,16 +130,15 @@ test("Settings stands at the foot of today's list for people who set the page up
   await expect(list.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
 });
 
-test("To chase is worked out, and agrees with To pay where a bill is open", async ({ page }) => {
+test("To chase is worked out, and names what To pay is for", async ({ page }) => {
   test.setTimeout(150_000);
   for (const [who, owed] of [["james", "29,400"], ["nicha", "1,500"], ["tom", "2,800"]] as const) {
     await at(page, "owner", `/admin/customers/${who}?tab=money`);
     await expect(page.getByRole("main")).toContainText(`In total ฿${owed}`, { useInnerText: false, timeout: 30_000 });
     await at(page, "owner", `/admin/customers/${who}?tab=profile`);
     await expect(page.getByLabel("Customer numbers")).toContainText(`To pay฿${owed}`, { timeout: 30_000 });
-    // Only Tom's is on a bill, which is what To chase follows up: James pays at check-out, Nicha after today's massage.
-    if (who === "tom") await expect(page.getByRole("list", { name: /^To chase for/ })).toContainText("Checkout balance");
-    else await expect(page.getByText(/^Nothing to chase\./)).toBeVisible();
+    // Tom's is on a bill. What nobody put on one is followed up by its own name: James's stay, Nicha's massage.
+    await expect(page.getByRole("list", { name: /^To chase for/ })).toContainText({ james: "Stay at", nicha: "Thai massage", tom: "Checkout balance" }[who]);
     await expect(page.getByText("Updating…")).toHaveCount(0);
   }
 });

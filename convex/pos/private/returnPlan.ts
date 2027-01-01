@@ -4,13 +4,13 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { quoteReturn, type VisitReturn } from '../../services/model';
 import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
-  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
+  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, splitExternalRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
 import { orderPaymentRecord } from '../../shared/tenderProjection';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
 import { activeLineLink } from './lineLinks';
-import { isCommerceReceipt, readOrderProjection, voucherOrderPayments } from './orderLifecycle';
+import { isCommerceReceipt, readOrderProjection, receiptGivenBack, voucherOrderPayments } from './orderLifecycle';
 import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
@@ -155,7 +155,7 @@ export async function selectReturnRows(ctx: ReadCtx, lines: Line[], parts: Retur
       selections.set(line._id, selected);
       continue;
     }
-    if (part.kind === 'restoreSession' || line.coverage || line.kind === 'appointment') {
+    if (part.kind === 'restoreSession' || line.coverage || line.kind === 'appointment' && !line.addOnAppointmentId) {
       returnError('RETURN_VISIT_SOURCE', 'This row has no linked visit to return.');
     }
     const samePart = selected.selections.some(previous => {
@@ -177,6 +177,13 @@ export async function selectReturnRows(ctx: ReadCtx, lines: Line[], parts: Retur
     else if (!Number.isSafeInteger(part.units) || part.units < 1) returnError('RETURN_INVALID_UNITS', 'Choose a positive whole quantity.');
     selected.selections.push(part);
     selections.set(line._id, selected);
+  }
+  // A visit given its session back asks for its whole price again, so its add-ons can't stay paid on this receipt.
+  if (!existing) for (const { appointmentId, restoreUseId, line: { orderId } } of selections.values()) {
+    if (!appointmentId || !restoreUseId) continue;
+    const addOns = await readOrderProjection(ctx, () => ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', appointmentId)).take(MAX_LINES));
+    const kept = addOns.find(row => row.orderId === orderId && !selections.has(row._id) && (row.saleSnapshot?.returnedUnits ?? 0) < row.qty);
+    if (kept) returnError('RETURN_ADD_ON', `Return ${kept.name} with the session.`);
   }
   // Receipt order is the tie-breaker for refund allocation.
   return lines.flatMap(line => {
@@ -592,6 +599,10 @@ export async function planReturnMoney(
   if (credited < 0 || credited > vouchers.reduce((sum, voucher) => sum + voucher.amount, 0)) {
     returnError('RETURN_TOTAL_CHANGED', 'The receipt return balances do not reconcile.');
   }
+  const { tenders } = orderPaymentRecord(order, payments);
+  // Only a bill paid in more than one way has to look up which way went back, also what a visit or the stay on it gave
+  // back on its own page, which `returnedTotal` does not count.
+  const given = new Set(tenders.map(tender => tender.method)).size > 1 ? await receiptGivenBack(ctx, order) : { ways: [], total: externalRefunded };
   const { external, voucherCredits, goodwillCredits } = routeReceiptRefund({
     amount: parts.rows.reduce((sum, row) => sum + row.amount, 0),
     vouchers: vouchers.map(voucher => {
@@ -599,7 +610,7 @@ export async function planReturnMoney(
       credited -= prior;
       return { voucherId: voucher.voucherId, paid: voucher.amount, credited: prior, status: voucherStatus(funding.get(voucher.voucherId)!, now) };
     }),
-    externalTenders: orderPaymentRecord(order, payments).tenders,
+    externalTenders: tenders,
     externalRefunded,
     goodwill: [...parts.goodwill].map(([voucherId, amount]) => ({ voucherId, amount, status: voucherStatus(funding.get(voucherId)!, now) })),
   });
@@ -613,7 +624,10 @@ export async function planReturnMoney(
       : { kind: 'existingVoucher' as const, voucherId: voucher._id, codeMask: null };
     return [{ voucherId: voucher._id, paid, goodwill, destination }];
   });
-  return { external, credits, funding, payments };
+  const externals = splitExternalRefund(external?.amount ?? 0, tenders, given.ways, given.total);
+  // What is still on the receipt, by the way it was paid: what went back earlier is out of it.
+  const paid = splitExternalRefund(tenders.reduce((sum, tender) => sum + tender.amount, 0) - given.total, tenders, given.ways, given.total);
+  return { external, externals, paid, credits, funding, payments };
 }
 
 export function approvalReturnReview(

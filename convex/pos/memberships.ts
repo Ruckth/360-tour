@@ -2,11 +2,11 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { deskCustomerQuery, staffMutation, staffQuery } from '../auth/model';
 import { readCommerceSettings } from '../commerce/model';
-import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch } from '../shared/membership';
+import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch, membershipsOn } from '../shared/membership';
 import { resortTodayIso } from '../shared/time';
 import { openCustomer, reachReader, requireReach } from './private/customerScope';
 import {
-  activeMemberships, assertNoCurrentMembership, MEMBERSHIP_SWITCHED_OFF, membershipSaleLines, membershipSellable, membershipsOn,
+  activeMemberships, assertNoCurrentMembership, MEMBERSHIP_SWITCHED_OFF, membershipSaleLines, membershipSellable,
   membershipMergePending, membershipState, quoteMemberShares, saleStands,
 } from './private/membershipModel';
 import { orderLines } from './private/orderLines';

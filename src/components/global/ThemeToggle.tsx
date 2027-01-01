@@ -87,7 +87,7 @@ export function ThemeToggle({ solid = true }: { solid?: boolean }) {
         data-testid="theme-toggle"
         aria-label={a11y("toggleTheme")}
         className={cn(
-          "inline-flex h-9 w-9 items-center justify-center rounded-full transition focus:outline-none focus:ring-3 focus:ring-ring/40",
+          "relative after:absolute after:-inset-1 inline-flex h-9 w-9 items-center justify-center rounded-full transition focus:outline-none focus:ring-3 focus:ring-ring/40",
           solid
             ? "text-foreground hover:bg-muted"
             : "text-white hover:bg-white/10",

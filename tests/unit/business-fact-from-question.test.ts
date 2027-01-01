@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 
 const save = vi.hoisted(() => vi.fn());
+// The leave question has its own tests (leave-questions.test.ts); nothing here closes with typed work.
+vi.mock("@/hooks/use-unsaved-guard", () => ({ useUnsavedGuard: () => ({ confirmDiscard: async () => true }) }));
 vi.mock("convex/react", () => ({ useMutation: () => save }));
 vi.mock("@/components/ui/dialog", () => {
   const wrapper = ({ children }: { children: ReactNode }) => createElement("div", null, children);

@@ -6,7 +6,9 @@ import type { QueryCtx } from '../_generated/server';
 import { deskCustomerQuery, internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { cappedPage, customerTiers, erasingProfiles, openCustomer, pageSize, requireCustomerSection, withoutErasing } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
+import { arrivingStays } from './private/arrivals';
 import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
+import { refuse } from '../shared/refuse';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -138,7 +140,7 @@ function reviewCursor(raw: string | null): { range: 'upcoming' | 'past'; cursor:
 		const parsed = JSON.parse(raw) as { range?: unknown; cursor?: unknown };
 		if ((parsed.range === 'upcoming' || parsed.range === 'past') && (parsed.cursor === null || typeof parsed.cursor === 'string')) return { range: parsed.range, cursor: parsed.cursor };
 	} catch { /* Refused below. */ }
-	throw new ConvexError('InvalidCursor: Reopen the review queue.');
+	refuse('InvalidCursor', 'The list has changed since. Open it again.');
 }
 
 /**
@@ -202,6 +204,24 @@ export const todayCustomerLinks = staffQuery({
 		const linked = bookings.flatMap(booking => booking?.customerId ? [{ bookingId: booking._id, customerId: booking.customerId }] : []);
 		const tiers = await customerTiers(ctx, linked.map(link => link.customerId));
 		return linked.map(link => ({ ...link, tier: tiers.get(link.customerId)! }));
+	}
+});
+
+/**
+ * The same for everyone due to arrive from `from` to `to`, so Today asks it beside the list of stays instead of after it.
+ * Every stay it looked at has a row, also one without a customer: a stay without a row is asked about by its id.
+ */
+export const arrivalCustomers = staffQuery({
+	capability: 'customers',
+	args: { from: v.string(), to: v.string() },
+	handler: async (ctx, { from, to }) => {
+		requireCustomerSection(ctx.staff, 'directory');
+		for (const day of [from, to]) if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ConvexError('Invalid date');
+		const stays = await arrivingStays(ctx, from, to);
+		const erasing = await erasingProfiles(ctx, stays.map(stay => stay.customerId));
+		const customerOf = (stay: Doc<'bookings'>) => stay.customerId && !erasing.has(stay.customerId) ? stay.customerId : null;
+		const tiers = await customerTiers(ctx, stays.flatMap(stay => customerOf(stay) ?? []));
+		return stays.map(stay => { const customerId = customerOf(stay); return { bookingId: stay._id, customerId, tier: customerId ? tiers.get(customerId)! : null }; });
 	}
 });
 

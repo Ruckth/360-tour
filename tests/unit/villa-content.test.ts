@@ -31,6 +31,8 @@ function dbVilla(overrides: Partial<DbVillaList["villas"][number]> = {}): DbVill
     directDiscountPercent: 1000,
     translations: [],
     contentEditedAt: null,
+    englishEditedAt: null,
+    changedAt: null,
     ...overrides,
   };
 }
@@ -60,6 +62,14 @@ describe("villa copy locale resolution", () => {
     expect(
       localizePropertyLike({ ...edited, translations: [{ locale: "zh-cn", tagline: "新标语" }] }, "zh-CN").tagline,
     ).toBe("新标语");
+  });
+
+  it("keeps the other languages when the English is edited, until each is replaced", () => {
+    const edited = { ...base, tagline: "New owner tagline", amenities: ["Sauna"], englishEditedAt: 1 };
+    expect(localizePropertyLike(edited, "en")).toMatchObject({ tagline: "New owner tagline", amenities: ["Sauna"] });
+    expect(localizePropertyLike(edited, "th").tagline).toBe(localizePropertyLike(base, "th").tagline);
+    expect(localizePropertyLike(edited, "th").amenities).toContain("สระส่วนตัว");
+    expect(localizePropertyLike({ ...edited, translations: [{ locale: "th", tagline: "ใหม่" }] }, "th").tagline).toBe("ใหม่");
   });
 
   it("falls back to DB English for villas without bundled copy", () => {

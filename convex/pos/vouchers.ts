@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { listBranches } from '../branches/model';
 import { adjustmentRoute, bumpOrderCommerceRevision, readCommerceSettings } from '../commerce/model';
@@ -20,6 +21,8 @@ import { reachReader, requireReach } from './private/customerScope';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
+import { orderAllows } from './private/orderStates';
+import { rewardsToSpend } from './private/referralCredit';
 import { giftVoucher, lostValue, stoppedPastEnd, voucherEnded, writeVoucherExpiry } from './private/voucherEdits';
 import { voucherForCode, voucherMask, voucherProblem, voucherReceiver, voucherRefusal } from './private/voucherDesk';
 
@@ -122,6 +125,15 @@ export const removeFromOrder = staffMutation({
   },
 });
 
+/** Invite rewards for the bill's guest: only where payment would take them, and only to staff who may open this guest. */
+async function billRewards(ctx: QueryCtx, actor: StaffActor, order: Doc<'orders'>, now: number) {
+  if (!order.customerId || !orderAllows('pay', order.status)) return [];
+  const branchId = await creditBranchId(ctx, order);
+  if (!branchId || !coversBranch(actor, branchId) || !await reachReader(ctx, actor).customer(order.customerId)) return [];
+  return (await rewardsToSpend(ctx, order.customerId, branchId, now)).slice(0, MAX_ENTERED)
+    .map(voucher => ({ voucherId: voucher._id, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, expiresAt: voucher.effectiveExpiresAt }));
+}
+
 /**
  * The vouchers entered on a bill with what they hold now, and why the bill can't take one (`block`). `offered`:
  * whether Checkout shows the button at all: vouchers are on sale, or one was ever given a code.
@@ -135,6 +147,8 @@ export const onOrder = staffQuery({
       voucherId: v.id('vouchers'), maskedCode: v.string(), paid: v.number(), goodwill: v.number(),
       expiresAt: v.union(v.number(), v.null()), problem: v.union(v.null(), voucherRefusal),
     })),
+    /** The bill's own guest's invite rewards that can pay here now, the soonest end first. Offered, never applied by itself. Absent: none. */
+    rewards: v.optional(v.array(v.object({ voucherId: v.id('vouchers'), paid: v.number(), goodwill: v.number(), expiresAt: v.union(v.number(), v.null()) }))),
   })),
   handler: async (ctx, { orderId }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
@@ -154,9 +168,11 @@ export const onOrder = staffQuery({
         problem: entry.codeId === voucher.activeCodeId ? voucherProblem(voucher, maskedCode, now) : { code: 'VOUCHER_REPLACED' as const, maskedCode },
       };
     }));
+    const rewards = await billRewards(ctx, ctx.staff, order, now);
     return {
       offered: settings.saleSwitches.vouchers !== 'off' || code !== null, max: MAX_ENTERED, block: voucherBlock(lines, order.bookingId),
       vouchers: vouchers.filter(row => row !== null),
+      ...(rewards.length ? { rewards } : {}),
     };
   },
 });
@@ -190,6 +206,8 @@ export const detail = staffQuery({
     name: v.union(v.string(), v.null()), guest: v.union(v.null(), v.object({ customerId: v.id('customers'), name: v.string() })),
     /** What bringing it back would add as goodwill; 0 unless it ended. */
     lost: v.number(), slip: v.boolean(),
+    /** It has a slip, which only a manager may open now. */
+    slipNeedsManager: v.optional(v.literal(true)),
     edits: v.array(v.object({ kind: v.union(...EDITS.map(kind => v.literal(kind))), route })),
   })),
   handler: async (ctx, { voucherId }) => {
@@ -207,7 +225,7 @@ export const detail = staffQuery({
     const stopped = voucher.status === 'disabled' || voucher.status === 'revoked';
     const live = !ended && !stopped;
     const fits: Record<(typeof EDITS)[number], boolean> = {
-      rename: true, extend: voucher.effectiveExpiresAt !== null && (live || ((ended || stoppedPastEnd(voucher, now)) && ctx.staff.role !== 'cashier')),
+      rename: true, extend: voucher.effectiveExpiresAt !== null && (live || ((ended || stoppedPastEnd(voucher, now)) && ctx.staff.capabilities.approve)),
       pause: live && !voucher.pause, resume: live && !!voucher.pause, addGoodwill: live, removeGoodwill: live && voucher.goodwillBalance > 0,
       reissue: live || voucher.status === 'disabled', disable: live, shorten: live,
     };
@@ -217,12 +235,13 @@ export const detail = staffQuery({
     }))).filter(edit => edit !== null);
     const state = ended ? 'expired' as const : stopped ? 'disabled' as const : voucher.pendingReturnId ? 'held' as const : voucher.pause ? 'paused' as const
       : voucher.paidBalance + voucher.goodwillBalance > 0 ? 'active' as const : 'usedUp' as const;
+    const hasSlip = live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code;
     return {
       voucherId: voucher._id, revision: voucher.revision, maskedCode: await voucherMask(ctx, voucher), branchName: branch?.name ?? '', state,
       faceValue: voucher.faceValue, paid: voucher.paidBalance, goodwill: voucher.goodwillBalance, soldAt: voucher._creationTime, expiresAt: voucher.effectiveExpiresAt, pausedAt: voucher.pause?.startedAt ?? null,
       name, guest,
       lost: lost.paid + lost.goodwill,
-      slip: live && voucher.paidBalance + voucher.goodwillBalance > 0 && !!code && canOpenSlip(ctx.staff, code, now), edits,
+      slip: hasSlip && canOpenSlip(ctx.staff, code, now), ...(hasSlip && !canOpenSlip(ctx.staff, code, now) ? { slipNeedsManager: true as const } : {}), edits,
     };
   },
 });

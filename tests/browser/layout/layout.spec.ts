@@ -495,11 +495,11 @@ layoutCase("staff-calendar", (vp, open) => test("staff calendar: appointment chi
   await run.finish();
 }));
 
-layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
+layoutCase("hotel-today", (_vp, open) => test("hotel today: the balance-due list", async ({ page }, info) => {
   await page.clock.setFixedTime(DESK_NOW);
   const run = await open(page, info, "/tests/browser/booking-desk.html?layout");
   const today = page.getByRole("region", { name: "Today" });
-  // F-17: phones show the four tiles two to a row instead of squeezing four across; wider screens one row.
+  // F-17: the four numbers are plain words on one line, never squeezed boxes.
   const tiles = today.locator("button[aria-controls=today-list]");
   await expect(tiles).toHaveCount(4);
   await expect(tiles.last()).toBeEnabled();
@@ -507,7 +507,7 @@ layoutCase("hotel-today", (vp, open) => test("hotel today: the balance-due list"
     const tops = els.map((el) => Math.round(el.getBoundingClientRect().top));
     return [...new Set(tops)].map((top) => tops.filter((t) => t === top).length).join("+");
   });
-  run.expectExact("tiles", "tiles-per-row", "today tiles", perRow === (vp.viewport.width < 640 ? "2+2" : "4"), { perRow });
+  run.expectExact("tiles", "tiles-per-row", "today tiles", perRow === "4", { perRow });
   await today.getByRole("button", { name: /^Balance due/ }).click();
   const row = today.locator("#today-list > li").filter({ has: page.getByRole("button", { name: /Take payment/ }) }).first();
   await expect(row).toBeVisible();
@@ -541,7 +541,7 @@ layoutCase("hotel-agenda", (_vp, open) => test("hotel agenda: a long stay guest 
 
 layoutCase("admin-today", (_vp, open) => test("admin today: an arrival with its customer link", async ({ page }, info) => {
   const run = await open(page, info, "/tests/browser/admin-rows.html?layout&part=today");
-  const row = page.getByRole("region", { name: "Today's stays and appointments" }).locator("li").filter({ has: page.getByRole("link", { name: /^View customer/ }) });
+  const row = page.getByRole("region", { name: "Arrivals" }).locator("li").filter({ has: page.getByRole("link", { name: /^View customer/ }) });
   await expect(row).toHaveCount(1);
   await run.check("arrivals");
   // F-15: one highlight holds the arrival and its View customer link.
@@ -731,8 +731,8 @@ layoutCase("guest-header", (_vp, open) => test("guest header: the booking page u
   const header = page.getByRole("banner");
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toBeVisible();
-  await run.check("top of page", { allow: [{ check: "pane-scroll-x", selector: 'section[aria-label="Villa options"] > ul', reason: "the villa cards are a snap carousel" }] });
-  // F-21: the fixed header never covers the top of the page (the first line above the title).
+  await run.check("top of page");
+  // The fixed header never covers the top of the page (the first line above the title).
   const [bar, top] = await Promise.all([header.boundingBox(), heading.locator("xpath=../*[1]").boundingBox()]);
   if (!bar || !top) throw new Error("the site header and the page top must both be on screen");
   const by = Math.round(bar.y + bar.height - top.y);

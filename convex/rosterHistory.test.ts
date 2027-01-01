@@ -42,6 +42,11 @@ async function schedule(admin: Awaited<ReturnType<typeof setup>>['admin'], staff
 		staffIds: [staffId]
 	});
 }
+/** What the roster says of that day's weekly pattern. */
+async function pattern(admin: Awaited<ReturnType<typeof setup>>['admin'], staffId: Id<'staff'>, weekStart: string, date: string) {
+	const { cells } = await admin.query(api.services.roster.getWeek, { weekStart });
+	return cells.find((cell) => cell.staffId === staffId && cell.date === date);
+}
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	now('2026-09-20');
@@ -64,7 +69,7 @@ describe('durable effective roster patterns', () => {
 		const past = await schedule(admin, staffId, '2026-09-28');
 		expect(past.shifts).toEqual(before.shifts);
 		expect(past.blocks).toEqual(before.blocks);
-		expect(past.patternHistory).toMatchObject([{ date: '2026-09-28', known: true, knownFrom: '2026-09-20' }]);
+		expect(await pattern(admin, staffId, '2026-09-28', '2026-09-28')).toMatchObject({ patternHistoryKnown: true, patternKnownFrom: '2026-09-20' });
 		expect((await schedule(admin, staffId, '2026-10-01')).shifts[0].start).toBe(at('2026-10-01', '14:00'));
 		const week = await admin.query(api.services.roster.getWeek, { weekStart: '2026-09-28' });
 		expect(week.cells.find((cell) => cell.date === '2026-09-30')).toMatchObject({
@@ -89,7 +94,7 @@ describe('durable effective roster patterns', () => {
 		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, workingHours: hours('10:00', '18:00') });
 		const past = await schedule(admin, staffId, '2026-09-21');
 		expect(past.shifts[0].start).toBe(at('2026-09-21', '09:00'));
-		expect(past.patternHistory[0].known).toBe(true);
+		expect(await pattern(admin, staffId, '2026-09-21', '2026-09-21')).toMatchObject({ patternHistoryKnown: true });
 	});
 	it('does not invent a creation baseline for legacy staff that had already changed', async () => {
 		const { t, admin } = await setup();
@@ -109,7 +114,7 @@ describe('durable effective roster patterns', () => {
 		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, workingHours: hours('14:00', '22:00'), breaks: [] });
 		const past = await schedule(admin, staffId, '2026-08-15');
 		expect(past.shifts[0].start).toBe(at('2026-08-15', '09:00'));
-		expect(past.patternHistory).toMatchObject([{ known: false, knownFrom: '2026-10-01' }]);
+		expect(await pattern(admin, staffId, '2026-08-10', '2026-08-15')).toMatchObject({ patternHistoryKnown: false, patternKnownFrom: '2026-10-01' });
 		now('2026-10-02');
 		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, workingHours: hours('10:00', '18:00') });
 		expect((await schedule(admin, staffId, '2026-08-15')).shifts).toEqual(past.shifts);

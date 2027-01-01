@@ -1,4 +1,3 @@
-import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -21,6 +20,7 @@ import {
   cellIncoming, cellSpare, cellStatuses, STATUS_TONE, suggestedTransferQuantity, type CompareBranch, type CompareCell, type CompareRow,
 } from "./stock-compare";
 import { CreateTransferSheet } from "./lazy-sheets";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 /** Smaller than the other Balances lists (the server allows 20): each item reads a cell at every branch. */
 const COMPARE_PAGE_SIZE = 20;
@@ -80,7 +80,7 @@ export function StockCompareView({ branches, capped }: { branches: readonly Comp
   const [opened, setOpened] = useState<{ row: CompareRow; branchId: Id<"branches"> } | null>(null);
   const [transfer, setTransfer] = useState<{ row: CompareRow; originId: Id<"branches">; destinationId: Id<"branches"> } | null>(null);
 
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.stockCompare.balances,
     filter === "all" ? (debounced ? { search: debounced } : {}) : { filter },
     { initialNumItems: COMPARE_PAGE_SIZE },

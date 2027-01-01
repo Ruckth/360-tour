@@ -1,10 +1,11 @@
 import { ConvexError, v } from 'convex/values';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
-import { transferSetup, currentPromptPayProof, embeddedPromptPayReadiness, promptPayReadiness, stripeConfigKey, stripeConfigured } from '../bookings/model';
+import { cardReadiness, currentCardProof, currentPromptPayProof, embeddedPromptPayReadiness, guestStripeKey, onLiveSite, promptPayReadiness, stripeTestMode, transferSetup } from '../bookings/model';
 import { PROMPTPAY_MIN_STAY_HOLD_MINUTES } from '../shared/siteSettings';
 import { normalizeEmail } from '../shared/validation';
 import { getEffectiveSettings, getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
 import { appendRecordHistory } from '../audit/model';
+import { scheduleContactPagesInvalidation } from '../catalog/model';
 
 /**
  * W1a: how guests pay. The owner keeps the resort's bank account here and turns each new way to pay
@@ -12,6 +13,8 @@ import { appendRecordHistory } from '../audit/model';
  * never turns transfer on by itself, and turning a switch off stops new attempts only; checks already
  * waiting still finish (bookings/transferChecks.ts). The plain readers live in settings/model.ts.
  */
+
+const TEST_KEY_REFUSED = 'Stripe is in test mode, so guests on the live site cannot pay with it. Connect the live Stripe account first.';
 
 const TAX_ID = /^\d{13}$/;
 
@@ -66,13 +69,18 @@ export const get = staffQuery({
     const transfer = !settings.transferAccount ? 'needs_account' as const
       : setup && 'blocker' in setup ? setup.blocker
       : settings.stayGuestTransfer ? 'on' as const : 'off' as const;
-    const configKey = await stripeConfigKey();
+    const configKey = await guestStripeKey();
     const proof = currentPromptPayProof(settings, configKey);
+    const cardProof = currentCardProof(settings, configKey);
     return {
       ...settings,
       readiness: {
         transfer,
-        card: stripeConfigured(),
+        card: cardReadiness(settings, configKey),
+        /** The trial card payment, refunded in full on this Stripe key. */
+        cardProof: cardProof ? { paymentIntentId: cardProof.paymentIntentId, amountMinor: cardProof.amountMinor, confirmedAt: cardProof.confirmedAt ?? null } : null,
+        /** A Stripe test key moves no money: `refused` for guests on the live site, `works_here` on a local one. */
+        testMode: !stripeTestMode() ? null : onLiveSite() ? 'refused' as const : 'works_here' as const,
         promptpay: promptPayReadiness(settings, configKey),
         /** W1b-2: our own Thai QR screen for bills, with its own switch and proof. */
         embeddedPromptpay: embeddedPromptPayReadiness(settings, configKey),
@@ -109,6 +117,10 @@ export const update = staffMutation({
     rememberGuestDetails: v.optional(v.boolean()),
     transferAccount: v.optional(v.union(v.null(), accountInput)),
     transferCheckHours: v.optional(v.number()),
+    /** Card on Stripe's page. Turning it on starts a trial for the owner's own test stay, unless this Stripe key is already proven. */
+    stripeHostedCard: v.optional(v.boolean()),
+    /** The owner checked the recorded card payment and its refund. */
+    confirmCardProof: v.optional(v.literal(true)),
     /**
      * W1a-2: Thai QR on Stripe's page. Turning it on starts a trial for the owner's own test stay;
      * a proof still valid for this Stripe key and webhook version skips the trial (see promptPayReadiness).
@@ -140,13 +152,23 @@ export const update = staffMutation({
     if (stayGuestTransfer && !transferAccount) throw new ConvexError('Save the bank account before turning on bank transfer.');
     const now = Date.now();
     const stripeHostedPromptPay = args.stripeHostedPromptPay ?? before.stripeHostedPromptPay;
-    const configKey = await stripeConfigKey();
-    if (stripeHostedPromptPay && !before.stripeHostedPromptPay && !configKey) throw new ConvexError('Connect Stripe before turning on Thai QR.');
+    const configKey = await guestStripeKey();
+    if (stripeHostedPromptPay && !before.stripeHostedPromptPay && !configKey) throw new ConvexError(stripeTestMode() ? TEST_KEY_REFUSED : 'Connect Stripe before turning on Thai QR.');
+    const stripeHostedCard = args.stripeHostedCard ?? before.stripeHostedCard;
+    if (stripeHostedCard && !before.stripeHostedCard && !configKey) throw new ConvexError(stripeTestMode() ? TEST_KEY_REFUSED : 'Connect Stripe before turning on card.');
+    const cardTrialEmail = !stripeHostedCard ? undefined
+      : before.stripeHostedCard ? before.stripeCardTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
+    let cardProof = before.stripeCardProof ?? undefined;
+    if (args.confirmCardProof) {
+      const current = currentCardProof(before, configKey);
+      if (!stripeHostedCard || !current) throw new ConvexError('Make the card test payment and refund it in full first.');
+      if (!current.confirmedAt) cardProof = { ...current, confirmedAt: now, confirmedBy: ctx.staff.email };
+    }
     // Turning the switch on starts a trial for the owner's own stays; turning it off ends the trial.
     const trialEmail = !stripeHostedPromptPay ? undefined
       : before.stripeHostedPromptPay ? before.stripePromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
     const stripeEmbeddedPromptPay = args.stripeEmbeddedPromptPay ?? before.stripeEmbeddedPromptPay;
-    if (stripeEmbeddedPromptPay && !before.stripeEmbeddedPromptPay && !configKey) throw new ConvexError('Connect Stripe before turning on Thai QR.');
+    if (stripeEmbeddedPromptPay && !before.stripeEmbeddedPromptPay && !configKey) throw new ConvexError(stripeTestMode() ? TEST_KEY_REFUSED : 'Connect Stripe before turning on Thai QR.');
     const embeddedTrialEmail = !stripeEmbeddedPromptPay ? undefined
       : before.stripeEmbeddedPromptPay ? before.stripeEmbeddedPromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
     let proof = before.stripePromptPayProof ?? undefined;
@@ -164,6 +186,9 @@ export const update = staffMutation({
       rememberGuestDetails: args.rememberGuestDetails ?? before.rememberGuestDetails,
       ...(transferAccount ? { transferAccount } : {}),
       transferCheckHours: args.transferCheckHours ?? before.transferCheckHours,
+      stripeHostedCard,
+      ...(cardTrialEmail ? { stripeCardTrialEmail: cardTrialEmail } : {}),
+      ...(cardProof ? { stripeCardProof: cardProof } : {}),
       stripeHostedPromptPay,
       ...(trialEmail ? { stripePromptPayTrialEmail: trialEmail } : {}),
       ...(proof ? { stripePromptPayProof: proof } : {}),
@@ -176,6 +201,9 @@ export const update = staffMutation({
     if (row) await ctx.db.patch(row._id, { guestPaymentConfig });
     else await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig, updatedAt: now, updatedByEmail: ctx.staff.email });
     const after = resolveGuestPayments({ guestPaymentConfig });
+    // Guest pages name the ways to pay under Book.
+    if (before.stayGuestTransfer !== after.stayGuestTransfer || before.stripeHostedPromptPay !== after.stripeHostedPromptPay
+      || args.confirmPromptPayProof) await scheduleContactPagesInvalidation(ctx);
     await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: ctx.staff.email, kind: 'updated', before, after });
     return { revision: after.revision };
   },
@@ -198,7 +226,7 @@ export const publicSwitches = publicQuery({
     const [settings, effective, configKey] = await Promise.all([
       readGuestPayments(ctx),
       getEffectiveSettings(ctx),
-      stripeConfigKey(),
+      guestStripeKey(),
     ]);
     const setup = settings.stayGuestTransfer && settings.transferAccount ? await transferSetup(ctx) : null;
     const paymentMethods: Array<'transfer' | 'promptpay' | 'card'> = [];
@@ -209,7 +237,7 @@ export const publicSwitches = publicQuery({
     ) {
       paymentMethods.push('promptpay');
     }
-    if (stripeConfigured()) paymentMethods.push('card');
+    if (cardReadiness(settings, configKey) === 'on') paymentMethods.push('card');
     return { rememberGuestDetails: settings.rememberGuestDetails, paymentMethods };
   },
 });

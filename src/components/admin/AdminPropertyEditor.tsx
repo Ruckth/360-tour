@@ -19,10 +19,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/shared/format/errors";
 import { handoffAcceptedReply, STAFF_REPLY_HOURS_MAX } from "convex/shared/handoffCopy";
 import { MAX_DESK_EXTRA_GUESTS } from "convex/shared/guestCapacity";
+import { publishBlocker } from "convex/shared/villaPublish";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { ADMIN_PROPERTY_TABS, adminPropertyTabPath, type AdminPropertyTab } from "./admin-routes";
 import { useConfirm } from "./ConfirmDialog";
+import { ConflictNotice } from "./ConflictNotice";
+import { useLiveDraft } from "./use-live-draft";
+import { VillaTranslations } from "./VillaTranslations";
 import { PropertyIntakeEditor } from "./IntakeProfileEditor";
 import { useStaffAccess } from "./staff-access";
 import { IcalSourcesPanel } from "./IcalSourcesDialog";
@@ -30,6 +34,7 @@ import { MobileSectionPicker } from "./MobileSectionPicker";
 import { OtaRatesPanel } from "./OtaRatesDialog";
 import { PropertyPhotosEditor } from "./PropertyPhotosEditor";
 import { PropertyRoomsEditor } from "./PropertyRoomsEditor";
+import { PublishChecklist } from "./PublishChecklist";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { StatusBadge } from "./StatusBadge";
 import { Field, PROPERTY_STATUS, SaveBar, Section, useSaver, type PropertyStatus } from "./property-form";
@@ -52,7 +57,8 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
   const [dirtyRates, setDirtyRates] = useState(false);
   const [dirtyIntake, setDirtyIntake] = useState(false);
   const [dirtyCallback, setDirtyCallback] = useState(false);
-  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake || dirtyCallback;
+  const [dirtyLanguage, setDirtyLanguage] = useState(false);
+  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake || dirtyCallback || dirtyLanguage;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -109,6 +115,9 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
       ) : (
         <>
           <PropertyHeader property={data.property} deleteBlocker={data.deleteBlocker} dirty={dirty} onDeleted={onDeleted ?? (() => router.push("/admin/properties"))} />
+          {data.property.status !== "active" ? (
+            <PublishChecklist property={data.property} roomCount={data.rooms.length} onOpen={selectTab} />
+          ) : null}
           <MobileSectionPicker label="Villa sections" sections={TABS.map(([value, label]) => ({ value, label }))} value={tab} onSelect={(next) => {
             selectTab(next);
             return true;
@@ -144,6 +153,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
           <div role="tabpanel" id="villa-tabpanel" aria-labelledby={`villa-tab-${tab}`} className="grid gap-4">
             <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
               <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
+              <VillaTranslations property={data.property} onDirtyChange={setDirtyLanguage} />
               <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
               <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
               {access.capabilities.manageTeam && data.property.status !== "archived" ? (
@@ -180,7 +190,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             ) : tab === "calendar" ? (
               <>
               <VillaCalendarColor property={data.property} />
-              <Section title="Calendar sync" description="Import iCal feeds every 30 minutes and export confirmed bookings to other platforms.">
+              <Section title="Calendar links" description="A night sold on one site closes on all of them.">
                 <IcalSourcesPanel propertyId={data.property._id} />
               </Section>
               </>
@@ -220,10 +230,12 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
     await act(() => setStatus({ propertyId: property._id, status }));
   }
 
+  const blocked = publishBlocker(property) !== null;
+
   async function remove() {
     const ok = await confirm({
       title: `Delete ${property.name}?`,
-      description: `Its rooms, reviews, OTA rates and calendar feeds are deleted too. This can't be undone.${dirty ? " Your unsaved changes will be discarded." : ""}`,
+      description: `Its rooms, reviews, OTA rates and calendar links are deleted too. This can't be undone.${dirty ? " Your unsaved changes will be discarded." : ""}`,
       confirmLabel: "Delete villa",
       destructive: true,
     });
@@ -263,7 +275,8 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
           </Button>
           <Button
             size="sm"
-            disabled={busy}
+            disabled={busy || blocked}
+            aria-describedby={blocked ? "before-publishing" : undefined}
             onClick={() =>
               changeStatus("active", "Publish this villa?", "Guests can see and book it, and the AI concierge offers it in chat.", "Publish")
             }
@@ -285,7 +298,8 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
       ) : (
         <Button
           size="sm"
-          disabled={busy}
+          disabled={busy || blocked}
+          aria-describedby={blocked ? "before-publishing" : undefined}
           onClick={() => changeStatus("active", "Restore this villa?", "Guests can see and book it again.", "Restore")}
         >
           Restore
@@ -325,105 +339,141 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
   );
 }
 
-function useVillaFormSaver(onDirtyChange: (dirty: boolean) => void) {
+/** A saver whose "Saved" goes away as soon as the form differs from what is stored again. */
+function useDraftSaver(unsaved: boolean, onDirtyChange: (dirty: boolean) => void) {
   const save = useSaver();
-  const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
-  const edits = useRef(0);
+  useEffect(() => onDirtyChange(unsaved), [unsaved, onDirtyChange]);
+  return { ...save, saved: save.saved && !unsaved };
+}
+
+const DETAIL_LABELS = {
+  name: "Name", tagline: "Tagline", description: "Description", price: "Price", currency: "Currency",
+  directDiscountPercent: "Direct discount", maxGuests: "Max guests", deskExtraGuests: "Extra guests",
+  bedrooms: "Bedrooms", bathrooms: "Bathrooms", area: "Area", amenities: "Amenities",
+};
+type DetailField = keyof typeof DETAIL_LABELS;
+const NUMBER_FIELDS = ["directDiscountPercent", "maxGuests", "deskExtraGuests", "bedrooms", "bathrooms", "area"] as const;
+type Price = { fixed: string; ranged: Property["rangedPrice"] };
+
+function detailValues(property: Property) {
   return {
-    ...save,
-    saved: save.saved && !editedSinceSubmit,
-    markEdited: () => {
-      edits.current++;
-      setEditedSinceSubmit(true);
-      onDirtyChange(true);
-    },
-    async run(action: () => Promise<unknown>) {
-      const submitting = edits.current;
-      setEditedSinceSubmit(false);
-      const saved = await save.run(action);
-      if (saved && edits.current === submitting) onDirtyChange(false);
-      return saved;
-    },
+    name: property.name,
+    tagline: property.tagline,
+    description: property.description,
+    price: { fixed: String(satangToBaht(property.pricePerNight)), ranged: property.rangedPrice } as Price,
+    currency: property.currency,
+    directDiscountPercent: String(basisPointsToPercent(property.directDiscountPercent)),
+    maxGuests: String(property.maxGuests),
+    deskExtraGuests: String(property.deskExtraGuests ?? 0),
+    bedrooms: String(property.bedrooms),
+    bathrooms: String(property.bathrooms),
+    area: String(property.area),
+    amenities: property.amenities.join("\n"),
   };
+}
+type Details = ReturnType<typeof detailValues>;
+
+const textLines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
+
+/** How two values of a field compare: as the server would store them. */
+function storedForm(key: DetailField, value: Details[DetailField]): string {
+  if (typeof value !== "string") {
+    const { fixed, ranged } = value;
+    return ranged ? JSON.stringify(Object.entries(ranged).sort(([a], [b]) => a.localeCompare(b))) : String(Number(fixed));
+  }
+  if (key === "amenities") return textLines(value).join("\n");
+  if (key === "currency") return value.trim().toUpperCase();
+  return (NUMBER_FIELDS as readonly string[]).includes(key) ? String(Number(value)) : value.trim();
 }
 
 function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Property; priceInputRef: RefObject<HTMLInputElement | null>; onDirtyChange: (dirty: boolean) => void }) {
   const update = useMutation(api.catalog.properties.update);
-  const [rangedPrice, setRangedPrice] = useState(property.rangedPrice);
-  const [fixedPrice, setFixedPrice] = useState(() => String(satangToBaht(property.pricePerNight)));
-  const [currency, setCurrency] = useState(property.currency);
-  const save = useVillaFormSaver(onDirtyChange);
+  const form = useLiveDraft<Details>(detailValues(property), property.revision ?? 0, storedForm);
+  const { draft, set } = form;
+  const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
+  const rangedPrice = draft.price.ranged;
+
+  /** Only what this person changed is sent: an untouched field can never put an old value back. */
+  function changes() {
+    const values = Object.fromEntries(form.mine.map((key) => [key, draft[key]])) as Partial<Details>;
+    const args: Record<string, unknown> = {};
+    for (const key of form.mine) {
+      if (key === "price") {
+        const { ranged, fixed } = draft.price;
+        if (ranged) assertRangedPrice(ranged);
+        const pricePerNight = ranged?.minimum ?? parseMoneyInput(fixed.trim());
+        if (!Number.isFinite(pricePerNight)) throw new Error("Enter a price with at most 2 decimals.");
+        Object.assign(args, { pricePerNight, rangedPrice: ranged ?? null });
+      } else if (key === "amenities") args[key] = textLines(draft[key]);
+      else if (key === "directDiscountPercent") args[key] = percentToBasisPoints(Number(draft[key]));
+      else if ((NUMBER_FIELDS as readonly string[]).includes(key)) args[key] = Number(draft[key]);
+      else args[key] = draft[key].trim();
+    }
+    return { values, args };
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
-    const lines = (name: string) => text(name).split("\n").map((line) => line.trim()).filter(Boolean);
-    void save.run(() => {
-      if (rangedPrice) assertRangedPrice(rangedPrice);
-      const pricePerNight = rangedPrice?.minimum ?? parseMoneyInput(text("pricePerNight"));
-      if (!Number.isFinite(pricePerNight)) throw new Error("Enter a price with at most 2 decimals.");
-      return update({
-        propertyId: property._id,
-        name: text("name"),
-        tagline: text("tagline"),
-        description: text("description"),
-        pricePerNight,
-        rangedPrice: rangedPrice ?? null,
-        currency: text("currency"),
-        directDiscountPercent: percentToBasisPoints(Number(text("directDiscountPercent"))),
-        maxGuests: Number(text("maxGuests")),
-        deskExtraGuests: Number(text("deskExtraGuests") || 0),
-        bedrooms: Number(text("bedrooms")),
-        bathrooms: Number(text("bathrooms")),
-        area: Number(text("area")),
-        amenities: lines("amenities"),
-      });
+    void save.run(async () => {
+      const { values, args } = changes();
+      if (!form.mine.length) return;
+      await form.send(values, () => update({ propertyId: property._id, ...args, expectedRevision: form.revision }));
     });
   }
 
+  const text = (key: Exclude<DetailField, "price">) => ({
+    name: key,
+    value: draft[key],
+    onChange: (event: { target: { value: string } }) => set(key, event.target.value),
+  });
+
   return (
     <Section title="Details" description="Used by the AI concierge, the chat channels and the booking flow.">
-      <form onSubmit={submit} onChange={save.markEdited} className="grid gap-4">
+      <form onSubmit={submit} className="grid gap-4">
+        {form.clash.length ? (
+          <ConflictNotice onReload={form.keepMine}>
+            {`Someone else also changed: ${form.clash.map((key) => DETAIL_LABELS[key as DetailField]).join(", ")}.`}
+          </ConflictNotice>
+        ) : null}
         <Field label="Name" htmlFor="pr-name">
-          <Input id="pr-name" name="name" defaultValue={property.name} required />
+          <Input id="pr-name" {...text("name")} required />
         </Field>
         <Field label="Tagline" htmlFor="pr-tagline">
-          <Input id="pr-tagline" name="tagline" defaultValue={property.tagline} />
+          <Input id="pr-tagline" {...text("tagline")} />
         </Field>
         <Field label="Description" htmlFor="pr-description">
-          <Textarea id="pr-description" name="description" defaultValue={property.description} className="min-h-24" />
+          <Textarea id="pr-description" {...text("description")} className="min-h-24" />
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {!rangedPrice && <Field label="Price per night, incl. VAT and service charge" htmlFor="pr-price">
-            <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={fixedPrice} onChange={event => setFixedPrice(event.target.value)} required />
+            <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={draft.price.fixed} onChange={event => set("price", { fixed: event.target.value, ranged: undefined })} required />
           </Field>}
           <Field label="Currency" htmlFor="pr-currency">
-            <Input id="pr-currency" name="currency" maxLength={3} value={currency} onChange={event => setCurrency(event.target.value)} required />
+            <Input id="pr-currency" maxLength={3} {...text("currency")} required />
           </Field>
           <Field label="Direct discount (%)" htmlFor="pr-discount">
-            <Input id="pr-discount" name="directDiscountPercent" type="number" step="0.01" min={0} max={100} defaultValue={basisPointsToPercent(property.directDiscountPercent)} required />
+            <Input id="pr-discount" type="number" step="0.01" min={0} max={100} {...text("directDiscountPercent")} required />
           </Field>
           <Field label="Max guests" htmlFor="pr-guests">
-            <Input id="pr-guests" name="maxGuests" type="number" min={1} defaultValue={property.maxGuests} required />
+            <Input id="pr-guests" type="number" min={1} {...text("maxGuests")} required />
           </Field>
           <Field label="Extra guests staff can add" htmlFor="pr-extra-guests" className="col-span-full">
-            <Input id="pr-extra-guests" name="deskExtraGuests" type="number" min={0} max={MAX_DESK_EXTRA_GUESTS} step={1} defaultValue={property.deskExtraGuests ?? 0} aria-describedby="pr-extra-guests-hint" className="w-24" />
+            <Input id="pr-extra-guests" type="number" min={0} max={MAX_DESK_EXTRA_GUESTS} step={1} {...text("deskExtraGuests")} aria-describedby="pr-extra-guests-hint" className="w-24" />
             <p id="pr-extra-guests-hint" className="text-xs text-muted-foreground">For babies or an extra bed. Only staff bookings can use these; the website and chat stay at the maximum.</p>
           </Field>
           <Field label="Bedrooms" htmlFor="pr-bedrooms">
-            <Input id="pr-bedrooms" name="bedrooms" type="number" min={0} defaultValue={property.bedrooms} required />
+            <Input id="pr-bedrooms" type="number" min={0} {...text("bedrooms")} required />
           </Field>
           <Field label="Bathrooms" htmlFor="pr-bathrooms">
-            <Input id="pr-bathrooms" name="bathrooms" type="number" min={0} step={0.5} defaultValue={property.bathrooms} required />
+            <Input id="pr-bathrooms" type="number" min={0} step={0.5} {...text("bathrooms")} required />
           </Field>
           <Field label="Area (m²)" htmlFor="pr-area">
-            <Input id="pr-area" name="area" type="number" min={0} defaultValue={property.area} required />
+            <Input id="pr-area" type="number" min={0} {...text("area")} required />
           </Field>
         </div>
-        <RangePriceFields value={rangedPrice} onChange={(value) => { setRangedPrice(value); save.markEdited(); }} fixedAmount={parseMoneyInput(fixedPrice)} currency={currency.trim().toUpperCase()} showCancellationPolicy={false} />
+        <RangePriceFields value={rangedPrice} onChange={(value) => set("price", { fixed: draft.price.fixed, ranged: value })} fixedAmount={parseMoneyInput(draft.price.fixed)} currency={draft.currency.trim().toUpperCase()} showCancellationPolicy={false} />
         <Field label="Amenities (one per line)" htmlFor="pr-amenities">
-          <Textarea id="pr-amenities" name="amenities" defaultValue={property.amenities.join("\n")} className="min-h-40" />
+          <Textarea id="pr-amenities" {...text("amenities")} className="min-h-40" />
         </Field>
         <SaveBar save={save} />
       </form>
@@ -465,23 +515,24 @@ function VillaCalendarColor({ property }: { property: Property }) {
 function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onDirtyChange: (dirty: boolean) => void }) {
   const locale = useLocale();
   const setHours = useMutation(api.catalog.adminProperties.setStaffReplyHours);
-  const [hours, setHoursValue] = useState(property.staffReplyHours ? String(property.staffReplyHours) : "");
-  const save = useVillaFormSaver(onDirtyChange);
+  const form = useLiveDraft({ hours: property.staffReplyHours ? String(property.staffReplyHours) : "" }, property.revision ?? 0);
+  const { hours } = form.draft;
+  const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
   const preview = handoffAcceptedReply(locale, Number(hours) || 0);
   return (
     <Section title="Callback time" description="Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.">
       <form
         className="grid gap-3"
-        onChange={save.markEdited}
         onSubmit={(event) => {
           event.preventDefault();
-          void save.run(() => setHours({ propertyId: property._id, hours: hours.trim() === "" ? null : Number(hours), expectedRevision: property.revision ?? 0 }));
+          void save.run(() => form.send({ hours }, () => setHours({ propertyId: property._id, hours: hours.trim() === "" ? null : Number(hours), expectedRevision: form.revision })));
         }}
       >
+        {form.clash.length ? <ConflictNotice onReload={form.keepMine}>{`Someone else set this to ${property.staffReplyHours ?? "as soon as possible"}.`}</ConflictNotice> : null}
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Hours" htmlFor="pr-callback-hours" className="w-40">
             <Input id="pr-callback-hours" type="number" inputMode="numeric" min={1} max={STAFF_REPLY_HOURS_MAX} step={1} placeholder="As soon as possible"
-              value={hours} onChange={(event) => setHoursValue(event.target.value)} aria-describedby="pr-callback-preview" />
+              value={hours} onChange={(event) => form.set("hours", event.target.value)} aria-describedby="pr-callback-preview" />
           </Field>
           <SaveBar save={save} compact />
         </div>
@@ -493,8 +544,9 @@ function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onD
 
 function SlugForm({ property, locked, onDirtyChange }: { property: Property; locked: boolean; onDirtyChange: (dirty: boolean) => void }) {
   const setSlug = useMutation(api.catalog.adminProperties.setSlug);
-  const [slug, setSlugValue] = useState(property.slug);
-  const save = useVillaFormSaver(onDirtyChange);
+  const form = useLiveDraft({ slug: property.slug }, property.revision ?? 0);
+  const { slug } = form.draft;
+  const save = useDraftSaver(form.mine.length > 0, onDirtyChange);
 
   return (
     <Section title="Web address" description="The villa page lives at /rooms/<web address>. Lowercase letters, numbers and dashes.">
@@ -509,17 +561,17 @@ function SlugForm({ property, locked, onDirtyChange }: { property: Property; loc
       ) : (
         <form
           className="flex flex-wrap items-end gap-3"
-          onChange={save.markEdited}
           onSubmit={(event) => {
             event.preventDefault();
+            // The server tidies the address; the field then shows the stored one.
             void save.run(async () => {
-              const savedSlug = await setSlug({ propertyId: property._id, slug });
-              setSlugValue((current) => current === slug ? savedSlug : current);
+              if (form.mine.length) await form.send({ slug }, () => setSlug({ propertyId: property._id, slug, expectedRevision: form.revision }));
             });
           }}
         >
+          {form.clash.length ? <div className="w-full"><ConflictNotice onReload={form.keepMine}>{`Someone else changed this to ${property.slug}.`}</ConflictNotice></div> : null}
           <Field label="Web address" htmlFor="pr-slug" className="min-w-60 flex-1">
-            <Input id="pr-slug" value={slug} onChange={(event) => setSlugValue(event.target.value)} required />
+            <Input id="pr-slug" value={slug} onChange={(event) => form.set("slug", event.target.value)} required />
           </Field>
           <SaveBar save={save} compact />
         </form>

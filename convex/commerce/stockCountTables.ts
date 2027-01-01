@@ -27,6 +27,8 @@ export const stockCountTables = {
     submittedBy: v.optional(v.string()), submittedAt: v.optional(v.number()),
     approvedBy: v.optional(v.string()), approvedByLabel: v.optional(v.string()), approvedAt: v.optional(v.number()),
     selfApproved: v.optional(v.boolean()),
+    /** The approver asked for lines counted in an earlier month to be dated the day they were counted. */
+    datedAsCounted: v.optional(v.boolean()),
     cancelledBy: v.optional(v.string()), cancelledAt: v.optional(v.number()), cancelReason: v.optional(v.string()),
     totals: countTotals,
     /** The latest recount: 1 for the first send-back. Only lines sent back in it take counts during a recount. */

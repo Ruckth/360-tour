@@ -70,18 +70,18 @@ const onVisit = (w: World) => ({ visit: w.visit });
 const onStay = (w: World) => ({ visit: w.stay });
 const money = (w: World) => ({ customerId: w.customerId, today: w.today });
 
-/** The reads both roles make, each with its own limits. A stay costs one range for its airport ride, as on its page. */
+/** The reads both roles make, each with its own limits. A stay costs one range for its airport ride, as on its page, and three for the bills with something of it: its own, those naming it, those charging its villa. */
 const LIMITS: Record<"owner" | "therapist", Record<string, { big: Limit; busy: Limit }>> = {
   owner: {
     "day.list appointments": { big: [470, 695, 240], busy: [120, 160, 60] },
-    "day.list stays": { big: [175, 195, 165], busy: [47, 72, 39] },
-    "day.next": { big: [625, 800, 405], busy: [160, 200, 96] },
+    "day.list stays": { big: [175, 261, 165], busy: [48, 93, 39] },
+    "day.next": { big: [625, 822, 405], busy: [160, 221, 96] },
     "visit.open by customer": { big: [690, 130, 675], busy: [115, 47, 105] },
   },
   therapist: {
     "day.list appointments": { big: [475, 695, 245], busy: [125, 165, 62] },
-    "day.list stays": { big: [180, 198, 165], busy: [51, 75, 41] },
-    "day.next": { big: [625, 800, 405], busy: [160, 205, 97] },
+    "day.list stays": { big: [180, 264, 165], busy: [51, 96, 41] },
+    "day.next": { big: [625, 822, 405], busy: [160, 226, 97] },
     "visit.open by customer": { big: [690, 130, 675], busy: [120, 50, 110] },
   },
 };
@@ -93,7 +93,7 @@ const READS: Read[] = [
     ["visit.open by customer", who, visit.open, customer, LIMITS[who]["visit.open by customer"].big, LIMITS[who]["visit.open by customer"].busy],
   ]),
   ["visit.open by visit", "owner", visit.open, onVisit, [690, 130, 675], [115, 49, 110]],
-  ["visit.open by stay", "owner", visit.open, onStay, [13, 27, 10], [13, 27, 10]],
+  ["visit.open by stay", "owner", visit.open, onStay, [13, 29, 10], [13, 29, 10]],
   ["visit.pastForms", "owner", visit.pastForms, customer, [69, 33, 26], [49, 14, 19]],
   // Each profile's newest twenty bookings, of which few asked anything.
   ["visit.pastBookings", "owner", visit.pastBookings, customer, [242, 58, 223], [34, 29, 30]],
@@ -118,7 +118,7 @@ const READS: Read[] = [
   ["day.freeTimes", "owner", day.freeTimes, (w) => ({ serviceId: w.appointment.serviceId, date: "2026-12-24" }), [230, 10, 195], [52, 10, 42]],
   ["stay.details", "owner", stay.details, onStay, [6, 11, 5], [6, 11, 5]],
   ["stay.registrationState", "owner", stay.registrationState, onStay, [7, 10, 5], [7, 10, 5]],
-  ["stay.balance", "owner", stay.balance, onStay, [5, 8, 4], [5, 8, 4]],
+  ["stay.balance", "owner", stay.balance, onStay, [5, 10, 4], [5, 10, 4]],
   // "To pay" reads each open bill of the shop by its rows, and a transaction row what it covers and how it was
   // paid: both capped, and neither grows with the years a customer has been coming.
   ["money.unpaid", "owner", customerMoney.unpaid, money, [170, 110, 180], [130, 88, 110]],

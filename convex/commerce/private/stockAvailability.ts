@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readBudget } from '../../lib/readBudget';
 import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
+import { lotExpired } from '../../shared/commerce/stock';
 
 export type StockScope = { branchId: Id<'branches'>; variantId: Id<'productVariants'> };
 export type Allocation = { lotId: Id<'stockLots'>; quantity: number };
@@ -72,7 +73,7 @@ export async function activeReservations(ctx: QueryCtx, scope: StockScope, now: 
     .withIndex('by_branchId_and_variantId_and_state_and_expiresAt',
       q => q.eq('branchId', scope.branchId).eq('variantId', scope.variantId).eq('state', 'active').gt('expiresAt', now))
     .take(maxActiveReservations + 1));
-  if (rows.length > maxActiveReservations) expansionError('STOCK_RESERVATION_LIMIT', 'Too many active stock holds for this item.');
+  if (rows.length > maxActiveReservations) expansionError('STOCK_RESERVATION_LIMIT', 'Too many unpaid orders hold this item. Close some in Orders first.');
   return rows;
 }
 
@@ -127,7 +128,7 @@ export async function stockAvailability(ctx: QueryCtx, scope: StockScope, onHand
       lots.reduce((sum, row) => sum + row.onHand - row.available, 0) !== held + assigned) {
     expansionError('STOCK_LOT_RECONCILIATION', 'The lot balances and stock holds differ. Review the stock ledger.');
   }
-  const sellable = lots.reduce((sum, row) => sum + (row.expiresAt > now ? row.available : 0), 0);
+  const sellable = lots.reduce((sum, row) => sum + (lotExpired(row.expiresAt, now) ? 0 : row.available), 0);
   return { tracking: true, held, assigned, sellable, lots, reservations, unassigned };
 }
 
@@ -150,7 +151,7 @@ export const holdNeedsLotsUntil = (hold: Pick<Doc<'stockReservations'>, 'expires
 type LotChoice = Pick<Doc<'stockLotBalances'>, 'lotId' | 'expiresAt'> & { available: number };
 
 /** Whether a sale may take units from this lot: free units that are still good after `expiresAfter`. */
-const sellsFrom = (lot: LotChoice, expiresAfter: number) => lot.expiresAt > expiresAfter && lot.available > 0;
+const sellsFrom = (lot: LotChoice, goodAt: number) => !lotExpired(lot.expiresAt, goodAt) && lot.available > 0;
 
 /**
  * The lot the till sells from next for a paid sale, the "sells first" hint: lots arrive earliest expiry first, so it is
@@ -170,5 +171,5 @@ export function allocateStockLots(lots: LotChoice[], quantity: number, expiresAf
     remaining -= units;
     if (remaining === 0) return selected;
   }
-  return expansionError('INSUFFICIENT_STOCK', 'There is insufficient sellable stock for this item.');
+  return expansionError('INSUFFICIENT_STOCK', 'Not enough of this item left. Lower the quantity.');
 }

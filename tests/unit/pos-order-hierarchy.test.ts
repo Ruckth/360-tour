@@ -104,7 +104,8 @@ it("keeps every existing line edit, No booking, and Clear order behind its confi
   expect(line(massage.name)!.staffId).toBeUndefined();
 
   // Service date and time remain optional; clearing the time keeps the row unscheduled.
-  expect(row(massage.name)!.querySelector('button[aria-label="Service date"]')).toBeTruthy();
+  // The calendar's code arrives on its own, after the schedule opens.
+  await vi.waitFor(() => expect(row(massage.name)!.querySelector('button[aria-label="Service date"]')).toBeTruthy(), { timeout: 10_000 });
   await type(row(massage.name)!.querySelector<HTMLInputElement>('input[aria-label="Service time"]'), "15:30"); await tick();
   expect(line(massage.name)!.schedule).toEqual({ time: "15:30" });
   await press(row(massage.name)!.querySelector('button[aria-label="Clear service time"]')); await tick();

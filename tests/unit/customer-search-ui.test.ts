@@ -50,8 +50,9 @@ vi.mock("@/platform/navigation", () => ({
 }));
 
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
+import { monthNameLong } from "@/shared/format/dates";
 import { allowedFilters, filterPills, filterSearch, parseUrlFilters, serverFilters, withFilters } from "@/components/admin/customers/customer-filters";
-import { CustomerLabel, customerContactText } from "@/components/checkout/CustomerForm";
+import { CustomerLabel, customerContactText } from "@/components/checkout/customer-label";
 
 const TODAY = resortTodayIso(Date.now());
 const T1 = "k17abcdefghijklmnopqrstuv1";
@@ -239,7 +240,7 @@ describe("Customers filters", () => {
     await render({ view: "lapsed", filters: { tags: [T1, T2], tagMode: "all", tiers: ["gold"], unpaid: true, birthday: true, consent: ["email"] } });
     expect(state.valueArgs.at(-1)).toMatchObject({ view: "lapsed", filters: { tags: [T1, T2], tagMode: "all", tiers: ["gold"], unpaid: true, birthdayMonth: Number(TODAY.slice(5, 7)), consent: ["email"] } });
     const pills = [...document.querySelectorAll('ul[aria-label="Active filters"] li')].map((li) => li.textContent?.trim()).filter(Boolean);
-    expect(pills).toEqual(["All of: Honeymoon", "All of: Sea view", "Tier: Gold", "Has unpaid", "Birthday this month", "Email opt-in", "Clear all"]);
+    expect(pills).toEqual(["All of: Honeymoon", "All of: Sea view", "Tier: Gold", "Has unpaid", `Birthday in ${monthNameLong(Number(TODAY.slice(5, 7)), "en-GB")}`, "Email opt-in", "Clear all"]);
     await act(async () => button("Remove filter All of: Sea view")!.click());
     expect(state.replace).toHaveBeenLastCalledWith(`/admin/customers?view=lapsed&tags=${T1}&tier=gold&unpaid=1&birthday=1&consent=email`);
     await act(async () => button("Clear all")!.click());
@@ -262,7 +263,21 @@ describe("Customers filters", () => {
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     await act(async () => trigger("More").click());
-    expect(items().map((el) => el.textContent)).toEqual(["Birthday this month"]);
+    const month = Number(TODAY.slice(5, 7));
+    const [thisMonth, nextMonth] = [month, month % 12 + 1].map((value) => `Birthday in ${monthNameLong(value, "en-GB")}`);
+    expect(items().map((el) => el.textContent)).toEqual([thisMonth, nextMonth]);
+    await act(async () => items()[1].click());
+    expect(state.replace).toHaveBeenLastCalledWith("/admin/customers?birthday=next");
+  });
+
+  it("swaps one birthday month for the other: the list is read for one month", async () => {
+    await render({ filters: { birthday: "next" } });
+    expect(state.valueArgs.concat(state.listArgs).at(-1)).toMatchObject({ filters: { birthdayMonth: Number(TODAY.slice(5, 7)) % 12 + 1 } });
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Filters"] button')].find((b) => b.textContent?.startsWith("More"))!.click());
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].filter((el) => el.textContent?.startsWith("Birthday"));
+    expect(items.map((el) => el.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    await act(async () => items[0].click());
+    expect(state.replace).toHaveBeenLastCalledWith("/admin/customers?birthday=1");
   });
 
   it("cleans filters the lens forbids out of the URL instead of asking the server for them, and waits for the lens first", async () => {
@@ -337,6 +352,17 @@ describe("Filter URL state", () => {
     expect(withFilters("/admin/customers?view=archived", { birthday: true })).toBe("/admin/customers?view=archived&birthday=1");
   });
 
+  it("names this month's and next month's birthdays, over New Year too, and keeps an old link as this month", () => {
+    expect(parseUrlFilters({ birthday: "1" })).toEqual({ birthday: true });
+    expect(parseUrlFilters({ birthday: "next" })).toEqual({ birthday: "next" });
+    expect(filterSearch({ birthday: "next" })).toBe("birthday=next");
+    expect(serverFilters({ birthday: true }, "2026-12-31")).toEqual({ birthdayMonth: 12 });
+    expect(serverFilters({ birthday: "next" }, "2026-12-31")).toEqual({ birthdayMonth: 1 });
+    expect(filterPills({ birthday: true }, new Map(), "2026-12-31").map((pill) => pill.label)).toEqual(["Birthday in December"]);
+    expect(filterPills({ birthday: "next" }, new Map(), "2026-12-31").map((pill) => pill.label)).toEqual(["Birthday in January"]);
+    expect(allowedFilters(null, { birthday: "next" })).toEqual({ birthday: "next" });
+  });
+
   it("asks the server for this month's birthdays, and cleans by the same lens rule as the server", () => {
     expect(serverFilters({ birthday: true }, "2026-12-20")).toEqual({ birthdayMonth: 12 });
     expect(serverFilters({}, "2026-12-20")).toBeUndefined();
@@ -345,7 +371,7 @@ describe("Filter URL state", () => {
     expect(allowedFilters(ownerLens({ money: false, tagsView: false, consent: false }), all)).toEqual({ tiers: ["gold"], birthday: true });
     expect(allowedFilters(null, all)).toEqual({ tiers: ["gold"], birthday: true });
     expect(allowedFilters(ownerLens(), all, new Set([T1]))).toEqual({ ...all, tags: [T1], tagMode: undefined });
-    expect(filterPills({ tags: [T1] }, new Map()).map((pill) => pill.label)).toEqual(["Tag: Tag"]);
+    expect(filterPills({ tags: [T1] }, new Map(), "2026-12-20").map((pill) => pill.label)).toEqual(["Tag: Tag"]);
   });
 
   it("validates the route search: every filter is kept in the URL, unknown values dropped", async () => {

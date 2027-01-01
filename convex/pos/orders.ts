@@ -16,8 +16,8 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
-import { orderLines } from './private/orderLines';
+import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments, receiptWaysBack } from './private/orderLifecycle';
+import { orderLines, sourceRows } from './private/orderLines';
 import { packageContentVariant } from '../shared/commerce';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
@@ -32,7 +32,7 @@ import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
 import { correctionsWithinReach, payerLine, reachReader } from './private/customerScope';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
-import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
+import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, stayAddOnUsedByStay, stayRef, tripStayView } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
 import { fundedAmounts } from './private/creditSpend';
@@ -41,7 +41,10 @@ import { receiptVisitReturnParts } from './private/returnPlan';
 import { paymentLocked } from './private/orderPaymentClaim';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 import { flags } from '../lib/env';
+import { inGroups, whileRoom } from '../lib/readBudget';
 import { isSellerLine } from '../shared/staffPay/lines';
+import { lotExpired } from '../shared/commerce/stock';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 const RECEIPT_REFUNDS = 50;
 
@@ -243,6 +246,10 @@ export const getOrder = staffQuery({
 			order.tripBookingId ? tripStayView(ctx, order.tripBookingId, reads) : null,
 			open && order.tripBookingId ? stayAddOnUsedByStay(ctx, order.tripBookingId, { excludeOrderId: order._id, metered: true }) : null,
 		]);
+		// The stay an open bill is for or charges, when it is one stay. Its rows were read for the header above.
+		// A link one of its visits made doesn't settle it when the bill charges another stay's villa.
+		const charged = new Set([...order.bookingId ? [order.bookingId] : [], ...order.bookingId && !order.implicitSourceLink ? [] : lines.flatMap((line) => line.bookingId ?? [])]);
+		const ownStay = open && !order.tripBookingId && charged.size === 1 ? await tripStayView(ctx, [...charged][0], reads) : null;
 		const sources = await Promise.all(allSources.map(async source => {
 			const row = source.kind === 'booking' ? await reads.booking(source.id as Id<'bookings'>) : await reads.appointment(source.id as Id<'appointments'>);
 			return !row || await reach.guestContact(row) ? source : { ...source, guestPhone: undefined, guestEmail: undefined };
@@ -336,7 +343,11 @@ export const getOrder = staffQuery({
 		const covered = open ? new Set(lines.flatMap(line => line.coverage ? [line.coverage.attendeeId] : [])) : [];
 		const sessionGuests = (await Promise.all([...covered].map(id => read(() => keptProfile(ctx, id)))))
 			.flatMap(guest => guest ? [{ customerId: guest._id, revision: guest.revision ?? 0 }] : []);
-		const paymentRecord = maskedPaymentRecord(orderPaymentRecord(order, payments), credit);
+		const paidWith = orderPaymentRecord(order, payments);
+		// Paid in more than one way: a refund of a row starts on one that still has the money.
+		const refundWays = !commerce && new Set(paidWith.tenders.map(tender => tender.method)).size > 1 && rows.some(row => (row.remainingRefundableSatang ?? 0) > 0)
+			? await receiptWaysBack(ctx, order, order.total) : [];
+		const paymentRecord = maskedPaymentRecord(paidWith, credit);
 		return {
 			order: {
 				...order,
@@ -354,6 +365,8 @@ export const getOrder = staffQuery({
 			sources,
 			/** Stay referenced by `orders.tripBookingId` (separate sale that never charges the stay, D2). */
 			tripStay,
+			/** The stay this open bill is for: what the till counts breakfasts and nights from. */
+			ownStay,
 			/** Stay add-on quantities already on other active/paid orders for `tripStay` (while this order is open). */
 			...(open && tripStay ? { tripStayAddOnUsed } : {}),
 			...(sessionGuests.length ? { sessionGuests } : {}),
@@ -362,6 +375,8 @@ export const getOrder = staffQuery({
 			/** Staff pay (switch on only): sold rows take a seller (`sellerId`); `sellers` names everyone referenced. */
 			...(sellerEnabled ? { sellerEnabled: true as const, sellers } : {}),
 			...refundSummary,
+			/** What is left of each way it was paid, the most first; only for a receipt paid in several ways that a row can be refunded on. */
+			...(refundWays.length ? { refundWays } : {}),
 			...(commerce ? {
 				commerce: {
 					returnedAmountSatang,
@@ -443,15 +458,12 @@ export const listOrders = staffQuery({
 			: source.withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', status)))
 			.order('desc')
 			.paginate({ ...args.paginationOpts, numItems });
-		const orders = page.page;
-		const rows = [];
-		for (const order of orders) {
-			if (!canAccessCheckoutOrderBranch(ctx.staff, order)) continue;
+		const rows = await inGroups(page.page.filter(order => canAccessCheckoutOrderBranch(ctx.staff, order)).map(order => async () => {
+			if (args.filter !== 'returned' || marked) return orderListRow(ctx, order);
 			const refunded = order.returnedTotal ?? await orderRefundTotal(ctx, order._id);
-			if (args.filter === 'returned' && !marked && !await readOrderProjection(ctx, () => cameBack(ctx, order, refunded))) continue;
-			rows.push(await orderListRow(ctx, order, refunded));
-		}
-		return { ...page, page: rows };
+			return await readOrderProjection(ctx, () => cameBack(ctx, order, refunded)) ? orderListRow(ctx, order, refunded) : null;
+		}), whileRoom(ctx, ROWS_AT_ONCE));
+		return { ...page, page: rows.filter(row => row !== null) };
 	}
 });
 
@@ -477,7 +489,7 @@ export const findOrderByNumber = staffQuery({
  * order, if any), recent orders and what is owed on the source itself.
  */
 export const ordersForBooking = staffQuery({
-	capability: 'operations',
+	capability: ['operations', 'bookings'],
 	args: sourceArgs,
 	handler: async (ctx, args) => {
 		const source = oneSource(args);
@@ -501,11 +513,9 @@ export const ordersForBooking = staffQuery({
 		} else {
 			const appointment = await ctx.db.get(source.appointmentId);
 			if (!appointment) return null;
-			total = appointment.price;
-			const money = appointmentMoney(appointment);
-			paid = money.net;
-			refunded = money.refunded;
-			owed = appointmentAttachable(appointment) ? money.owed : 0;
+			total = visitCost(appointment);
+			({ net: paid, refunded } = visitReceived(appointment));
+			owed = appointmentAttachable(appointment) ? appointmentMoney(appointment).owed : 0;
 			refunds = await ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).order('desc').take(MAX_STAY_ROWS + 1);
 			// An appointment that is part of a stay continues on the stay's open order.
 			if (!active && appointment.bookingId) active = await activeOrderFor(ctx, { bookingId: appointment.bookingId });
@@ -617,31 +627,38 @@ export const appointmentFees = staffQuery({
 	}
 });
 
+/** Rows of an orders list read side by side. */
+const ROWS_AT_ONCE = 10;
+
 async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: number) {
-		const sources = await orderSourceRefs(ctx, order, await sourceRows(ctx, order._id));
-			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang: refunded ?? order.returnedTotal ?? await orderRefundTotal(ctx, order._id) };
-		const paidAt = order.paymentEffectiveAt ?? order.paidAt;
-		const paymentTime: { paidAt?: number } = paidAt === undefined ? {} : { paidAt };
-			return {
-				_id: order._id,
-				orderNumber: order.orderNumber,
-				title: orderTitle(order.orderNumber),
-				state: orderState(order),
-				itemCount: order.itemCount,
-				total: order.total,
-				...refundAmounts,
-				due: await remaining(ctx, order),
-				currency: order.currency,
-				updatedAt: order.updatedAt,
-				...paymentTime,
-				receiptNumber: order.receiptNumber,
-				customerName: await customerName(ctx, order),
-				/** The order's booking, as in its header (see orderSourceRefs), else its frozen or live stay reference (`tripBookingId`). */
-				bookingReference: sources[0]?.reference ?? order.tripBookingCode ?? (order.tripBookingId ? (await readOrderProjection(ctx, () => ctx.db.get(order.tripBookingId!)))?.confirmationCode : undefined),
-				/** How many more bookings it is for. */
-				otherBookings: Math.max(sources.length - 1, 0),
-				...discardedField(order)
-			};
+	const [sources, refundedAmountSatang, name] = await Promise.all([
+		sourceRows(ctx, order._id).then(lines => orderSourceRefs(ctx, order, lines)),
+		refunded ?? order.returnedTotal ?? orderRefundTotal(ctx, order._id),
+		customerName(ctx, order),
+	]);
+	const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
+	const paidAt = order.paymentEffectiveAt ?? order.paidAt;
+	const paymentTime: { paidAt?: number } = paidAt === undefined ? {} : { paidAt };
+	return {
+		_id: order._id,
+		orderNumber: order.orderNumber,
+		title: orderTitle(order.orderNumber),
+		state: orderState(order),
+		itemCount: order.itemCount,
+		total: order.total,
+		...refundAmounts,
+		due: await remaining(ctx, order),
+		currency: order.currency,
+		updatedAt: order.updatedAt,
+		...paymentTime,
+		receiptNumber: order.receiptNumber,
+		customerName: name,
+		/** The order's booking, as in its header (see orderSourceRefs), else its frozen or live stay reference (`tripBookingId`). */
+		bookingReference: sources[0]?.reference ?? order.tripBookingCode ?? (order.tripBookingId ? (await readOrderProjection(ctx, () => ctx.db.get(order.tripBookingId!)))?.confirmationCode : undefined),
+		/** How many more bookings it is for. */
+		otherBookings: Math.max(sources.length - 1, 0),
+		...discardedField(order)
+	};
 }
 
 /** Open orders with items that this checkout actor can recall, in the Orders browser's order. */
@@ -657,11 +674,8 @@ export const listOpenOrders = staffQuery({
 			.paginate({ ...args.paginationOpts, numItems });
 		// Paginate before the access check: never scan beyond this bounded page to fill it.
 		// The current read rule permits every draft/held order, irrespective of its creator.
-		const rows = [];
-		for (const order of page.page) {
-			if (canReadCheckoutOrder(actor, order)) rows.push(await orderListRow(ctx, order));
-		}
-		return { ...page, page: rows };
+		const orders = page.page.filter(order => canReadCheckoutOrder(actor, order));
+		return { ...page, page: await inGroups(orders.map(order => () => orderListRow(ctx, order)), whileRoom(ctx, ROWS_AT_ONCE)) };
 	}
 });
 
@@ -690,7 +704,7 @@ async function packingOptions(ctx: QueryCtx, line: Doc<'orderLines'>, branchId: 
     if (!availability.tracking) return [variantId, null] as const;
     const [variant, lots] = await Promise.all([
       display ? readOrderProjection(ctx, () => ctx.db.get(variantId)) : null,
-      Promise.all(availability.lots.filter(lot => lot.available > 0 && lot.expiresAt > now).map(async lot => ({
+      Promise.all(availability.lots.filter(lot => lot.available > 0 && !lotExpired(lot.expiresAt, now)).map(async lot => ({
         lotId: lot.lotId, quantity: lot.available, code: display ? (await readOrderProjection(ctx, () => ctx.db.get(lot.lotId)))?.code ?? '' : '',
       }))),
     ]);

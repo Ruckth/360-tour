@@ -1,7 +1,9 @@
 import type { Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { refuse } from '../shared/refuse';
+import { clipText } from '../shared/clipText';
+import { asciiPhoneText, looksLikePhone, phoneEndingQuery, phoneLast4, phoneLookupDigits } from '../shared/phone';
 
 type SearchableSession = {
 	_id?: Id<'conversations'>;
@@ -13,14 +15,11 @@ type SearchableSession = {
 	visitorPhone?: string;
 	visitorContactApp?: 'whatsapp' | 'line' | 'facebook' | 'instagram';
 	visitorContactHandle?: string;
+	visitorUsername?: string;
 	currentPath?: string;
 	referrer?: string;
-	userAgent?: string;
 	timeZone?: string;
 	browserLanguage?: string;
-	screenSize?: string;
-	viewportSize?: string;
-	platform?: string;
 };
 
 type SortableSession = {
@@ -35,6 +34,8 @@ export type AdminChatMetadataPatch = {
 	adminSortAt: number;
     lastActivityAt: number;
 	adminSearchText: string;
+	visitorPhoneDigits?: string;
+	visitorPhoneLast4?: string;
 };
 
 export function normalizeAdminSearchText(value?: string) {
@@ -64,14 +65,74 @@ export function buildAdminSearchText(session: SearchableSession) {
 			session.channel,
 			session.timeZone,
 			session.browserLanguage,
-			session.screenSize,
-			session.viewportSize,
-			session.platform,
-			session.userAgent,
 		]
 			.filter((value): value is string => Boolean(value?.trim()))
 			.join(' ')
 	).slice(0, 8000);
+}
+
+/** The forms a chat's number is found by (indexes): its digits as typed and the last four. */
+export function chatPhoneFields({ visitorPhone, visitorContactHandle }: SearchableSession) {
+	const phone = /\d/.test(visitorPhone ?? '') ? visitorPhone
+		: visitorContactHandle && looksLikePhone(visitorContactHandle) ? visitorContactHandle : undefined;
+	const digits = phone?.replace(/\D/g, '');
+	return { visitorPhoneDigits: digits, visitorPhoneLast4: phoneLast4(digits) };
+}
+
+/** Everything a chat is searched by. Writers that change a contact save all of it together. */
+export function adminSearchFields(session: SearchableSession) {
+	return { adminSearchText: buildAdminSearchText(session), ...chatPhoneFields(session) };
+}
+
+/** What typos are forgiven in: who the guest is and how to reach them, never their browser. */
+export function contactSearchText(session: SearchableSession) {
+	return normalizeAdminSearchText([session.visitorName, session.visitorEmail, session.visitorPhone, session.visitorContactHandle,
+		session.visitorUsername, session.visitorContactApp, session.propertySlug, session.channel].filter(Boolean).join(' '));
+}
+
+/** A search that is a phone number or part of one. Null when it holds anything else. */
+export function numberSearch(query: string) {
+	// A number copied from a phone's contacts can carry hidden marks.
+	const text = asciiPhoneText(query.replace(/\p{Cf}/gu, '')).trim();
+	const digits = text.replace(/\D/g, '');
+	if (!looksLikePhone(text) || digits.length < 2) return null;
+	// Every shape the same number is written in: 081…, 66 81…, +66 (0)81….
+	return { digits, forms: phoneLookupDigits(text), ending: phoneEndingQuery(text) };
+}
+export type NumberSearch = NonNullable<ReturnType<typeof numberSearch>>;
+
+function holdsNumber(raw: string | undefined, { digits, forms }: NumberSearch) {
+	const value = raw?.replace(/\p{Cf}/gu, '');
+	if (!value) return false;
+	if (!looksLikePhone(value)) return value.includes(digits);
+	const stored = value.replace(/\D/g, '');
+	return forms.includes(stored) || [stored, ...phoneLookupDigits(value)].some(form => form.includes(digits));
+}
+
+/** The line shown under a chat found by number: the phone or contact that holds it. */
+export function numberContactLine(session: SearchableSession, search: NumberSearch) {
+	if (holdsNumber(session.visitorPhone, search)) return `Phone ${session.visitorPhone}`;
+	return [session.visitorContactHandle, session.visitorEmail].find(value => holdsNumber(value, search));
+}
+
+export function messageHoldsNumber(content: string, { digits, forms }: NumberSearch) {
+	// Digits written apart ("081-234 4821") read as one number.
+	const joined = asciiPhoneText(content.replace(/\p{Cf}/gu, '')).replace(/(?<=\d)[\s()./-]+(?=\d)/g, '');
+	return [digits, ...forms].some(form => joined.includes(form));
+}
+
+/** The part of a message around what was searched for, on one line. */
+export function matchingLine(content: string, terms: readonly string[]) {
+	const line = content.replace(/\s+/g, ' ').trim();
+	const lower = line.toLocaleLowerCase();
+	const found = terms.map(term => lower.indexOf(term)).filter(at => at >= 0);
+	const start = found.length ? Math.max(0, Math.min(...found) - 40) : 0;
+	return clipText(start ? `…${line.slice(start)}` : line, 120);
+}
+
+/** A web chat's heartbeat row (`touchSession`), or null before its first. */
+export async function presenceOf(ctx: QueryCtx, sessionId: Id<'conversations'>) {
+	return await ctx.db.query('chatPresence').withIndex('by_sessionId', q => q.eq('sessionId', sessionId)).unique();
 }
 
 export function getAdminChatSortAt(session: SortableSession) {
@@ -99,7 +160,7 @@ export function buildAdminChatMetadataPatch(
 			: {}),
 		adminSortAt: getAdminChatSortAt(nextSession),
         lastActivityAt: getAdminChatSortAt(nextSession),
-		adminSearchText: buildAdminSearchText(nextSession),
+		...adminSearchFields(nextSession),
 	};
 }
 

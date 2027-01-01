@@ -15,6 +15,7 @@ import {
   checkoutPaymentSettings, ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentOperator, paymentOrder,
   paymentPlanArgs, paymentRefusal, paymentTabArgs, readAttemptByKey,
 } from '../private/paymentAttempt';
+import { assertBenefitsFree } from '../private/benefitClaims';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart } from '../private/paymentReview';
 import { assertNoOnlinePayment } from '../private/orderPaymentClaim';
@@ -39,16 +40,18 @@ async function creditBranchForPayment(ctx: MutationCtx, order: Doc<'orders'>, li
   return order.creditBranchId === branchId ? order : { ...order, creditBranchId: branchId };
 }
 
+export const startPaymentArgs = {
+  orderId: v.id('orders'), tillId: v.string(), clientKey: v.string(),
+  expectedRevision: v.number(), expectedDue: v.number(), businessDate: v.string(),
+  customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
+  // This device's till (commerce/tills acknowledge).
+  ...paymentLoadArgs, ...paymentTabArgs,
+  ...paymentPlanArgs,
+};
+
 export const startPaymentAttempt = staffMutation({
   capability: 'checkout',
-  args: {
-    orderId: v.id('orders'), tillId: v.string(), clientKey: v.string(),
-    expectedRevision: v.number(), expectedDue: v.number(), businessDate: v.string(),
-    customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
-    // This device's till (commerce/tills acknowledge).
-    ...paymentLoadArgs, ...paymentTabArgs,
-    ...paymentPlanArgs,
-  },
+  args: startPaymentArgs,
   handler: async (ctx, args) => {
     try {
       assertTillId(args.tillId);
@@ -104,6 +107,7 @@ export const startPaymentAttempt = staffMutation({
         order: credited, lines, appointment, settings, planning: true, actor: ctx.staff, vouchers: args.vouchers, tenders: args.legs, now,
         ...(args.credit?.amount ? { credit: { amount: args.credit.amount } } : {}),
       });
+      await assertBenefitsFree(ctx, order._id, sale, now);
       if (sale.credit) reviewedRequest.credit = sale.credit;
       const fields = {
         orderId: order._id, key, fingerprint: `${fingerprint}:${sale.catalogFingerprint}`, reviewedRequest,

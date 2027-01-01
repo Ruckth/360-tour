@@ -26,6 +26,8 @@ import { parseStockError, rejectReasonLabel, STOCK_PAGE_SIZE, SUPPLIER_STATUS_ME
 import { supplierActivityHref } from "./purchasing-location";
 import type { SupplierStatus } from "./stock-types";
 import { StockStaleBanner, useStockDirtyGuard } from "./StockFormGuard";
+import { suppliersArgs } from "./ask-stock-pages";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 export type SupplierRow = FunctionReturnType<typeof api.commerce.purchasing.suppliers>["page"][number];
 
@@ -168,6 +170,8 @@ export function SupplierPickerField({
                   <Label htmlFor="quick-sup-phone">Phone (optional)</Label>
                   <Input
                     id="quick-sup-phone"
+                    type="tel"
+                    autoComplete="off"
                     value={newPhone}
                     onChange={(event) => { setConfirmSimilar(false); setNewPhone(event.target.value); }}
                   />
@@ -289,9 +293,9 @@ export function SuppliersManagementPanel({
   const [historyTarget, setHistoryTarget] = useState<SupplierRow | null>(null);
   const { notice, show, clear } = useNotice();
 
-  const { results, status, loadMore } = usePaginatedQuery(
+  const { results, status, loadMore } = useKeptPaginatedQuery(
     api.commerce.purchasing.suppliers,
-    { branchId, status: statusFilter, includeActivity: true, ...(debounced ? { search: debounced } : {}) },
+    { ...suppliersArgs(branchId), status: statusFilter, ...(debounced ? { search: debounced } : {}) },
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
@@ -479,7 +483,7 @@ function SupplierRejectionDialog({ branchId, supplier, onClose }: {
               Rejected units across the {summary.receiptsScanned} most recent receipts reviewed.
             </p>
             {summary.byReason.length ? (
-              <dl className="divide-y">
+              <dl className="divide-y divide-border">
                 {summary.byReason.map(({ reason, units }) => (
                   <div key={reason} className="flex justify-between gap-3 py-2">
                     <dt>{rejectReasonLabel(reason) ?? "No reason recorded"}</dt>
@@ -639,7 +643,7 @@ function SupplierEditorSheet({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="sup-phone">Phone</Label>
-              <Input id="sup-phone" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
+              <Input id="sup-phone" type="tel" autoComplete="off" value={phone} onChange={(event) => { setConfirmSimilar(false); setPhone(event.target.value); }} />
             </div>
           </div>
           <div className="grid gap-1.5">

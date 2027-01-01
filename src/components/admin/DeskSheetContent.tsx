@@ -1,6 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { ignoreDialogPress } from "@/components/ui/ignore-dialog-press";
+import { useBackCloses } from "@/components/ui/panel-root";
 import { SheetOverlay, SheetPortal } from "@/components/ui/sheet";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ export function DeskSheetContent({
 }) {
   const { showCloseButton: _showCloseButton, ...contentProps } = props;
   const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
+  useBackCloses(props.onEscapeKeyDown);
   void _showCloseButton;
   return (
     <SheetPortal>
@@ -24,7 +26,7 @@ export function DeskSheetContent({
       <DialogPrimitive.Content
         data-modal-content=""
         className={cn(
-          "fixed inset-y-0 right-0 z-50 flex h-full flex-col gap-4 overflow-y-auto overscroll-contain border-l border-border bg-card p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] text-card-foreground shadow-2xl outline-none",
+          "fixed top-(--strip) right-0 bottom-0 z-50 flex h-full max-h-[calc(100%-var(--strip))] flex-col gap-4 overflow-y-auto overscroll-contain border-l border-border bg-card p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] text-card-foreground shadow-2xl outline-none",
           className,
         )}
         {...contentProps}

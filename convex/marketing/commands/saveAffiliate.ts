@@ -6,6 +6,8 @@ import { normalizeGuestPhone } from '../../shared/phone';
 import { cleanLineId, isPartnerType, partnerLocale } from '../../shared/partnerPayout';
 import { flags } from '../../lib/env';
 import { programmeAt } from '../private/programme';
+import { refuseOlderSave } from '../../shared/refuse';
+import { canReadMarketingPersonalData } from '../../shared/marketingPrivacy';
 
 export const saveAffiliate = marketingMutation({
   permission: "partners",
@@ -30,12 +32,19 @@ export const saveAffiliate = marketingMutation({
      * status with Pause and Activate (setAffiliateStatus).
      */
     active: v.optional(v.boolean()),
+    /** The `updatedAt` the form was opened with; a save over a newer one is refused. */
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const actor = ctx.marketing;
-    const { id, active, ...input } = args;
+    const { id, active, expectedUpdatedAt, ...input } = args;
     if (id && active !== undefined)
       throw new ConvexError("Pause or activate an existing partner from its card");
+    const old = id ? await ctx.db.get(id) : null;
+    // Someone who isn't shown a partner's contacts and notes can't change them either: whatever was sent, what is stored stays.
+    const kept = old && !canReadMarketingPersonalData(actor)
+      ? { contactEmail: old.contactEmail, contactPhone: old.contactPhone, lineId: old.lineId, notes: old.notes } : null;
+    if (kept) Object.assign(input, { contactEmail: undefined, contactPhone: undefined, lineId: undefined, notes: undefined });
     const slug = input.slug.trim().toLowerCase();
     const name = input.name.trim();
     const contactEmail = input.contactEmail?.trim().toLowerCase() || undefined;
@@ -49,12 +58,12 @@ export const saveAffiliate = marketingMutation({
     // With the programme on, the owner's own partner types (Settings) are the choices;
     // off, the four fixed ones. Either way a partner keeps the type it has (one removed from Settings, or
     // the programme's own while it is off) until someone picks another.
-    const kept = partnerType !== undefined && id !== undefined && (await ctx.db.get(id))?.partnerType === partnerType;
-    if (partnerType && !kept && flags.affiliateProgramme()) {
+    const sameType = partnerType !== undefined && old?.partnerType === partnerType;
+    if (partnerType && !sameType && flags.affiliateProgramme()) {
       const types = (await programmeAt(ctx, Date.now())).settings.partners.types;
       if (!types.some((type) => type.id === partnerType))
         throw new ConvexError(`Choose a partner type: ${types.map((type) => type.name).join(", ")}`);
-    } else if (partnerType && !kept && !isPartnerType(partnerType))
+    } else if (partnerType && !sameType && !isPartnerType(partnerType))
       throw new ConvexError("Choose a partner type: driver, tour desk, creator or agency");
     const contactPhone = input.contactPhone?.trim() ? normalizeGuestPhone(input.contactPhone) : undefined;
     if (input.contactPhone?.trim() && !contactPhone)
@@ -83,7 +92,6 @@ export const saveAffiliate = marketingMutation({
         throw new ConvexError("Property not found");
     if (!(await ctx.db.get(args.campaignId)))
       throw new ConvexError("Campaign not found");
-    const old = id ? await ctx.db.get(id) : null;
     if (id && !old) throw new ConvexError("Partner not found");
     if (old && old.slug !== slug)
       throw new ConvexError("Partner slug is permanent");
@@ -103,12 +111,22 @@ export const saveAffiliate = marketingMutation({
       partnerType,
       contactPhone,
       lineId,
+      // Named even when empty: a key left out of a patch keeps the old value, so these could not be cleared.
       locale: input.locale,
+      startsOn: input.startsOn || undefined,
+      endsOn: input.endsOn || undefined,
+      notes: input.notes || undefined,
+      ...kept,
       updatedAt: Date.now(),
       updatedByEmail: actor.email,
     };
     if (old && id) {
-      await ctx.db.patch(id, fields);
+      // Nothing differs from what is stored (a lost answer sent again): no write and no refusal.
+      const same = Object.entries(fields).every(([key, value]) => key === 'updatedAt' || key === 'updatedByEmail'
+        || JSON.stringify(value ?? null) === JSON.stringify(old[key as keyof typeof old] ?? null));
+      if (same) return id;
+      refuseOlderSave(old.updatedAt, expectedUpdatedAt);
+      await ctx.db.patch(id, { ...fields, updatedAt: Math.max(fields.updatedAt, old.updatedAt + 1) });
       if (old.canonicalLinkId)
         await ctx.db.patch(old.canonicalLinkId, {
           name,
@@ -137,14 +155,14 @@ export const saveAffiliate = marketingMutation({
         after: {
           name,
           campaignId: input.campaignId,
-          notes: input.notes ?? null,
-          contactEmail: contactEmail ?? null,
+          notes: fields.notes ?? null,
+          contactEmail: fields.contactEmail ?? null,
           propertySlugs: input.propertySlugs ?? null,
           startsOn: input.startsOn ?? null,
           endsOn: input.endsOn ?? null,
           partnerType: partnerType ?? null,
-          contactPhone: contactPhone ?? null,
-          lineId: lineId ?? null,
+          contactPhone: fields.contactPhone ?? null,
+          lineId: fields.lineId ?? null,
           locale: input.locale ?? null,
         },
       });

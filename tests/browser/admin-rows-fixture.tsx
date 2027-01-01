@@ -19,6 +19,7 @@ import "@/app.css";
  * Query parameters:
  *   part=today    Today: two arrivals, the first linked to a gold-tier profile (View customer)
  *   part=profit   Profitability's metric cards, with October's monthly accounts unconfirmed
+ *   scenario=today-extras   the first arrival has breakfast to pay and a dinner a company pays
  *   scenario=today-marketing   Today with the marketing line: 2 referrals to decide, 1 coupon ending
  *   theme=dark    dark app theme
  */
@@ -35,14 +36,19 @@ const access: StaffAccessView = {
 const today = resortTodayIso(Date.now());
 const stay = (id: string, guestName: string, owed: number) => ({
   _id: id as Id<"bookings">, guestName, checkIn: today, checkOut: addDaysIso(today, 2),
-  status: "confirmed", owed, currency: "THB", propertyId: "villa1",
+  status: "confirmed", paymentStatus: "pending", owed, villaDue: owed, spaDue: owed ? 120_000 : 0, spaApart: 0, currency: "THB", propertyId: "villa1",
 });
+const extras = params.get("scenario") === "today-extras" ? { extrasDue: 140_000, extras: [
+  { lineId: "breakfast", orderId: "bill-12", order: "Order #12", name: "Breakfast", qty: 4, amount: 140_000, paid: false, note: "One guest has a nut allergy" },
+  { lineId: "dinner", orderId: "bill-13", order: "Order #13", name: "Beach dinner", qty: 2, paid: false, elsewhere: "payer", payer: "Example Travel Company", date: today, time: "19:00" },
+] } : {};
 registerFixtureFunctions({
   queries: {
-    "bookings/admin:listForAdmin": () => ({ complete: true, properties: [], blocks: [], dateBlocks: [], bookings: [stay("fxbkg000001", layoutMode ? LONG.name : "Maya Lin", 2_600_000), stay("fxbkg000002", "Ken Tanaka", 0)] }),
+    "bookings/admin:listForAdmin": () => ({ complete: true, properties: [], blocks: [], dateBlocks: [], bookings: [{ ...stay("fxbkg000001", layoutMode ? LONG.name : "Maya Lin", 2_600_000), ...extras }, stay("fxbkg000002", "Ken Tanaka", 0)] }),
     "services/admin:listSchedule": () => ({ appointments: [] }),
     "messaging/adminChat:queueCounts": () => ({ waiting: 0, inProgress: 0 }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: 0, more: false }),
+    "bookings/guestLinks:arrivalCustomers": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
     "bookings/guestLinks:todayCustomerLinks": () => [{ bookingId: "fxbkg000001", customerId: "fxcust000001", tier: "gold" }],
     ...(params.get("scenario") === "today-marketing"
       ? { "marketing/touchpoints:todayLine": () => ({ referralsToDecide: 2, referralsCapped: false, couponsEnding: 1, couponsCapped: false }) }

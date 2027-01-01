@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import { at, closeResort, config, day, openResort, resort } from '../testing/notifications.test-support';
+import { configFrom } from '../shared/notifications/types';
+import { BOOKING_RULE_DEFAULTS } from '../shared/siteSettings';
 
 beforeEach(openResort);
 afterEach(closeResort);
@@ -12,7 +14,7 @@ const ARRIVE = 'Your arrival at Villa Sample', LEAVE = 'Your check-out from Vill
 
 describe('Start', () => {
 	it('in the middle of everything: nothing goes twice, nothing from before goes late, the rest goes on time', async () => {
-		const { book, confirm, until, villa, mails, start } = await resort();
+		const { book, confirm, until, villa, mails, start } = await resort(undefined, { checksOut: true });
 		const to = async (name: string) => ({ propertyId: await villa(name), guestEmail: `${name}@example.com`, guestPhone: '' });
 		// Everyone books and hears from today's emails first.
 		await confirm(await book({ ...await to('here'), checkIn: day(2), checkOut: day(7), nights: 5 }));
@@ -33,13 +35,13 @@ describe('Start', () => {
 			told: [[CONFIRMED, SOON], [ARRIVE, LEAVE, THANKS]],
 			// Arrived today: what was due this morning is not sent this afternoon.
 			today: [[CONFIRMED, SOON], [LEAVE, THANKS]],
-			yesterday: [[CONFIRMED], [TRIP, SOON, ARRIVE, LEAVE, THANKS]],
+			yesterday: [[CONFIRMED], [SOON, ARRIVE, LEAVE, THANKS]],
 			missed: [[], [ARRIVE, LEAVE, THANKS]],
 		});
 	});
 
 	it('on, off and on again: whoever is in charge that day tells the guest, and nobody tells them twice', async () => {
-		const { book, confirm, until, sent, start, stop } = await resort();
+		const { book, confirm, until, sent, start, stop } = await resort(undefined, { checksOut: true });
 		await start();
 		await confirm(await book());
 		await until(at(4, '12:00'));
@@ -53,7 +55,7 @@ describe('Start', () => {
 		await until(at(14, '12:00'));
 		await start();
 		await until(at(17, '12:00'));
-		expect(sent()).toEqual([`0 12:00 ${CONFIRMED}`, `3 09:00 ${TRIP}`, `7 09:00 ${SOON}`, `10 09:00 ${ARRIVE}`, `12 18:00 ${LEAVE}`, `14 09:00 ${THANKS}`]);
+		expect(sent()).toEqual([`0 12:00 ${CONFIRMED}`, `7 09:00 ${SOON}`, `10 09:00 ${ARRIVE}`, `12 18:00 ${LEAVE}`, `14 09:00 ${THANKS}`]);
 	});
 
 	it('after a message of the engine, today’s email does not repeat it', async () => {
@@ -223,7 +225,7 @@ describe('saving', () => {
 	it('shows what would go before anything is saved, and which apps work', async () => {
 		const { admin } = await resort();
 		expect(await admin.query(settings.get, {})).toEqual({
-			on: false, since: null, paused: null, revision: 0, config: config(), updatedAt: null, updatedBy: null,
+			on: false, since: null, paused: null, revision: 0, config: configFrom(undefined, BOOKING_RULE_DEFAULTS), updatedAt: null, updatedBy: null,
 			desk: true, returnsUnnoticed: true,
 			apps: [{ id: 'whatsapp', ready: false, code: 'not_set_up', keys: [], tells: true }, { id: 'email', ready: true, code: null, keys: [], tells: false }, { id: 'line', ready: false, code: 'not_set_up', keys: [], tells: false }],
 		});

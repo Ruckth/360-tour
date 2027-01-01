@@ -2,12 +2,12 @@ import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { opensStaffPage, staffPageAt } from "convex/shared/staffPages";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, adminSettingsTabPath, adminStaffTabPath, type AdminHref, type AdminNavItem } from "./admin-routes";
+import { ADMIN_LANDING, ADMIN_NAV, ADMIN_TAB_BAR, adminNavItem, adminSettingsTab, adminSettingsTabPath, adminStaffTabPath, adminStockPath, type AdminHref, type AdminNavItem } from "./admin-routes";
 
 /** auth/staffAccess.myAccess: the signed-in person's role, capabilities and the cashier rules. */
 export type StaffAccessView = FunctionReturnType<typeof api.auth.staffAccess.myAccess>;
 export type StaffCapabilities = StaffAccessView["capabilities"];
-type Access = Pick<StaffAccessView, "role" | "capabilities"> & Partial<Pick<StaffAccessView, "companyScope" | "customerPages" | "customerSetup">>;
+type Access = Pick<StaffAccessView, "role" | "capabilities"> & Partial<Pick<StaffAccessView, "companyScope" | "customerPages" | "customerSetup" | "noTill">>;
 type AccessWithBranches = Access & Pick<StaffAccessView, "branches">;
 
 /** Match the server's legacy resort record access for Chats and Hotel. */
@@ -18,11 +18,14 @@ export function canOpenResortDesk(
   return access.capabilities[capability] && worksAtResort(access);
 }
 
-function worksAtResort(access: Pick<StaffAccessView, "branches" | "companyScope">) {
+/** Guests, stays and appointments belong to the resort's own branch. */
+export function worksAtResort(access: Pick<StaffAccessView, "branches" | "companyScope">) {
   return access.companyScope || access.branches.some(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived");
 }
 
 export const CASHIER_HOME: AdminHref = "/admin/checkout";
+/** Where someone lands whose sign-in opens only their own work ("No till" in Team). Not a page of the admin. */
+export const MY_SERVICES = "/service-fulfillment";
 /** Where the Visit team lands (someone with their own list and no Checkout), and people whose list opens customer pages. */
 const CUSTOMERS_HOME: AdminHref = "/admin/customers";
 
@@ -83,18 +86,21 @@ export function adminNavFor(access: (Access & Partial<Pick<StaffAccessView, "bra
 /**
  * Whether this person gets the till alone: no navigation, their account in the till's bar. That is a
  * cashier whose only section is Checkout (and its Guest transfers list). A cashier with Stock, Marketing or
- * customer page access keeps navigation, and so does the Visit team, who have no till.
+ * customer page access keeps navigation, as does one who approves (the bell is in it), and so does the Visit team, who have no till.
  */
 export function adminTillOnly(access: Access | null | undefined): boolean {
-  if (access?.role !== "cashier" || !access.capabilities.checkout) return false;
+  if (access?.role !== "cashier" || !access.capabilities.checkout || access.capabilities.approve) return false;
   // Guest transfers comes with Checkout, so it alone doesn't give a cashier navigation.
   return adminNavFor(access).every((item) => item.href === CASHIER_HOME || item.href === "/admin/transfers");
 }
 
-/** The phone tab bar's sections, besides Menu: the daily ones this person has, else their first sections. */
+const STOCK_HREF = adminStockPath("balances");
+/** The phone tab bar's sections, besides Menu: the daily ones this person has, with Stock where one of the four is free, else their first sections. */
 export function adminTabBarFor(nav: readonly AdminNavItem[]): AdminNavItem[] {
   const daily = ADMIN_TAB_BAR.filter((item) => nav.some((allowed) => allowed.href === item.href));
-  return daily.length ? daily : nav.slice(0, 3);
+  if (!daily.length) return nav.slice(0, 3);
+  const stock = daily.length < ADMIN_TAB_BAR.length && nav.find((item) => item.href === STOCK_HREF);
+  return stock ? [...daily, stock] : daily;
 }
 
 /**
@@ -104,19 +110,23 @@ export function adminTabBarFor(nav: readonly AdminNavItem[]): AdminNavItem[] {
 export function adminNoAccess(access: AccessWithBranches): boolean {
   if (access.role === "owner") return false;
   if (access.role !== null && access.branches.length === 0) return true;
+  // They have My services.
+  if (access.noTill) return false;
   return adminNavFor(access).length === 0;
 }
 
 /**
  * Where to send someone from a page their role doesn't open, or null to render it. Cashiers go to
  * checkout, which is also where `/admin` lands for them (the proxy sends it to Chats first); without
- * Checkout (Visit team) they go to Customers. A
+ * Checkout (Visit team) they go to Customers, or to My services when no page here opens. A
  * manager on Settings › Team goes to Settings. A manager without Marketing access stays, so the
  * Marketing gate can say why. A marketing-only person goes to Marketing.
  */
-export function adminAccessRedirect(pathname: string, tab: string | null, access: Access | null | undefined): AdminHref | null {
+export function adminAccessRedirect(pathname: string, tab: string | null, access: Access | null | undefined): AdminHref | typeof MY_SERVICES | null {
+  // Profitability says itself which Marketing role it needs.
+  if (access?.capabilities.marketing && /^\/admin\/marketing\/profitability(\/|$)/.test(pathname)) return null;
   if (!restricted(access) || adminPageAllowed(pathname, tab, access.capabilities, access.companyScope, access.customerPages)) return null;
-  if (access.role !== null && !access.capabilities.checkout) return access.customerPages ? CUSTOMERS_HOME : adminNavFor(access)[0]?.href ?? null;
+  if (access.role !== null && !access.capabilities.checkout) return access.customerPages ? CUSTOMERS_HOME : adminNavFor(access)[0]?.href ?? (access.noTill ? MY_SERVICES : null);
   if (access.role === "cashier") return CASHIER_HOME;
   // A branch manager has no Customers yet; there is no gate page to explain it.
   const section = adminNavItem(pathname)?.href;

@@ -4,8 +4,9 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 import { ignoreDialogPress } from "./ignore-dialog-press";
+import { PanelRoot, useBackCloses } from "./panel-root";
 
-export const Sheet = DialogPrimitive.Root;
+export const Sheet = PanelRoot;
 export const SheetTrigger = DialogPrimitive.Trigger;
 export const SheetClose = DialogPrimitive.Close;
 export const SheetPortal = DialogPrimitive.Portal;
@@ -59,6 +60,7 @@ export function SheetContent({
     },
     onCloseAutoFocus,
   });
+  useBackCloses(onEscapeKeyDown);
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -67,8 +69,9 @@ export function SheetContent({
         className={cn(
           // Scrolls on its own and keeps clear of notches and the home indicator.
           "fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain border-border bg-card p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-card-foreground shadow-2xl outline-none transition ease-out data-[state=closed]:opacity-0 data-[state=open]:opacity-100",
-          side === "right" && "inset-y-0 right-0 h-full w-80 max-w-[calc(100vw-2rem)] border-l data-[state=closed]:translate-x-full data-[state=open]:translate-x-0",
-          side === "left" && "inset-y-0 left-0 h-full w-80 max-w-[calc(100vw-2rem)] border-r data-[state=closed]:-translate-x-full data-[state=open]:translate-x-0",
+          // Below the no-connection line (ConnectionStrip), which is 0 px high while there is a connection.
+          side === "right" && "top-(--strip) bottom-0 right-0 h-full max-h-[calc(100%-var(--strip))] w-80 max-w-[calc(100vw-2rem)] border-l data-[state=closed]:translate-x-full data-[state=open]:translate-x-0",
+          side === "left" && "top-(--strip) bottom-0 left-0 h-full max-h-[calc(100%-var(--strip))] w-80 max-w-[calc(100vw-2rem)] border-r data-[state=closed]:-translate-x-full data-[state=open]:translate-x-0",
           side === "top" && "inset-x-0 top-0 max-h-[calc(100dvh-2rem)] border-b data-[state=closed]:-translate-y-full data-[state=open]:translate-y-0",
           side === "bottom" && "inset-x-0 bottom-0 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] rounded-t-2xl border-t data-[state=closed]:translate-y-full data-[state=open]:translate-y-0",
           className,

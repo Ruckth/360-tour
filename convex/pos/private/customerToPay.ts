@@ -3,19 +3,25 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { inGroups, readOnce, whileRoom } from '../../lib/readBudget';
+import { stayDue } from '../../bookings/model';
 import { appointmentMoney } from '../../services/model';
-import { appointmentToday } from '../../shared/customerToday';
-import { bookingBalance, bookingChargeTotal, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
-import { resortDayRange } from '../../shared/time';
-import { billTarget, ownerReader, pendingRow, quoteBill, readOpenBills, type Mine, type Owners } from './billPayer';
+import { addDays } from '../../shared/dates';
+import { bookingBalance, bookingChargeTotal, orderTitle, roundMoney } from '../../shared/orderMath';
+import { visitCost } from '../../shared/serviceAddOns';
+import { resortDayRange, resortTodayIso } from '../../shared/time';
+import { stayLeftAt, visitOwed } from '../../shared/visitOwed';
+import { partDue, theirRows } from './billOwners';
+import { billTarget, ownerReader, pendingRows, quoteBill, readOpenBills, type Mine, type Owners } from './billPayer';
 import { canAccessCheckoutOrderBranch } from './checkoutAccess';
+import { customerIdSet } from './customerIds';
 import { readUnpaidSummary } from './customerMoneyReads';
 import { reachReader } from './customerScope';
 import { quoteMemberShares } from './membershipModel';
-import { billSettings, blockedBill, countedReads, openBillDue, type BillState } from './openBills';
-import { openOrderCharging, type OrderSource } from './orderLinks';
+import { billSettings, blockedBill, countedReads, notOwed, openBillDue, type BillState } from './openBills';
+import { openLineCharging, openOrderCharging, openVisitCharging, type OrderSource } from './orderLinks';
 import { orderLines } from './orderLines';
 import { bookingCheckoutBlock, bookingClosedReason } from './orderModel';
+import { villaDue, visitDue } from './sourceDue';
 
 /**
  * "To pay" for one customer: their open bills (the profile's Unpaid), and every stay and visit of theirs
@@ -60,7 +66,15 @@ export type ToPayItem = Infer<typeof toPayItem>;
 export const toPayBill = v.object({ _id: v.id('orders'), title: v.string(), due: v.number(), whole: v.number(), currency: v.string(), state: v.string(), shared: v.boolean() });
 export const toPayTotal = v.object({ currency: v.string(), amount: v.number() });
 
-type Found = { source: OrderSource; item: ToPayItem };
+/** `from`: the day it is owed from (readUnbilled); null while it isn't yet. */
+type Found = { source: OrderSource; item: ToPayItem; from: string | null; booking?: Doc<'bookings'>; visit?: Doc<'appointments'> };
+
+/** The day a stay's money is owed from: check-out, or the day the guest really left. Null before it starts, or while it isn't confirmed. */
+function stayOwedFrom(booking: Doc<'bookings'>, today: string) {
+	if (booking.status !== 'confirmed' || booking.checkIn > today && !booking.stayStatus) return null;
+	const left = booking.stayStatus === 'checked_out' && booking.stayStatusTransition ? resortTodayIso(booking.stayStatusTransition.at) : booking.checkOut;
+	return left < booking.checkOut ? left : booking.checkOut;
+}
 
 async function staysOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[], now: number, owners: Owners) {
 	const found: Found[] = [];
@@ -83,6 +97,7 @@ async function staysOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[],
 				: closed ? `${closed}.` : bookingCheckoutBlock(booking) ?? (booking.currency !== 'THB' ? 'Checkout takes THB only. Record it on the booking.' : null);
 			villas.push(propertyOf(booking.propertyId));
 			found.push({
+				from: stayOwedFrom(booking, today), booking,
 				source: { bookingId: booking._id },
 				item: {
 					key: booking._id, kind: 'stay', bookingId: booking._id, appointmentId: null, title: '', checkIn: booking.checkIn, checkOut: booking.checkOut,
@@ -99,6 +114,7 @@ async function staysOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[],
 async function visitsOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[], now: number, owners: Owners) {
 	const found: Found[] = [];
 	const day = resortDayRange(now);
+	const stayOf = readOnce((id: Id<'bookings'>) => ctx.db.get(id));
 	let cut = false;
 	const serviceOf = readOnce((id: Id<'services'>) => ctx.db.get(id));
 	/** Names of visits that kept none of their own, asked for all at once. */
@@ -112,8 +128,9 @@ async function visitsOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[]
 		if (attended.length > VISITS || reported.length > VISITS) cut = true;
 		for (const visit of [...attended.slice(0, VISITS), ...reported.slice(0, VISITS).filter(row => !row.attendeeId)]) {
 			owners.known(visit._id, id);
-			// Booked and never arrived is owed only on its own day.
-			if (visit.status === 'cancelled' || visit.status === 'no_show' || visit.coverage || (visit.status === 'booked' && !appointmentToday(visit, day))) continue;
+			if (!visitOwed(visit, day) || visit.status === 'booked' && visit.bookingId && !visitOwed(visit, day, stayLeftAt(await stayOf(visit.bookingId)))) continue;
+			// Nobody is chased for one still booked: from tomorrow it was done, or it is no debt.
+			const from = visit.status === 'booked' ? addDays(day.date) : resortTodayIso(visit.start);
 			const money = appointmentMoney(visit);
 			const unpriced = money.pendingFinalPrice && visit.status === 'completed';
 			// A ranged visit owes its balance once the price is set; Checkout doesn't take those.
@@ -125,12 +142,12 @@ async function visitsOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[]
 						: visit.currency !== 'THB' ? 'Checkout takes THB only. Record it on the appointment.' : null;
 			const item: ToPayItem = {
 				key: visit._id, kind: 'visit', bookingId: null, appointmentId: visit._id, checkIn: null, checkOut: null, title: visit.serviceNameSnapshot ?? 'Appointment',
-				at: visit.start, currency: visit.currency, owed, charge: visit.price, paid: money.net, note, elsewhere: false, member: false, goesOn: null, shared: false,
+				at: visit.start, currency: visit.currency, owed, charge: visitCost(visit), paid: money.net, note, elsewhere: false, member: false, goesOn: null, shared: false,
 				// Owed now even where Checkout can't take it as it stands.
 				counted: owed !== null,
 			};
 			if (visit.serviceNameSnapshot === undefined) unnamed.push({ item, service: serviceOf(visit.serviceId) });
-			found.push({ source: { appointmentId: visit._id }, item });
+			found.push({ source: { appointmentId: visit._id }, item, from, visit });
 		}
 	}
 	const named = await Promise.all(unnamed.map(({ service }) => service));
@@ -139,13 +156,13 @@ async function visitsOwed(ctx: QueryCtx, customerIds: readonly Id<'customers'>[]
 }
 
 /** A visit that starts a new bill of theirs is charged at their member price. */
-async function memberPrices(ctx: QueryCtx, customerId: Id<'customers'>, items: readonly ToPayItem[]) {
-	if (!items.length) return;
-	const shares = await quoteMemberShares(ctx, { customerId }, items.map(item => ({ _id: item.key, kind: 'appointment' as const })));
-	for (const item of items) {
+async function memberPrices(ctx: QueryCtx, customerId: Id<'customers'>, visits: readonly { item: ToPayItem; visit: Doc<'appointments'> }[]) {
+	if (!visits.length) return;
+	const shares = await quoteMemberShares(ctx, { customerId }, visits.map(({ item }) => ({ _id: item.key, kind: 'appointment' as const })));
+	for (const { item, visit } of visits) {
 		const share = shares.get(item.key);
 		if (!share) continue;
-		item.owed = lineNet({ unitPrice: item.owed!, qty: 1, memberDiscount: share });
+		item.owed = visitDue(visit, null, share);
 		item.member = true;
 	}
 }
@@ -186,13 +203,13 @@ export async function readToPay(ctx: QueryCtx, customer: Doc<'customers'>, custo
 	const added = new Map<Id<'orders'>, Doc<'orderLines'>[]>();
 	const elsewhere = (item: ToPayItem, note: string) => items.push({ ...item, elsewhere: true, counted: false, note });
 	// Where each debt is or would go doesn't depend on the ones before it, so it is looked up side by side.
-	const placed = await inGroups(debts.slice(0, DEBTS).map(({ source, item }) => async () => {
+	const placed = await inGroups(debts.slice(0, DEBTS).map(({ source, item, visit }) => async () => {
 		const order = await charging(source);
-		return { source, item, order, target: order || item.note !== null || item.owed === null ? null : await billTarget(ctx, source, charging) };
+		return { source, item, visit, order, target: order || item.note !== null || item.owed === null ? null : await billTarget(ctx, source, charging) };
 	}), AT_ONCE);
 	/** Visits that would start a new bill of theirs, when the visit's stay isn't somebody else's. */
-	const starting: { item: ToPayItem; appointmentId: Id<'appointments'> }[] = [];
-	for (const { source, item, order, target } of placed) {
+	const starting: { item: ToPayItem; visit: Doc<'appointments'> }[] = [];
+	for (const { source, item, visit, order, target } of placed) {
 		if (order) {
 			const branch = canAccessCheckoutOrderBranch(actor, order);
 			// Their bill, or nobody's: it is listed as that bill.
@@ -209,45 +226,51 @@ export async function readToPay(ctx: QueryCtx, customer: Doc<'customers'>, custo
 		else if (holder && !own.has(holder)) items.push({ ...item, note: 'It goes on another customer\'s bill. Take it in Checkout.' });
 		else if (held) {
 			const lines = await linesOf(held._id);
-			const row = await pendingRow(ctx, held, source);
-			if (!row) continue;
+			const rows = await pendingRows(ctx, held, source);
+			if (!rows.length) continue;
 			// Two debts that go on one bill change each other's price (a coupon), so each is quoted on top of those before it.
 			const earlier = added.get(held._id) ?? [];
 			const before = await quoteBill(ctx, { order: held, lines: [...lines, ...earlier] }, own, payer, earlier.length > 0, owners);
-			const pending = { ...row, _id: `pending${earlier.length}` as Id<'orderLines'> };
-			const after = await quoteBill(ctx, { order: held, lines: [...lines, ...earlier, pending] }, own, payer, true, owners);
+			const pending = rows.map((row, index) => ({ ...row, _id: `pending${earlier.length + index}` as Id<'orderLines'> }));
+			const after = await quoteBill(ctx, { order: held, lines: [...lines, ...earlier, ...pending] }, own, payer, true, owners);
 			const busy = held.activeAttemptId || held.activeOnlineAttemptId;
 			if (after.shared && (busy || blockedBill({ state: (await openBillDue(ctx, held, reads, settings, lines)).state }))) mayBeMore = true;
 			if (busy) { items.push({ ...item, note: `A payment is in progress on ${orderTitle(held.orderNumber)}.` }); continue; }
-			added.set(held._id, [...earlier, pending]);
+			added.set(held._id, [...earlier, ...pending]);
 			items.push({
 				...item, owed: roundMoney(after.part - before.part), shared: after.shared,
 				goesOn: lines.length ? orderTitle(held.orderNumber) : null,
-				member: after.lines.some(line => line._id === pending._id && Boolean(line.memberDiscount)),
+				member: after.lines.some(line => line._id === pending[0]._id && Boolean(line.memberDiscount)),
 			});
 		} else {
 			const listedItem = { ...item };
 			items.push(listedItem);
 			// The new bill's own link is the visit's stay, when it has one.
-			if ('appointmentId' in source && payer && !holder) starting.push({ item: listedItem, appointmentId: source.appointmentId });
+			if (visit && payer && !holder) starting.push({ item: listedItem, visit });
 		}
 	}
-	const newVisits = (await inGroups(starting.map(({ item, appointmentId }) => async () => {
-		const stayId = (await ctx.db.get(appointmentId))?.bookingId;
+	const newVisits = (await inGroups(starting.map(({ item, visit }) => async () => {
+		const stayId = visit.bookingId;
 		const stayOwner = stayId ? await owners.stay(stayId) : undefined;
-		return !stayId || stayOwner && own.has(stayOwner) ? [item] : [];
+		return !stayId || stayOwner && own.has(stayOwner) ? [{ item, visit }] : [];
 	}), AT_ONCE)).flat();
 	await memberPrices(ctx, customer._id, newVisits);
 	const bills: Array<Infer<typeof toPayBill>> = [];
+	/** What those bills ask that is no debt today: said on the bill, as Checkout does, and left out of the total. */
+	const unowed = new Map<Id<'orders'>, number>();
 	// Every open bill that is theirs or holds a row of theirs, however the row got there.
 	const theirs = open.bills.filter(({ order, lines, owners: whose }) => !listed.has(order._id) && canAccessCheckoutOrderBranch(actor, order)
 		&& (order.customerId ? own.has(order.customerId) : lines.some(line => { const owner = whose.of(line); return owner !== undefined && own.has(owner); })));
 	if (theirs.length > DEBTS) mayBeMore = true;
-	const quotes = await inGroups(theirs.slice(0, DEBTS).map(({ order, lines }) => async () => {
+	const quotes = await inGroups(theirs.slice(0, DEBTS).map(({ order, lines, owners: whose }) => async () => {
 		// One of their own that Unpaid's latest bills don't reach.
 		if (order.customerId === customer._id) return { order, quoted: null };
 		const quoted = await quoteBill(ctx, { order, lines }, own, payer, false, owners);
-		return { order, quoted, ...await openBillDue(ctx, quoted.order, reads, settings, quoted.lines) };
+		const bill = await openBillDue(ctx, quoted.order, reads, settings, quoted.lines);
+		// Without a visit on it that is over: openBillDue leaves those out of its rows.
+		const part = quoted.shared ? theirRows(bill.lines, whose, own) : bill.lines;
+		unowed.set(order._id, await notOwed(part, reads, today) + (quoted.shared && bill.over ? quoted.part - partDue(quoted.order, part) : bill.over));
+		return { order, quoted, ...bill, due: bill.due + bill.over };
 	}), whileRoom(ctx, AT_ONCE));
 	for (const quote of quotes) {
 		if (!quote.quoted) { mayBeMore = true; continue; }
@@ -262,7 +285,50 @@ export async function readToPay(ctx: QueryCtx, customer: Doc<'customers'>, custo
 	const add = (currency: string, amount: number) => sums.set(currency, roundMoney((sums.get(currency) ?? 0) + amount));
 	for (const bill of summary.bills) if (!blockedBill({ state: bill.state as BillState })) add(bill.currency, bill.due);
 	// What a payment in progress leaves of a shared bill's parts isn't known.
-	for (const bill of bills) if (!blockedBill({ state: bill.state as BillState }) && !(bill.shared && bill.state === 'paying')) add(bill.currency, bill.due);
+	for (const bill of bills) if (!blockedBill({ state: bill.state as BillState }) && !(bill.shared && bill.state === 'paying')) add(bill.currency, Math.max(0, bill.due - (unowed.get(bill._id) ?? 0)));
 	for (const item of items) if (item.counted) add(item.currency, item.owed!);
 	return { ...summary, items, otherBills: bills, totals: [...sums].filter(([, amount]) => amount > 0).map(([currency, amount]) => ({ currency, amount })), mayBeMore };
+}
+
+export type Unbilled = Pick<ToPayItem, 'key' | 'kind' | 'bookingId' | 'appointmentId' | 'title' | 'checkIn' | 'checkOut' | 'at' | 'currency'> & { owed: number; from: string };
+
+/**
+ * What the customer owes that no customer's open bill holds yet: stays that have started and visits owed today
+ * (visitOwed), by name, soonest owed first, each at what its bill asks (villaDue, visitDue). Unpaid and To chase
+ * add these to the open bills, so a guest who left without paying is on their lists. A visit of a stay costs what
+ * that stay says (stayDue). A stay or visit on nobody's bill is still theirs and counts here; one on a customer's
+ * bill is that bill. Unlike readToPay it never reads the shop's other open bills, so To chase can recompute with it.
+ */
+export async function readUnbilled(ctx: QueryCtx, customerId: Id<'customers'>, now = Date.now()): Promise<{ items: Unbilled[]; more: boolean; nextOn: string | null }> {
+	const customerIds = await customerIdSet(ctx, customerId);
+	const owners = ownerReader(ctx), day = resortDayRange(now);
+	const [stays, visits, nextVisits] = await Promise.all([staysOwed(ctx, customerIds, now, owners), visitsOwed(ctx, customerIds, now, owners), Promise.all(customerIds.flatMap(id => [
+		ctx.db.query('appointments').withIndex('by_attendeeId_and_paymentStatus_and_start', q => q.eq('attendeeId', id).eq('paymentStatus', 'unpaid').gte('start', day.end)).first(),
+		ctx.db.query('appointments').withIndex('by_reportCustomerId_and_paymentStatus_and_start', q => q.eq('reportCustomerId', id).eq('paymentStatus', 'unpaid').gte('start', day.end)).first(),
+	]))]);
+	const debts = [...stays.found, ...visits.found].filter(({ item, from }) => item.counted && from !== null).sort((a, b) => a.from!.localeCompare(b.from!) || a.item.at - b.item.at);
+	const placed = await inGroups(debts.slice(0, DEBTS).map(debt => async () => ({ ...debt, onBill: debt.visit ? await openVisitCharging(ctx, debt.visit) : await openLineCharging(ctx, debt.source) })), AT_ONCE);
+	// Unpaid reads the bills of the kept profile only, so one still on a merged profile counts here.
+	const open = placed.filter(({ onBill }) => { const payer = onBill?.order.customerId; return !payer || payer !== customerId && customerIds.includes(payer); });
+	const spaOf = readOnce(async (id: Id<'bookings'>) => { const stay = await ctx.db.get(id); return stay && (await stayDue(ctx, stay, { now })).byVisit; });
+	await inGroups(open.map(({ item, booking, visit, onBill }) => async () => {
+		item.owed = booking ? villaDue(booking, onBill) : visit!.bookingId ? (await spaOf(visit!.bookingId))?.get(visit!._id) ?? visitDue(visit!, onBill) : visitDue(visit!, onBill);
+	}), AT_ONCE);
+	// One of no stay starts a bill of its own, theirs.
+	await memberPrices(ctx, customerId, open.flatMap(({ item, visit, onBill }) => visit && !visit.bookingId && !visit.rangeOffer && !onBill ? [{ item, visit }] : []));
+	const today = day.date;
+	/** The days this answer changes by itself: a stay or a visit's day starts, or one still booked is over. */
+	const changes = [
+		...stays.found.flatMap(({ item, from }) => from === null && item.checkIn! > today ? [item.checkIn!] : []),
+		...nextVisits.flatMap(visit => visit ? [resortTodayIso(visit.start)] : []),
+		...visits.found.flatMap(({ visit, from }) => visit!.status === 'booked' ? [from!] : []),
+	];
+	return {
+		items: open.filter(({ item }) => item.owed! > 0).map(({ item, from }) => ({
+			key: item.key, kind: item.kind, bookingId: item.bookingId, appointmentId: item.appointmentId, title: item.title,
+			checkIn: item.checkIn, checkOut: item.checkOut, at: item.at, currency: item.currency, owed: item.owed!, from: from!,
+		})),
+		more: stays.cut || visits.cut || debts.length > DEBTS,
+		nextOn: changes.sort()[0] ?? null,
+	};
 }

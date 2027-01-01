@@ -1,5 +1,5 @@
 import { api } from "convex/_generated/api";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { Archive, Edit3, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { STATUS_LABELS } from "@/components/admin/labels";
 import { statusMeta } from "@/components/admin/status-tones";
 import { errorText } from "@/shared/format/errors";
 import { cn } from "@/lib/utils";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 const PAGE_SIZE = 25;
 type FactStatusFilter = BusinessFactStatus | "all";
@@ -35,7 +36,7 @@ export function BusinessFactsPanel({ properties }: { properties: readonly AdminF
   const [target, setTarget] = useState<FactFormTarget | null>(null);
   const [pendingAction, setPendingAction] = useState("");
   const [actionError, setActionError] = useState("");
-  const facts = usePaginatedQuery(
+  const facts = useKeptPaginatedQuery(
     api.concierge.businessFacts.adminList,
     { status: statusFilter === "all" ? undefined : statusFilter },
     { initialNumItems: PAGE_SIZE },

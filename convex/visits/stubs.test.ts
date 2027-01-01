@@ -31,6 +31,8 @@ type Policy = { need: CustomerRequirement | 'manageTeam'; feature?: 'health' | '
 const POLICY: Record<string, Policy> = {
   // Links into the page: no link, not an error. `erased` is no for a record that isn't open to them.
   'visits/pageLink:target': { need: 'any', closed: null }, 'visits/pageLink:erased': { need: 'any', closed: false },
+  // Takes no id: it answers for the visits Today lists, each by the rule of `target`.
+  'visits/pageLink:today': { need: 'any' },
   'visits/access:until': { need: 'any' }, 'visits/access:people': { need: 'manageTeam' }, 'visits/access:setPerson': { need: 'manageTeam' }, 'visits/access:invite': { need: 'manageTeam' }, 'visits/access:seeAs': { need: 'manageTeam' }, 'visits/access:seeAsPage': { need: 'manageTeam' },
   'visits/activities:list': { need: 'any' }, 'visits/activities:save': { need: 'setup' }, 'visits/activities:archive': { need: 'setup' },
   'visits/activities:options': { need: 'setup' }, 'visits/answers:prepare': { need: 'any' },
@@ -192,7 +194,7 @@ it('visits/warnings:rules says only which rules run today', async () => {
 type Check = 'customer' | 'visit' | 'row' | 'seen' | 'careRead';
 const visitWrite: Check[] = ['visit', 'seen'];
 const CHECKS: Record<string, Check[]> = {
-  'visits/pageLink:target': ['visit', 'customer'], 'visits/pageLink:erased': ['customer'],
+  'visits/pageLink:target': ['visit', 'customer'], 'visits/pageLink:erased': ['customer'], 'visits/pageLink:today': [],
   'visits/access:until': ['visit', 'customer'], 'visits/access:people': [], 'visits/access:setPerson': [], 'visits/access:invite': [], 'visits/access:seeAs': [], 'visits/access:seeAsPage': ['customer'],
   'visits/activities:list': [], 'visits/activities:save': [], 'visits/activities:archive': [],
   'visits/activities:options': [], 'visits/answers:prepare': ['visit'],

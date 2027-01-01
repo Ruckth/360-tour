@@ -3,7 +3,7 @@ import type { StockPerson } from "../support/stock-people";
 import { locales } from "../../src/i18n/routing";
 
 /*
- * Stock where staff already are, on a phone: Today's Stock line, items in admin Search, and "Needs recount" at
+ * Stock where staff already are, on a phone: Today's stock jobs, the Stock line at a cashier's till, items in admin Search, and "Needs recount" at
  * Checkout, on the app's own Convex functions (stock-fixture.tsx).
  */
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -21,7 +21,14 @@ async function open(page: Page, path: string, as: StockPerson) {
   await page.locator(`[data-signed-in=${as}]`).waitFor();
 }
 const address = (page: Page) => new URL(new URL(page.url()).searchParams.get("path") ?? "/", "http://fixture");
-const stockLine = (page: Page) => page.getByRole("navigation", { name: "Stock to do" });
+/** Today's stock jobs stand in its list of what waits, past the first few behind "Show all". */
+async function todayJobs(page: Page) {
+  const list = page.getByRole("region", { name: "Waiting for you" });
+  await expect(list.getByRole("listitem").first().or(list.getByText("Nothing is waiting."))).toBeVisible();
+  const all = list.getByRole("button", { name: /^Show all/ });
+  if (await all.count()) await all.tap();
+  return list.locator("a[href*='/admin/stock/']");
+}
 /** A finger needs 44 px. */
 async function expectTarget(target: Locator) {
   expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -30,51 +37,21 @@ const noSideways = (page: Page) => expect.poll(() => page.evaluate(() => documen
 
 test("Today names a receiver's jobs, and a tap opens the job", async ({ page }) => {
   await open(page, "/admin/today", "receiver");
-  const line = stockLine(page);
-  await expect(line.getByRole("link")).toHaveText(["2 deliveries due", "1 transfer arriving"]);
-  await line.getByRole("button", { name: "1 more stock job" }).tap();
-  await expect(line.getByRole("link")).toHaveText(["2 deliveries due", "1 transfer arriving", "4 items to recount"]);
-  for (const link of await line.getByRole("link").all()) await expectTarget(link);
+  const jobs = await todayJobs(page);
+  await expect(jobs).toHaveText(["2 deliveries due", "1 transfer arriving", "4 items to recount"]);
+  for (const link of await jobs.all()) await expectTarget(link);
   await noSideways(page);
   // Several deliveries open the due list, with Receive on each row (one alone opens its receive sheet: unit test).
-  await line.getByRole("link", { name: "2 deliveries due" }).tap();
+  await jobs.first().tap();
   await expect(page.getByRole("button", { name: /^Receive PO-/ })).toHaveCount(2);
 });
 
 test("Today shows each role only its own jobs, and nothing without one", async ({ page }) => {
   await open(page, "/admin/today", "approver");
-  await expect(stockLine(page).getByRole("link")).toHaveText([/requests? to approve/]);
+  await expect(await todayJobs(page)).toHaveText([/requests? to approve/]);
   await open(page, "/admin/today", "none");
-  await expect(page.getByText("Bangkok business date")).toBeVisible();
-  await expect(stockLine(page)).toHaveCount(0);
+  await expect(await todayJobs(page)).toHaveCount(0);
 });
-
-for (const [as, jobs] of [["none", 0], ["receiver", 1], ["lead", 1]] as const) {
-  test(`Today's tiles don't move when the stock jobs arrive, on a first visit (${as})`, async ({ page }) => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    let asked = false;
-    await page.route("**/*", async (route) => {
-      if (!route.request().postData()?.includes("commerce/stockToday:summary")) return route.continue();
-      asked = true;
-      await held;
-      await route.continue();
-    });
-    await open(page, "/admin/today", as);
-    await expect.poll(() => asked).toBe(true);
-    const tile = page.getByRole("region", { name: "Hotel" });
-    const top = async () => (await tile.boundingBox())!.y - (await page.getByText("Bangkok business date").boundingBox())!.y;
-    const before = await top();
-    const answered = page.waitForResponse((response) => !!response.request().postData()?.includes("commerce/stockToday:summary"));
-    release();
-    await answered;
-    const links = stockLine(page).getByRole("link");
-    if (jobs) await expect.poll(() => links.count()).toBeGreaterThanOrEqual(jobs);
-    else await page.waitForTimeout(300);
-    expect(await top()).toBe(before);
-    await noSideways(page);
-  });
-}
 
 test("Search finds an item with its units, and opens Balances on it", async ({ page }) => {
   await open(page, "/admin/today", "lead");
@@ -143,7 +120,7 @@ test("Checkout offers no count to a person who may not", async ({ page }) => {
 
 test("the approvals bell links an approver to the requests waiting, with Today's number", async ({ page }) => {
   await open(page, "/admin/today", "approver");
-  const today = stockLine(page).getByRole("link", { name: /requests? to approve/ });
+  const today = (await todayJobs(page)).filter({ hasText: /requests? to approve/ });
   const words = await today.innerText();
   await page.getByRole("button", { name: "Menu", exact: true }).tap();
   await page.getByTestId("approvals-button").filter({ visible: true }).tap();
@@ -158,7 +135,7 @@ test("the approvals bell links an approver to the requests waiting, with Today's
   await expect(page.getByRole("button", { name: /^Approve PR-/ })).toBeVisible();
 });
 
-/* The line shows the jobs that fit whole, then "+N more". The two reads are answered here, so there can be nine jobs. */
+/* At a cashier's till the line shows the jobs that fit whole, then "+N more". The two reads are answered here, so there can be nine jobs. */
 
 const waiting = (count: number, more = false) => ({ count, more });
 const NINE = {
@@ -181,7 +158,8 @@ async function answer(page: Page, summary: object, low: object | null) {
   });
 }
 
-const line = (page: Page) => page.locator("main nav").filter({ has: page.locator("a[href*='/admin/stock/']") }).first();
+const line = (page: Page) => page.locator("div > nav").filter({ has: page.locator("[aria-hidden=true] span") }).filter({ has: page.locator("a[href*='/admin/stock/']") }).first();
+const till = (locale = "en") => `/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/checkout", as: "receiver", till: "1", locale })}`;
 const moreButton = (page: Page) => line(page).locator("button[aria-expanded]");
 
 /** Every link and the button lie whole inside the line, on one row, with no "·" left hanging. */
@@ -209,12 +187,12 @@ for (const width of [390, 1280]) {
         const seen = window as unknown as { most: number };
         seen.most = 0;
         const sample = () => {
-          seen.most = Math.max(seen.most, document.querySelectorAll("main nav a[href*='/admin/stock/']").length);
+          seen.most = Math.max(seen.most, document.querySelectorAll("div > nav.relative a[href*='/admin/stock/']").length);
           requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
       });
-      await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale })}`);
+      await page.goto(till(locale));
       await expect(moreButton(page)).toBeVisible();
       await expectWhole(page);
       await noSideways(page);
@@ -254,7 +232,7 @@ for (const width of [390, 1280]) {
     test(`two jobs show in full, with no button (${width} px, ${locale})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await answer(page, TWO, null);
-      await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale })}`);
+      await page.goto(till(locale));
       await expect(line(page).locator("a")).toHaveCount(2);
       await expect(moreButton(page)).toHaveCount(0);
       await expectWhole(page);
@@ -267,7 +245,7 @@ for (const width of [390, 1280]) {
 for (const locale of locales) {
   test(`held goods first in the line fits a phone (${locale})`, async ({ page }) => {
     await answer(page, { heldDeliveries: waiting(9, true), requestsToOrder: waiting(9, true) }, null);
-    await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale })}`);
+    await page.goto(till(locale));
     await page.locator("[data-signed-in=receiver]").waitFor();
     await expect(line(page).getByRole("link").first()).toHaveAttribute("href", /tab=holds/);
     await expectWhole(page);
@@ -276,7 +254,8 @@ for (const locale of locales) {
 
 test("the line refits when the phone turns and when the language is longer", async ({ page }) => {
   await answer(page, NINE, waiting(5));
-  await open(page, "/admin/today", "receiver");
+  await page.goto(till());
+  await page.locator("[data-signed-in=receiver]").waitFor();
   await expect(moreButton(page)).toBeVisible();
   const upright = await line(page).locator("a").count();
   await page.setViewportSize({ width: 844, height: 390 });
@@ -296,7 +275,7 @@ for (const [name, jobs, buttons] of [
   test(`a first job too long for a narrow phone wraps inside its row instead of being cut (${name})`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await answer(page, jobs, null);
-    await page.goto(`/tests/browser/stock.html?${new URLSearchParams({ path: "/admin/today", as: "receiver", locale: "de" })}`);
+    await page.goto(till("de"));
     const first = line(page).locator("a").first();
     await expect(first).toBeVisible();
     await expect(moreButton(page)).toHaveCount(buttons);
@@ -313,7 +292,8 @@ for (const [name, jobs, buttons] of [
 
 test("the keyboard reaches only what is shown, and after the button what it opened", async ({ page }) => {
   await answer(page, NINE, waiting(5));
-  await open(page, "/admin/today", "receiver");
+  await page.goto(till());
+  await page.locator("[data-signed-in=receiver]").waitFor();
   await expect(moreButton(page)).toBeVisible();
   const links = line(page).locator("a");
   const fitted = await links.count();

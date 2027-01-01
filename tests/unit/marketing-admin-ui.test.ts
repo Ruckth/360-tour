@@ -235,7 +235,7 @@ describe("marketing editor sheets", () => {
     await type(input(NAME), "Spa week");
 
     await click(button("Cancel"));
-    expect(document.body.textContent).toContain("Discard your changes?");
+    expect(document.body.textContent).toContain("Discard unsaved changes?");
     await click(button("Keep editing"));
     expect(input(NAME)?.value).toBe("Spa week");
 
@@ -248,7 +248,7 @@ describe("marketing editor sheets", () => {
     await render(campaigns(actions()));
     await click(button("New campaign"));
     await click(button("Cancel"));
-    expect(document.body.textContent).not.toContain("Discard your changes?");
+    expect(document.body.textContent).not.toContain("Discard unsaved changes?");
     expect(input(NAME)).toBeNull();
   });
 
@@ -347,7 +347,7 @@ describe("marketing editor sheets", () => {
     expect(document.body.textContent).toContain("New link");
     expect(input("e.g. Facebook · November post")?.value).toBe("Facebook page");
     await click(button("Cancel"));
-    expect(document.body.textContent).not.toContain("Discard your changes?");
+    expect(document.body.textContent).not.toContain("Discard unsaved changes?");
     expect(input("e.g. Facebook · November post")).toBeNull();
   });
 });

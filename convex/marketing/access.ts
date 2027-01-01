@@ -10,7 +10,12 @@ export const current = publicQuery({
   returns: accessCurrentResult,
   reason: "Sign-in bootstrap returns caller access or anonymous capabilities.",
   args: {},
-  handler: (ctx) => marketingAccess(ctx),
+  handler: async (ctx) => {
+    const { invitationExpired, ...access } = await marketingAccess(ctx);
+    // Said once, at sign-in (auth/staffAccess.myAccess).
+    void invitationExpired;
+    return access;
+  },
 });
 
 export const claimInvite = authenticatedMutation({
@@ -33,7 +38,7 @@ export const claimInvite = authenticatedMutation({
       .unique();
     if (!invite || invite.tokenIdentifier)
       throw new ConvexError("No unclaimed invitation");
-    if (marketingInvitationExpired(invite)) throw new ConvexError("Invitation expired. Ask an administrator to renew the invitation.");
+    if (marketingInvitationExpired(invite)) throw new ConvexError("Your invitation expired. Ask the owner to renew it.");
     await ctx.db.patch(invite._id, {
       tokenIdentifier: identity.tokenIdentifier,
       revision: (invite.revision ?? 0) + 1,

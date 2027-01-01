@@ -19,12 +19,14 @@ import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
 import { appendBookingHistory, bookingSnapshot } from './money';
 import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from './stayOverlap';
+import { evaluateRangeCoupon } from '../../shared/stayRange';
 import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
 import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
 import { refuse } from '../../shared/refuse';
 import { chatGuestDetails, guestDetailFields } from '../../notifications/model';
 import type { HeardFrom } from '../../shared/heardFrom';
+import { phoneLast4 } from '../../shared/phone';
 
 /** A supported site language, or nothing (pages then fall back to English). */
 export function guestLocaleOf(locale: string | undefined) {
@@ -87,6 +89,8 @@ type StayPolicy = {
 	staffCapacity?: boolean;
 	/** Entered by someone who opens only customers with a visit today (applyGuestRule). */
 	exactGuestLink?: boolean;
+	/** The desk may save a guest who left no phone. */
+	phoneOptional?: boolean;
 	/** Accept an archived (not draft) villa, for recording a past stay there. */
 	allowArchivedProperty?: boolean;
 };
@@ -185,21 +189,23 @@ export function assertCapacity(property: Doc<'properties'>, guests: number, { st
 	if (guests > capacityFor(property, { staff })) refuse('refused', capacityRefusal(property, { staff }));
 }
 
-/** Trims and validates guest contact details. */
-export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }) {
+/** Trims and validates guest contact details. Guests book with a phone; the desk also writes down people who left none (`phoneOptional`). */
+export function cleanGuestDetails(input: { guestName: string; guestPhone: string; guestEmail?: string }, { phoneOptional = false } = {}) {
 	const guestName = input.guestName.trim();
 	const guestPhone = input.guestPhone.trim();
 	const guestEmail = input.guestEmail?.trim() || undefined;
 	if (!guestName) refuse('refused', 'Guest name is required');
-	if (!guestPhone) refuse('refused', 'Guest phone is required');
+	if (!guestPhone && !phoneOptional) refuse('refused', 'Guest phone is required');
 	if (guestEmail) assertValidEmail(guestEmail);
 	return { guestName, guestPhone, guestEmail };
 }
 
 /** The exact-lookup forms stored with a booking's guest details (see schema `guestPhoneDigits`). */
 export function guestLookupFields(guest: { guestPhone: string; guestEmail?: string }) {
+	const guestPhoneDigits = guest.guestPhone.replace(/\D/g, '');
 	return {
-		guestPhoneDigits: guest.guestPhone.replace(/\D/g, ''),
+		guestPhoneDigits,
+		guestPhoneLast4: phoneLast4(guestPhoneDigits) ?? '',
 		guestEmailNormalized: guest.guestEmail?.trim().toLowerCase() || undefined
 	};
 }
@@ -229,29 +235,31 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 }
 
 export async function createBookingRecord(ctx: MutationCtx, input: BookingInput, policy: StayPolicy = {}) {
-	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input);
+	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input, policy);
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
-	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
 	// An ordinary coupon, or (GUEST_INVITES_ENABLED) a guest's invite code naming the stays friend offer.
-	const resolved = code && !rangeOffer ? await resolveCouponCode(ctx, code, 'stay', { via: input.couponVia }) : null;
+	const resolved = code ? await resolveCouponCode(ctx, code, 'stay', { via: input.couponVia }) : null;
 	const coupon = resolved?.coupon ?? null;
 	const invite = resolved?.invite;
-	if (code && !coupon && !rangeOffer) couponUnavailable({ code: 'not_found' });
+	if (code && !coupon) couponUnavailable({ code: 'not_found' });
 	const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
-	const offer = coupon && rules ? evaluateOffer({
-		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: input.checkIn, checkOut: input.checkOut, nights, amount: quote.subtotal }],
+	const priced = coupon && rules ? (amount: number) => evaluateOffer({
+		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: input.checkIn, checkOut: input.checkOut, nights, amount }],
 		directDiscountPercent: property.directDiscountPercent, today: resortTodayIso(), currency: property.currency,
 		coupon: couponForNewUse(coupon, rules)
 	}) : null;
+	// A price-range stay has no price yet: its code is checked now and taken off when staff set the final rate (rangeFinal.ts).
+	const offer = priced && (property.rangedPrice ? evaluateRangeCoupon(property.rangedPrice, rate => priced(rate * nights)) : priced(quote.subtotal));
 	if (offer?.couponStatus === 'invalid') couponUnavailable(offer.problem!);
 	if (offer?.couponStatus === 'applied' && offer.total === 0) {
 		throw new ConvexError({ code: 'coupon_unavailable', message: "This code covers the whole stay, so it can't be booked online. Please contact us.", problem: { code: 'nothing_eligible' } });
 	}
+	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, offer?.couponStatus === 'applied' ? code : undefined);
 	const actor = input.actor ?? `system:${input.source}`;
 
 	const accessToken = crypto.randomUUID();
-	const { guestPhoneDigits, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
+	const { guestPhoneDigits, guestPhoneLast4, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
 	// Friend offers: never the inviter, first visit only, once per guest. Checked before this stay exists.
 	if (invite && rules && offer?.couponStatus === 'applied') {
 		await assertInviteUse(ctx, { invite, guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits }, version: rules });
@@ -277,6 +285,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		...(guestEmail ? { guestEmail } : {}),
 		guestPhone,
 		guestPhoneDigits,
+		guestPhoneLast4,
 		...(guestEmailNormalized ? { guestEmailNormalized } : {}),
 		source: input.source,
 		...(marketingAttribution ? { marketingAttribution } : {}),
@@ -305,19 +314,19 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		createdAt,
 		unpaidHoldExpiresAt
 	});
-	if (coupon && offer?.couponStatus === 'applied') {
+	if (coupon && offer?.couponStatus === 'applied' && !rangeOffer) {
 		const redemptionId = await holdCouponRedemption(ctx, { coupon, couponVersion: coupon.currentVersion, discount: offer.discount, bookingId });
 		await ctx.db.patch(bookingId, { promotion: { couponId: coupon._id, couponVersion: coupon.currentVersion, code: promotionCode(coupon, invite), discount: offer.discount, redemptionId, ...(invite ? { invite } : {}) } });
 	}
 	const staffOrder = input.source === 'admin' || Boolean(guestEmail && (await findStaffGrantByEmail(ctx, guestEmail.toLowerCase()))?.role === 'owner');
 	// The friend offer's inviter, re-checked now that the stay exists (it never counts against itself).
-	const affiliateInvite = invite && rules && offer?.couponStatus === 'applied' ? await capturedInvite(ctx, {
+	const affiliateInvite = invite && rules && offer?.couponStatus === 'applied' && !rangeOffer ? await capturedInvite(ctx, {
 		invite, version: rules, exclude: { bookingId },
 		guest: { customerId: input.guestCustomerId, emailNormalized: guestEmailNormalized, phoneDigits: guestPhoneDigits },
 	}) : undefined;
 	const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {
 		linkId: marketingAttribution?.last?.linkId, marketing: input.source !== 'admin' ? input.marketing : undefined,
-		couponId: coupon && offer?.couponStatus === 'applied' ? coupon._id : undefined, propertySlug: property.slug, guestEmail, staff: staffOrder,
+		couponId: coupon && offer?.couponStatus === 'applied' && !rangeOffer ? coupon._id : undefined, propertySlug: property.slug, guestEmail, staff: staffOrder,
 		guestPhone, ...(affiliateInvite ? { invite: affiliateInvite } : {}),
 	});
 	await ctx.db.patch(bookingId, {affiliateSnapshot});

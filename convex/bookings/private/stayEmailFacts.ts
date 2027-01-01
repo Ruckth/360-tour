@@ -2,7 +2,7 @@ import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { MessageLanguage } from '../../shared/guestProfileOptions';
 import type { EffectiveSettings } from '../../shared/siteSettings';
-import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
+import { checkoutBalance, partPaid, stayMoney } from '../../shared/stayMoney';
 import type { BookingEmailKind, StayFacts } from './guestEmailLayout';
 import { guestSiteBase } from './tripDelivery';
 
@@ -25,6 +25,10 @@ export async function stayEmailFacts(
 		guestName: booking.guestName, villa: property?.name ?? settings.businessName, checkIn: booking.checkIn, checkOut: booking.checkOut,
 		nights: booking.nights, guests: booking.guests, total: booking.total, currency: booking.currency, tripLink: email.tripLink,
 	};
+	const part = email.kind === 'stay_confirmed' || email.kind === 'booking_update' ? partPaid(booking) : null;
+	if (part) stay.part = { ...part, payLink: stayPayUrl(booking, email.locale) };
+	const code = booking.rangeOffer?.couponCode, notUsed = booking.rangeFinal?.couponNotUsed;
+	if (code && notUsed && (email.kind === 'stay_confirmed' || email.kind === 'booking_update')) stay.codeNotUsed = { code, better: notUsed.code === 'direct_better' };
 	if (email.kind === 'booking_update' && booking.rangeOffer) {
 		stay.rangeUpdate = {
 			minimumTotal: booking.rangeOffer.minimumTotal, maximumTotal: booking.rangeOffer.maximumTotal, condition: booking.rangeFinal?.condition,

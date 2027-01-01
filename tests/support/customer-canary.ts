@@ -5,7 +5,7 @@ import type { Doc, Id } from '../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../convex/_generated/server';
 import { remakeSource } from '../../convex/marketing/private/reportRows';
 import schema from '../../convex/schema';
-import type { CustomerPermission } from '../../convex/shared/customerPermissions';
+import type { StoredAccess } from '../../convex/shared/customerPermissions';
 import { PROFIT_RULES, REPORT_RULES } from '../../convex/shared/reportSources';
 import { resortTodayIso } from '../../convex/shared/time';
 import { PRESET_ACTIVITIES, PRESET_FORMS } from '../../convex/shared/visitActivities';
@@ -25,9 +25,9 @@ export const GIFT_CODE = 'GV-QXAW-7K4M';
 
 export type Mark = 'N' | 'C' | 'E' | 'W' | 'G' | '$';
 const MARKS: readonly [Mark, RegExp][] = [['N', /Quill Away/], ['C', /555 ?0199|815550199|quill@away/], ['E', /(?<!555 ?)\b0199\b|\*@away/], ['W', /quill words/], ['G', /quill guarded/], ['$', /76[ ,.]?543|7,654,300/]];
-/** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs are left out first. */
+/** Digits alone turn up by chance in ids and tokens, so for these two marks long unbroken runs and an address's token are left out first. */
 const DIGITS_ONLY: readonly Mark[] = ['E', '$'];
-const RANDOM_RUN = /[\w-]{20,}/g;
+const RANDOM_RUN = /(?<=[?&]token=)[\w.-]+|[\w-]{20,}/g;
 /** Fields that hold a sum, whatever the number is. */
 const SUM = /amount|price|total|spend|^due|due(Minor|Satang)?$|balance|^paid(?!At)|credit|^net|satang|revenue|refunded|collected|owed|deposit(?!PaidAt)|commission|payable|margin/i;
 
@@ -191,6 +191,8 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
     // No message job behind it: an email of a message staff already told the guest about is not listed.
     await more('guestEmailDeliveries', { state: 'failed', sourceId: ids.bookings, jobId: undefined });
     await more('notificationJobs', { key: 'arrive:stay:canary', message: 'arrive', audience: 'guest', subjectType: 'stay', subjectId: ids.bookings, version: '2026-12-28', state: 'failed', due: at('27T09:00'), last: at('28T14:00'), nextAt: at('28T14:00'), contactAt: at('27T10:00'), contacted: undefined });
+    // In every shape a transfer the guest says is sent, so the list of the waiting ones has something to say.
+    await more('guestTransferChecks', { state: 'submitted', attemptKey: 'waiting', bookingId: ids.bookings });
     const details = { guestName: CANARY.name, guestPhone: CANARY.phone, adminNotes: CANARY.words, total: CANARY.money };
     const profile = { name: CANARY.name, phone: CANARY.phone, notes: CANARY.words };
     for (const [entityType, entityId, was] of [['booking', ids.bookings, details], ['customer', ids.customers, profile], ['bookingCustomer', ids.bookings, profile], ['customerOccasions', ids.customers, profile]] as const) {
@@ -281,7 +283,7 @@ export async function canaryWorld(t: TestConvex<SchemaDefinition<typeof schema.t
   });
   let count = 0;
   /** Someone with a list of their own, who also holds every Stock role and a Marketing role: what a list closes stays closed. */
-  const person = async (role: 'owner' | 'manager' | 'cashier' | null, access?: CustomerPermission[], marketing?: Doc<'marketingGrants'>['role']) => {
+  const person = async (role: 'owner' | 'manager' | 'cashier' | null, access?: StoredAccess[number][], marketing?: Doc<'marketingGrants'>['role']) => {
     const name = `person${++count}`, identity = { email: `${name}@example.com`, tokenIdentifier: `issuer|${name}`, emailVerified: true };
     if (role) await t.run(async ctx => {
       const now = { createdAt: 1, updatedAt: 1, updatedByEmail: 'owner@example.com' };
@@ -381,6 +383,10 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
     'bookings/commands/updateBooking:recordStayStatus': ids => [{ bookingId: ids.onlineStay, expectedRevision: 1, status: 'checked_in' }],
     'bookings/guestLinks:linkGuestCustomer': ids => [{ bookingId: ids.openStay, customerId: ids.customers, expected: { customerId: null, source: null, review: false } }],
     'services/commands/createAppointment:createAppointment': ids => [{ serviceId: ids.visitService, staffId: ids.visitStaff, start: at('23T07:00'), guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, historicalReason: 'Entered later' }],
+    'services/commands/bookTogether:bookTogether': ids => [ids.customers, ids.today, undefined].map((customerId, i) => ({
+      key: `canary-visits-${i}`, start: at('23T18:00'), people: [{ serviceId: ids.visitService, staffId: ids.visitStaff, guestName: CANARY.name, guestPhone: CANARY.phone, guestEmail: CANARY.email, ...(customerId ? { customerId } : {}) }],
+    })),
+    'services/commands/moveTogether:moveTogether': ids => [{ key: 'canary-move', start: at('23T18:00'), tellGuest: false, people: [{ appointmentId: ids.appointments, expectedRevision: 1, staffId: ids.visitStaff }] }],
     'services/commands/correctAppointmentStatus:correctAppointmentStatus': ids => [{ appointmentId: ids.cancelledVisit, expectedRevision: 1, status: 'arrived', reason: 'Cancelled by mistake', effectiveAt: at('23T08:00') }],
     'services/commands/rescheduleAppointment:rescheduleAppointment': ids => [{ appointmentId: ids.appointments, expectedRevision: 1, start: at('23T07:00'), staffId: ids.visitStaff, historicalReason: 'Came today' }],
     'services/commands/setAppointmentAttendee:setAppointmentAttendee': ids => [
@@ -413,6 +419,7 @@ const EXTRA: Record<string, (ids: Ids) => Record<string, unknown>[]> = {
   'pos/taxDocuments:get': ids => [{ paper: { snapshotId: ids.receiptSnapshots } }, { paper: { documentId: ids.taxDocuments } }],
   'pos/taxDocuments:saveSettings': ids => [{ branchId: ids.branches, expectedRevision: 0, size: 'a4', language: 'en', invoiceDays: 7, footer: '', payNote: '', operationKey: 'canary-fresh-tap' }],
   'bookings/admin:searchAttachableStays': () => [{ query: 'Quill', date: '2026-12-29' }, { query: CANARY.email, date: '2026-12-29' }],
+  'services/guests:guestsToBook': () => ['', 'Quill', CANARY.email].map(query => ({ query, date: '2026-12-29' })),
   'bookings/admin:listCleanupCandidates': () => [{ olderThanDays: 2 }],
   'bookings/guestLinks:linkReviewQueue': () => [{ today: '2026-12-23', paginationOpts: page }],
   'notifications/admin:forSubject': ids => [{ subjectType: 'stay', subjectId: ids.bookings }],

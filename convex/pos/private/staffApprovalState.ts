@@ -3,7 +3,7 @@ import { validate } from 'convex-helpers/validators';
 import { ConvexError, convexToJson, v, type Infer } from 'convex/values';
 import type { Doc, Id, TableNames } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { type requireStaff, type StaffActor } from '../../auth/model';
+import { grantCapabilities, type requireStaff, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
@@ -15,6 +15,7 @@ import { readOrderProjection } from './orderLifecycle';
 import { orderRefunds } from './orderRefunds';
 import { isCredit } from '../../shared/commerce';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './checkoutAccess';
+import { refuse } from '../../shared/refuse';
 
 /** Stable serialization includes optional fields, revisions, coupons and source records. */
 function canonical(value: unknown): string {
@@ -47,7 +48,8 @@ export async function requesterFingerprint(ctx: ReadCtx, tokenIdentifier: string
   // since its verified primary email may have changed after accepting the invite.
   const branches = grant && grant.role !== 'owner' ? await listAssignedBranches(ctx, grant.branchIds, readBudget(ctx)) : [];
   const role = grant && (grant.role === 'owner' || branches.length > 0) ? grant.role : null;
-  return { role, branchIds: branches.map(branch => branch._id), fingerprint: canonical({ role, grant }) };
+  // Only someone who may not decide themselves asks: a cashier, or a manager without "Approve refunds and discounts".
+  return { role, asks: grant !== null && role !== null && !grantCapabilities(grant).approve, branchIds: branches.map(branch => branch._id), fingerprint: canonical({ role, grant }) };
 }
 
 /**
@@ -88,7 +90,7 @@ export async function orderFingerprint(
     currentOrder ?? read(() => ctx.db.get(orderId)), read(() => orderLines(ctx, orderId)), read(() => orderLineLinks(ctx, orderId)),
   ]);
   const bookingIds = new Set(lines.flatMap(line => line.bookingId ? [line.bookingId] : []));
-  const appointmentIds = new Set(lines.flatMap(line => line.appointmentId ? [line.appointmentId] : []));
+  const appointmentIds = new Set(lines.flatMap(line => line.appointmentId ?? line.addOnAppointmentId ?? []));
   for (const line of lines) if (line.feeAppointmentId) appointmentIds.add(line.feeAppointmentId);
   for (const link of links) {
     if (link.bookingId) bookingIds.add(link.bookingId);
@@ -124,7 +126,7 @@ async function checkoutQueueStatus(ctx: ReadCtx, request: CheckoutApprovalReques
   const rules = currentRules ?? await readApprovalDocument(ctx, () => cashierRules(ctx));
   if (rules.revision !== request.rulesRevision || rulesFingerprint(rules) !== request.rulesFingerprint) return 'stale';
   const requester = await requesterFingerprint(ctx, request.requesterTokenIdentifier);
-  if (requester.role !== 'cashier' || requester.fingerprint !== request.requesterAccessFingerprint) return 'revoked' as const;
+  if (!requester.asks || requester.fingerprint !== request.requesterAccessFingerprint) return 'revoked' as const;
   const order = currentOrder ?? await getApprovalTarget(ctx, request.orderId);
   if (!order || order.revision !== request.orderRevision ||
     await orderFingerprint(ctx, request.orderId, request.payload, order) !== request.orderFingerprint) return 'stale';
@@ -147,10 +149,10 @@ export function canReviewApproval(actor: StaffActor, request: ApprovalRequest) {
 export function approvalPageWindow(cursor: string | null, endCursor: string | null | undefined, now: number) {
   const boundary = cursor ?? endCursor;
   const cutoff = boundary == null ? now : Number(/^([0-9]+):/.exec(boundary)?.[1]);
-  if (!Number.isSafeInteger(cutoff) || cutoff > now) throw new ConvexError('InvalidCursor: Reopen the approvals queue.');
+  if (!Number.isSafeInteger(cutoff) || cutoff > now) refuse('InvalidCursor', 'The list has changed since. Open Approvals again.');
   const prefix = `${cutoff}:`;
   const unwrap = (value: string) => {
-    if (!value.startsWith(prefix)) throw new ConvexError('InvalidCursor: Reopen the approvals queue.');
+    if (!value.startsWith(prefix)) refuse('InvalidCursor', 'The list has changed since. Open Approvals again.');
     return value.slice(prefix.length);
   };
   return {
@@ -192,7 +194,7 @@ async function adjustmentAuthorityStatus(ctx: ReadCtx, request: AdjustmentReques
   ]);
   if (rules.revision !== request.rulesRevision || await sha256(JSON.stringify(convexToJson(rules))) !== request.rulesFingerprint) return 'stale';
   const grantCurrent = request.payload.requester === request.requesterTokenIdentifier &&
-    grant?.role === 'cashier' && await sha256(JSON.stringify(convexToJson(grant))) === request.requesterAccessFingerprint &&
+    grant !== null && !grantCapabilities(grant).approve && await sha256(JSON.stringify(convexToJson(grant))) === request.requesterAccessFingerprint &&
     (await listAssignedBranches(ctx, grant.branchIds, readBudget(ctx))).length > 0;
   return grantCurrent ? 'current' : 'revoked';
 }
@@ -383,7 +385,7 @@ export async function returnApprovalDetail(ctx: ReadCtx, accessReads: number, re
       readApprovalDocument(ctx, () => cashierRules(ctx)),
       requesterFingerprint(ctx, request.requesterTokenIdentifier),
     ]);
-    authorityRevoked = requester.role !== 'cashier' || requester.fingerprint !== request.requesterAccessFingerprint;
+    authorityRevoked = !requester.asks || requester.fingerprint !== request.requesterAccessFingerprint;
     authorityCurrent = !authorityRevoked && rules.revision === request.rulesRevision &&
       (request.rulesFingerprint === undefined || rulesFingerprint(rules) === request.rulesFingerprint);
   }

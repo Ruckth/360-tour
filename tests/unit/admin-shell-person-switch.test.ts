@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
+import { access, StandInSocket, token } from "./convex-stand-in-socket";
 
 const session = vi.hoisted(() => ({ person: "", listeners: new Set<() => void>() }));
 vi.mock("@clerk/tanstack-react-start", async () => {
@@ -28,57 +29,6 @@ vi.mock("@/platform/navigation", () => ({
 }));
 // Only the gate matters here: the frame's first piece shows that the frame was drawn.
 vi.mock("@/components/admin/ConfirmDialog", () => ({ ConfirmProvider: () => createElement("p", null, "Admin frame"), useConfirm: () => vi.fn() }));
-
-const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-const token = (person: string) => {
-  const now = Math.floor(Date.now() / 1000);
-  return `${encode({ alg: "none" })}.${encode({ sub: person, iat: now, exp: now + 3600 })}.x`;
-};
-const access: Record<string, unknown> = {};
-
-type ClientMessage = { type: string; tokenType?: string; value?: string; baseVersion?: number; newVersion?: number; modifications?: { type: string; queryId: number; udfPath: string }[] };
-/** The part of Convex's sync protocol this needs: one answer per message, in the order they arrived. */
-class StandInSocket {
-  static OPEN = 1;
-  readyState = 0;
-  onopen?: () => void;
-  onmessage?: (message: { data: string }) => void;
-  onclose?: (event: object) => void;
-  private version = { querySet: 0, identity: 0, ts: btoa("\0".repeat(8)) };
-  private person: string | null = null;
-  private asked = new Map<number, string>();
-  private answered = new Map<number, string>();
-  private work = Promise.resolve();
-  constructor() { setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
-  send(data: string) {
-    this.work = this.work.then(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 15));
-      this.handle(JSON.parse(data) as ClientMessage);
-    });
-  }
-  private handle(message: ClientMessage) {
-    const startVersion = { ...this.version };
-    if (message.type === "Authenticate") {
-      this.person = message.tokenType === "None" ? null : (JSON.parse(atob(message.value!.split(".")[1])) as { sub: string }).sub;
-      this.version.identity = message.baseVersion! + 1;
-    } else if (message.type === "ModifyQuerySet") {
-      this.version.querySet = message.newVersion!;
-      for (const change of message.modifications!) {
-        if (change.type === "Add") this.asked.set(change.queryId, change.udfPath);
-        else this.asked.delete(change.queryId);
-      }
-    } else return;
-    const modifications = [...this.asked].flatMap(([queryId, path]) => {
-      const value = path === "auth/staffAccess:myAccess" ? access[this.person ?? "nobody"] ?? null : null;
-      if (this.answered.get(queryId) === JSON.stringify(value)) return [];
-      this.answered.set(queryId, JSON.stringify(value));
-      return [{ type: "QueryUpdated", queryId, value, logLines: [], journal: null }];
-    });
-    this.version.ts = btoa("\x01" + "\0".repeat(7));
-    this.onmessage?.({ data: JSON.stringify({ type: "Transition", startVersion, endVersion: { ...this.version }, modifications }) });
-  }
-  close() { this.readyState = 3; this.onclose?.({ code: 1000, reason: "" }); }
-}
 
 /** Convex's own sign-in state, following the same session. */
 function useAuth() {

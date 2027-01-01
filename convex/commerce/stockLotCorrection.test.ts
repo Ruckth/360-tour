@@ -8,6 +8,7 @@ import { resortMidnight, resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { legacyUnattributedLotCode } from './private/stockExpansionLedger';
 import { writeStockMovement } from './private/stockLedger';
+import { lotExpiredFrom } from '../shared/commerce/stock';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const lots = api.commerce.stockLots;
@@ -133,7 +134,7 @@ it('fixes an expired date: the lot sells again at once, at every branch, and its
   expect(await sell(1, beachId)).toEqual([{ lotId, quantity: 1 }]);
 
   const jobs = await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect());
-  expect(jobs.some(job => job.name.includes('notifyLotExpiry') && job.scheduledTime === next &&
+  expect(jobs.some(job => job.name.includes('notifyLotExpiry') && job.scheduledTime === lotExpiredFrom(next) &&
     (job.args[0] as { lotId: string }).lotId === lotId)).toBe(true);
   const rows = await t.run(ctx => ctx.db.query('stockLotCorrections').withIndex('by_lotId_and_createdAt', q => q.eq('lotId', lotId)).collect());
   expect(rows).toHaveLength(1);
@@ -333,8 +334,9 @@ it('refuses a date that would stop held units selling before their hold ends; ea
     .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
   await expect(nok.mutation(lots.correctLot, { ...base, operationKey: 'held-past', expected: await details(lotId), changes: { expiresAt: Date.now() - day } }))
     .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
-  // A lot is only kept for a hold when it expires after the hold ends, so the hold's own end is refused too.
-  await expect(nok.mutation(lots.correctLot, { ...base, operationKey: 'held-edge', expected: await details(lotId), changes: { expiresAt: holdEnds } }))
+  // A lot is good through its printed day, so the day before the hold ends is too early and the hold's own day is not.
+  const dayBefore = resortMidnight(resortTodayIso(holdEnds - day));
+  await expect(nok.mutation(lots.correctLot, { ...base, operationKey: 'held-edge', expected: await details(lotId), changes: { expiresAt: dayBefore } }))
     .rejects.toMatchObject({ data: { code: 'STOCK_LOT_HELD', units: 2 } });
   const preview = await nok.query(lots.previewLotCorrection, { branchId, lotId });
   expect(preview.holds).toEqual([{ quantity: 2, expiresAt: holdEnds }]);
@@ -391,7 +393,7 @@ it('lists a lot\'s history: corrections, this lot\'s movements here and the day 
   expect(history.more).toBe(false);
   expect(history.entries.map(entry => [entry.type, entry.at])).toEqual([
     ['correction', t0 + 2 * day],
-    ['expired', t0 + day],
+    ['expired', lotExpiredFrom(t0 + day)],
     ['movement', t0 + 2 * minute],
     ['movement', t0],
   ]);

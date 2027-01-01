@@ -14,7 +14,7 @@ export function BookingDatePickerSkeleton() {
         <div className="h-12 animate-pulse rounded-lg bg-muted" />
         <div className="h-12 animate-pulse rounded-lg bg-muted" />
       </div>
-      <div className="h-4 w-48 animate-pulse rounded bg-muted" />
+      <div className="h-4 w-48 max-w-full animate-pulse rounded bg-muted" />
     </div>
   );
 }
@@ -25,7 +25,7 @@ export function SavedBooking({ href }: { href: string }) {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <div className="mb-4 md:mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">{t("directBooking")}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text">{t("directBooking")}</p>
         <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">{t("reserveTitle")}</h1>
       </div>
       <Card data-testid="booking-saved" className="max-w-xl space-y-4 p-5 md:p-7">
@@ -51,9 +51,8 @@ export function BookingActionBar({
   formatMoney,
   step,
   submitting,
-  couponChecking,
+  checking,
   canContinue,
-  canSubmit,
   onPrevious,
   onNext,
   onSubmit,
@@ -68,9 +67,9 @@ export function BookingActionBar({
   formatMoney: (amount: number) => string;
   step: BookingStep;
   submitting: boolean;
-  couponChecking: boolean;
+  /** The code, the dates or the terms are still being read. Otherwise Pay can be pressed, and says what is missing. */
+  checking: boolean;
   canContinue: boolean;
-  canSubmit: boolean;
   onPrevious: () => void;
   onNext: () => void;
   onSubmit: () => void;
@@ -124,9 +123,9 @@ export function BookingActionBar({
           </Button>
         )}
         {step === "info" ? (
-          <Button data-booking-continue onClick={onSubmit} disabled={submitting || couponChecking || !canSubmit} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
+          <Button data-booking-continue onClick={onSubmit} disabled={submitting || checking} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
             <CreditCard className="h-4 w-4" />
-            {submitting || couponChecking
+            {submitting || checking
               ? t("checking")
               : priceNotice
                 // After a price rise, Pay names the new total so it is seen before paying.

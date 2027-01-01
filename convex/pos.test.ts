@@ -9,6 +9,9 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { takePayment, type Sale } from './testing/takePayment.test-support';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const weekdays = [0, 1, 2, 3, 4, 5, 6];
 /** The linked customer's profile revision as the cashier reviewed it (customers.ts assertCustomerReviewed). */
@@ -623,7 +626,7 @@ describe('source changes', () => {
 			createdAt: 0, updatedAt: 0, updatedByEmail: 'admin@example.com'
 		}));
 		const outsider = t.withIdentity(otherBranch);
-		expect(await outsider.query(api.bookings.admin.searchBookings, { query: 'Mia' })).toEqual([]);
+		expect((await outsider.query(api.bookings.admin.findStays, { query: 'Mia' })).stays).toEqual([]);
 		await expect(outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay, guestName: 'Mia', guestPhone: '0811111111', bookingId })).rejects.toThrow('no longer exists');
 		const standalone = await outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay + 3_600_000 * 4, guestName: 'Mia', guestPhone: '0811111111' });
 		const standaloneOrder = (await admin.query(api.pos.orders.ordersForBooking, { appointmentId: standalone.appointmentId }))!.activeOrder!;
@@ -847,6 +850,23 @@ describe('order rows', () => {
 		expect(view.order).toMatchObject({ orderNumber: 1, title: 'Order #1', itemCount: 4, total: 2240000 });
 	});
 
+	it('sells a villa night at the direct price, as the website does, and a manager can still set another', async () => {
+		const { t, admin, propertyId, order } = await setup();
+		await t.run(ctx => ctx.db.patch(propertyId, { pricePerNight: 450000, directDiscountPercent: 1000 }));
+		const catalog = await admin.query(api.pos.catalog.stableCatalog, {});
+		expect(catalog.rooms).toMatchObject([{ price: 405000, fullPrice: 450000 }]);
+		const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'room', propertyId } });
+		await admin.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'room', propertyId } });
+		expect(await order(orderId)).toMatchObject({ order: { total: 810000 }, lines: [{ kind: 'room', qty: 2, unitPrice: 405000, net: 810000 }] });
+		await admin.mutation(api.pos.commands.overrideLinePrice.overrideLinePrice, { lineId, price: 380000, note: 'Long stay' });
+		expect(await order(orderId)).toMatchObject({ order: { total: 760000 } });
+		// No direct discount: one price, nothing to strike through.
+		await t.run(ctx => ctx.db.patch(propertyId, { directDiscountPercent: 0 }));
+		const [room] = (await admin.query(api.pos.catalog.stableCatalog, {})).rooms;
+		expect(room).toMatchObject({ price: 450000 });
+		expect(room).not.toHaveProperty('fullPrice');
+	});
+
 	it('prints the therapist a paid row was issued with, even after a rename', async () => {
 		const { admin, serviceId, nok, order, settle } = await setup();
 		const { orderId, lineId } = await admin.mutation(api.pos.commands.addItem.addItem, { item: { kind: 'service', serviceId } });
@@ -899,7 +919,8 @@ describe('order rows', () => {
 		const { t, admin, serviceId, propertyId, bookingId, order } = await setup();
 		await t.run(async (ctx) => {
 			await ctx.db.patch(serviceId, { imageUrl: 'https://example.com/massage.jpg' });
-			await ctx.db.patch(propertyId, { images: ['/pool-villa-pool.webp', '/pool-villa-living.webp'] });
+			// A retired demo picture is never the villa's photo (shared/pictures).
+			await ctx.db.patch(propertyId, { images: ['/garden-image.webp', '/pool-villa-pool.webp', '/pool-villa-living.webp'] });
 		});
 		const catalog = await admin.query(api.pos.catalog.stableCatalog, {});
 		expect(catalog.services[0].imageUrl).toBe('https://example.com/massage.jpg');

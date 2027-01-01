@@ -4,7 +4,7 @@ import { api, internal } from '../_generated/api';
 import { queueStaffAlert } from '../messaging/model';
 import { at, closeResort, day, openResort } from '../testing/notifications.test-support';
 import { lineEnv, staffResort } from '../testing/staffNotifications.test-support';
-import { testGrantVersion } from '../testing/staff.test-support';
+import { seedTestBranch, testGrantVersion } from '../testing/staff.test-support';
 
 beforeEach(() => { openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared'); });
 afterEach(closeResort);
@@ -46,7 +46,7 @@ describe('off, staff get exactly what they always got', () => {
 		await world.t.run(async (ctx) => {
 			const row = (await ctx.db.query('notificationSettings').first())!;
 			const messages = { ...row.config.messages };
-			for (const id of ['newb', 'help', 'smoved', 'tomorrow'] as const) messages[id] = { ...messages[id], on: false, people: [world.refs.owner, world.refs.mali] };
+			for (const id of ['newb', 'help', 'transfer', 'approval', 'smoved', 'tomorrow'] as const) messages[id] = { ...messages[id], on: false, people: [world.refs.owner, world.refs.mali] };
 			await ctx.db.patch(row._id, { config: { ...row.config, messages } });
 		});
 	};
@@ -62,6 +62,22 @@ describe('off, staff get exactly what they always got', () => {
 		expect([plain.jobs, stopped.jobs, on.jobs]).toEqual([[], [], []]);
 		expect(stopped.fetched).toEqual(plain.fetched);
 		expect(on.fetched).toEqual(plain.fetched);
+	}, 60_000);
+});
+
+describe('a chat app set to staff only', () => {
+	it('tells the chosen people when a chat starts to wait, once, and nobody while notifications are off', async () => {
+		for (const [row, jobs] of [[{ on: false }, 0], [{}, 1]] as const) {
+			const world = await staffResort(row);
+			await world.link('mali', 'Umali');
+			await world.choose({ help: ['mali'] });
+			if (row.on === false) await world.t.run(async (ctx) => { const settings = (await ctx.db.query('notificationSettings').first())!; await ctx.db.patch(settings._id, { on: false }); });
+			await world.admin.mutation(api.settings.settings.setChannelAi, { channel: 'line', ai: false });
+			await world.says('Uguest', 'Is there a gym?');
+			await world.says('Uguest', 'And a sauna?');
+			expect((await world.staffJobs()).length).toBe(jobs);
+			closeResort(); openResort(); lineEnv(); vi.stubEnv('STAFF_LINE_USER_ID', 'Ushared');
+		}
 	}, 60_000);
 });
 
@@ -135,6 +151,37 @@ describe('Link LINE', () => {
 	});
 });
 
+describe('a guest needs help', () => {
+	const asks = async (world: World, visitorName: string | undefined, question: string) => {
+		await world.t.run(async (ctx) => {
+			const sessionId = await ctx.db.insert('conversations', { channel: 'web', visitorId: 'web:help', lastSeenAt: Date.now(), createdAt: Date.now(), messageCount: 1, ...(visitorName ? { visitorName } : {}) });
+			const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content: question, timestamp: Date.now() });
+			await ctx.db.patch(sessionId, { latestGuestMessageId: messageId });
+			await queueStaffAlert(ctx, sessionId, question, messageId);
+		});
+		await world.settle();
+	};
+
+	it('names the guest and the subject, never their words, by every road out', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ help: ['mali'] });
+		await asks(world, 'Emma Sample', 'Can I book a massage? I am pregnant. Call 081/234/4821 or write emma@example.com');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('Emma asks about a massage.');
+		const out = vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => String(init?.body ?? '')).join('\n');
+		for (const part of ['pregnant', '4821', 'emma@', 'Can I']) expect(out).not.toContain(part);
+	});
+
+	it('says so plainly for a guest with no name', async () => {
+		const world = await staffResort({}), { link, choose, pushes } = world;
+		await link('mali', 'Umali');
+		await choose({ help: ['mali'] });
+		await asks(world, undefined, 'Is the pool heated?');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).toContain('A guest needs help in the chat.');
+		expect(pushes.find((push) => push.to === 'Umali')!.text).not.toContain('pool');
+	});
+});
+
 describe('new booking', () => {
 	it('goes to the chosen people instead of the owner’s email, without phone, email or money', async () => {
 		const world = await staffResort({}), { link, choose, pushes, staffJobs, ownerMails } = world;
@@ -145,7 +192,8 @@ describe('new booking', () => {
 		expect(await staffJobs()).toEqual(['newb sent line:sent']);
 		expect(pushes).toHaveLength(1);
 		expect(pushes[0]).toMatchObject({ to: 'Uowner', key: expect.stringMatching(/^[0-9a-f-]{36}$/) });
-		expect(pushes[0].text).toContain('New booking: Emma, Villa Sample, Fri, Nov 13, 2026 to Mon, Nov 16, 2026.');
+		// How many are coming and whether they paid, in words: no amount.
+		expect(pushes[0].text).toContain('New booking: Emma, Villa Sample, Fri, Nov 13, 2026 to Mon, Nov 16, 2026. 2 guests, not paid.');
 		expect(pushes[0].text).toContain('/admin/hotel?booking=');
 		for (const part of ['+66', '@', '฿', 'Sample Guest']) expect(pushes[0].text).not.toContain(part);
 		expect(await ownerMails()).toBe(0);
@@ -238,7 +286,7 @@ describe('new booking', () => {
 		await chat(world);
 		await world.settle();
 		const toMali = () => pushes.filter((push) => push.to === 'Umali').map((push) => push.text.split('\n')[0]);
-		expect(toMali()).toEqual(['A guest needs help in the chat.']);
+		expect(toMali()).toEqual(['Sample needs help in the chat.']);
 		await world.until(at(1, '08:30'), [8]);
 		expect(toMali()).toHaveLength(2);
 	});
@@ -303,13 +351,40 @@ describe('your appointment changed', () => {
 		const world = await told(), { desk, move, cancel, later, heard } = world;
 		const id = await desk(2, '14:00', { guestName: 'Emma Sample' });
 		await later(5);
-		expect(heard()).toEqual(['Umali New for you: Thai massage with Emma, Thu, Nov 5, 2026 14:00.']);
+		expect(heard()).toEqual(['Umali New for you: Thai massage with Emma, Thu, Nov 5, 2026 14:00, 60 min.']);
 		await move(id, 2, '16:00');
 		await later(5);
-		expect(heard()).toEqual(['Umali Thai massage with Emma moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 16:00.']);
+		expect(heard()).toEqual(['Umali Thai massage with Emma moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 16:00, 60 min.']);
 		await cancel(id);
 		await later(5);
-		expect(heard()).toEqual(['Umali Cancelled: Thai massage with Emma, Thu, Nov 5, 2026 16:00.']);
+		expect(heard()).toEqual(['Umali Cancelled: Thai massage with Emma, Thu, Nov 5, 2026 16:00, 60 min.']);
+	});
+
+	it('says how long and at which villa, and links to what that person may open', async () => {
+		const world = await told(), { desk, later, pushes, staffId, otherStaffId, t } = world;
+		const stay = await world.book({ status: 'confirmed', checkIn: day(1), checkOut: day(4) });
+		// Mali signs in as a therapist who only hands over visits; Dao has no sign-in.
+		await t.run(async (ctx) => {
+			const branchId = await seedTestBranch(ctx);
+			await ctx.db.insert('staffGrants', { email: 'mali@example.com', tokenIdentifier: 'issuer|mali', role: 'cashier', branchIds: [branchId], displayName: 'Mali', customerAccess: ['treat'], createdAt: 1, updatedAt: 1, updatedByEmail: 'desk@example.com' });
+			await ctx.db.insert('serviceStaffIdentities', { staffId, tokenIdentifier: 'issuer|mali' });
+		});
+		const id = await desk(2, '14:00', { guestName: 'Emma Sample', bookingId: stay });
+		await desk(2, '16:00', { guestName: 'Olga Sample', staffId: otherStaffId });
+		await later(5);
+		const said = (to: string) => pushes.find((push) => push.to === to)!.text.split('\n');
+		expect(said('Umali')).toEqual(['New for you: Thai massage with Emma, Thu, Nov 5, 2026 14:00, 60 min, Villa Sample.', `https://resort.example/service-fulfillment/${id}?openExternalBrowser=1`]);
+		// Nothing they could open: no link at all.
+		expect(said('Udao')).toEqual(['New for you: Thai massage with Olga, Thu, Nov 5, 2026 16:00, 60 min.']);
+	});
+
+	it('someone who runs the desk gets the calendar', async () => {
+		const world = await told(), { desk, later, pushes } = world;
+		await world.link('owner', 'Uowner');
+		await world.choose({ newb: ['owner'] });
+		const id = await desk(2, '14:00');
+		await later(5);
+		expect(pushes.find((push) => push.to === 'Uowner')!.text).toContain(`https://resort.example/admin/staff/calendar?appointment=${id}&date=2026-11-05&openExternalBrowser=1`);
 	});
 
 	it('given to somebody else: the old one hears nothing new about the guest, the new one gets it as new', async () => {
@@ -320,7 +395,7 @@ describe('your appointment changed', () => {
 		await admin.mutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails, { appointmentId: id, expectedRevision: await appointmentRevision(id), guestName: 'Olga Sample', guestPhone: '+66810000002' });
 		await move(id, 2, '15:00', otherStaffId);
 		await later(5);
-		expect(heard()).toEqual(['Udao New for you: Thai massage with Olga, Thu, Nov 5, 2026 15:00.', 'Umali Thai massage, Thu, Nov 5, 2026 14:00, is no longer yours.']);
+		expect(heard()).toEqual(['Udao New for you: Thai massage with Olga, Thu, Nov 5, 2026 15:00, 60 min.', 'Umali Thai massage, Thu, Nov 5, 2026 14:00, is no longer yours.']);
 	});
 
 	it('changes overnight are one message about how things are in the morning; back again is none', async () => {
@@ -337,7 +412,7 @@ describe('your appointment changed', () => {
 		await cancel(fresh);
 		expect(heard()).toEqual([]);
 		await until(at(1, '08:30'), [8]);
-		expect(heard()).toEqual(['Umali Thai massage with Sample moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 17:00.']);
+		expect(heard()).toEqual(['Umali Thai massage with Sample moved from Thu, Nov 5, 2026 14:00 to Thu, Nov 5, 2026 17:00, 60 min.']);
 	});
 
 	it('goes in their LINE’s Thai', async () => {
@@ -375,7 +450,7 @@ describe('your work tomorrow', () => {
 		await world.desk(1, '10:00', { guestName: 'Lukas Sample' });
 		await world.desk(1, '14:00', { guestName: 'Emma Sample' });
 		await world.to18();
-		expect(world.pushes.map((push) => `${push.to} ${push.text.split('\n').slice(0, 3).join(' | ')}`)).toEqual(['Umali Your work tomorrow: | 10:00 Thai massage, Lukas | 14:00 Thai massage, Emma']);
+		expect(world.pushes.map((push) => `${push.to} ${push.text.split('\n').slice(0, 3).join(' | ')}`)).toEqual(['Umali Your work tomorrow: | 10:00 Thai massage, Lukas, 60 min | 14:00 Thai massage, Emma, 60 min']);
 		await world.choose({ tomorrow: ['mali', 'dao'] });
 		// Moved to 19:00 the way the settings page saves it: the time keeps its id, and the day is not told twice.
 		const current = await world.admin.query(api.notifications.settings.get, {});
@@ -485,7 +560,7 @@ describe('one person, one LINE', () => {
 		await world.until(at(0, '18:00'), []);
 		await world.tick();
 		await world.later(15);
-		expect(world.pushes.map((push) => push.text.split('\n')[1]).sort()).toEqual(['10:00 Thai massage, Lukas', '14:00 Thai massage, Emma']);
+		expect(world.pushes.map((push) => push.text.split('\n')[1]).sort()).toEqual(['10:00 Thai massage, Lukas, 60 min', '14:00 Thai massage, Emma, 60 min']);
 		world.pushes.length = 0;
 		await newStay(world);
 		await world.later(5);
@@ -721,4 +796,74 @@ it('deleting a booking takes the staff messages about it, and their words', asyn
 	await world.t.run((ctx) => ctx.db.patch(stay, { status: 'cancelled' }));
 	await world.admin.mutation(api.bookings.commands.deleteBooking.deleteBooking, { bookingId: stay });
 	expect(await rows()).toEqual({ about: [], sends: 0 });
+});
+
+describe('a transfer to check and an approval to give', () => {
+	const TOKEN = 'guest-link-token';
+	/** A web stay whose guest says the transfer is sent. */
+	const sentTransfer = async (world: World) => {
+		const { t, admin } = world;
+		const { revision } = await admin.query(api.settings.guestPayments.get, {});
+		await admin.mutation(api.settings.guestPayments.update, { expectedRevision: revision, stayGuestTransfer: true, transferAccount: { bankName: 'Sample Bank', accountName: 'Resort Co., Ltd.', accountNumber: '123-4-56789-0', promptPayId: '0105555123450' } });
+		const bookingId = await world.book({ guestName: 'Emma Sample', source: 'web', accessToken: TOKEN, unpaidHoldExpiresAt: Date.now() + 2 * 3_600_000 });
+		const { checkId } = await t.mutation(api.bookings.transferChecks.startTransfer, { bookingId, accessToken: TOKEN });
+		const guest = { bookingId, accessToken: TOKEN, checkId };
+		await t.mutation(api.bookings.transferChecks.markTransferSent, guest);
+		// The same transfer reported twice is one message.
+		await t.mutation(api.bookings.transferChecks.markTransferSent, guest);
+		await world.settle();
+		return checkId;
+	};
+
+	it('a sent transfer goes at once, again after a day with how long, and never once it is answered', async () => {
+		const world = await staffResort({});
+		await world.link('owner', 'Uowner');
+		await world.choose({ transfer: ['owner', 'mali'] });
+		const checkId = await sentTransfer(world);
+		await world.later();
+		expect(world.pushes.map((push) => push.to)).toEqual(['Uowner']);
+		expect(world.pushes[0].text).toMatch(/^Emma says a bank transfer is sent for .+\. Please check the bank\./);
+		expect(world.pushes[0].text).toContain(`/admin/transfers?check=${checkId}`);
+		await world.until(Date.now() + 25 * 3_600_000, []);
+		expect(world.pushes).toHaveLength(2);
+		expect(world.pushes[1].text).toMatch(/^Still waiting after 2[4-6] hours/);
+		await world.t.run((ctx) => ctx.db.patch(checkId, { state: 'closed', closeReason: 'not_found' }));
+		await world.until(Date.now() + 50 * 3_600_000, []);
+		expect(world.pushes).toHaveLength(2);
+	});
+
+	it('an approval goes to who may give it, never to who asked, and not once it ran out', async () => {
+		const world = await staffResort({}), { t } = world;
+		await world.link('owner', 'Uowner');
+		await world.choose({ approval: ['owner'] });
+		const request = async (patch: Record<string, unknown> = {}) => {
+			const id = await t.run(async (ctx) => {
+				const orderId = await ctx.db.insert('orders', { orderNumber: 7, status: 'draft', itemCount: 0, hasItems: false, currency: 'THB', total: 30000, due: 30000, revision: 1, createdBy: 'till', createdAt: Date.now(), updatedAt: Date.now() });
+				const lineId = await ctx.db.insert('orderLines', { orderId, kind: 'service', name: 'Massage', qty: 1, unitPrice: 30000, catalogUnitPrice: 30000, currency: 'THB', createdAt: Date.now() });
+				return await ctx.db.insert('staffApprovalRequests', {
+					kind: 'discount', orderId, orderRevision: 1, orderFingerprint: '', amount: 3000, percent: 1000, totalBefore: 30000, totalAfter: 27000, reason: 'My private words', status: 'pending', createdAt: Date.now(), expiresAt: Date.now() + 300_000,
+					requesterEmail: 'till@example.com', requesterTokenIdentifier: 'till', requesterAccessFingerprint: '', rulesRevision: 0,
+					payload: { kind: 'discount', lineId, discount: { type: 'percent', value: 1000 } }, ...patch,
+				});
+			});
+			await t.mutation(internal.notifications.staff.approvalAsked, { requestId: id });
+			await world.later(1);
+			return id;
+		};
+		const id = await request();
+		expect(world.pushes.map((push) => push.to)).toEqual(['Uowner']);
+		expect(world.pushes[0].text).toContain(`/admin/today?approval=${id}`);
+		expect(world.pushes[0].text).not.toContain('private words');
+		await request({ requesterEmail: 'desk@example.com' });
+		await request({ expiresAt: Date.now() - 1 });
+		expect(world.pushes).toHaveLength(1);
+	});
+
+	it('off, nothing goes', async () => {
+		const world = await staffResort({});
+		await world.link('owner', 'Uowner');
+		await sentTransfer(world);
+		await world.until(Date.now() + 25 * 3_600_000, []);
+		expect([world.pushes, await world.staffJobs()]).toEqual([[], []]);
+	});
 });

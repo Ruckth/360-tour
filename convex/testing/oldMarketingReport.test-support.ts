@@ -6,7 +6,7 @@ import { includedVat, lineAppliedDeposit, orderTitle } from '../shared/orderMath
 import { ReadBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { stayMoney } from '../shared/stayMoney';
 import { ATTRIBUTION_MODEL, touchFromLink } from '../shared/marketingAttribution';
-import { addTenderDay, isExternalRefund, isSettledOrder, orderPaymentRecord, projectOrderSale, projectTender, projectVoucherMovement, tenderDay, type TenderDay, type VoucherDay } from '../shared/tenderProjection';
+import { addTenderDay, isExternalRefund, isSettledOrder, orderPaymentRecord, prepaidVatBase, projectOrderSale, projectTender, projectVoucherMovement, tenderDay, type TenderDay, type VoucherDay } from '../shared/tenderProjection';
 
 export const reportSpend = (row: Doc<'marketingSpend'>) => ({ id: row._id, campaignId: row.campaignId, amount: row.amount, from: row.from, to: row.to, ...(row.note !== undefined ? { note: row.note } : {}) });
 
@@ -341,7 +341,8 @@ export async function readMarketingReport(
 			if (basis === 'cohort' || inRange(refund.businessDate)) refundedVatBase += refund.amount;
 			else if (refund.businessDate < from) rangeRefundsBefore += refund.amount;
 		}
-		const receiptVatBase = lines?.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0), 0) ?? 0;
+		// Told since: a visit a package pays for has its own VAT (projectOrderSale), so it is no part of the rest's.
+		const receiptVatBase = lines?.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0) - prepaidVatBase(line), 0) ?? 0;
 		const remainingVatBase = receiptVatBase - rangeRefundsBefore;
 		const refundTax = refundedVatBase > 0 ? {
 			refundedVatBase, refundedVat: includedVat(remainingVatBase) - includedVat(remainingVatBase - refundedVatBase),

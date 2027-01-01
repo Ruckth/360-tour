@@ -1,9 +1,10 @@
 import type { AppHref } from "@/platform/href";
-import { ArrowLeft, ChevronRight, Info, LogOut, MapPin, Shield, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ChevronRight, Info, LogOut, MapPin, Shield, ShieldAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { SignOutButton } from "@clerk/tanstack-react-start";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { releaseSession } from "@/lib/react/held-session";
 import { useAdminBranch } from "./branch-context";
 import { BranchStatePill } from "./branch-pills";
 
@@ -24,16 +25,18 @@ export function GateCard({ title, children }: { title: string; children: ReactNo
  * No admin access: a signed-in person without a role (or whose last branch was removed). Someone
  * who had access earlier in this session is told it changed. Sign out is the only action.
  */
-export function NoAccessCard({ email, changed }: { email: string | null; changed: boolean }) {
+export function NoAccessCard({ email, changed, expired = false }: { email: string | null; changed: boolean; /** Their invitation ran out before they signed in. */ expired?: boolean }) {
   const who = email ?? "This account";
   return (
-    <GateCard title={changed ? "Your access has changed" : "No access"}>
-      {changed ? (
+    <GateCard title={expired ? "Your invitation expired" : changed ? "Your access has changed" : "No access"}>
+      {expired ? (
+        <p>{who} was invited, and the invitation ran out. Ask the owner to renew it in Settings › Team. Then open this page again.</p>
+      ) : changed ? (
         <p>{who} no longer has admin access. Anything not yet saved on this device was not sent.</p>
       ) : (
         <p>{who} doesn’t have access to the admin.</p>
       )}
-      <p>If this looks wrong, ask a company owner.</p>
+      {expired ? null : <p>If this looks wrong, ask the owner.</p>}
       <SignOutButton redirectUrl="/admin">
         <Button className="w-full">
           <LogOut aria-hidden className="size-4" />
@@ -80,7 +83,7 @@ export function BranchChooser({ email }: { email: string | null }) {
       </p>
       <BranchChoices />
       <p className="text-xs">{email ? `Signed in as ${email}. ` : ""}We remember your choice on this device only.</p>
-      <SignOutButton redirectUrl="/admin"><Button variant="ghost">Sign out</Button></SignOutButton>
+      <SignOutButton redirectUrl="/admin"><Button variant="ghost" onClick={releaseSession}>Sign out</Button></SignOutButton>
     </GateCard>
   );
 }
@@ -146,25 +149,34 @@ export function BranchReturnBanner() {
   );
 }
 
+/** A page that stopped: one icon, what happened, and the ways on. */
+export function StopCard({ icon: Icon, title, children, actions }: { icon: LucideIcon; title: string; children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="grid flex-1 place-items-center px-5 py-10">
+      <section role="alert" className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-sm">
+        <Icon aria-hidden="true" className="mb-4 size-6 text-muted-foreground" />
+        <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{children}</p>
+        <div className="mt-5 flex flex-wrap gap-2">{actions}</div>
+      </section>
+    </div>
+  );
+}
+
 /**
  * A record from a branch this person isn't assigned to. Fixed copy only: never the server's
  * message, the guest, an amount or a name.
  */
 export function BranchForbiddenCard({ backHref, backLabel }: { backHref: AppHref; backLabel: string }) {
   return (
-    <div className="grid flex-1 place-items-center px-5 py-10">
-      <section role="alert" className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-sm">
-        <ShieldAlert aria-hidden="true" className="mb-4 size-6 text-muted-foreground" />
-        <h2 className="text-lg font-semibold text-foreground">You don’t have access to this branch’s records</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          This link opens a record from a branch you aren’t assigned to. Ask a company owner if you need it.
-        </p>
-        <ButtonLink href={backHref} className="mt-5">
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          {backLabel}
-        </ButtonLink>
-      </section>
-    </div>
+    <StopCard icon={ShieldAlert} title="You don’t have access to this branch’s records" actions={
+      <ButtonLink href={backHref}>
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        {backLabel}
+      </ButtonLink>
+    }>
+      This link opens a record from a branch you aren’t assigned to. Ask a company owner if you need it.
+    </StopCard>
   );
 }
 

@@ -48,6 +48,15 @@ it("the booking terms version is the Terms page's Last updated date", () => {
   expect(en.Legal.lastUpdated).toBe(`Last updated ${date}`);
 });
 
+// Card can be off (Settings › Guest payments), and one version must stay one wording whatever that switch says.
+it("the Terms page offers card in no language", () => {
+  const card = /\bcards?\b|karte|tarjeta|\bcarte\b|\bcarta\b|карт|カード|카드|卡|บัตร|कार्ड/i;
+  const dir = path.resolve(import.meta.dirname, "../../messages");
+  for (const file of readdirSync(dir).filter((name) => name.endsWith(".json"))) {
+    expect(JSON.stringify(termsCopy(JSON.parse(readFileSync(path.join(dir, file), "utf8")) as Messages)), file).not.toMatch(card);
+  }
+});
+
 // So the fingerprint can't miss new copy: with every pinned message masked, the Terms page shows no
 // words in any state it can render. Masking drops placeholders, so interpolated values never show here:
 // Settings facts (times, minutes, the cancellation text) are kept in the settings history, and the code

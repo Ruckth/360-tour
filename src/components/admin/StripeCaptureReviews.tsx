@@ -1,18 +1,21 @@
 import { useState } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
+import { useLinkedRow } from "@/components/admin/use-linked-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/shared/format/errors";
 import { formatMoney } from "@/shared/format";
+import { useKeptPaginatedQuery } from "@/shared/convex/kept-queries";
 
 function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
   const resolve = useMutation(api.bookings.payments.stripe.resolveCaptureReview);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const linked = useLinkedRow("stripe", review._id);
   async function close() {
     setError("");
     setPending(true);
@@ -20,7 +23,7 @@ function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
     catch (reason) { setError(errorText(reason, "The review could not be closed.")); }
     finally { setPending(false); }
   }
-  return <li className="grid gap-2 border-t pt-3">
+  return <li ref={linked} tabIndex={-1} className="grid gap-2 border-t pt-3">
     <p><strong>{formatMoney(review.amount, review.currency.toUpperCase())}</strong> · {review.reason}</p>
     <p className="break-all text-sm">Booking {review.bookingReference} · Stripe payment {review.paymentIntentId} · Session {review.sessionId}</p>
     <label className="grid gap-1 text-sm">How was this payment reconciled?
@@ -32,7 +35,7 @@ function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
 }
 
 export function StripeCaptureReviews() {
-  const { results: reviews, status, loadMore } = usePaginatedQuery(api.bookings.payments.stripe.pendingCaptureReviews, {}, { initialNumItems: 25 });
+  const { results: reviews, status, loadMore } = useKeptPaginatedQuery(api.bookings.payments.stripe.pendingCaptureReviews, {}, { initialNumItems: 25 });
   if (!reviews.length && status !== "CanLoadMore" && status !== "LoadingMore") return null;
   return <Card className="grid gap-3 p-4">
     <h2 className="font-semibold">Stripe payments needing review</h2>

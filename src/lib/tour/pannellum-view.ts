@@ -1,5 +1,5 @@
-// Pure geometry and error rules for the Pannellum guest renderer. Hotspot positions are stored in the
-// three.js world of `RoomSphere` (see tour-geometry); Pannellum addresses the same image point by yaw/pitch.
+// Pure geometry and error rules for the Pannellum guest renderer. Hotspot positions are stored as in
+// tour-geometry; Pannellum addresses the same image point by yaw/pitch.
 
 import { SPHERE_ROTATION_Y } from "@/lib/tour-geometry";
 
@@ -12,9 +12,9 @@ function wrapDegrees(value: number) {
 }
 
 /**
- * The yaw/pitch at which Pannellum draws the equirectangular image point that the three.js sphere
- * draws in this world-space direction. The sphere maps image column u to azimuth φ = 2πu
- * (x = -cos φ, z = sin φ) and is then turned by `SPHERE_ROTATION_Y`.
+ * The yaw/pitch of the equirectangular image point a stored hotspot position marks. Stored positions
+ * are those of the sphere turned by `SPHERE_ROTATION_Y`, which maps image column u to azimuth
+ * φ = 2πu (x = -cos φ, z = sin φ); `RoomSphere`'s flip in x comes after and is not part of them.
  */
 export function pannellumView([x, y, z]: readonly number[]) {
   const length = Math.hypot(x, y, z);
@@ -41,24 +41,4 @@ export function tourHfov(width: number, height: number) {
   const aspect = width > 0 && height > 0 ? width / height : 1;
   const hfov = 2 * Math.atan(Math.tan(TOUR_VERTICAL_FOV / 2 / DEG) * aspect) * DEG;
   return Math.min(120, Math.max(30, Math.round(hfov * 10) / 10));
-}
-
-/**
- * Pannellum reports every failure as display text. These tokens replace its strings so a
- * missing or unreadable image (retryable) is told apart from an unusable renderer (fallback).
- */
-const FILE_ERROR = "tour-file-error";
-export const PANNELLUM_STRINGS = {
-  fileAccessError: `${FILE_ERROR}:%s`,
-  malformedURLError: FILE_ERROR,
-  noPanoramaError: "tour-renderer-error",
-  genericWebGLError: "tour-renderer-error",
-  noWebGLError: "tour-renderer-error",
-  textureSizeError: "tour-renderer-error:%s:%s",
-  iOS8WebGLError: "tour-renderer-error",
-  unknownError: "tour-renderer-error",
-} as const;
-
-export function pannellumErrorKind(message: unknown): "file" | "renderer" {
-  return typeof message === "string" && message.startsWith(FILE_ERROR) ? "file" : "renderer";
 }

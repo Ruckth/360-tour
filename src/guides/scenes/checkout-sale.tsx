@@ -43,7 +43,7 @@ export function checkoutSale({ sells, price, vat, line: row, paidLine, customer 
       _id: lineId, _creationTime: now, orderId, qty: 1, unitPrice: price, catalogUnitPrice: price, net: price, currency: "THB", createdAt: now,
       refundedAmountSatang: 0, remainingRefundableSatang: 0, sourceIssue: null, stayCoupon: null, ...row, ...(paid ? paidLine : {}),
     }],
-    links: [], source: null, sources: [], customer, receiptCustomer: customer, parentOrder: null, tripStay: null, promotion: null, discarded: null,
+    links: [], source: null, sources: [], customer, receiptCustomer: customer, parentOrder: null, tripStay: null, ownStay: null, promotion: null, discarded: null,
     audit: [], corrections: [], refunds: [], posRefunds: [], refundHistoryTruncated: false, refundedAmountSatang: 0, fullyRefunded: false, sessionGuests: [],
     payments: paid ? [{ _id: "gpayment" as Id<"orderPayments">, _creationTime: now, orderId, method: "cash", amount: price, received: price, createdAt: now, effectiveAt: now, createdBy: EMAIL, idempotencyKey: "gsale" }] : [],
     paymentRecord: { correctionRevision: 0, customer: null, customerAmended: false, effectiveAt: paid ? now : null, tenders: paid ? [{ method: "cash", amount: price, received: price }] : [], tendersAmended: false, voidUnreceived: false },
@@ -71,25 +71,22 @@ export function checkoutSale({ sells, price, vat, line: row, paidLine, customer 
     ...reads,
   ], [
     write(api.pos.displays.releaseDisplay)(() => null),
-    write(api.pos.commands.startPaymentAttempt.startPaymentAttempt)(({ legs, businessDate }) => {
+    write(api.pos.commands.oneCallPayment.startAndArm)(({ legs, businessDate }) => {
+      const [{ key, method, amount }] = legs;
+      const leg = { key, method, amount, checkPrevious: false, state: "instructed" as const, instructedAt: now, instructedTillId: tillId, instructedTab: undefined, instructedOwnerRevision: 0, tendered: undefined, stockHoldUntil: undefined };
       const started: Attempt = {
         attemptId, orderId, parentAttemptId: undefined, refusal: undefined, ownerDisplayName: undefined, status: "collecting", owner: EMAIL, ownerRevision: 0, tillId, tillLabel: "Till 1", notifyGuest: false, giveBackLegs: [],
-        legs: legs.map(({ key, method, amount }) => ({ key, method, amount, state: "planned", checkPrevious: false })),
+        legs: [leg],
         reviewedRequest: { businessDate, customers: [], due: price, revision: 1, settingsRevision: 1, vouchers: [] },
       };
       attempt = started;
-      return { status: "ready", replayed: false, attempt: started };
+      return { started: { status: "ready", replayed: false, attempt: started }, armed: { status: "instruct", attempt: started, leg } };
     }),
-    write(api.pos.commands.armPaymentLeg.armPaymentLeg)(() => {
-      const leg = { ...attempt!.legs[0]!, state: "instructed" as const, instructedAt: now, instructedTillId: tillId, instructedTab: undefined, instructedOwnerRevision: 0, tendered: undefined, stockHoldUntil: undefined };
-      attempt = { ...attempt!, legs: [leg] };
-      return { status: "instruct", attempt, leg };
-    }),
-    write(api.pos.commands.recordPaymentLeg.recordPaymentLeg)(({ received }) => {
+    write(api.pos.commands.oneCallPayment.recordAndSettle)(({ received }) => {
       attempt = { ...attempt!, legs: attempt!.legs.map((leg) => ({ ...leg, state: "taken", received, change: 0 })) };
-      return { status: "recorded", replayed: false, attempt };
+      paid = true;
+      return { recorded: { status: "recorded", replayed: false, attempt }, settled: { status: "settled", replayed: false, receiptNumber: 1 } };
     }),
-    write(api.pos.commands.settleOrder.settlePaymentAttempt)(() => { paid = true; return { status: "settled", replayed: false, receiptNumber: 1 }; }),
     ...writes(() => { void loadReceipt(); added = true; return { orderId, lineId }; }),
   ]);
   return {

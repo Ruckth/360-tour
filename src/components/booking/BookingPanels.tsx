@@ -5,7 +5,6 @@ import {
   Mail,
   Pencil,
   Phone,
-  Shield,
   User,
   Users,
 } from "lucide-react";
@@ -19,7 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatDisplayDate } from "@/lib/booking/dates";
-import { isValidEmail } from "@/lib/booking/booking";
+import { isValidEmail, isValidName } from "@/lib/booking/booking";
+import { emailSlip } from "@/lib/booking/email-slip";
 import {
   chooseGuestPhoneCountry,
   formatGuestPhone,
@@ -42,7 +42,10 @@ export function GuestCountsPanel({
   childCount,
   onChangeAdults,
   onChangeChildren,
+  otherVillas,
 }: {
+  /** Whether another villa could take the rest of the party: none to offer, or all taken on the chosen nights. */
+  otherVillas?: "free" | "taken";
   property: BookingProperty;
   adults: number;
   childCount: number;
@@ -82,12 +85,14 @@ export function GuestCountsPanel({
       </div>
       <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
         {rows.map((row) => (
-          <div key={row.key} className="flex items-center justify-between gap-4 px-3 py-1.5">
+          <div key={row.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-1.5">
             <div>
               <p className="text-sm font-semibold text-foreground">{row.label}</p>
               <p className="text-xs text-muted-foreground">{row.age}</p>
             </div>
+            {/* The buttons give up width, not below 44px, before they run off a narrow page with large text. */}
             <QuantityStepper
+              className="max-w-full gap-[min(0.5rem,8px)] [&>button]:min-w-[44px] [&>button]:shrink"
               value={row.value}
               min={row.min}
               max={row.max}
@@ -102,6 +107,7 @@ export function GuestCountsPanel({
       <p role="status" className="mt-2 text-xs text-muted-foreground">
         {t("totalGuests", { count: totalGuests })}
       </p>
+      {otherVillas && remainingCapacity === 0 ? <p className="mt-1 text-xs text-muted-foreground" data-testid="booking-more-room">{t(otherVillas === "free" ? "needMoreRoom" : "needMoreRoomTaken")}</p> : null}
     </section>
   );
 }
@@ -113,6 +119,7 @@ export function GuestDetailsPanel({
   onGuestNameChange,
   onGuestEmailChange,
   onGuestPhoneChange,
+  showErrors = false,
   children,
 }: {
   guestName: string;
@@ -121,12 +128,16 @@ export function GuestDetailsPanel({
   onGuestNameChange: (value: string) => void;
   onGuestEmailChange: (value: string) => void;
   onGuestPhoneChange: (value: GuestPhoneDraft) => void;
+  /** Marks every field that still needs something, also one not touched yet (Pay was pressed). */
+  showErrors?: boolean;
   /** Shown under the phone field (the remember-me tick). */
   children?: ReactNode;
 }) {
   const t = useTranslations("Booking");
   const a11y = useTranslations("A11y");
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const [typingEmail, setTypingEmail] = useState(false);
+  const slip = emailSlip(guestEmail, !typingEmail);
   const shownCountry = shownPhoneCountry(guestPhone);
   const countryOptions = phoneCountries.some((item) => item.country === shownCountry)
     ? phoneCountries
@@ -137,7 +148,6 @@ export function GuestDetailsPanel({
       id: "booking-guest-name",
       icon: User,
       label: t("fullName"),
-      helper: t("fullNameHint"),
       placeholder: t("fullNameExample"),
       error: t("fullNameError"),
       value: guestName,
@@ -148,13 +158,12 @@ export function GuestDetailsPanel({
       autoCapitalize: "words",
       autoCorrect: "off",
       maxLength: 80,
-      isValid: (value: string) => value.trim().length >= 2,
+      isValid: isValidName,
     },
     {
       id: "booking-guest-email",
       icon: Mail,
       label: t("email"),
-      helper: "",
       placeholder: t("emailExample"),
       error: t("emailError"),
       value: guestEmail,
@@ -171,20 +180,16 @@ export function GuestDetailsPanel({
   const phoneE164 = guestPhoneE164(guestPhone);
   const phoneValid = Boolean(phoneE164);
   const phoneTouched = Boolean(touchedFields["booking-guest-phone"]);
-  const showPhoneError = phoneTouched && !phoneValid;
+  const showPhoneError = (showErrors || phoneTouched) && !phoneValid;
   const phoneErrorId = "booking-guest-phone-error";
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-semibold text-foreground">{t("guestDetails")}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{t("guestDetailsIntro")}</p>
-      </div>
+      <h2 className="text-xl font-semibold text-foreground">{t("guestDetails")}</h2>
       {fields.map((field) => {
         const Icon = field.icon;
         const hasValue = field.value.trim().length > 0;
-        const showError = Boolean(touchedFields[field.id] && !field.isValid(field.value));
-        const helperId = `${field.id}-hint`;
+        const showError = (showErrors || Boolean(touchedFields[field.id])) && !field.isValid(field.value);
         const errorId = `${field.id}-error`;
         return (
           <div key={field.id} className="space-y-2">
@@ -211,10 +216,14 @@ export function GuestDetailsPanel({
                 required
                 aria-required="true"
                 aria-invalid={showError}
-                aria-describedby={showError ? `${field.helper ? `${helperId} ` : ""}${errorId}` : field.helper ? helperId : undefined}
+                aria-describedby={showError ? errorId : undefined}
                 placeholder={field.placeholder}
-                onBlur={() => setTouchedFields((current) => ({ ...current, [field.id]: true }))}
+                onBlur={() => {
+                  setTypingEmail(false);
+                  setTouchedFields((current) => ({ ...current, [field.id]: true }));
+                }}
                 onChange={(event) => {
+                  setTypingEmail(field.type === "email");
                   field.set(event.target.value);
                   if (touchedFields[field.id] || event.target.value.trim()) {
                     setTouchedFields((current) => ({ ...current, [field.id]: true }));
@@ -225,22 +234,34 @@ export function GuestDetailsPanel({
                   showError && "border-destructive focus-visible:ring-destructive/30",
                 )}
               />
-              {hasValue && field.isValid(field.value) ? (
+              {hasValue && field.isValid(field.value) && !(field.type === "email" && slip) ? (
                 <CheckCircle2
                   className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold"
                   aria-hidden="true"
                 />
               ) : null}
             </div>
-            {field.helper ? (
-              <p id={helperId} className="text-xs leading-5 text-muted-foreground">
-                {field.helper}
-              </p>
-            ) : null}
             {showError ? (
               <p id={errorId} className="text-xs font-medium leading-5 text-destructive">
                 {field.error}
               </p>
+            ) : null}
+            {field.type === "email" ? (
+              <div role="status">
+                {slip ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-h-11 whitespace-normal px-0 text-left"
+                    onClick={() => {
+                      field.set(slip.email);
+                      document.getElementById(field.id)?.focus();
+                    }}
+                  >
+                    {t("emailSlip", { domain: slip.domain })}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         );
@@ -288,11 +309,12 @@ export function GuestDetailsPanel({
               inputMode="tel"
               autoCapitalize="none"
               autoCorrect="off"
-              maxLength={28}
+              // Room for a pasted number with its spaces and hidden marks: the browser cuts what is longer.
+              maxLength={40}
               required
               aria-required="true"
               aria-invalid={showPhoneError}
-              aria-describedby={showPhoneError ? `booking-guest-phone-hint ${phoneErrorId}` : "booking-guest-phone-hint"}
+              aria-describedby={showPhoneError ? `booking-guest-phone-hint ${phoneErrorId}` : phoneE164 ? "booking-guest-phone-hint" : undefined}
               placeholder={phoneExample}
               onBlur={() => setTouchedFields((current) => ({ ...current, "booking-guest-phone": true }))}
               onChange={(event) => {
@@ -315,10 +337,12 @@ export function GuestDetailsPanel({
             ) : null}
           </div>
         </div>
-        <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
-          {/* Once valid, the hint shows the number exactly as it will be booked. */}
-          {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
-        </p>
+        {/* Once valid, the number exactly as it will be booked; how to write it only after it went wrong. */}
+        {phoneE164 || showPhoneError ? (
+          <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
+            {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
+          </p>
+        ) : null}
         {showPhoneError ? (
           <p id={phoneErrorId} className="text-xs font-medium leading-5 text-destructive">
             {t("phoneError")}
@@ -340,7 +364,10 @@ export function ReviewPanel({
   onChangeStay,
   price,
   coupon,
+  steps,
 }: {
+  /** What follows Pay, under the price. */
+  steps?: ReactNode;
   property: BookingProperty;
   guests: number;
   nights: number;
@@ -401,10 +428,7 @@ export function ReviewPanel({
       </div>
       {price ? <div aria-live="polite" className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
       {coupon}
-      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-        <Shield className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
-        {t("livePaymentNote")}
-      </p>
+      {steps}
     </section>
   );
 }

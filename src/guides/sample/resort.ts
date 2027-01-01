@@ -30,6 +30,7 @@ export const sampleStaff = (role: "owner" | "manager"): StaffAccessView => ({
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: role === "owner", settings: role === "owner", bookings: true, services: true,
     customers: true, orders: true, chats: true, properties: true, roster: true, reports: true, marketing: role === "owner",
+    stock: true, stockCosts: true,
   },
 });
 

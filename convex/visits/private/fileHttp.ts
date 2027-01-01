@@ -7,7 +7,7 @@ import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import type { ActionCtx } from '../../_generated/server';
 import { allowedTypes, MAX_FILE_BYTES, MAX_THUMB_BYTES } from '../../shared/customerFiles';
-import { inspectFile } from './fileBytes';
+import { inspectFile } from '../../shared/pictureBytes';
 
 const PRIVATE_HEADERS = {
   'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin',

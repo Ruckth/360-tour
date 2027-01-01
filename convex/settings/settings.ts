@@ -1,16 +1,22 @@
 import { settingsPublicProfileResult } from './validators';
 import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_DEFAULTS, BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
+import { BOOKING_RULE_DEFAULTS, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LATER_BOOKING_RULES, LIVE_POLICY_ERROR, mergeSiteSettings, publicBookingRules, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestInfoSwitches, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
-import { getEffectiveSettings, getSiteSettingsRow } from './model';
-import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
+import { cardReadiness, guestStripeKey } from '../bookings/model';
+import { channelAiOn, getEffectiveSettings, getSiteSettingsRow, readGuestPayments } from './model';
+import { CHAT_APPS, CHAT_CHANNEL_LABELS, CHAT_REPLY_LIMIT_RANGES, chatAppValidator, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
 import { refuse } from '../shared/refuse';
 import { appendRecordHistory, settingsSnapshot } from '../audit/model';
 import { aiOverview } from './aiProviders';
 import { readEnv, runtimeEnv, type EnvName } from '../lib/env';
+import { scheduleContactPagesInvalidation } from '../catalog/model';
+import { realPictures } from '../shared/pictures';
 
 const text = v.optional(v.string());
+
+/** What every guest page's first view shows from these settings; its cached copies are cleared when this changes. */
+const publicContacts = (s: EffectiveSettings) => JSON.stringify([s.businessName, s.contactEmail, s.contactPhone, s.whatsapp, s.lineId, s.lineUrl, s.address, s.mapsUrl, guestPolicyFrom(s).cancellationText]);
 
 export const get = adminQuery({
 	args: {},
@@ -37,7 +43,11 @@ export const get = adminQuery({
 /** Settings for server-side code (actions such as emails and the AI concierge). */
 export const effective = internalQuery({
 	args: {},
-	handler: async (ctx): Promise<EffectiveSettings> => await getEffectiveSettings(ctx)
+	handler: async (ctx): Promise<EffectiveSettings & { cardForGuests: boolean }> => ({
+		...(await getEffectiveSettings(ctx)),
+		/** Whether the chat may speak of paying by card: only once every guest is offered it. */
+		cardForGuests: cardReadiness(await readGuestPayments(ctx), await guestStripeKey()) === 'on',
+	})
 });
 
 /** Non-sensitive profile fields, the guest policy (times, cancellation text, hold) and the guest switches; safe for any visitor. */
@@ -47,15 +57,18 @@ export const publicProfile = publicQuery({
 	args: {},
 	handler: async (ctx) => {
 		const s = await getEffectiveSettings(ctx);
+		// A number or LINE nobody saved is blank here, not the stand-in: a guest would write to a stranger.
+		const saved = (field: 'contactPhone' | 'whatsapp' | 'lineId' | 'lineUrl') => s.demoDefaultFields?.includes(field) ? '' : s[field];
 		return {
 			businessName: s.businessName,
 			tagline: s.tagline,
 			contactEmail: s.contactEmail,
-			contactPhone: s.contactPhone,
-			whatsapp: s.whatsapp,
-			lineId: s.lineId,
-			lineUrl: s.lineUrl,
+			contactPhone: saved('contactPhone'),
+			whatsapp: saved('whatsapp'),
+			lineId: saved('lineId'),
+			lineUrl: saved('lineUrl'),
 			address: s.address,
+			mapsUrl: s.mapsUrl,
 			currency: s.currency,
 			timezone: s.timezone,
 			checkInTime: s.checkInTime,
@@ -86,6 +99,7 @@ export const update = staffMutation({
 				lineId: text,
 				lineUrl: text,
 				address: text,
+				mapsUrl: text,
 				currency: text,
 				timezone: text,
 				checkInTime: text,
@@ -128,7 +142,9 @@ export const update = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, before);
-		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(await getEffectiveSettings(ctx)),
+		const after = await getEffectiveSettings(ctx);
+		if (publicContacts(before) !== publicContacts(after)) await scheduleContactPagesInvalidation(ctx);
+		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(after),
 		 ...(ai?.extraInstructions !== undefined && ai.extraInstructions !== before.ai.extraInstructions ? { reason: 'AI instructions changed; instruction text is excluded from history.' } : {}) });
 		return null;
 	}
@@ -155,6 +171,8 @@ export const restore = staffMutation({
 		const source = saved as Record<string, unknown>;
 		const business: Record<string, string> = {};
 		for (const field of BUSINESS_FIELDS) {
+			// Snapshots from before the map link keep the current one.
+			if (field === 'mapsUrl' && source[field] === undefined) continue;
 			if (typeof source[field] !== 'string') refuse('refused', 'Incomplete settings snapshot');
 			business[field] = source[field];
 		}
@@ -169,20 +187,15 @@ export const restore = staffMutation({
 			['fromName', 'ownerNotificationEmail', 'footer'].some((key) => typeof email[key] !== 'string')
 		)
 			refuse('refused', 'Incomplete settings snapshot');
-		const rules: Partial<BookingRules> = {};
+		let rules: BookingRules = resolveBookingRules(null);
 		if (source.bookingRules && typeof source.bookingRules === 'object') {
 			const savedRules = source.bookingRules as Record<string, unknown>;
-			for (const key of Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[]) {
-				// History predating the booking-rate limits restores their built-in defaults.
-				if (savedRules[key] === undefined && (key === 'guestBookingsPerHour' || key === 'siteBookingsPerHour')) {
-					rules[key] = BOOKING_RULE_DEFAULTS[key];
-					continue;
-				}
-				if (typeof savedRules[key] !== 'number') refuse('refused', 'Incomplete booking rules snapshot');
-				rules[key] = savedRules[key];
-			}
-			if (typeof savedRules.sameDayCutoff !== 'string') refuse('refused', 'Incomplete booking rules snapshot');
-			rules.sameDayCutoff = savedRules.sameDayCutoff;
+			const read = Object.fromEntries((Object.keys(BOOKING_RULE_DEFAULTS) as (keyof BookingRules)[]).map(key => {
+				if (savedRules[key] === undefined && LATER_BOOKING_RULES.includes(key)) return [key, BOOKING_RULE_DEFAULTS[key]];
+				if (typeof savedRules[key] !== typeof BOOKING_RULE_DEFAULTS[key]) refuse('refused', 'Incomplete booking rules snapshot');
+				return [key, savedRules[key]];
+			}));
+			rules = read as BookingRules;
 		}
 		const limits = resolveChatReplyLimits(null);
 		if (source.chatReplyLimits !== undefined) {
@@ -196,7 +209,7 @@ export const restore = staffMutation({
 		const input: SettingsInput = {
 			chatReplyLimits: limits,
 			// History predating booking rules restores their built-in defaults.
-			bookingRules: source.bookingRules ? rules : resolveBookingRules(null),
+			bookingRules: rules,
 			business,
 			// Snapshots from before Fast replies existed restore its default (off).
 			ai: { tone: ai.tone, maxWords: ai.maxWords, fastReplies: typeof ai.fastReplies === 'boolean' ? ai.fastReplies : false },
@@ -227,6 +240,7 @@ export const restore = staffMutation({
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
 		await bumpPolicyRevision(ctx, current);
+		if (publicContacts(current) !== publicContacts(await getEffectiveSettings(ctx))) await scheduleContactPagesInvalidation(ctx);
 		await appendRecordHistory(ctx, {
 			entityType: 'settings',
 			entityId: 'default',
@@ -333,6 +347,32 @@ export const channelHealth = adminQuery({
 	}
 });
 
+/** Which connected chat apps the AI answers on; the others are staff only. */
+export const channelAi = adminQuery({
+	args: {},
+	returns: v.object({ line: v.boolean(), whatsapp: v.boolean(), facebook: v.boolean(), instagram: v.boolean() }),
+	handler: async (ctx) => {
+		const [line, whatsapp, facebook, instagram] = await Promise.all(CHAT_APPS.map((app) => channelAiOn(ctx, app)));
+		return { line, whatsapp, facebook, instagram };
+	}
+});
+
+export const setChannelAi = staffMutation({
+	capability: 'manageTeam',
+	args: { channel: chatAppValidator, ai: v.boolean() },
+	returns: v.null(),
+	handler: async (ctx, { channel, ai }) => {
+		const row = await getSiteSettingsRow(ctx);
+		const fields = { channelAi: { ...row?.channelAi, [channel]: ai }, updatedAt: Date.now(), updatedByEmail: ctx.staff.email };
+		if (row) await ctx.db.patch(row._id, fields);
+		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
+		const snapshot = settingsSnapshot(await getEffectiveSettings(ctx));
+		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: ctx.staff.email, kind: 'updated', before: snapshot, after: snapshot,
+			reason: `${CHAT_CHANNEL_LABELS[channel]}: ${ai ? 'AI answers' : 'Staff only'}` });
+		return null;
+	}
+});
+
 /** Which Convex environment variables are set. Values never leave the server. */
 export const serverConfig = adminQuery({
 	args: {},
@@ -348,7 +388,8 @@ export const serverConfig = adminQuery({
 			OWNER_NOTIFICATION_EMAIL: set('OWNER_NOTIFICATION_EMAIL'),
 			STRIPE_SECRET_KEY: set('STRIPE_SECRET_KEY'),
 			STRIPE_WEBHOOK_SECRET: set('STRIPE_WEBHOOK_SECRET'),
-			MESSAGING_IMAGE_SECRET: set('MESSAGING_IMAGE_SECRET')
+			MESSAGING_IMAGE_SECRET: set('MESSAGING_IMAGE_SECRET'),
+			META_APP_ID: set('META_APP_ID')
 		};
 	}
 });
@@ -378,21 +419,31 @@ export const setupChecklist = adminQuery({
 				.query('channelEvents')
 				.withIndex('by_channel_and_status_and_createdAt', (q) => q.eq('channel', channel).eq('status', 'replied'))
 				.first()) !== null;
-		const channelsReplied = {} as Record<ChannelKey, boolean>;
+		const channelsReplied = {} as Record<ChannelKey, boolean>, channelsAi = {} as Record<ChannelKey, boolean>;
 		for (const channel of Object.keys(CHANNEL_TABLES) as ChannelKey[]) {
-			channelsReplied[channel] = await replied(channel);
+			// Staff only: no reply of the AI to wait for, so a message that came in shows that it works.
+			channelsAi[channel] = await channelAiOn(ctx, channel);
+			channelsReplied[channel] = channelsAi[channel] ? await replied(channel)
+				: (await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', (q) => q.eq('channel', channel)).first()) !== null;
 		}
 		const { guest, planning } = aiOverview();
+		const row = await getSiteSettingsRow(ctx);
 		return {
 			/** Why the AI cannot answer guests, or their planning questions; null when it can. */
 			aiProblem: guest.problem ?? planning?.problem ?? null,
 			email: set('RESEND_API_KEY') && set('EMAIL_FROM'),
 			stripe: set('STRIPE_SECRET_KEY') && set('STRIPE_WEBHOOK_SECRET'),
 			messagingImageSecret: set('MESSAGING_IMAGE_SECRET'),
-			villaReady: active.some((p) => p.images.length > 0 && p.pricePerNight > 0),
+			/** Whether replies written in Meta's apps can be told apart from ours, so that they pause the AI. */
+			metaAppId: set('META_APP_ID'),
+			villaReady: active.some((p) => realPictures(p.images).length > 0 && p.pricePerNight > 0),
 			icalSynced: sources.some((s) => s.lastSyncedAt !== undefined && !s.lastSyncError),
-			profileSaved: (await getSiteSettingsRow(ctx)) !== null,
+			profileSaved: row !== null,
+			ownCancellationPolicy: hasOwnCancellationPolicy(mergeSiteSettings(row).cancellationPolicy),
+			reviewsLink: Boolean(row?.googleReviews?.readUrl),
+			mapsLink: Boolean(row?.mapsUrl),
 			channelsReplied,
+			channelsAi,
       channelConfig: Object.fromEntries((['line','facebook','instagram','whatsapp'] as const).map(channel => {
         const prefix = channel.toUpperCase();
         const names = channel === 'line' ? ['LINE_CHANNEL_SECRET','LINE_CHANNEL_ACCESS_TOKEN'] : [`${prefix}_APP_SECRET|META_APP_SECRET`,`${prefix}_VERIFY_TOKEN`,`${prefix}_ACCESS_TOKEN`];

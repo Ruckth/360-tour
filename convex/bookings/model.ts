@@ -2,7 +2,8 @@
 export { type BookingSource, type StayInput, type BookingInput, PROPERTY_UNAVAILABLE, assertBookableProperty, loadProperty, assertStayFree, assertStayDates, assertCapacity, cleanGuestDetails, guestLookupFields, quoteBookableStay, createBookingRecord } from './private/bookingWrites';
 export { type RefundInput, MAX_STAY_ROWS, NOTHING_TO_REFUND, refundReplay, orderStayCharge, orderStayPayment, recordStayRefund, type CancelInput, cancelStayRecord, paymentCancelBlocker, paymentAmendBlocker, stayFinancials, stayPaymentReversalPatch } from './private/stayCorrections';
 export { bookingsByPhone } from './private/bookingPhone';
-export { OVERLAP_SCAN_LIMIT, MAX_ROWS_PER_NIGHT, STAY_TAKEN_ERROR, STAY_BLOCKED_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR, scanOverlappingBookings, scanOverlappingDateBlocks, findOverlappingBookings, assertNoBookingOverlap, findBlockingNight, nightRows } from './private/stayOverlap';
+export { arrivingStays } from './private/arrivals';
+export { OVERLAP_SCAN_LIMIT, MAX_ROWS_PER_NIGHT, STAY_TAKEN_ERROR, STAY_BLOCKED_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR, scanOverlappingBookings, scanOverlappingDateBlocks, findOverlappingBookings, assertNoBookingOverlap, findBlockingNight, nightRows, isOurs, toldFor } from './private/stayOverlap';
 export { blocksNewBookings, staysOverlap } from '../shared/overlap';
 export { blockBookingDates, releaseBookingDates, writeDateBlockRows, releaseDateBlockRows } from './private/availabilityWrites';
 export { activeGuestCoupon, assertGuestSuppliedCoupon, quoteChatStay, couponSnapshotIdentity } from './private/chatCoupon';
@@ -18,14 +19,14 @@ export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/m
 export { recordStayStatusChange } from './private/stayStatus';
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
-export { TRIP_RECEIPT_DAYS, confirmTripLink, isForContact, issueTripLink, withdrawTripLink } from './private/tripAccess';
+export { TRIP_RECEIPT_DAYS, isForContact, issueTripLink, tripLinkStands, withdrawTripLink } from './private/tripAccess';
 export { stayByCapability, type GuestCapability } from './private/guestCapability';
-export { applyGuestRule, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
+export { applyGuestRule, customerWhenReopened, moveGuestLinks, staffLinkGuest } from './private/guestLinks';
 export {
   settleStayTransferCheck, transferSetup, type TransferSettlementInput,
   // W1b-2: a guest's bill paid by transfer (the order obligation on the same staff-confirmed rail).
   cancelUnsentOrderTransferCheck, completeOrderTransferSettlement, guestCheckView, MAX_ORDER_TRANSFER_MINOR, prepareOrderTransferSettlement, reserveOrderTransferCheck, submitOrderTransferCheck,
-  transferSubjectOf, type PreparedOrderTransfer,
+  transferPhone, transferSubjectOf, type PreparedOrderTransfer,
 } from './private/transferCheck';
 // W1b-2: the gateway contract, its registry (Stripe now) and the shared webhook step.
 export {
@@ -37,8 +38,13 @@ export { STRIPE_IDEMPOTENCY_WINDOW_MS, validStripeSignature } from './payments/s
 export { handleStripeWebhook } from './payments/stripeWebhook';
 export { handleIcalExport } from './calendar/icalExport';
 export {
-  STRIPE_API_VERSION, checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
-  recordEmbeddedPromptPayProof, stripeConfigKey, stripeConfigured, type PromptPayReadiness,
+  STRIPE_API_VERSION, cardOfferedTo, cardReadiness, currentCardProof, guestStripeKey, onLiveSite, stripeTestMode,
+  checkPromptPayEventVersion, currentPromptPayProof, embeddedPromptPayReadiness, notePromptPayProof, promptPayReadiness,
+  recordEmbeddedPromptPayProof, stripeConfigKey, type PromptPayReadiness,
 } from './payments/config';
 export { latestRefunds } from './private/stripeHostedEvents';
 export { stayRegisterState } from './private/guestRegister';
+/** What a stay still owes, villa and spa: the one "Balance due". */
+export { stayDue } from './private/stayDue';
+export { MAX_STAY_APPOINTMENTS, readStayAppointments } from './private/stayAppointments';
+export { staysCovering } from './private/stayFinder';

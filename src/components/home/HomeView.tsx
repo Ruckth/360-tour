@@ -1,21 +1,33 @@
+import { useConvex } from "convex/react";
+import { shownPrice } from "convex/shared/pricing";
+import { calculateStayRange } from "convex/shared/stayRange";
+import { formatMoney } from "@/shared/format";
+import { formatDateRange } from "@/shared/format/dates";
+import { useLastStay } from "@/lib/booking/last-stay";
+import { staySearch } from "@/lib/booking/stay-link";
+import { useStayBlockedDates } from "@/lib/booking/use-blocked-dates";
+import { useStayDates } from "@/lib/booking/stay-dates";
 import { useTranslations } from "use-intl";
 import { Anchor, Bell, Car, Check, Heart, Sparkles, Sun, Utensils, Waves } from "lucide-react";
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 import { LocationMapPreview } from "@/components/home/LocationMapPreview";
-import { VillaCard } from "@/components/home/VillaCard";
+import { HomeVillas } from "@/components/home/HomeVillas";
+import { useResortContact } from "@/components/global/ResortContact";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { buildEmailHref } from "@/lib/contact-links";
+import { experiencePriceSummary, resolveExperienceService, type ExperienceServicesMap } from "@/lib/data/experience-services";
 import {
-  getLocalizedPropertyTagline,
   getLocalizedResort,
   getLocationBullets,
-  getLocationImageAlt,
   type PublicMessages,
 } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import { FREE_ARRIVAL_PICKUP_MIN_NIGHTS, maxDirectDiscount } from "convex/shared/guestPolicy";
+
+/** By amenity icon: the service list's slug that sells it (`AMENITY_SERVICE_SLUGS` reads them). */
+const SOLD_AMENITIES: Partial<Record<string, string>> = { car: "airport-transfer", heart: "private-yoga" };
 
 const amenityIcons = {
   waves: Waves,
@@ -27,6 +39,17 @@ const amenityIcons = {
   heart: Heart,
   anchor: Anchor,
 };
+
+/** The lowest nightly price, by the rule the villa list itself prices with; nothing when no villa has one. */
+function lowestNight(villas: PublicVilla[], locale: Locale) {
+  const prices = villas.flatMap((villa) => {
+    const range = villa.rangedPrice && calculateStayRange(villa.rangedPrice, villa, 1);
+    const amount = range ? range.minimumTotal : shownPrice(villa).price;
+    return amount > 0 ? [{ amount, currency: villa.currency }] : [];
+  }).filter((item, _, all) => item.currency === all[0].currency);
+  if (!prices.length) return undefined;
+  return formatMoney(Math.min(...prices.map((item) => item.amount)), prices[0].currency, { locale });
+}
 
 /** Stats computed from live villas. Guest reviews live on Google, so no rating is shown here. */
 export function resortHighlights(villas: PublicVilla[], labels: { villaTypes: string; directSavings: string }) {
@@ -60,34 +83,46 @@ export function HomeView({
   locale,
   messages,
   villas,
+  services,
 }: {
   locale: Locale;
   messages: PublicMessages;
   villas: PublicVilla[];
+  services?: ExperienceServicesMap;
 }) {
   const t = useTranslations("Home");
+  const booking = useTranslations("Booking");
   const nav = useTranslations("Nav");
   const footer = useTranslations("Footer");
   const resort = getLocalizedResort(messages);
+  const contact = useResortContact();
+  /** What a tile may say about money: only what the service list says. */
+  function amenityPrice(icon: string) {
+    const resolved = resolveExperienceService({ serviceSlug: SOLD_AMENITIES[icon] ?? null }, services);
+    return resolved && experiencePriceSummary(resolved, locale, messages.Home.amenityFrom);
+  }
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
-  const villaItems = villas.map((property) => ({
-    property,
-    // Decorative bundled line; dropped once an admin rewrites the villa copy.
-    storyTagline: property.contentEditedAt ? undefined : getLocalizedPropertyTagline(property.id, messages),
-  }));
   const highlights = resortHighlights(villas, messages.Resort.highlights);
+  const { checkIn, checkOut } = useStayDates();
+  const lastStay = useLastStay();
+  const lastVilla = lastStay && villas.find((villa) => villa.id === lastStay.unit);
+  // One batched read, only once a guest has picked both dates.
+  const blocked = useStayBlockedDates(useConvex(), villas.flatMap((villa) => (villa._id ? [villa._id] : [])), checkIn, checkOut);
   const locationBullets = getLocationBullets(messages);
 
   return (
     <>
-      <HomeHero />
+      <HomeHero fromPrice={lowestNight(villas, locale)} continueStay={lastVilla ? {
+        href: localizeHref(`/booking?${staySearch(lastStay)}`, locale),
+        words: booking("continueStay", { villa: lastVilla.name, dates: formatDateRange(lastStay.checkIn, lastStay.checkOut, { locale }) }),
+      } : undefined} />
       <HomeQuickBooking />
 
       <section id="about" className="pb-20 pt-8 md:pb-28 md:pt-12">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mx-auto max-w-3xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("welcome")}
             </p>
             <h1 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
@@ -115,7 +150,7 @@ export function HomeView({
       <section id="villas" className="bg-muted/40 py-20 md:py-28">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mb-12 text-center md:mb-16">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("accommodations")}
             </p>
             <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
@@ -125,30 +160,24 @@ export function HomeView({
               {t("villasIntro")}
             </p>
           </div>
-          <div className="grid gap-6 md:grid-cols-2 md:gap-8 lg:gap-10 2xl:grid-cols-3">
-            {villaItems.map(({ property, storyTagline }) => (
-              <VillaCard key={property.id} property={property} storyTagline={storyTagline} />
-            ))}
-          </div>
+          <HomeVillas villas={villas} booked={(villa) => Boolean(villa._id && blocked?.[villa._id]?.length)} />
         </div>
       </section>
 
       <section id="amenities" className="py-20 md:py-28">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mx-auto mb-12 max-w-3xl text-center md:mb-16">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
               {t("experience")}
             </p>
             <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
               {t("amenitiesTitle")}
             </h2>
-            <p className="mx-auto mt-4 max-w-lg text-sm text-muted-foreground md:text-base">
-              {t("amenitiesIntro")}
-            </p>
           </div>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
             {resort.amenities.map((amenity) => {
               const Icon = amenityIcons[amenity.icon as keyof typeof amenityIcons] ?? Sparkles;
+              const price = amenityPrice(amenity.icon);
               return (
                 <div
                   key={amenity.name}
@@ -160,6 +189,10 @@ export function HomeView({
                   <p className="mt-3 text-sm font-medium text-foreground">
                     {amenity.name}
                   </p>
+                  {price ? <p className="mt-1 text-sm text-muted-foreground tabular-nums">{price}</p> : null}
+                  {price && amenity.icon === "car" ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("amenityPickup", { nights: FREE_ARRIVAL_PICKUP_MIN_NIGHTS })}</p>
+                  ) : null}
                 </div>
               );
             })}
@@ -171,7 +204,7 @@ export function HomeView({
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="grid items-center gap-10 md:grid-cols-2 md:gap-16">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
+              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-text md:text-sm">
                 {t("location")}
               </p>
               <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl">
@@ -191,11 +224,9 @@ export function HomeView({
             </div>
             <LocationMapPreview
               resortName={resort.name}
-              location={resort.location}
-              address={resort.address}
-              imageAlt={getLocationImageAlt(messages)}
+              address={contact.address}
+              mapsUrl={contact.mapsUrl}
               openInMapsLabel={t("openInMaps")}
-              showInteractiveMapLabel={t("showInteractiveMap")}
             />
           </div>
         </div>
@@ -217,7 +248,7 @@ export function HomeView({
               {nav("book")}
             </ButtonLink>
             <a
-              href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}
+              href={buildEmailHref(contact.email, enquiryBody, enquirySubject)}
               className="inline-flex w-full items-center justify-center rounded-lg border border-white/25 px-8 py-3.5 text-sm font-semibold text-white transition hover:bg-white/10 sm:w-auto"
             >
               {t("contactUs")}

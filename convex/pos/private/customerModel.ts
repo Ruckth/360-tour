@@ -1,13 +1,11 @@
 import { mergeGuestBinding } from './guestIdentity';
-import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { looksLikePhone, maskContact, phoneEndingQuery, phoneLookupDigits } from '../../shared/phone';
-import { streams } from '../../lib/streams';
+import { maskContact } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
+import { type MutationCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { moveGuestLinks } from '../../bookings/model';
-import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList, pageSize } from './customerAccess';
+import { canSeeCustomerStays, canSeeCustomerTags, hasOwnList } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 import { scheduleCustomerPoints } from './loyaltyQueue';
@@ -64,67 +62,6 @@ export function customerCard(customer: Doc<'customers'>) {
 /** A card with the contact masked as the directory shows it (shared/phone maskContact): no full phone or email. */
 export function maskedCustomerCard(customer: Doc<'customers'>) {
 	return { ...customerCard(customer), phone: undefined, email: undefined, contact: maskContact(customer.phone, customer.email) };
-}
-
-/** Rows a 5- or 6-digit ending may read past for one page (customers sharing the last 4 digits). */
-export const ENDING_SCAN = 200;
-
-/**
- * Customers whose phone ends in 4–6 typed digits: the last 4 are one index range (customers.phoneLast4);
- * a longer ending is then checked against the stored digits, within ENDING_SCAN rows a page.
- */
-async function customersByEnding(ctx: QueryCtx, ending: string, archived: boolean, paginationOpts: PaginationOptions) {
-	if (ending.length === 4) {
-		return await ctx.db.query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
-			const last4 = q.eq('phoneLast4', ending);
-			return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
-		}).order('desc').paginate(paginationOpts);
-	}
-	const result = await streams(ctx.db).query('customers').withIndex('by_phoneLast4_and_archivedAt', q => {
-		const last4 = q.eq('phoneLast4', ending.slice(-4));
-		return archived ? last4.gt('archivedAt', 0) : last4.eq('archivedAt', undefined);
-	}).order('desc').filterWith(async customer => Boolean(customer.phoneDigits?.endsWith(ending)))
-		// endCursor keeps a reactive page's range fixed (usePaginatedQuery); splitCursor and pageStatus let it split a page that hit the row limit.
-		.paginate({ numItems: paginationOpts.numItems, cursor: paginationOpts.cursor, endCursor: paginationOpts.endCursor, maximumRowsRead: ENDING_SCAN });
-	return { page: result.page, isDone: result.isDone, continueCursor: result.continueCursor, splitCursor: result.splitCursor, pageStatus: result.pageStatus };
-}
-
-/**
- * Active or archived customers for a search, newest first: all of them for an empty search, exact
- * phone or email matches, phone endings (4–6 digits), or name matches. Archive state is part of each
- * index range, except for archived name matches: the search index filters only on equal values, so
- * that page is filtered after reading and can be empty while `isDone` is false.
- */
-export async function findCustomers(ctx: QueryCtx, query: string, archived: boolean, paginationOpts: PaginationOptions) {
-	pageSize(paginationOpts.numItems);
-	const raw = query.trim();
-	if (raw.length > 200) throw new ConvexError('Search must be at most 200 characters');
-	const customers = ctx.db.query('customers');
-	if (raw.length < 2) {
-		return await customers.withIndex('by_archivedAt', q => archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).order('desc').paginate(paginationOpts);
-	}
-	const digits = raw.replace(/\D/g, '');
-	if (raw.includes('@')) {
-		return await customers.withIndex('by_emailNormalized_and_archivedAt', q => {
-			const email = q.eq('emailNormalized', raw.toLowerCase());
-			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
-		}).order('desc').paginate(paginationOpts);
-	}
-	// "4821": the phone's last digits. Profiles saved before phoneLast4 are found once the fill job ran.
-	const ending = phoneEndingQuery(raw);
-	if (ending) return await customersByEnding(ctx, ending, archived, paginationOpts);
-	if (looksLikePhone(raw) && digits.length >= 4) {
-		// A phone can be stored in more than one digit form, so this is one bounded page of exact matches.
-		const forms = await Promise.all(phoneLookupDigits(raw).map(form => customers.withIndex('by_phoneDigits_and_archivedAt', q => {
-			const phone = q.eq('phoneDigits', form);
-			return archived ? phone.gt('archivedAt', 0) : phone.eq('archivedAt', undefined);
-		}).order('desc').take(paginationOpts.numItems)));
-		const matches = [...new Map(forms.flat().map(customer => [customer._id, customer])).values()].sort((a, b) => b._creationTime - a._creationTime);
-		return { page: matches.slice(0, paginationOpts.numItems), isDone: true, continueCursor: '' };
-	}
-	if (!archived) return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
-	const result = await customers.withSearchIndex('search_name', q => q.search('name', raw)).paginate(paginationOpts);
-	return { ...result, page: result.page.filter(customer => customer.archivedAt !== undefined) };
 }
 
 /** One refusal for every protected kind, so staff without access can't tell which the profile holds. */

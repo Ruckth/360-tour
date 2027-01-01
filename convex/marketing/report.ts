@@ -9,8 +9,10 @@ import { readRangeWithinBudget } from '../lib/readBudget';
 import { resortLocalParts } from '../shared/time';
 import { requireStaff } from '../auth/model';
 import { enforceRateLimit } from '../messaging/model';
-import { reportHealth } from './private/reportHealth';
-import { readMarketingReport, reportSpend } from './reportRead';
+import { filled, readState, reportHealth } from './private/reportHealth';
+import { assertValidIsoDate } from '../shared/validation';
+import { dayMoneyOf } from './private/dayMoney';
+import { addHeldMoney, readMarketingReport, reportSpend } from './reportRead';
 import { resolveCouponCode } from './inviteCoupons';
 import { deleteSpendEntry, saveSpendEntry } from './spendEntries';
 
@@ -22,6 +24,8 @@ export const getReport = marketingQuery({
 		const access = ctx.marketing;
 		const personal = canReadMarketingPersonalData(access);
 		const report = await readMarketingReport(ctx, args), health = await reportHealth(ctx, 'marketing', personal);
+		// Before the ids are replaced below.
+		if (args.basis === 'cash') await addHeldMoney(ctx, report);
     if (!personal) {
       const ids = new Map<string, string>();
       for (const [index, sale] of report.sales.entries()) {
@@ -41,6 +45,21 @@ export const getReport = marketingQuery({
 	}
 });
 
+/**
+ * Today's money line: what came in and went out on one day of the resort, by the same stored sale rows Finance adds up
+ * (`reportSales`), so the two can't differ. One day's range. `receipts`: each sale behind it, for the list it opens.
+ */
+export const dayMoney = marketingQuery({
+  permission: 'sales',
+  args: { day: v.string(), receipts: v.optional(v.boolean()) },
+  handler: async (ctx, { day, receipts }) => {
+    assertValidIsoDate(day, 'Day');
+    if (!filled(await readState(ctx), 'marketing')) return null;
+    const health = await reportHealth(ctx, 'marketing', false);
+    return { ...await dayMoneyOf(ctx, day, receipts ? { personal: canReadMarketingPersonalData(ctx.marketing) } : undefined), notCounted: health.updating + health.late.length };
+  }
+});
+
 export const listSpend = marketingQuery({
   permission: 'sales',
 	args: { campaignId: v.id('marketingCampaigns') },
@@ -57,7 +76,11 @@ export const listSpend = marketingQuery({
 export const saveSpend = marketingMutation({
   permission: 'spend',
 	args: { id: v.optional(v.id('marketingSpend')), campaignId: v.id('marketingCampaigns'), amount: v.number(), from: v.string(), to: v.string(), note: v.optional(v.string()) },
-	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => await saveSpendEntry(ctx, ctx.marketing, args)
+	handler: async (ctx, args): Promise<Id<'marketingSpend'>> => {
+		// Someone who isn't shown the note of a saved entry can't change it: it stays as it is.
+		const hidden = args.id && !canReadMarketingPersonalData(ctx.marketing) ? await ctx.db.get(args.id) : null;
+		return await saveSpendEntry(ctx, ctx.marketing, hidden ? { ...args, note: hidden.note } : args);
+	}
 });
 
 export const deleteSpend = marketingMutation({

@@ -46,7 +46,7 @@ function FollowUpComposer({ sessionId, replyToMessageId, instagram }: Props) {
       if (mounted) {
         setLoadError(true);
         setStatus("");
-        setErrorMessage("Could not check the available follow-up routes.");
+        setErrorMessage("Could not check how this guest can be reached. Close this and open it again.");
       }
     });
     return () => { mounted = false; };

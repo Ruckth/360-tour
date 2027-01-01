@@ -11,29 +11,12 @@ import { NotificationStack } from "@/components/ui/notification-stack";
 import { downloadQrCode, QrCode } from "@/components/ui/qr-code";
 import { StatStrip } from "@/components/ui/stat";
 import Image from "@/platform/image";
+import { homeArgs, readSeen, writeSeen } from "./ask-portal";
 import { LinkBuilder } from "./LinkBuilder";
 import { partnerLocaleOf } from "./partner-locale";
 import { absoluteUrl, baht, useRatesLine, useServiceText, useShortDate } from "./portal-format";
 
 type Home = FunctionReturnType<typeof api.marketing.portal.home>;
-
-/** When this browser last opened Home, for "Since your last visit". Only a time is kept. */
-const SEEN_KEY = "partnerHomeSeenAt";
-function readSeen(): number | null {
-  try {
-    const value = Number(localStorage.getItem(SEEN_KEY));
-    return Number.isFinite(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-function writeSeen(at: number) {
-  try {
-    localStorage.setItem(SEEN_KEY, String(at));
-  } catch {
-    // Storage blocked: every visit shows the latest events.
-  }
-}
 
 /**
  * The partner's QR pass and code, money by stage, what happened since
@@ -44,7 +27,7 @@ export function PortalHome() {
   // The last visit is read once and recorded once, when Home first shows; the server picks what's newer.
   const [seen] = useState(readSeen);
   useEffect(() => writeSeen(Date.now()), []);
-  const home = useQuery(api.marketing.portal.home, seen === null ? {} : { since: seen });
+  const home = useQuery(api.marketing.portal.home, homeArgs(seen));
   const locale = partnerLocaleOf(useLocale().slice(0, 2));
   if (home === undefined) return <LoadingBlock label={t("shell.loading")} />;
   return (

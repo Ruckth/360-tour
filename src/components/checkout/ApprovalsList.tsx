@@ -23,6 +23,7 @@ import { usePayMode } from "./pay-desk-backend";
 
 // Loaded only when a return or edit request is waiting, so today's panel costs nothing more.
 const TargetApprovalItem = lazy(() => import("./TargetApproval"));
+const TargetAsk = lazy(() => import("./TargetApproval").then((module) => ({ default: module.TargetAsk })));
 const ReturnApprovalItem = lazy(() => import("./ReturnApproval"));
 const ReturnQueueItem = lazy(() => import("./ReturnApproval").then((module) => ({ default: module.ReturnQueueItem })));
 
@@ -61,6 +62,7 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   elsewhere?: boolean;
   onMore: () => void;
   onSelect: (id: ApprovalId) => void;
+  /** Called with an empty line as a decision is sent, and with its result line once it is there. */
   onDecided: (requestId: string, result: string) => void;
 }) {
   // A return request opens with Approve, which authorizes it (W2B returns desk).
@@ -105,9 +107,9 @@ export default function ApprovalsList({ rows, states, history, verifying, select
         </ul>
       ) : null}
       {verifying ? <Spinner label="Checking request eligibility" /> : null}
-      {history?.some(row => !rows.some(active => active._id === row._id)) ? <section aria-label="Recent expired requests" className="grid gap-2">
-        <h3 className="text-sm font-semibold">Recently expired</h3>
-        <ul className="grid gap-2">{history.filter(row => !rows.some(active => active._id === row._id)).map(row => <UnavailableQueueRow key={row._id} row={row} status="Expired" />)}</ul>
+      {history?.some(row => !rows.some(active => active._id === row._id)) ? <section aria-label="Missed requests" className="grid gap-2">
+        <h3 className="text-sm font-semibold">Missed</h3>
+        <ul className="grid gap-2">{history.filter(row => !rows.some(active => active._id === row._id)).map(row => <MissedRow key={row._id} row={row} />)}</ul>
       </section> : null}
       {searching ? <Spinner label="Checking older requests" /> : null}
       {!count && more && !searching ? <p className="text-sm text-muted-foreground" data-testid="approvals-none-loaded">None you can approve in the newest requests.</p> : null}
@@ -122,12 +124,23 @@ export default function ApprovalsList({ rows, states, history, verifying, select
   );
 }
 
-function UnavailableQueueRow({ row, status }: { row: ApprovalQueueRow | ExpiredApprovalQueueRow; status: string }) {
+function UnavailableQueueRow({ row, status }: { row: ApprovalQueueRow; status: string }) {
   const title = row.kind === "returnItems" ? "Return items" : row.kind === "adjustment" ? "Adjustment" : queueAsk(row);
   return <li className="grid gap-0.5 rounded-xl border border-border px-4 py-3 text-sm">
     <span className="font-medium">{personName(row.requesterEmail)} · {title}</span>
     <span className="text-xs text-muted-foreground">{status} · {status === "Expired" ? "Expired at" : "Expires"} {orderTime(row.expiresAt)}</span>
     {"orderTitle" in row && row.orderTitle ? <span className="text-xs">{row.orderTitle}</span> : null}
+  </li>;
+}
+
+/** A request that ran out before anyone decided: who asked, for what and why. Nothing was approved; asking again is the cashier's. */
+function MissedRow({ row }: { row: ExpiredApprovalQueueRow }) {
+  const order = "orderTitle" in row ? row.orderTitle : undefined;
+  return <li className="grid gap-0.5 rounded-xl border border-border px-4 py-3 text-sm">
+    <span className="font-medium [overflow-wrap:anywhere]">{personName(row.requesterEmail)} {row.kind === "adjustment" ? <Suspense fallback="asks for a change"><TargetAsk row={row} /></Suspense>
+      : row.kind === "returnItems" ? `asks to return items · ${formatMoney(row.summary.amount ?? 0)}` : queueAsk(row)}</span>
+    <span data-sentence-budget="ignore" className="text-muted-foreground italic [overflow-wrap:anywhere]">“{row.reason}”</span>
+    <span className="text-xs text-muted-foreground">Ran out at {orderTime(row.expiresAt)}{order ? ` · ${order}` : ""}{row.askedAgain ? " · asked again" : ""}</span>
   </li>;
 }
 
@@ -190,7 +203,7 @@ function ApprovalItem({ request, lineName, title, onResult }: { request: Approva
       </p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {request.status === "pending" && !expiring
-        ? <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { void decide(choice).then((result) => { if (result) onResult(result); }); }} />
+        ? <ApprovalDecisionButtons busy={busy} onDecide={(choice) => { onResult(""); void decide(choice).then((result) => { if (result) onResult(result); }); }} />
         : <p className="text-sm text-muted-foreground">No longer waiting.</p>}
     </Card>
     </li>

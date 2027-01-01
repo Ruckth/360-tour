@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { inGroups, readBudget, ReadBudgetExceeded, whileRoom } from '../../lib/readBudget';
+import { wasUndone } from '../../shared/appointmentWindow';
 import { isCredit } from '../../shared/commerce';
 import { isCalendarDate } from '../../shared/dates';
 import { formatReceiptNumber, orderTitle, roundMoney } from '../../shared/orderMath';
@@ -319,7 +320,7 @@ export async function readTimeline<M = never>(ctx: QueryCtx, customer: Doc<'cust
 
 		// A visit is `attendeeId ?? reportCustomerId`'s: the attendee range shows those with an attendee,
 		// the report range those without, so each visit has exactly one source.
-		const visit = (row: Doc<'appointments'>) => !people.has((row.attendeeId ?? row.reportCustomerId) as string) ? null : withMoney(async () => ({
+		const visit = (row: Doc<'appointments'>) => wasUndone(row) || !people.has((row.attendeeId ?? row.reportCustomerId) as string) ? null : withMoney(async () => ({
 			kind: 'visit' as const, key: row._id, at: row.end, from: mergedName.get((row.attendeeId ?? row.reportCustomerId) as string) ?? null,
 			service: row.serviceNameSnapshot, staff: row.staffNameSnapshot, status: row.status,
 		}), pricing && (() => pricing.visit(row)));

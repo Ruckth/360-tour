@@ -2,9 +2,8 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 type AdminBooking = import("convex/server").FunctionReturnType<typeof import("convex/_generated/api").api.bookings.admin.listForAdmin>["bookings"][number];
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useForReach } from "@/components/admin/customers/use-for-today";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -12,15 +11,20 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { StatusBadge } from "./StatusBadge";
 import { DisabledReason } from "./DisabledReason";
+import { useStaffAccess } from "./staff-access";
 import { formatMoney } from "@/shared/format";
-import { useStayCheckout, useStaySpa } from "./stay-spa";
+import { useStayCheckout } from "./stay-spa";
+import { HeldForGuest } from "./HeldForGuest";
+import { BookedOnBill } from "./BookedOnBill";
 import {
   canBookStaySpa,
+  canCancelStay,
   canEditBooking,
-  cancelConfirmOptions,
   displayDate,
   hotelStatus,
   payLink,
+  bookedAhead,
+  checkoutDue,
   statusKey,
 } from "./admin-bookings-shared";
 
@@ -48,6 +52,7 @@ export function BookingQuickActions({
   onOpenDetails,
   onAction,
   onNotice,
+  children,
 }: {
   target: QuickTarget;
   villaName: string;
@@ -55,13 +60,13 @@ export function BookingQuickActions({
   onOpenDetails: () => void;
   onAction: (action: QuickAction) => void;
   onNotice: (notice: { text: string; error?: boolean }) => void;
+  /** The rest of the party, when there is one. */
+  children?: ReactNode;
 }) {
   const { booking, rect } = target;
   const detail = useQuery(api.bookings.admin.getForAdmin, useForReach({ bookingId: booking._id }));
   const updateBooking = useMutation(api.bookings.commands.updateBooking.updateBooking);
-  const confirm = useConfirm();
   const editable = canEditBooking(booking);
-  const spa = useStaySpa(editable ? booking : null);
   const openCheckout = useStayCheckout();
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -69,8 +74,8 @@ export function BookingQuickActions({
   const checkoutLive = Boolean(detail?.checkoutLive);
   const owed = detail && editable && detail.paymentStatus !== "failed" ? detail.money.owed : 0;
   const canPay = owed > 0;
-  const due = owed + (spa?.total ?? 0);
-  const canBookSpa = canBookStaySpa(booking);
+  const due = detail ? checkoutDue(detail) : 0;
+  const canBookSpa = useStaffAccess().capabilities.operations && canBookStaySpa(booking);
 
   async function run(work: () => Promise<unknown>, done: string) {
     onClose();
@@ -83,7 +88,7 @@ export function BookingQuickActions({
   }
 
   async function checkout() {
-    if (!spa || opening) return;
+    if (opening) return;
     setOpening(true);
     setProblems([]);
     try {
@@ -96,19 +101,11 @@ export function BookingQuickActions({
     }
   }
 
-  /** A stay holding money opens the cancel dialog, which asks whether to keep it or record a refund. */
-  async function cancel() {
+  /** The cancel dialog says what happens to the money and to the stay's spa bookings. */
+  function cancel() {
     if (!detail || checkoutLive) return;
     onClose();
-    if (detail.money.net > 0) {
-      onAction({ kind: "cancel", booking: detail });
-      return;
-    }
-    if (!(await confirm(cancelConfirmOptions(detail)))) return;
-    await run(
-      () => updateBooking({ bookingId: booking._id, action: "cancel", expectedRevision: detail.revision }),
-      `${booking.guestName}: cancelled.`,
-    );
+    onAction({ kind: "cancel", booking: detail });
   }
 
   return (
@@ -127,6 +124,7 @@ export function BookingQuickActions({
             {booking.nights === 1 ? "night" : "nights"}
           </p>
         </div>
+        <HeldForGuest until={booking.heldUntil} payingUntil={booking.payingUntil} />
         <div className="flex flex-wrap items-center gap-1.5">
           {editable && booking.status === "pending" ? (
             <Button
@@ -139,11 +137,11 @@ export function BookingQuickActions({
               Confirm
             </Button>
           ) : null}
-          {editable && (due > 0 || detail === undefined || spa === undefined) ? (
+          {editable && (due > 0 || detail === undefined) ? (
             <DisabledReason reason={checkoutLive && CHECKOUT_LIVE}>
-              <Button size="sm" disabled={!detail || !spa || checkoutLive || opening} onClick={() => void checkout()}>
-                {opening || !detail || !spa ? <Spinner className="text-current" /> : null}
-                {detail && spa ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}
+              <Button size="sm" disabled={!detail || checkoutLive || opening} onClick={() => void checkout()}>
+                {opening || !detail ? <Spinner className="text-current" /> : null}
+                {detail ? `Take payment ${formatMoney(due, booking.currency)}` : "Take payment"}
               </Button>
             </DisabledReason>
           ) : null}
@@ -193,10 +191,11 @@ export function BookingQuickActions({
                 hidden: !booking.confirmationCode,
                 onSelect: () => void run(() => navigator.clipboard.writeText(booking.confirmationCode!), `Copied ${booking.confirmationCode}.`),
               },
-              { label: "Cancel stay", destructive: true, hidden: !editable, disabled: !detail || checkoutLive, onSelect: () => void cancel() },
+              { label: "Cancel stay", destructive: true, hidden: !canCancelStay(booking), disabled: !detail || checkoutLive, onSelect: cancel },
             ]}
           />
         </div>
+        {editable && detail && due > 0 ? <BookedOnBill visits={bookedAhead(detail)} currency={booking.currency} /> : null}
         {checkoutLive ? <p className="text-xs text-muted-foreground">{CHECKOUT_LIVE}</p> : null}
         {problems.length ? (
           <div role="alert" className="grid gap-1 text-sm text-destructive">
@@ -206,6 +205,7 @@ export function BookingQuickActions({
             </Button>
           </div>
         ) : null}
+        {children}
       </PopoverContent>
     </Popover>
   );

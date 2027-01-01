@@ -6,6 +6,7 @@ import { openShopOrder, readRoomRoute, updateRoomRoute } from './stayPaymentRout
 import { paymentGet } from './paymentAttempt';
 import { type StaffActor } from '../../auth/model';
 import { requireSource } from './customerScope';
+import { billsLinked, openBillOf } from './stayExtras';
 import { ATTACH_SCAN, PAYABLE_LOOKUP_SCAN, ReadCtx, appointmentAttachable, attachTo, bookingClosedReason, bookingPayable, editableOrder, lastPaidOrder } from './orderModel';
 
 /** Contacts searched by both the results and their completeness indicator. */
@@ -148,7 +149,7 @@ export async function openSourceOrder(ctx: MutationCtx, source: OrderSource, act
 		if (closed) throw new ConvexError(`${closed}, so there is nothing to charge`);
 		// The booking's order (usually created with the booking). Opening it charges what the stay
 		// still owes, unless another open order already does (checked above).
-		const linked = await linkedOpenOrder(ctx, source);
+		const linked = await openBillOf(ctx, booking, await billsLinked(ctx, booking._id, 'draft'));
 		if (linked) {
 			const order = await editableOrder(ctx, linked._id, actor);
 			if (bookingPayable(booking)) await attachTo(ctx, order, source, actor);

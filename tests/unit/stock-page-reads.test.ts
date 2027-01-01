@@ -52,8 +52,9 @@ const CALLS: Call[] = [
   ['activityItemType', 'commerce/stock:listActivity', (seed) => ({ branchId: seed.hot, variantId: seed.variants[4], kind: 'write_off', ...page })],
   ['reports', 'commerce/stock:listReports', list({ status: 'open' })],
   ['valuationOverview', 'commerce/stockValuation:overview', at],
-  ['valuationTotals', 'commerce/stockValuation:totals', at],
-  ['valuationTotalsAll', 'commerce/stockValuation:totals', (seed) => ({ branchId: seed.hot, allBranches: true })],
+  ['valuationTotals', 'commerce/stockValuation:totalsPage', (seed) => ({ branchId: seed.hot, paginationOpts: { numItems: 500, cursor: null } })],
+  ['valuationTotalsAll', 'commerce/stockValuation:totalsPage', (seed) => ({ branchId: seed.hot, allBranches: true, paginationOpts: { numItems: 500, cursor: null } })],
+  ['valuationTransit', 'commerce/stockValuation:transitPage', (seed) => ({ branchId: seed.hot, paginationOpts: { numItems: 500, cursor: null } })],
   ['valuationItems', 'commerce/stockValuation:listItems', list()],
   ['valuationNeedsCost', 'commerce/stockValuation:listNeedsCost', list()],
   ['margins', 'commerce/stockMargins:margins', (seed) => ({ branchId: seed.hot, from: MONTH, to: MONTH })],
@@ -82,7 +83,7 @@ const CALLS: Call[] = [
 ];
 
 /** Answers that depend on who reads all branches. */
-const OWNER_ONLY = new Set(['valuationTotalsAll']);
+const OWNER_ONLY = new Set(['valuationTotalsAll', 'valuationTransit']);
 
 /** JSON with sorted keys, so two answers that say the same are the same text. */
 const stable = (value: unknown): string => JSON.stringify(value, (_key, row: unknown) =>
@@ -202,6 +203,7 @@ const LIMITS: Record<string, [number, number]> = {
   valuationOverview: [7, 7],
   valuationTotals: [131, 6],
   valuationTotalsAll: [235, 9],
+  valuationTransit: [15, 8],
   valuationItems: [57, 32],
   valuationNeedsCost: [30, 23],
   margins: [176, 93],

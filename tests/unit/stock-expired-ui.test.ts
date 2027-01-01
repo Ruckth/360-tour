@@ -278,7 +278,8 @@ describe("expired lots review sheet", () => {
     mock.sheet = sheet([]);
     await open();
     expect(text()).toContain("Nothing has expired");
-    expect(text()).toContain("Lots show here from midnight on their expiry date.");
+    // A lot is good through its printed day, so it arrives here at the following midnight.
+    expect(text()).toContain("Lots show here from the day after their expiry date.");
   });
 
   describe("fix date", () => {

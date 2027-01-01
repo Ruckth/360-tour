@@ -48,9 +48,10 @@ async function oracle(s: Shop) {
     const shown = [...lists].flatMap(([id, list]) => [...list.bills.map(row => ({ ...row, shared: false, whole: row.due })), ...list.otherBills].filter(row => row._id === order._id).map(row => ({ id, row })));
     const label = `bill ${order.orderNumber}`;
     const rowOwner = (line: Doc<'orderLines'>) => line.appointmentId ? visitOwner(line.appointmentId) : line.feeAppointmentId ? visitOwner(line.feeAppointmentId) : line.bookingId ? stayOwner(line.bookingId) : undefined;
-    const links = [order.bookingId && stayOwner(order.bookingId), order.tripBookingId && stayOwner(order.tripBookingId), order.appointmentId && visitOwner(order.appointmentId)];
-    const linked = Boolean(order.bookingId || order.tripBookingId || order.appointmentId);
-    const goods = linked ? links[order.bookingId ? 0 : order.tripBookingId ? 1 : 2] : lines.filter(rowSource).map(rowOwner)[0];
+    // Goods go with a stay on the bill (a living one first), as in Balance due, else with its visit.
+    const stays = [order.bookingId, order.tripBookingId, ...lines.map(line => line.bookingId)].filter(id => id !== undefined);
+    const stay = stays.find(id => all.bookings.some(row => row._id === id && row.status !== 'cancelled' && row.paymentStatus !== 'failed')) ?? stays[0];
+    const goods = stay ? stayOwner(stay) : order.appointmentId ? visitOwner(order.appointmentId) : lines.filter(rowSource).map(rowOwner)[0];
     const owner = (line: Doc<'orderLines'>) => order.customerId ? kept(order.customerId) : rowSource(line) ? rowOwner(line) : goods;
     const owners = new Set(lines.filter(line => receiptTotals(order, [line]).due !== 0).map(owner).filter(id => id !== undefined));
     if (asked === 0) continue;
@@ -99,7 +100,10 @@ async function oracle(s: Shop) {
     const amount = (list: typeof before) => sum(list.totals.map(total => total.amount));
     // A bill that has to be looked at in Checkout first isn't in any total, with what is added to it; adding a row re-prices it.
     const blocked = [before, after].some(list => [...list.bills, ...list.otherBills].some(row => row.state !== 'due' && row.state !== 'paying'));
-    if (tapped && !blocked && !before.mayBeMore && amount(before) !== amount(after)) problems.push(`${customers.get(id)!.name}: tab said ${amount(before)}, after tapping everything ${amount(after)}`);
+    // A coupon keeps a share on a visit that is over until its row is taken off; adding a row spreads it again.
+    const over = new Set(all.appointments.filter(row => row.status === 'no_show' || row.status === 'cancelled' || row.paymentStatus !== 'unpaid').map(row => row._id));
+    const spread = (await Promise.all((await s.openBills()).filter(order => order.promotion).map(order => s.linesOf(order._id)))).flat().some(line => line.couponDiscount && line.appointmentId && over.has(line.appointmentId));
+    if (tapped && !blocked && !spread && !before.mayBeMore && amount(before) !== amount(after)) problems.push(`${customers.get(id)!.name}: tab said ${amount(before)}, after tapping everything ${amount(after)}`);
   }
   return problems;
 }

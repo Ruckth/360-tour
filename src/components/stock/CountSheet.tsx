@@ -2,7 +2,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronRight, ScanLine } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
@@ -17,6 +17,8 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useNow } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
+import { firstPage } from "@/shared/convex/first-page";
+import { useAskAlongside, type AskEarly } from "@/shared/convex/kept-queries";
 import { useQueryStatus } from "@/shared/convex/use-query-status";
 import { staffDateTime, staffTime } from "@/shared/format/dates";
 import {
@@ -26,6 +28,7 @@ import { entryOf } from "./count-entry-focus";
 import { countError, type CountCopy } from "./count-errors";
 import { clearOutbox, loadOutbox, useKeptCounts, type OutboxEntry } from "./count-outbox";
 import { countPageFor } from "./count-review";
+import { STOCK_PAGE_SIZE } from "./stock-format";
 import { CountHistoryView, CountWaitingView } from "./CountHistoryView";
 import { CountLinePager, useCountLinePages } from "./CountLinePager";
 import { CountLotsScreen } from "./CountLotsScreen";
@@ -34,6 +37,7 @@ import { useNextWait } from "./use-next-wait";
 import { CountReviewView } from "./CountReviewView";
 import { RoundHeading, roundKind } from "./CountRoundParts";
 import { CancelCountSheet, ConflictCard, CountEntry, SaveStatusLine } from "./CountSheetParts";
+import { PHONE_LIST } from "./phone-list";
 import { NoBarcodeMatch } from "./scan/NoBarcodeMatch";
 import { ScanButton } from "./scan/ScanButton";
 import { useLatest } from "./scan/use-latest";
@@ -41,6 +45,7 @@ import { useScanParticipant } from "./scan/scan-run";
 import { useScanTarget, type ScanDoubt, type ScanRead } from "./scan/use-scan-target";
 import { nearby, SendForReviewSheet, useWarmOnTouch } from "./lazy-sheets";
 import { useCountAutosave, type CountAutosave } from "./use-count-autosave";
+import { lotExpired } from "convex/shared/commerce/stock";
 
 type Filter = "all" | "pending" | "counted" | "different" | "recount";
 type Variant = Id<"productVariants">;
@@ -62,6 +67,11 @@ export function CountSheet({ sessionId: rawId }: { sessionId: string }) {
   const { current: branch } = useAdminBranch();
   const sessionId = rawId as Id<"stockCountSessions">;
   const header = useQueryStatus(api.commerce.stockCount.countSession, branch ? { branchId: branch.id, sessionId } : "skip");
+  // The lines of a round being counted, asked beside the round itself.
+  const branchId = branch?.id;
+  useAskAlongside(useCallback((ask: AskEarly) => {
+    if (branchId) ask(api.commerce.stockCount.countLines, firstPage({ branchId, sessionId }, STOCK_PAGE_SIZE));
+  }, [branchId, sessionId]));
   // A lead counting from the review: which round's sheet they opened.
   const [counting, setCounting] = useState<string | null>(null);
   const staff = useStaffAccess().email;
@@ -334,7 +344,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
   return (
     // A count box taken by hand ends a lookup still on its way: the person has chosen where to count.
-    <div className="grid gap-4" data-testid="count-sheet" onFocus={(event) => { if (entryOf(event.target)) { lookups.cancel(); setWanted(null); } }}>
+    <div className="grid gap-3" data-testid="count-sheet" data-counting={editable ? "" : undefined} onFocus={(event) => { if (entryOf(event.target)) { lookups.cancel(); setWanted(null); } }}>
       {scan.marker}
       <RoundHeading
         t={t} title={title} subtitle={roundKind(t, header)} state={header.state}
@@ -349,7 +359,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
 
       {offline && (editable || autosave.status.pending > 0) ? (
         // Not a live region: the save status line already announces how many wait.
-        <Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout>
+        <div data-offline-line=""><Callout tone="warning">{t(autosave.durable ? "offline.banner" : "offline.bannerNotKept", { count: autosave.status.pending })}</Callout></div>
       ) : null}
       {onReview ? (
         <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => { setSeen(true); onReview(); }}>{t("review.backToReview")}</Button>
@@ -399,7 +409,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       />
 
       {pinnedItem ? (
-        <Card className="overflow-hidden" data-testid="count-pinned" aria-label={pinnedItem.label}>
+        <Card className={cn("overflow-hidden", PHONE_LIST)} data-testid="count-pinned" aria-label={pinnedItem.label}>
           <ul>
             <ItemRow
               key={pinnedItem.variantId} t={t} item={pinnedItem} now={now} blind={blind} canEdit={canEdit} autosave={autosave}
@@ -427,7 +437,7 @@ function CountRound({ t, branchId, branchName, header, onReview, onHeld }: {
       </div>
 
       {lines.status === "Failed" && shown.length === 0 && !query ? null : (
-        <Card className="overflow-hidden">
+        <Card className={cn("overflow-hidden", PHONE_LIST)}>
           {/* Rows already here stay while the list loads again: the box being typed in never goes away. */}
           {lines.status === "LoadingFirstPage" && sticky.length === 0 ? <SkeletonRows label={t("sheet.loading")} rows={4} /> : shown.length === 0 && (query || lines.status === "Exhausted") ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query ? t("find.noLoaded") : t("sheet.empty")}</p>
@@ -514,13 +524,13 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext }:
   const tags = fresh ? <StatusBadge tone="warning" label={t("sheet.newStockTag")} /> : null;
   if (item.lots) {
     const done = item.lines.filter((row) => autosave.hasCount(row)).length;
-    const expired = item.lines.filter((row) => (row.lotExpiresAt ?? Infinity) <= now).length;
+    const expired = item.lines.filter((row) => row.lotExpiresAt !== undefined && lotExpired(row.lotExpiresAt, now)).length;
     return (
       <li data-variant={item.variantId}>
         <button
           type="button"
           onClick={onOpenLots}
-          className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start text-sm transition hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-start text-sm transition hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="grid min-w-0 flex-1 gap-1">
             <span className="font-medium [overflow-wrap:anywhere]">{item.label}</span>
@@ -542,8 +552,8 @@ function ItemRow({ t, item, now, blind, canEdit, autosave, onOpenLots, onNext }:
   const editable = canEdit(line);
   const draft = autosave.draftOf(line._id);
   return (
-    <li data-variant={item.variantId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
-      <div className="grid min-w-0 flex-1 basis-36 gap-1 text-sm">
+    <li data-variant={item.variantId} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1.5 pr-2 pl-4">
+      <div className="grid min-w-0 flex-1 basis-24 gap-0.5 text-sm leading-tight">
         <span className="font-medium [overflow-wrap:anywhere]">{item.label}</span>
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           {line.sku ? <span className="[overflow-wrap:anywhere]">{line.sku}</span> : null}

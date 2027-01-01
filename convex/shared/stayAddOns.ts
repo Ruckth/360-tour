@@ -59,6 +59,23 @@ export function isPerGuestChargeUnit(unit: StayAddOnChargeUnit): boolean {
   return unit === 'per_guest_per_morning';
 }
 
+/**
+ * How many a whole stay needs, and how that was counted ("4 guests × 3 mornings"); one of anything else. A stay has
+ * as many mornings and evenings as nights.
+ */
+export function stayAddOnQuantity(unit: StayAddOnChargeUnit, stay: { guests: number; nights: number } | null): { qty: number; count: string | null } {
+  const nights = Math.max(0, stay?.nights ?? 0), guests = Math.max(1, stay?.guests ?? 1);
+  if (!nights) return { qty: 1, count: null };
+  const of = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+  if (unit === 'per_guest_per_morning') return { qty: guests * nights, count: `${of(guests, 'guest')} × ${of(nights, 'morning')}` };
+  if (unit === 'per_night') return { qty: nights, count: of(nights, 'night') };
+  if (unit === 'per_evening') return { qty: nights, count: of(nights, 'evening') };
+  return { qty: 1, count: null };
+}
+
+/** Whether this add-on is a ride, by its name: then it is asked for a day, a time and a flight. */
+export const isRideAddOn = (name: string) => /pick[\s-]?up|drop[\s-]?off|transfer|airport|shuttle|taxi|รับส่ง|สนามบิน/i.test(name);
+
 export function isValidStayAddOnNoticeHours(hours: number): hours is StayAddOnNoticeHours {
   return (STAY_ADD_ON_NOTICE_HOURS as readonly number[]).includes(hours);
 }

@@ -1,10 +1,10 @@
-import { calculateStayRange } from "convex/shared/stayRange";
-
+import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { shownPrice } from "convex/shared/pricing";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { PropertyImage } from "@/components/property/PropertyImage";
-import { SwipeRail } from "@/components/ui/SwipeRail";
+import { VillaStrip } from "@/components/rooms/VillaStrip";
 import type { BookingProperty } from "@/lib/booking/booking";
-import { cn } from "@/lib/utils";
 import { formatMoney, formatMoneyRange } from "@/shared/format";
 
 export function VillaSelector({
@@ -12,75 +12,60 @@ export function VillaSelector({
   selectedId,
   availablePropertyIds,
   onSelect,
+  nights = 0,
+  named,
 }: {
   properties: BookingProperty[];
   selectedId: string;
   availablePropertyIds: Set<string>;
   onSelect: (property: BookingProperty) => void;
+  nights?: number;
+  /** The guest came for this villa (its own page or a shared link): one row, the others behind "Change". */
+  named?: string;
 }) {
   const locale = useLocale();
   const t = useTranslations("Booking");
   const villaT = useTranslations("Villa");
+  const [changing, setChanging] = useState(false);
+  // One row only for the villa already chosen: a guest whose villa is gone still has to tap another.
+  const only = properties.find((villa) => villa.slug === selectedId && (villa.slug === named || properties.length === 1));
 
-  function renderCard(item: BookingProperty) {
-    const range = item.rangedPrice && calculateStayRange(item.rangedPrice, item, 1);
-    const unavailable = !availablePropertyIds.has(item.slug);
-    const selected = selectedId === item.slug;
+  const row = only && !changing && availablePropertyIds.has(only.slug);
+  // Once the villas are shown they stay shown: nothing folds away under the guest's finger.
+  if (!row && !changing) setChanging(true);
 
+  if (row) {
+    const range = only.rangedPrice && calculateStayRange(only.rangedPrice, only, 1);
+    const { price, fullPrice } = shownPrice(only);
     return (
-      <button
-        key={item.slug}
-        type="button"
-        aria-pressed={selected}
-        onClick={() => onSelect(item)}
-        disabled={unavailable}
-        className={cn(
-          "group h-full w-full overflow-hidden rounded-xl border bg-card text-left transition",
-          selected ? "border-gold ring-2 ring-gold/30" : "border-border hover:border-gold/50",
-          unavailable && "cursor-not-allowed opacity-55",
-        )}
-      >
-        <div className="relative aspect-[16/9] md:aspect-[4/3]">
-          <PropertyImage
-            images={item.images}
-            alt={item.name}
-            sizes="(min-width: 768px) 33vw, 82vw"
-            imgClassName="transition-transform duration-500 group-hover:scale-105"
-          />
-          {unavailable ? (
-            <span className="absolute right-3 top-3 rounded-full bg-destructive px-2.5 py-1 text-[10px] font-bold text-destructive-foreground">
-              {t("unavailable")}
-            </span>
-          ) : null}
-          <span className="absolute bottom-3 right-3 rounded-full bg-background/90 px-2.5 py-1 text-[10px] font-bold text-foreground shadow-lg backdrop-blur">
-            {t("upToGuests", { count: item.maxGuests })}
-          </span>
-        </div>
-        <div className="p-3">
-          <p className="text-sm font-semibold text-foreground">{item.name}</p>
-          <p className="text-xs text-muted-foreground">
-            {range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, item.currency, { locale }) : formatMoney(item.pricePerNight, item.currency, { locale })}
+      <div className="flex flex-wrap items-center gap-3" data-testid="booking-villa-row">
+        <span className="block h-14 w-20 shrink-0 overflow-hidden rounded-lg">
+          <PropertyImage images={only.images} alt={only.name} name={only.name} sizes="80px" />
+        </span>
+        <span className="min-w-[min(7rem,100%)] flex-1">
+          <span className="block font-serif text-base font-semibold leading-snug text-foreground">{only.name}</span>
+          <span data-testid="villa-card-rate" className="block text-sm text-muted-foreground tabular-nums">
+            {!range && fullPrice ? <><s>{formatMoney(fullPrice, only.currency, { locale })}</s> </> : null}
+            <span className="font-semibold text-foreground">{range ? formatMoneyRange(range.minimumTotal, range.maximumTotal, only.currency, { locale }) : formatMoney(price, only.currency, { locale })}</span>
             {villaT("perNight")}
-          </p>
-        </div>
-      </button>
+          </span>
+        </span>
+        {properties.length > 1 ? (
+          <button type="button" onClick={() => setChanging(true)} className="min-h-11 shrink-0 rounded-sm px-1 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">{t("changeVilla")}</button>
+        ) : null}
+      </div>
     );
   }
 
   return (
-    <>
-      <div className="md:hidden">
-        <SwipeRail
-          label={t("villaOptions")}
-          viewportClassName="-mx-4 px-4"
-          itemClassName="basis-[84%]"
-        >
-          {properties.map((item) => renderCard(item))}
-        </SwipeRail>
-      </div>
-      <div className="hidden gap-3 md:grid md:grid-cols-3">
-        {properties.map((item) => renderCard(item))}
-      </div>
-    </>
+    <VillaStrip
+      villas={properties.map((villa) => ({ ...villa, key: villa.slug }))}
+      nights={nights}
+      label={t("villaOptions")}
+      selected={selectedId}
+      onSelect={onSelect}
+      taken={(villa) => !availablePropertyIds.has(villa.slug)}
+      takenLabel={t("unavailable")}
+    />
   );
 }

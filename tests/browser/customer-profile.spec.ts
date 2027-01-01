@@ -87,3 +87,16 @@ for (const width of WIDTHS) {
     await shot(page, `${width}-quick-view-long-name-20-tags`);
   });
 }
+
+test("a guest who left without paying: the stay is in Unpaid by name, above the bills, and opens", async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await open(page, width, "tab=balances&scenario=left-unpaid");
+    await expect(page.getByRole("group", { name: "Needs attention" })).toContainText("฿37,900 unpaid · Stay at Tideglass Pool Residence, 1 open bill");
+    const rows = page.getByRole("list", { name: "Unpaid stays, visits and bills" }).getByRole("link");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("฿29,400");
+    await expect(rows.first()).toHaveAttribute("href", "/admin/hotel?booking=fxbkg000001");
+    await noOverflow(page, width);
+    await viewportShot(page, `left-unpaid-${width}`);
+  }
+});

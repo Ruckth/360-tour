@@ -22,16 +22,18 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { staffDateTime } from "@/shared/format/dates";
+import { staffDate, staffDateTime } from "@/shared/format/dates";
+import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import type { AppHref } from "@/platform/href";
 import { PurchaseEventHistory } from "./PurchaseEventHistory";
-import { latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
+import { deliveryWords, latenessLabel, relativeDate, URGENCY_CLASS } from "./purchasing-display";
 import { PurchaseOrderPrintDialog, type PrintableOrderRevision } from "./PurchaseOrderPrintView";
 import { awaitsDelivery } from "./PurchasingRowActions";
-import { formatMoney } from "@/shared/format";
+import { formatMoney, formatNumber } from "@/shared/format";
 import {
   createOperationKey,
   holdAge,
@@ -43,13 +45,37 @@ import {
   stockDetailHref,
   stockReturnLabel,
 } from "./stock-format";
+import { SplitBar } from "./SplitBar";
 import { sanitizeStockReturnTo } from "./stock-return";
-import { formatPackQuantity, formatUnitCost, formatUnits, packDraft } from "./purchase-pack";
+import { PHONE_LIST } from "./phone-list";
+import { formatPackQuantity, formatUnitCost, formatUnits, packBreakdown, packDraft } from "./purchase-pack";
 import { AmendOrderSheet, CloseRemainderSheet, nearby, OrderEditorSheet, ReasonSheet, ReceiveDeliverySheet, whenOpened } from "./lazy-sheets";
 
 
 type OrderDetailResult = FunctionReturnType<typeof api.commerce.purchasing.order>;
 type OrderRow = OrderDetailResult["order"];
+
+/** One line of the order as a bar: how much of what was ordered is in, and what is still due. Zeros are left out. */
+function LineDelivery({ line }: { line: OrderDetailResult["lines"][number] }) {
+  const ordered = line.ordered - line.cancelled;
+  const rejected = line.rejected ?? 0;
+  const notes = [
+    line.cancelled > 0 ? `${formatUnits(line.cancelled, line)} cancelled` : "",
+    line.corrected > 0 ? `${formatUnits(line.corrected, line)} corrected` : "",
+    line.returned > 0 ? `${formatUnits(line.returned, line)} returned` : "",
+  ].filter(Boolean);
+  return (
+    <div className="grid gap-1">
+      <SplitBar parts={[{ units: Math.max(0, ordered - Math.max(0, line.due)), tone: "done" }, { units: Math.max(0, line.due), tone: "rest" }]} />
+      <span className="flex flex-wrap justify-between gap-x-3 text-sm tabular-nums">
+        <span>{packBreakdown(ordered, line) ? formatUnits(line.accepted, line) : formatNumber(line.accepted)} of {formatPackQuantity(ordered, line)}</span>
+        {line.due > 0 ? <span className="font-semibold">{formatPackQuantity(line.due, line)} still due</span> : null}
+      </span>
+      {rejected > 0 ? <span className="text-xs text-destructive">{formatPackQuantity(rejected, line)} rejected on delivery{line.due > 0 ? ", still due unless closed" : ""}</span> : null}
+      {notes.length ? <span className="text-xs text-muted-foreground">{notes.join(" · ")}</span> : null}
+    </div>
+  );
+}
 
 export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   const { current: branch, branches, select: selectBranch } = useAdminBranch();
@@ -120,7 +146,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
   const orderPath: AppHref = `/admin/stock/purchasing/orders/${id}`;
   const settledHref = receiveLink && receiveLinkUsed ? stockDetailHref(orderPath, returnTo) : undefined;
   useEffect(() => {
-    if (settledHref) router.replace(settledHref, { scroll: false, onlyWhileOn: orderPath });
+    if (settledHref) closeAddressPanel(router, settledHref, { onlyWhileOn: orderPath });
   }, [settledHref, orderPath, router]);
 
   if (!branch) return null;
@@ -274,7 +300,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             {order.expectedDate ? (
               <>
                 {" · Expected "}
-                <time dateTime={order.expectedDate}>{order.expectedDate}</time>
+                <time dateTime={order.expectedDate}>{staffDate(resortMidnight(order.expectedDate))}</time>
                 {isOpenIssued ? <span className={cn("ml-1", URGENCY_CLASS[expected.urgency])}>({expected.label})</span> : null}
               </>
             ) : ""}
@@ -457,15 +483,12 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
 
       {tab === "overview" ? (
         <div {...tabPanelProps("po-detail", "overview")} className="grid gap-4">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             <table className={STOCK_TABLE.table}>
               <thead className={STOCK_TABLE.head}>
                 <tr>
                   <th scope="col" className={STOCK_TABLE.th}>Item</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Ordered</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Accepted</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Rejected on delivery</th>
-                  <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Still due</th>
+                  <th scope="col" className={cn(STOCK_TABLE.th, "w-2/5")}>Received of ordered</th>
                   {permissions.seeCosts ? (
                     <>
                       <th scope="col" className={cn(STOCK_TABLE.th, "text-right")}>Unit cost</th>
@@ -484,45 +507,21 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         {line.item.sku ? ` · ${line.item.sku}` : ""}
                       </span>
                     </td>
-                    <td data-label="Ordered" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.ordered - line.cancelled, line)}
-                      {line.cancelled > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">
-                          ({formatUnits(line.cancelled, line)} cancelled)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Accepted" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.accepted, line)}
-                      {line.corrected > 0 || line.returned > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">
-                          {line.corrected > 0 ? `${formatUnits(line.corrected, line)} corr` : ""}
-                          {line.corrected > 0 && line.returned > 0 ? " · " : ""}
-                          {line.returned > 0 ? `${formatUnits(line.returned, line)} ret` : ""}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td data-label="Rejected on delivery" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.rejected ?? 0, line)}
-                      {(line.rejected ?? 0) > 0 ? (
-                        <span className="block text-[11px] text-muted-foreground">Still due unless closed · see Receipts</span>
-                      ) : null}
-                    </td>
-                    <td data-label="Still due" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono font-semibold tabular-nums lg:text-right")}>
-                      {formatPackQuantity(line.due, line)}
-                    </td>
+                    <td className={STOCK_TABLE.cell}><LineDelivery line={line} /></td>
                     {permissions.seeCosts ? (
                       <>
                         <td data-label="Unit cost" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono tabular-nums lg:text-right")}>
                           {line.unitCost !== undefined ? formatUnitCost(line.unitCost, line) : line.priceTbc ? "TBC" : <span className="text-destructive">Price missing</span>}
                         </td>
                         <td data-label="Line value" className={cn(STOCK_TABLE.cell, STOCK_TABLE.labelled, "font-mono text-xs tabular-nums lg:text-right")}>
-                          <span className="block">
-                            Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : line.accepted > 0 ? "— (valuation pending)" : formatMoney(0)}
-                          </span>
-                          <span className="block text-muted-foreground">
-                            Outstanding {line.unitCost === undefined && line.due > 0 ? "unknown" : formatMoney(purchaseValue(Math.max(0, line.due), line).value)}
-                          </span>
+                          {line.accepted > 0 ? (
+                            <span className="block">Received {line.acceptedValue !== undefined ? formatMoney(line.acceptedValue) : "— (valuation pending)"}</span>
+                          ) : null}
+                          {line.due > 0 ? (
+                            <span className="block text-muted-foreground">
+                              Outstanding {line.unitCost === undefined ? "unknown" : formatMoney(purchaseValue(line.due, line).value)}
+                            </span>
+                          ) : null}
                         </td>
                       </>
                     ) : null}
@@ -553,7 +552,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
         </div>
       ) : tab === "receipts" ? (
         <div {...tabPanelProps("po-detail", "receipts")} className="grid gap-4">
-          <Card className="overflow-hidden">
+          <Card className={cn("overflow-hidden", PHONE_LIST)}>
             {receiptsStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading order receipts" rows={4} />
             ) : receipts.length === 0 ? (
@@ -561,12 +560,12 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             ) : (
               <ul className="divide-y divide-border">
                 {receipts.map((rec) => (
-                  <li key={rec._id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <li key={rec._id} className="px-4 py-2.5">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={stockDetailHref(`/admin/stock/purchasing/receipts/${rec._id}`, currentOrderHref)}
-                          className="font-mono text-sm font-semibold text-foreground hover:underline"
+                          className="inline-flex items-center font-mono text-sm font-semibold text-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
                         >
                           {rec.reference}
                         </Link>
@@ -579,22 +578,17 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
                         ) : null}
                         <span className={cn("text-xs", rec.lateDays !== null && rec.lateDays > 0 ? "font-medium text-destructive" : "text-muted-foreground")}>
                           {latenessLabel(rec.lateDays)}
-                          {rec.expectedDate ? ` (expected ${rec.expectedDate}, received ${rec.receivedOn})` : ""}
+                          {rec.expectedDate ? ` (expected ${staffDate(resortMidnight(rec.expectedDate))}, received ${staffDate(resortMidnight(rec.receivedOn))})` : ""}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        Accepted {rec.acceptedUnits}
-                        {rec.rejectedUnits > 0 ? ` · Rejected ${rec.rejectedUnits}` : ""}
-                        {rec.heldUnits > 0 ? ` · Held ${rec.heldUnits}` : ""}
+                        {deliveryWords(rec)}
                         {rec.deliveryReference ? ` · Ref ${rec.deliveryReference}` : ""}
                         {rec.invoiceTotal !== undefined ? ` · Invoice ${formatMoney(rec.invoiceTotal)}` : ""}
                         {" · "}
                         {rec.actorLabel} · {staffDateTime(rec.createdAt)}
                       </p>
                     </div>
-                    <ButtonLink href={stockDetailHref(`/admin/stock/purchasing/receipts/${rec._id}`, currentOrderHref)} variant="outline" size="sm">
-                      Open receipt
-                    </ButtonLink>
                   </li>
                 ))}
               </ul>

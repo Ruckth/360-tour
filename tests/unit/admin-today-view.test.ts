@@ -3,32 +3,53 @@ import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
-import { resortMidnight } from "convex/shared/time";
+import { ConvexError } from "convex/values";
+import { lateArrivalDay, resortMidnight } from "convex/shared/time";
 import { serverTodayIso } from "@/components/admin/admin-bookings-shared";
 import { addDaysIso } from "@/lib/booking/dates";
 
-const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][], dropped: [] as string[], reads: {} as Record<string, unknown>, refuse: new Set<string>() }));
 const today = serverTodayIso();
-const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", owed, currency: "THB" });
+const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
-  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), stay("c", addDaysIso(today, -2), today)] };
+  if (name in mocks.reads) return mocks.reads[name];
+  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }, ...mocks.overnight] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "bookings/transferChecks:waiting") return mocks.transfers ?? { count: 0, more: false, rows: [] };
+  if (name === "bookings/calendar/siteStays:today") return mocks.sites ?? { clashes: [], left: [], silent: [], news: [] };
+  if (name === "notifications/admin:problems") return { failed: [], unsure: [], stuck: [], held: [], more: {}, paused: false };
+  if (name === "bookings/guestEmailDelivery:failed") return [];
+  if (name === "bookings/payments/stripe:hostedPaymentIssues") return { waiting: [], review: [] };
+  if (name.endsWith("payments/stripe:pendingCaptureReviews")) return { page: [], isDone: true, continueCursor: "" };
+  if (name === "services/admin:unclosedVisits") return { count: 0, more: false, since: null, days: 60 };
+  if (name === "marketing/touchpoints:todayLine") return { referralsToDecide: 0, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
   if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
+  if (name === "pos/commands/returnItems:toPay") return { rows: mocks.refunds, more: false };
+  if (name === "bookings/guestLinks:arrivalCustomers") return [{ bookingId: "a", customerId: "cust_a", tier: "gold" }, { bookingId: "c", customerId: null, tier: null }];
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
+vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("convex/react", () => ({
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    if (mocks.refuse.has((args as { appointmentId?: string }).appointmentId ?? "")) throw new ConvexError("This appointment changed since you opened it.");
+    mocks.saved.push([getFunctionName(reference), args]);
+  },
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => readMock(getFunctionName(reference), args),
   useQueries: (requests: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>) => {
     // Convex's subscription hook refreshes synchronously when the request identity changes.
     const [previous, setPrevious] = useState(requests);
-    if (requests !== previous) setPrevious(requests);
+    if (requests !== previous) {
+      // A read that is no longer asked for is unsubscribed: asking again then runs it anew.
+      for (const [key, request] of Object.entries(previous)) if (!requests[key]) mocks.dropped.push(getFunctionName(request.query));
+      setPrevious(requests);
+    }
     return Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, readMock(getFunctionName(request.query), request.args)]));
   },
 }));
@@ -50,6 +71,15 @@ beforeEach(() => {
   mocks.failHotel = false;
   mocks.failSpa = false;
   mocks.spaAddOns = undefined;
+  mocks.late = [];
+  mocks.overnight = [];
+  mocks.refunds = [];
+  mocks.sites = undefined;
+  mocks.transfers = undefined;
+  mocks.saved = [];
+  mocks.dropped = [];
+  mocks.reads = {};
+  mocks.refuse = new Set();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -61,89 +91,240 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 const linkCount = (href: string) => host.querySelector(`a[href="${href}"]`)?.textContent;
+const region = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
+const lines = () => [...region("Waiting for you")?.querySelectorAll(":scope > div > ul > li > :first-child") ?? []].map((line) => line.textContent);
+const button = (text: string | RegExp, inside: Element = host) => [...inside.querySelectorAll("button")].find((one) => typeof text === "string" ? one.textContent === text : text.test(one.textContent ?? ""))!;
+const tap = (element: HTMLElement) => act(async () => element.click());
+const spaHref = `/admin/staff/calendar?date=${today}&scope=open`;
+const show = (access = staffAccessFor("manager")) => act(async () => root.render(createElement(StaffAccessProvider, { access }, createElement(AdminTodayView))));
+const boss = () => ({ ...staffAccessFor("owner"), marketingCapabilities: { sales: true } as never });
 
 describe("Today home (D01)", () => {
   it("gives a manager today's counts, each linking to its own list", async () => {
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    await show();
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
     expect(linkCount("/admin/hotel?today=leaving")).toBe("Leaving1");
-    expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due1");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
-    expect(linkCount("/admin/chats")).toBe("Needs you3");
+    expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due฿5");
+    expect(host.querySelector('a[href="/admin/hotel?today=balanceDue"]')?.getAttribute("aria-label")).toBe("Balance due: 1 stay, ฿5");
+    expect(linkCount(spaHref)).toBe("Spa · 1 open");
+    expect(lines()).toContain("3 chats need you");
+    expect(linkCount("/admin/chats")).toBe("3 chats need you");
     expect(linkCount("/admin/hotel?booking=b")).toContain("due");
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
   });
 
+  it("lists every arrival, departure and stay with money owed, with amounts, and folds a long day", async () => {
+    mocks.late = Array.from({ length: 12 }, (_, n) => stay(`guest${String(n).padStart(2, "0")}`, today, addDaysIso(today, 2), 250_000));
+    await show();
+    const arrivals = region("Arrivals")!;
+    expect(arrivals.querySelector("h2")?.textContent).toBe("Arrivals 14");
+    expect(arrivals.querySelectorAll("li")).toHaveLength(8);
+    await tap(button("Show all 14", arrivals));
+    expect(arrivals.querySelectorAll("li")).toHaveLength(14);
+    expect(region("Leaving")!.textContent).toContain("c");
+    expect(region("Owing")!.querySelector("h2")?.textContent).toBe("Owing 13");
+    expect(region("Owing")!.textContent).toContain("฿2,500");
+    // Nothing was read for these rows beyond the stays already loaded.
+    expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
+  });
+
+  it("keeps a count of nothing in its place, quietly", async () => {
+    mocks.reads["bookings/admin:listForAdmin"] = { complete: true, properties: [], bookings: [] };
+    await show();
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving0");
+    expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due—");
+    expect(host.querySelector('a[href="/admin/hotel?today=arriving"] [data-count]')?.className).toContain("text-muted-foreground");
+    expect(region("Arrivals")).toBeNull();
+    expect(region("Owing")).toBeNull();
+  });
+
   it("labels an upcoming spa appointment with its service length and add-ons", async () => {
     mocks.spaAddOns = [{ addOnId: "addon1", name: "Hot stones", minutes: 15, price: 40000 }];
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    await show();
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage 45 + Hot stones");
   });
 
   it("settles subscription updates when staff access changes after mount", async () => {
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    await show(staffAccessFor("cashier"));
+    await show();
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
-    expect(linkCount("/admin/chats")).toBe("Needs you3");
+    expect(linkCount("/admin/chats")).toBe("3 chats need you");
   });
 
-  it("keeps Hotel and Spa summaries when the chat count fails", async () => {
+  it.each(["hotel", "spa"] as const)("isolates an unavailable %s report", async (part) => {
+    mocks.failHotel = part === "hotel";
+    mocks.failSpa = part === "spa";
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(linkCount("/admin/hotel?today=arriving")).toBe(part === "hotel" ? "ArrivingUnavailable" : "Arriving2");
+    expect(host.textContent?.includes("Could not read the spa day.")).toBe(part === "spa");
+    expect(region("Spa") === null).toBe(part === "spa");
+    expect(linkCount("/admin/chats")).toBe("3 chats need you");
+  });
+
+  it.each([["hotel", "Hotel counts", "bookings/admin:listForAdmin"], ["spa", "Spa", "services/admin:listSchedule"]] as const)("asks a failed %s read again, without reloading", async (part, what, read) => {
+    mocks.failHotel = part === "hotel";
+    mocks.failSpa = part === "spa";
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const retry = host.querySelector<HTMLButtonElement>(`button[aria-label="Try again: ${what}"]`)!;
+    expect(retry.textContent).toBe("Try again");
+    mocks.failHotel = mocks.failSpa = false;
+    await tap(retry);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(mocks.dropped).toContain(read);
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
+    expect(linkCount(spaHref)).toBe("Spa · 1 open");
+    expect(host.querySelector('button[aria-label^="Try again"]')).toBeNull();
+  });
+
+  it("says which check failed among the waiting lines, keeps the others, and never says nothing waits", async () => {
+    mocks.reads["bookings/payments/stripe:hostedPaymentIssues"] = new Error("down");
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(region("Waiting for you")!.textContent).toContain("Could not check Stripe payments.");
+    expect(region("Waiting for you")!.textContent).not.toContain("Nothing is waiting");
+    delete mocks.reads["bookings/payments/stripe:hostedPaymentIssues"];
+    await tap(host.querySelector<HTMLButtonElement>('button[aria-label="Try again: Stripe payments"]')!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(mocks.dropped).toContain("bookings/payments/stripe:hostedPaymentIssues");
+  });
+
+  it("does not say nothing is waiting when the stays could not be read", async () => {
+    mocks.failHotel = true;
+    mocks.queue = { waiting: 0, inProgress: 0 };
+    mocks.reads["pos/customerFollowUps:chaseDueCount"] = { count: 0, more: false };
+    await show();
+    expect(region("Waiting for you")!.textContent).not.toContain("Nothing is waiting.");
+    expect(button("Try again", region("Waiting for you")!).getAttribute("aria-label")).toBe("Try again: who did not arrive");
+  });
+
+  it("keeps what is urgent at the top, never behind Show all", async () => {
+    const soon = addDaysIso(today, 20), side = { kind: "booking", key: "k", start: soon, end: addDaysIso(soon, 2), name: "Other" };
+    mocks.sites = { clashes: [{ id: "clash1", villa: "Sea Villa", start: soon, end: addDaysIso(soon, 2), site: "agoda", others: [side] }], left: [], silent: [], news: [] };
+    mocks.transfers = { count: 8, more: false, rows: Array.from({ length: 8 }, (_, n) => ({ checkId: `t${n}`, guestName: `G${n}`, villa: "V", amountMinor: 100, submittedAt: Date.now() - n * 60_000 })) };
+    await show();
+    expect(lines()[0]).toContain("two stays on the same nights");
+    expect(button(/^Show all/, region("Waiting for you")!)).toBeTruthy();
+  });
+
+  it("asks a failed chat count again as a new read, since the menu's badge still holds the old one", async () => {
     mocks.queue = new Error("Count unavailable");
     await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/chats")).toBe("Open chat queueCount unavailable");
-    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
-  });
-
-  it.each(["hotel", "spa"] as const)("isolates an unavailable %s report", async (tile) => {
-    mocks.failHotel = tile === "hotel";
-    mocks.failSpa = tile === "spa";
-    await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/hotel?today=arriving")).toBe(tile === "hotel" ? "ArrivingCount unavailable" : "Arriving2");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe(tile === "spa" ? "Open appointmentsCount unavailable" : "Open appointments1");
-    expect(linkCount("/admin/chats")).toBe("Needs you3");
+    mocks.queue = { waiting: 3, inProgress: 0 };
+    await tap(host.querySelector<HTMLButtonElement>('button[aria-label="Try again: chats"]')!);
+    expect(mocks.calls).toContainEqual(["messaging/adminChat:queueCounts", { again: 1 }]);
+    expect(linkCount("/admin/chats")).toBe("3 chats need you");
   });
 
   it("keeps Spa available without exposing Hotel or Chats to a manager outside the resort", async () => {
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager", undefined, [PHUKET]) }, createElement(AdminTodayView))));
-    expect(mocks.calls.some(([name]) => name === "bookings/admin:listForAdmin")).toBe(false);
-    expect(mocks.calls.some(([name]) => name === "messaging/adminChat:queueCounts")).toBe(false);
+    await show(staffAccessFor("manager", undefined, [PHUKET]));
+    for (const name of ["bookings/admin:listForAdmin", "messaging/adminChat:queueCounts", "notifications/admin:problems", "bookings/payments/stripe:hostedPaymentIssues", "bookings/calendar/siteStays:today"]) {
+      expect(mocks.calls.some(([asked, args]) => asked === name && args !== "skip"), name).toBe(false);
+    }
     expect(host.querySelector('a[href^="/admin/hotel"], a[href="/admin/chats"]')).toBeNull();
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
+    expect(linkCount(spaHref)).toBe("Spa · 1 open");
   });
 
-  it("keeps every desk count on a phone-height grid and widens a lone desk", async () => {
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
-    const tile = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
-    // Hotel's four counts share one row (2×2 on phones); Spa and Chats sit side by side.
-    expect(tile("Hotel").className).toContain("col-span-2");
-    // Hotel leads in reading and focus order so Chats and Spa pair up on the next row.
-    const order = [...host.querySelectorAll("section[aria-label]")].map((section) => section.getAttribute("aria-label"));
-    expect(order.slice(0, 3)).toEqual(["Hotel", "Chats", "Spa"]);
-    expect(tile("Hotel").querySelector(".grid-cols-2")?.querySelectorAll("a")).toHaveLength(4);
-    expect(tile("Spa").className).not.toContain("col-span-2");
-    expect(tile("Chats").className).not.toContain("col-span-2");
-    expect(host.querySelector('a[href="/admin/chats"] [role="status"]')?.className).toContain("text-2xl");
-
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager", undefined, [PHUKET]) }, createElement(AdminTodayView))));
-    expect(tile("Spa").className).toContain("col-span-2");
+  it("puts what waits in one list: what waits too long, then the oldest deadline", async () => {
+    const DAY = 86_400_000, start = resortMidnight(today);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start + 12 * 3_600_000);
+    const row = (checkId: string, waited: number) => ({ checkId, guestName: "Mia", villa: "Sea Villa", amountMinor: 2_167_500, submittedAt: Date.now() - waited });
+    mocks.transfers = { count: 5, more: false, rows: [row("c1", 4 * DAY), row("c2", 3_600_000)] };
+    mocks.reads["notifications/admin:problems"] = { failed: [{ id: "job1", guestName: "Noor", message: "stay_confirmed", contactAt: start - 2 * DAY, tries: [], bookingId: "a" }], unsure: [], stuck: [], held: [], more: {}, paused: false };
+    mocks.reads["bookings/payments/stripe:hostedPaymentIssues"] = { review: [{ id: "ev1", kind: "refund_failed", amountMinor: 90_000, currency: "THB", receivedAt: start - 3 * DAY, nextCheckAt: null, note: null }], waiting: [{ id: "ev2", nextCheckAt: Date.now() + DAY, receivedAt: start, amountMinor: null, currency: null }] };
+    mocks.reads["services/admin:unclosedVisits"] = { count: 4, more: false, since: start - 5 * DAY, days: 60 };
+    mocks.reads["marketing/touchpoints:todayLine"] = { referralsToDecide: 2, referralsCapped: false, couponsEnding: 0, couponsCapped: false };
+    await show(staffAccessFor("owner"));
+    expect(lines()).toEqual([
+      "Check the bank: ฿21,675 from Mia, Sea Villawaiting 4 days",
+      "4 visits not closed",
+      "Stripe needs a look: ฿900Stay payment",
+      expect.stringContaining("Message did not arrive: Noor"),
+      "To chase: 3 due now",
+      "3 chats need you",
+    ]);
+    // A long list folds.
+    await tap(button(/^Show all 9$/));
+    expect(lines().slice(6)).toEqual([expect.stringContaining("Check the bank"), "3 more transfers to check", "2 referrals to decide"]);
+    expect(linkCount("/admin/transfers?check=c1")).toContain("Mia");
+    expect(linkCount("/admin/transfers")).toBe("3 more transfers to check");
+    expect(linkCount("/admin/hotel?message=job1")).toContain("Noor");
+    expect(linkCount("/admin/hotel?stripe=ev1")).toContain("Stripe");
+    expect(host.querySelector('a[href="/admin/hotel?stripe=ev2"]')).toBeNull();
+    expect(host.querySelector('a[href="/admin/transfers?check=c1"] .text-destructive')).not.toBeNull();
+    expect(host.querySelector('a[href="/admin/transfers?check=c2"] .text-destructive')).toBeNull();
   });
 
-  it("keeps an unavailable count as readable text instead of a large figure", async () => {
-    mocks.failSpa = true;
-    await act(async () => root.render(createElement(AdminTodayView)));
-    const count = host.querySelector(`a[href="/admin/staff/calendar?date=${today}&scope=open"] [role="status"]`);
-    expect(count?.textContent).toBe("Count unavailable");
-    expect(count?.className).toContain("text-sm");
+  it("closes visits left open: Done picked only where paid, one Confirm, a changed one left out and named", async () => {
+    const start = resortMidnight(today) - 86_400_000;
+    const visit = (_id: string, status: string, paid: boolean) => ({ _id, start, guestName: _id, confirmationCode: "X", service: "Massage", status, revision: 7, paid });
+    const rows = [visit("paid", "booked", true), visit("unpaid", "booked", false), visit("running", "in_service", true), visit("changed", "arrived", true)];
+    mocks.reads["services/admin:unclosedVisits"] = { count: 4, more: false, since: start, days: 60, rows };
+    mocks.refuse = new Set(["changed"]);
+    await show();
+    expect(mocks.calls.some(([name, args]) => name === "services/admin:unclosedVisits" && (args as { list?: boolean }).list)).toBe(false);
+    await tap(button(/visits not closed/));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const group = (who: string) => host.querySelector(`[role="group"][aria-label="${who}"]`)!;
+    const pressed = (who: string) => [...group(who).querySelectorAll('[aria-pressed="true"]')].map((one) => one.textContent);
+    expect([pressed("paid"), pressed("unpaid"), pressed("running")]).toEqual([["Done"], [], ["Done"]]);
+    expect(group("running").textContent).toBe("Done");
+    expect(mocks.saved).toEqual([]);
+    await tap(button("No-show", group("unpaid")));
+    await tap(button("Confirm 4 visits"));
+    const mark = (appointmentId: string, status: string) => ["services/commands/updateAppointmentStatus:updateAppointmentStatus", { appointmentId, status, expectedRevision: 7 }];
+    expect(mocks.saved).toEqual([mark("paid", "completed"), mark("unpaid", "no_show"), mark("running", "completed")]);
+    expect(region("Waiting for you")!.textContent).toContain("Left as they were: changed (This appointment changed since you opened it.)");
+  });
+
+  it("shows money only to people who see the company's money, and its receipts on a tap", async () => {
+    mocks.reads["marketing/report:dayMoney"] = { day: today, in: 900_000, out: 25_000, otherCurrency: 0, partial: false, notCounted: 0,
+      methods: [{ method: "cash", in: 200_000, out: 25_000 }, { method: "transfer", in: 700_000, out: 0 }],
+      receipts: [{ id: "o1", kind: "order", label: "Guest", ref: "#12", in: 200_000, out: 25_000, methods: ["cash"] }, { id: "a", kind: "stay", label: "Noor", in: 700_000, out: 0, methods: ["transfer"] }] };
+    await show(staffAccessFor("manager"));
+    expect(region("Money taken")).toBeNull();
+    expect(mocks.calls.some(([name, args]) => name === "marketing/report:dayMoney" && args !== "skip")).toBe(false);
+    await show(boss());
+    const money = region("Money taken")!;
+    expect(money.textContent).toContain("In today ฿9,000 · refunds ฿250");
+    expect(money.textContent).toContain("Cash ฿2,000 (−฿250)");
+    expect(money.textContent).not.toContain("Not in it");
+    await tap(button(/^In today/));
+    expect(mocks.calls).toContainEqual(["marketing/report:dayMoney", { day: today, receipts: true }]);
+    expect(linkCount("/admin/receipt/o1")).toContain("#12");
+    expect(money.textContent).toContain("Not in it");
+    await tap(button("Yesterday", money));
+    expect(mocks.calls).toContainEqual(["marketing/report:dayMoney", { day: addDaysIso(today, -1), receipts: true }]);
+    expect(money.textContent).toContain("In yesterday");
   });
 
   it("links a cashier directly to Checkout with no queries for other desks", async () => {
-    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
+    await show(staffAccessFor("cashier"));
     expect(host.querySelectorAll("a")).toHaveLength(1);
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
     expect(host.textContent).toContain("Use the navigation to open a workspace");
-    expect(mocks.calls).toHaveLength(0);
+    expect(host.textContent).toContain("Nothing is waiting.");
+    // A cashier answers guest transfers and pays out refunds; nothing else is asked.
+    expect(new Set(mocks.calls.filter(([, args]) => args !== "skip").map(([name]) => name))).toEqual(new Set(["bookings/transferChecks:waiting", "pos/commands/returnItems:toPay"]));
+  });
+
+  it("names refunds to pay only when one is late or due within two days", async () => {
+    const refund = (amount: number, days: number) => ({ returnId: `r${amount}`, orderId: "o", title: "Order", receiptNumber: 1, amount, methods: [], dueAt: Date.now() + days * 86_400_000 });
+    mocks.refunds = [refund(50000, 9)];
+    await show(staffAccessFor("cashier"));
+    expect(linkCount("/admin/checkout?refunds=1")).toBeUndefined();
+    mocks.refunds = [refund(240000, 1), refund(50000, 9)];
+    await show(staffAccessFor("cashier"));
+    expect(linkCount("/admin/checkout?refunds=1")).toContain("Refund to pay: ฿2,400 · Order");
+  });
+
+  it("heads Today with the weekday and date, as dates are shown elsewhere", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight("2026-12-23") + 9 * 3_600_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const heading = host.querySelector("time")!;
+    expect(heading.parentElement?.textContent).toBe("Wed 23 Dec");
   });
 
   it("refreshes its appointment date and stay range across Bangkok midnight", async () => {
@@ -161,14 +342,56 @@ describe("Today home (D01)", () => {
       from: resortMidnight(tomorrow), to: resortMidnight(addDaysIso(tomorrow, 1)), appointmentsOnly: true,
     }]);
     expect(mocks.calls).toContainEqual(["bookings/admin:listForAdmin", {
-      from: today, to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
+      from: addDaysIso(tomorrow, -7), to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
     }]);
+  });
+
+  it("keeps a massage still going after midnight among the open ones until it ends", async () => {
+    const midnight = resortMidnight(today);
+    const massage = (id: string, from: number, to: number, status: string) => ({ _id: id, start: midnight + from * 60_000, end: midnight + to * 60_000, guestName: id, serviceNameSnapshot: "Massage", status });
+    // Booked until 00:30, running over since 00:00, and one that was over before midnight.
+    mocks.overnight = [massage("late", -30, 30, "booked"), massage("over", -60, 5, "in_service"), massage("done", -120, -60, "booked")];
+    vi.useFakeTimers();
+    vi.setSystemTime(midnight + 10 * 60_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    const tile = () => linkCount(spaHref);
+    expect(tile()).toBe("Spa · 3 open");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toContain("Since 23:30");
+    await act(async () => { vi.advanceTimersByTime(21 * 60_000); }); // 00:31, the screen left open
+    expect(tile()).toBe("Spa · 2 open");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=late`)).toBeUndefined();
+  });
+
+  it("keeps last night’s guest arriving until 06:00 on a screen left open, then asks about them", async () => {
+    mocks.late = [stay("late", addDaysIso(today, -1), addDaysIso(today, 2))];
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving3");
+    expect(linkCount("/admin/hotel?today=notArrived")).toBeUndefined();
+    expect(linkCount("/admin/hotel?booking=a")).not.toContain("Due yesterday");
+    expect(region("Arrivals")!.textContent).toContain("late");
+    await act(async () => { vi.advanceTimersByTime(6 * 3_600_000 - 11 * 60_000); }); // 05:59
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving3");
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
+    expect(linkCount("/admin/hotel?today=notArrived")).toContain("Did not arrive: late");
+  });
+
+  it("marks last night’s guest Due yesterday in the arriving list", async () => {
+    mocks.late = [stay("late", addDaysIso(today, -1), addDaysIso(today, 2))];
+    mocks.search = "today=arriving";
+    vi.useFakeTimers();
+    vi.setSystemTime(resortMidnight(today) + 10 * 60_000);
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    expect([...host.querySelectorAll("#today-list li")].map(row => row.textContent).find(text => text?.includes("late"))).toContain("Due yesterday");
   });
 
   it("labels partial counts at the desk link and in the linked Hotel group", async () => {
     mocks.complete = false;
     await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2 (partial)");
+    expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2+");
+    expect(region("Hotel")!.textContent).toContain("could not be loaded");
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Partial");
@@ -177,18 +400,21 @@ describe("Today home (D01)", () => {
   it("distinguishes loading from a verified empty chat queue", async () => {
     mocks.queue = undefined;
     await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/chats")).toBe("Needs youLoading count");
+    expect(region("Waiting for you")!.textContent).toContain("Loading");
+    expect(region("Waiting for you")!.textContent).not.toContain("Nothing is waiting");
     mocks.queue = { waiting: 0, inProgress: 0 };
     await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/chats")).toBe("Needs you0");
+    expect(host.querySelector('a[href="/admin/chats"]')).toBeNull();
   });
 
   it("links company-wide staff to a linked guest's customer profile; managers get no customer reads", async () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers/cust_a")).toBe("View customer");
-    // The earned tier sits beside the link (no VIP word).
-    expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.parentElement?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
-    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:todayCustomerLinks").at(-1)?.[1]).toEqual({ bookingIds: ["a", "b"] });
+    // The earned tier sits beside the name (no VIP word).
+    expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.closest("li")?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
+    // Asked for the day, beside the stays; only a stay that answer leaves out is asked about by its id.
+    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:arrivalCustomers").at(-1)?.[1]).toEqual({ from: lateArrivalDay(), to: today });
+    expect(mocks.calls.filter(([name, args]) => name === "bookings/guestLinks:todayCustomerLinks" && args !== "skip").at(-1)?.[1]).toEqual({ bookingIds: ["b"] });
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
     expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
@@ -196,7 +422,7 @@ describe("Today home (D01)", () => {
     root = createRoot(host);
     mocks.calls = [];
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
-    expect(mocks.calls.some(([name]) => name.startsWith("bookings/guestLinks"))).toBe(false);
+    expect(mocks.calls.some(([name, args]) => name.startsWith("bookings/guestLinks") && args !== "skip")).toBe(false);
     expect(host.querySelector('a[href^="/admin/customers/"]')).toBeNull();
   });
 
@@ -210,13 +436,137 @@ describe("Today home (D01)", () => {
     root = createRoot(host);
     mocks.calls = [];
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
-    expect(mocks.calls.some(([name]) => name === "pos/customerFollowUps:chaseDueCount")).toBe(false);
+    expect(mocks.calls.some(([name, args]) => name === "pos/customerFollowUps:chaseDueCount" && args !== "skip")).toBe(false);
     expect(host.querySelector('a[href="/admin/customers?view=chase&filter=dueNow"]')).toBeNull();
+  });
+
+  it("asks about a guest who never came from the next morning, apart from those in house (197)", async () => {
+    // Until 06:00 a guest of yesterday can still be on the way (lateArrivalDay), so not at the hour this test happens to run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(resortMidnight(today) + 12 * 3_600_000);
+    const missed = { ...stay("d", addDaysIso(today, -1), addDaysIso(today, 2)), revision: 4 };
+    const strip = () => createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} }));
+    const tiles = () => [...host.querySelectorAll('button[aria-controls="today-list"]')].map((tile) => tile.textContent);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+
+    mocks.late = [missed];
+    mocks.search = "today=notArrived";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(linkCount("/admin/hotel?today=notArrived")).toContain("Did not arrive: d");
+    expect(linkCount("/admin/hotel?today=inHouse")).toBe("In house1");
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Did not arrive1", "Arriving2", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
+    const pressed = [...host.querySelectorAll("#today-list button")].filter((button) => /Still coming|Cancel as no-show/.test(button.textContent ?? ""));
+    expect(pressed.map((button) => button.textContent)).toEqual(["Still coming", "Cancel as no-show"]);
+    await act(async () => (pressed[0] as HTMLElement).click());
+    expect(mocks.saved).toEqual([["bookings/commands/updateBooking:stillComing", { bookingId: "d", expectedRevision: 4 }]]);
+
+    // Once the stay is over it is a departure to settle, in that list only: check it out, or a no-show.
+    mocks.late = [{ ...missed, checkIn: addDaysIso(today, -4), checkOut: addDaysIso(today, -2) }];
+    mocks.search = "today=leaving";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving2", "Leaving2", "In house1", expect.stringContaining("Balance due")]);
+    expect([...host.querySelectorAll("#today-list button")].map((button) => button.textContent).filter((text) => /Still coming|Record check-out|Cancel as no-show/.test(text ?? ""))).toEqual(["Record check-out", "Cancel as no-show"]);
+
+    // Said to be coming today: they are expected with today's arrivals.
+    mocks.late = [{ ...missed, stillComingOn: lateArrivalDay() }];
+    mocks.search = "";
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(strip()));
+    expect(tiles()).toEqual(["Arriving3", "Leaving1", "In house1", expect.stringContaining("Balance due")]);
   });
 
   it("opens Hotel's Today strip on the linked group", async () => {
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
     expect(host.querySelector('button[aria-expanded="true"]')?.textContent).toContain("Arriving");
+  });
+});
+
+describe("other booking sites on Today", () => {
+  const section = () => region("Waiting for you")!;
+  /** A line about another site opens right here. */
+  const open = (text: RegExp) => tap(button(text, section()));
+  const load = async (sites: unknown, access = staffAccessFor("manager")) => {
+    mocks.sites = sites;
+    await act(async () => root.render(createElement(StaffAccessProvider, { access }, createElement(AdminTodayView))));
+  };
+  const none = { clashes: [], left: [], silent: [], news: [] };
+  const press = (text: string) => act(async () => [...section()!.querySelectorAll("button")].find((one) => one.textContent === text)!.click());
+  const airbnb = { id: "stay-1", site: "airbnb", start: addDaysIso(today, 3), end: addDaysIso(today, 6), villa: "Villa Fern", link: "https://www.airbnb.com/hosting/reservations/details/HMTEST" };
+
+  it("shows nothing when there is nothing to say, and asks nothing outside the resort", async () => {
+    await load(none);
+    expect(section().textContent).not.toContain("booking site");
+    mocks.calls = [];
+    await load({ ...none, news: [{ ...airbnb, what: "new" }] }, staffAccessFor("manager", undefined, [PHUKET]));
+    expect(host.textContent).not.toContain("booking site");
+    expect(mocks.calls.some(([name, args]) => name === "bookings/calendar/siteStays:today" && args !== "skip")).toBe(false);
+  });
+
+  it("shows two stays on the same nights with a way to both, until someone says it is fine", async () => {
+    await load({ ...none, clashes: [{ ...airbnb, others: [{ key: "b x", kind: "booking", bookingId: "b", name: "Mina Sol", pending: false, start: addDaysIso(today, 5), end: addDaysIso(today, 8) }] }] });
+    expect(lines()).toContainEqual(expect.stringContaining("Villa Fern: two stays on the same nights"));
+    await open(/two stays on the same nights/);
+    expect(section()!.querySelector('a[href="/admin/hotel?booking=b"]')?.textContent).toBe("Mina Sol");
+    expect(section()!.querySelector(`a[href="${airbnb.link}"]`)?.textContent).toBe("Open on Airbnb");
+    await press("Not a problem");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:allowOverlap", { stayId: "stay-1", others: ["b x"] }]]);
+  });
+
+  it("says when a calendar suddenly lists nothing, and that the nights are still closed", async () => {
+    const left = { ...airbnb, sourceId: "source-1", propertyId: "villa-1" };
+    await load({ ...none, left: [{ ...left, keeps: "waits" }, { ...left, id: "stay-2", keeps: "waits" }] });
+    expect(lines()).toContainEqual(expect.stringContaining("Villa Fern: Airbnb dropped 2 stays"));
+    await open(/dropped 2 stays/);
+    expect(section()!.textContent).toContain("after about 6 hours");
+    await press("Open the nights");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:openStays", { stayIds: ["stay-1", "stay-2"], onlyLeft: true }]]);
+    await load({ ...none, left: [{ ...left, keeps: "all" }] });
+    await open(/dropped a stay/);
+    expect(section()!.textContent).toContain("stay closed until you open them");
+    expect(section()!.textContent).not.toContain("by themselves");
+  });
+
+  it("asks whether a guest is there once only tonight is still closed", async () => {
+    await load({ ...none, left: [{ ...airbnb, sourceId: "source-1", propertyId: "villa-1", keeps: "tonight" }] });
+    await open(/dropped a stay/);
+    expect(section()!.textContent).toContain("Only tonight is still closed");
+    await press("Guest is there");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:guestStays", { stayId: "stay-1", reason: "Airbnb guest" }]]);
+  });
+
+  it("opens Calendar links at the villa it names, and shows no button to someone who may not use it", async () => {
+    const desk = { ...staffAccessFor("cashier", undefined), ownList: true as const, customerPermissions: ["note" as const], companyScope: true };
+    const access = { ...desk, capabilities: { ...desk.capabilities, bookings: true, operations: true } };
+    await load({
+      ...none, news: [{ ...airbnb, what: "new" }], left: [{ ...airbnb, id: "stay-2", sourceId: "source-1", propertyId: "villa-1", keeps: "waits" }],
+      silent: [{ id: "source-2", site: "agoda", propertyId: "villa-2", villa: "Villa Moss", since: null }]
+    }, access);
+    expect(linkCount("/admin/hotel?panel=ota-calendars&villa=villa-2")).toContain("we can’t read Agoda");
+    await open(/dropped a stay/);
+    await open(/on other booking sites/);
+    expect([...section().querySelectorAll("li button")].map((one) => one.textContent).filter((text) => /Open the nights|Done|name/.test(text ?? ""))).toEqual([]);
+  });
+
+  it("tells of new and moved bookings three at a time, each done by one tap", async () => {
+    const news = [1, 2, 3, 4].map((n) => ({ ...airbnb, id: `stay-${n}`, what: n === 1 ? "moved" : "new", ...(n === 1 ? { was: { start: addDaysIso(today, 1), end: addDaysIso(today, 4) } } : {}) }));
+    await load({ ...none, news });
+    await open(/4 changes on other booking sites/);
+    const rows = () => section().querySelectorAll("li li");
+    expect(rows()).toHaveLength(3);
+    expect(section()!.textContent).toContain("moved to");
+    await press("Done");
+    expect(mocks.saved).toEqual([["bookings/calendar/siteStays:seen", { stayIds: ["stay-1"] }]]);
+    await press("Show 1 more");
+    expect(rows()).toHaveLength(4);
+    await press("Done with all");
+    expect(mocks.saved[1]).toEqual(["bookings/calendar/siteStays:seen", { stayIds: ["stay-1", "stay-2", "stay-3", "stay-4"] }]);
   });
 });

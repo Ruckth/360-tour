@@ -7,7 +7,6 @@ import type { LivePropertyRow } from "@/lib/booking/backend-types";
 
 const chatVillaBackgrounds: Record<string, string> = {
   "pool-villa": "/pool-villa-veranda-view.webp",
-  "garden-suite": "/garden-image.webp",
   penthouse: "/canopy-loft-bedroom-photo.jpg",
 };
 

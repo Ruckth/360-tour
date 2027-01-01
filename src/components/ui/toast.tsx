@@ -3,12 +3,16 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/shared/format/errors";
 
 /** A button on the toast, e.g. Undo. The toast closes once it resolves, or shows its error. */
 export type ToastAction = { label: string; icon?: LucideIcon; retryOnError?: boolean; run: () => unknown | Promise<unknown> };
 
-/** `tone: "error"`: a failure to report where the person is looking (the row it came from may be gone). */
-export type ToastState = { id: number; message: string; action?: ToastAction; tone?: "error" };
+/**
+ * `tone: "error"`: a failure to report where the person is looking (the row it came from may be gone).
+ * `"stays"`: good news with something to act on. Both stay until dismissed.
+ */
+export type ToastState = { id: number; message: string; action?: ToastAction; tone?: "error" | "stays" };
 
 /** An open modal sheet or dialog hides the rest of the page, toasts included, from screen readers. */
 const toastHidden = () =>
@@ -70,7 +74,7 @@ export function useToast(ms = 8000) {
       if (seq.current === id) setCurrent(null);
     } catch (failure) {
       if (seq.current !== id) return;
-      setError(failure instanceof Error && failure.message ? failure.message : `Couldn't ${action.label.toLowerCase()}. Try again.`);
+      setError(errorText(failure, `Couldn't ${action.label.toLowerCase()}. Try again.`));
     } finally {
       if (seq.current === id) setBusy(false);
     }

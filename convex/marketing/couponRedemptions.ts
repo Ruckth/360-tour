@@ -3,9 +3,10 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type BookingPatch } from '../shared/bookingMoney';
 import { resortTodayIso } from '../shared/time';
-import { evaluateOffer, type CouponProblem, type CouponRules } from '../shared/offers';
+import { evaluateOffer, type CouponProblem, type CouponRules, type OfferInput } from '../shared/offers';
 import { roundMoney } from '../shared/orderMath';
 import { stayMoney } from '../shared/stayMoney';
+import { couponNotUsed } from '../shared/stayRange';
 import { refuse } from '../shared/refuse';
 import { inviteProblem } from './inviteRules';
 
@@ -127,8 +128,11 @@ export async function syncCouponRedemption(ctx: MutationCtx, booking: Doc<'booki
 	await ctx.db.patch(redemption._id, { state, overLimit, updatedAt: Date.now() });
 }
 
-/** Read-only pricing plan shared by edit previews and writes; excludes its own reservation. */
-export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, property: Doc<'properties'>, stay: { checkIn: string; checkOut: string; nights: number }) {
+/**
+ * Read-only pricing plan shared by edit previews and writes; excludes its own reservation.
+ * `kept`: what the nights cost when those already booked keep their price, and how many are new; left out, all take today's.
+ */
+export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: Doc<'bookings'>, property: Doc<'properties'>, stay: { checkIn: string; checkOut: string; nights: number }, kept?: { subtotal: number; added: number }) {
 	const promotion = booking.promotion;
 	if (!promotion) return null;
 	const coupon = await ctx.db.get(promotion.couponId);
@@ -136,8 +140,8 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 	if (!coupon || !redemption) refuse('not_found', 'Booking redemption not found');
 	const rules = await couponVersion(ctx, coupon._id, promotion.couponVersion);
 	const counted = redemption.state !== 'released';
-	const result = evaluateOffer({
-		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, ...stay, amount: property.pricePerNight * stay.nights }],
+	const offer: OfferInput = {
+		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: stay.checkIn, checkOut: stay.checkOut, nights: stay.nights, amount: kept?.subtotal ?? property.pricePerNight * stay.nights }],
 		directDiscountPercent: property.directDiscountPercent,
 		// Moving an unpaid stay can change its currency: an expanded THB version doesn't follow it (shop W12a).
 		currency: property.currency,
@@ -146,18 +150,21 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 		coupon: { ...rules, code: promotion.code, version: promotion.couponVersion, status: 'active', usageLimit: undefined,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted - (counted && redemption.state !== 'held' ? redemption.discount : 0),
 			heldDiscount: (coupon.heldDiscount ?? 0) - (redemption.state === 'held' ? redemption.discount : 0) }
-	});
+	};
+	// Without new nights the stay keeps its price: this coupon stays while it is valid, also when today's direct discount is higher.
+	const held = kept?.added === 0 ? evaluateOffer({ ...offer, directDiscountPercent: 0 }) : null;
+	const result = held?.couponStatus === 'applied' ? held : evaluateOffer(offer);
 	const pricing: BookingPatch = {
 		subtotal: result.subtotal, discountAmount: result.discount, total: result.total, currency: property.currency,
 		promotion: result.couponStatus === 'applied' ? { ...promotion, discount: result.discount } : undefined
 	};
-	return { coupon, redemption, pricing };
+	return { coupon, redemption, pricing, notUsed: couponNotUsed(result) };
 }
 
 type CouponBookingQuote = NonNullable<Awaited<ReturnType<typeof quoteCouponBooking>>>;
 
 /** Apply the already evaluated plan in the edit transaction; previews never call this. */
-export async function repriceCouponBooking(ctx: MutationCtx, { coupon, redemption, pricing }: CouponBookingQuote): Promise<void> {
+export async function repriceCouponBooking(ctx: MutationCtx, { coupon, redemption, pricing }: Pick<CouponBookingQuote, 'coupon' | 'redemption' | 'pricing'>): Promise<void> {
 	if (!pricing.promotion) {
 		if (redemption.state === 'held') await ctx.db.patch(coupon._id, { held: (coupon.held ?? 0) - 1, heldDiscount: (coupon.heldDiscount ?? 0) - redemption.discount });
 		await ctx.db.patch(redemption._id, { state: redemption.state === 'held' || redemption.state === 'released' ? 'released' : 'reversed', updatedAt: Date.now() });

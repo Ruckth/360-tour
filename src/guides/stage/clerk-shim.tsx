@@ -10,4 +10,6 @@ export const useAuth = () => session;
 export const useClerk = () => ({ openUserProfile: () => undefined, signOut: nothing });
 const Children = ({ children }: { children?: ReactNode }) => <>{children}</>;
 export { Children as SignInButton, Children as SignOutButton };
-export const UserButton = () => <span aria-hidden className="inline-block size-7 rounded-full bg-muted" />;
+const None = () => null;
+export const UserButton = Object.assign(() => <span aria-hidden className="inline-block size-7 rounded-full bg-muted" />, { MenuItems: None, Action: None });
+export const SignIn = None;

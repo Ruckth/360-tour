@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { adminMutation } from '../../auth/model';
+import { adminMutation, alsoNeeds } from '../../auth/model';
 import { assertBookingRevision } from '../../shared/bookingMoney';
 import { deleteBlocker, deleteBookingRecord, loadBooking, recordsBlocker } from '../private/stays';
 import { refuse } from '../../shared/refuse';
@@ -8,6 +8,7 @@ import { refuse } from '../../shared/refuse';
 export const deleteBooking = adminMutation({
 	args: { bookingId: v.id('bookings'), expectedRevision: v.optional(v.number()) },
 	handler: async (ctx, args) => {
+		alsoNeeds(ctx.operationsAccess, 'bookings');
 		const admin = ctx.admin;
 		const booking = await loadBooking(ctx, args.bookingId);
 		assertBookingRevision(booking, args.expectedRevision, false);

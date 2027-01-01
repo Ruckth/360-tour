@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocale, useTranslations } from "use-intl";
 import { PayHelpLinks, PayResult } from "./PayResult";
+import { refusalData } from "@/shared/format/errors";
 import { choiceKey, orderPayChoices, PaySheet, type PaySheetChoice } from "./PaySheet";
 import { PriceLines } from "./PriceLines";
 import { QrWaiting } from "./QrWaiting";
@@ -84,6 +85,7 @@ function GuestPayUnavailable() {
 
 function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }) {
   const t = useTranslations("GuestPay");
+  const pay = useTranslations("Pay");
   const locale = useLocale();
   const startGateway = useAction(api.pos.guestPay.startGateway);
   const startTransfer = useMutation(api.pos.guestPay.startTransfer);
@@ -94,7 +96,7 @@ function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
-  const [startError, setStartError] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState(false);
   const phaseAnnouncement = view.phase === "paid"
     ? t("paidAnnouncement")
@@ -122,7 +124,7 @@ function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }
   async function beginChoice(choice: PaySheetChoice) {
     if (busy || switching) return;
     setBusy(true);
-    setStartError(false);
+    setStartError(null);
     setSwitchError(false);
     const keyForChoice = choiceKey(choice);
     const attemptKey = inFlightKey.current && inFlightKey.current.revision === view.revision && inFlightKey.current.choiceKey === keyForChoice
@@ -142,9 +144,9 @@ function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }
           window.location.assign(result.presentation.href);
         }
       }
-    } catch {
+    } catch (error) {
       inFlightKey.current = null;
-      setStartError(true);
+      setStartError(refusalData(error)?.code === "another_waiting" ? pay("anotherWaiting") : t("startError"));
     } finally {
       setBusy(false);
     }
@@ -154,7 +156,7 @@ function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }
     if (!view.activeAttempt || switching || busy) return;
     setSwitching(true);
     setSwitchError(false);
-    setStartError(false);
+    setStartError(null);
     try {
       const result = await cancelOpenAttempt({ token, attemptKey: view.activeAttempt.attemptKey });
       if (result.status === "released" || result.status === "already_closed") {
@@ -323,13 +325,13 @@ function GuestPayActive({ token, view }: { token: string; view: GuestPayOkView }
                 selected={selectedChoice}
                 onSelect={(choice) => {
                   setSelectedKey(choiceKey(choice));
-                  setStartError(false);
+                  setStartError(null);
                 }}
                 locale={locale}
                 disabled={busy}
               />
               {startError ? (
-                <p role="alert" className="mt-3 text-sm text-destructive">{t("startError")}</p>
+                <p role="alert" className="mt-3 text-sm text-destructive">{startError}</p>
               ) : null}
               <StickyPayBar
                 itemCount={itemCount}

@@ -18,7 +18,9 @@
     "book": "Book",
     "language": "Language",
     "services": "Services",
-    "account": "My account"
+    "account": "My account",
+    "copyAddress": "Copy address",
+    "addressCopied": "Address copied"
   },
   "Home": {
     "welcome": "Welcome",
@@ -28,7 +30,8 @@
     "villasIntro": "Three distinct experiences, each with immersive 360° virtual tours.",
     "experience": "Experience",
     "amenitiesTitle": "Resort Amenities",
-    "amenitiesIntro": "Everything you need for an unforgettable stay, included with every villa.",
+    "amenityFrom": "from {price}",
+    "amenityPickup": "Free arrival pickup, {nights}+ nights",
     "location": "Location",
     "locationCopy": "Perched on the hillside overlooking the Gulf of Thailand, {resortName} is minutes from pristine beaches, world-class diving, and vibrant local markets. Yet once inside our gates, the world falls away.",
     "beginStay": "Begin Your Stay",
@@ -36,7 +39,7 @@
     "contactUs": "Contact Us",
     "viewVillas": "View Villas",
     "openInMaps": "Open in Google Maps",
-    "showInteractiveMap": "Show interactive map"
+    "fromPrice": "From {price} a night"
   },
   "Experiences": {
     "eyebrow": "Experiences",
@@ -131,14 +134,14 @@
     "directRate": "Direct Rate",
     "bookDirect": "Book Direct",
     "explore360First": "Explore 360 First",
-    "directBenefits": "Direct booking benefits",
     "unavailableTitle": "Villa details are temporarily unavailable",
     "unavailableDetail": "We could not reach the villa catalog right now. Please try again in a moment.",
     "loadErrorTitle": "Something went wrong",
     "loadErrorDetail": "We could not load this villa right now. Please try again.",
     "tryAgain": "Try again",
     "pageUnavailableTitle": "Page temporarily unavailable",
-    "pageUnavailableDetail": "Please try again."
+    "pageUnavailableDetail": "Please try again.",
+    "pageTitle": "{name} — villa in Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Confirm and pay",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "Cancellation policy",
     "loadingTerms": "Loading booking terms…",
     "agreeTerms": "I have read and agree to the <link>terms of booking</link> and the cancellation policy above.",
+    "agreeFirst": "Tick this box to go on to payment.",
     "termsChanged": "The booking terms or cancellation policy just changed. Review them and agree again.",
     "holdAfterConfirm": "Dates are held for {minutes} minutes after you confirm. Starting payment extends the hold until checkout expires.",
     "holdUntil": "Your dates are held until {time}.",
@@ -185,15 +189,13 @@
     "email": "Email",
     "phone": "Phone / WhatsApp",
     "required": "Required",
-    "guestDetailsIntro": "Please enter the contact details the host should use for this reservation.",
-    "fullNameHint": "Use the same name you will use at check-in. Example: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Enter at least 2 characters.",
     "emailExample": "maya@example.com",
     "emailError": "Enter a valid email address.",
+    "emailSlip": "Did you mean {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Enter a valid phone or WhatsApp number for the selected country, or include its + country code.",
-    "livePaymentNote": "Next, we hold your dates and show the amount due before you pay.",
     "payLinkReady": "Your booking is saved and your dates are held. Continue to payment to finish.",
     "datesBlocked": "Dates blocked",
     "notAvailable": "{propertyName} is not available for part of this stay. Please choose another villa or date range.",
@@ -229,7 +231,7 @@
     "missingConfirmationToken": "This confirmation link is missing its secure access token.",
     "bookingNotFound": "Booking not found.",
     "unableToVerify": "Unable to verify this booking.",
-    "paymentCouldNotConfirm": "Payment could not be confirmed.",
+    "paymentCouldNotConfirm": "Payment could not be confirmed. Reload this page before you pay again.",
     "verifyingBooking": "Verifying booking",
     "bookingConfirmed": "Booking confirmed",
     "bookingNotConfirmed": "Booking not confirmed",
@@ -255,11 +257,13 @@
     "paySettled": "This booking is already paid. No further payment is needed.",
     "payHoldExpired": "The hold on these dates has ended. Please create a new booking.",
     "payClosed": "This booking can no longer be paid online. Contact us if you need help.",
+    "noOnlinePay": "Online payment isn't available right now. Contact us and we'll help you pay.",
     "viewConfirmation": "View confirmation",
     "stayAcceptUpdatedOffer": "Accept revised offer",
     "stayPriceRange": "Stay price range: {range}",
     "stayDeposit": "Deposit: {amount}",
-    "stayCouponLater": "Coupon {code} will be evaluated when the final price is set.",
+    "stayCouponLater": "Coupon {code} comes off when we set the final price, if it can still be used.",
+    "includesTax": "Includes VAT and service charge",
     "stayDepositPaid": "Deposit paid: {amount}",
     "stayDepositTermsUnavailable": "The terms for this payment were not saved.",
     "stayDepositHistoryTruncated": "Contact the resort for the rest of your deposit history.",
@@ -271,7 +275,21 @@
     "proposalHoldExpired": "The hold on these dates has ended. Ask in the chat for a new summary.",
     "proposalSettled": "This booking is already paid. No further payment is needed.",
     "proposalUnavailable": "This payment link is not available. Open the latest link you received, or start a new booking.",
-    "viewInAccount": "See your bookings in My account"
+    "viewInAccount": "See your bookings in My account",
+    "share": "Share",
+    "linkCopied": "Link copied",
+    "continueStay": "Continue: {villa}, {dates}",
+    "linkDatesPast": "The dates in this link have passed. Choose new ones.",
+    "linkDatesFar": "The dates in this link are not open for booking yet. Choose earlier ones.",
+    "changeVilla": "Change",
+    "needMoreRoom": "Need more room? Add a second villa after this booking.",
+    "needMoreRoomTaken": "Need more room? The other villas are taken on these nights.",
+    "bookAnotherVilla": "Book another villa for these dates",
+    "anotherVillaTaken": "The other villas are taken on these nights.",
+    "stepHeld": "Dates held for {duration}",
+    "stepPay": "Pay {amount}",
+    "stepConfirmed": "Confirmed once payment is verified",
+    "nextSteps": "What happens next"
   },
   "Coupon": {
     "haveCode": "Have a code?",
@@ -342,6 +360,7 @@
     "allowEmailFollowUp": "Email me about this chat.",
     "sendRateLimited": "Chat’s hourly message limit has been reached. Your message wasn’t sent. Please try again later or email us.",
     "sendFailed": "We couldn’t confirm your message was sent. Please try again; your draft is saved.",
+    "messageTooLong": "Your message is {over, plural, one {# character} other {# characters}} too long. Shorten it or send it in two parts.",
     "propertyTitle": "{propertyName} concierge",
     "open": "Open concierge chat",
     "close": "Close chat",
@@ -412,6 +431,9 @@
     "suggestionAirport": "Can you help with airport pickup?",
     "suggestionAmenitiesIncluded": "What is included with the villa?",
     "suggestionLocation": "How close is it to the beach and restaurants?",
+    "suggestionSpa": "Massage menu and prices",
+    "suggestionTimes": "Check-in and check-out times",
+    "suggestionDirections": "How do I get here?",
     "restartConfirmTitle": "Restart this conversation?",
     "restartConfirmBody": "Your messages and any unsent text will be cleared.",
     "restartKeep": "Keep chatting",
@@ -456,7 +478,6 @@
     "tagline": "Where the ocean meets serenity",
     "description": "A boutique collection of luxury villas perched on the hillside of Koh Samui, offering panoramic Gulf of Thailand views, private pools, and the kind of unhurried service that turns a stay into a memory.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Aerial view of Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Infinity Pool",
       "spaWellness": "Spa & Wellness",
@@ -481,7 +502,6 @@
     "pool-villa": {
       "tagline": "Private paradise with infinity pool",
       "description": "Experience ultimate luxury in our spacious Tideglass Pool Residence featuring a private infinity pool, open-plan living area, and lush tropical garden. Floor-to-ceiling windows bring the outside in, with stunning views from every room.",
-      "storyTagline": "Where mornings begin with a private dip under open skies",
       "amenities": {
         "privatePool": "Private Pool",
         "wifi": "WiFi",
@@ -494,7 +514,6 @@
     "garden-suite": {
       "tagline": "Serene retreat surrounded by nature",
       "description": "Nestled among tropical gardens, the Mossbell Garden Suite offers a tranquil escape with a spacious bedroom, modern bathroom, and private terrace. Wake up to birdsong and the scent of frangipani.",
-      "storyTagline": "A quiet corner of the island, wrapped in green",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Air Conditioning",
@@ -506,7 +525,6 @@
     "penthouse": {
       "tagline": "Boho loft living framed by treetop windows",
       "description": "Our Canopy Halo Loft is a bright, loft-style villa wrapped in tall grid windows, warm wood ledges, soft neutral textiles, and relaxed boho details. A cozy sleeping platform, lounge corner, and kitchenette create an intimate hideaway above the trees.",
-      "storyTagline": "Wake among soft light, warm wood, and treetop windows",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Air Conditioning",
@@ -573,7 +591,7 @@
     "leadBody": "Get the direct booking link and a reminder of the villa you just explored.",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "Enter a valid email.",
-    "saveError": "Unable to save this email.",
+    "saveError": "Unable to save this email. Try again.",
     "save": "Save",
     "viewerLabel": "{propertyName} 360 tour",
     "emailLabel": "Email",
@@ -647,7 +665,7 @@
       "holdTitle": "Quotes, holds and payment",
       "holdQuote": "A price summary, on the booking form or in our chat, is a quote: it does not reserve the dates.",
       "holdMinutes": "When you confirm a booking, we hold the dates for {minutes} minutes while you pay. Your booking page shows the exact time the hold ends.",
-      "holdPay": "Starting card payment keeps the dates held until that payment page expires. If the hold ends before you pay, the dates are released and you can book again.",
+      "holdPay": "Once you open a secure payment page, the dates stay held until that page expires. If the hold ends before you pay, the dates are released and you can book again.",
       "holdConfirmed": "Your booking is confirmed once your payment is verified or our team confirms it.",
       "arrivalTitle": "Arrival and departure",
       "arrivalTimes": "Check-in is from {checkIn} and check-out is by {checkOut}, resort time (Koh Samui).",
@@ -678,6 +696,12 @@
       "none": "No cancellation terms were set when you booked. Please ask our team before you pay.",
       "unavailable": "The cancellation terms saved with this booking can’t be shown here. Please ask our team.",
       "noPolicySet": "No cancellation policy was set for this booking."
+    },
+    "payBy": "Pay by {methods}",
+    "payWith": {
+      "card": "card",
+      "promptpay": "Thai QR (PromptPay)",
+      "transfer": "bank transfer"
     }
   },
   "ServiceCatalog": {
@@ -746,6 +770,10 @@
     "stripe": "Stripe",
     "other": "Other"
   },
+  "Connection": {
+    "saving": "No connection. Not saved yet, keep this page open.",
+    "shown": "No connection. Showing what loaded at {time}."
+  },
   "Consent": {
     "label": "Measurement choice",
     "message": "May we count page views and remember your visits for 30 days, to learn which of our links and QR codes work? Nothing is shared with advertisers, and this stays off until you agree.",
@@ -754,7 +782,7 @@
     "accept": "Allow"
   },
   "Legal": {
-    "lastUpdated": "Last updated 8 December 2026",
+    "lastUpdated": "Last updated 30 December 2026",
     "returnHome": "Return home",
     "contactTitle": "Contact",
     "privacy": {
@@ -1225,8 +1253,9 @@
     "transferHint": "Pay from your banking app. We confirm once the money arrives.",
     "payByCard": "Pay by card instead",
     "tryAgain": "Try again",
-    "error": "That didn't work. Try again, or pay by card.",
+    "error": "That didn't work. Try again, or choose another way to pay.",
     "sentError": "We couldn't record that you've sent it. Try again. If you've already sent the money, don't pay again: tap Contact below and give us your reference.",
+    "anotherWaiting": "We're still checking another bank transfer from you. Please wait for our answer before you send more, or contact us, for example if you've already sent this one too.",
     "loadError": "We couldn't load the bank transfer details. Reload the page to try again.",
     "reload": "Reload page",
     "copy": "Copy",
@@ -1244,6 +1273,8 @@
     "sendBy": "Send the money and tap “I've sent it” by {time}.",
     "sent": "I've sent it",
     "checking": "Waiting for us to check your transfer. We'll finish checking by {time}.",
+    "checkingStay": "Thank you. We're checking our bank account for your transfer. Your dates are held until we answer, so you don't need to do anything else.",
+    "partPaid": "We received {received}. {left} is still to pay.",
     "confirmed": "Transfer received. Your receipt number is {receipt}.",
     "closed": {
       "not_found": "We couldn't find your transfer. If you sent it, tap Contact below and give us your reference so we can match it.",
@@ -1356,7 +1387,14 @@
     "call": "Call {phone}",
     "termsTitle": "Cancellation terms",
     "termsNone": "No cancellation terms were set for this stay. Ask us if you have a question.",
-    "termsUnknown": "Ask us about the cancellation terms for this stay."
+    "termsUnknown": "Ask us about the cancellation terms for this stay.",
+    "addMassage": "Add a massage",
+    "aboutBooking": "About booking {reference}: ",
+    "changeDates": "Change dates",
+    "askCancel": "Ask to cancel",
+    "changeDatesMessage": "I would like to change the dates.",
+    "askCancelMessage": "I would like to cancel.",
+    "staffDecide": "This sends us a message. Nothing changes until our team replies."
   },
   "FindTrip": {
     "pageTitle": "Find my trip",
@@ -1386,8 +1424,8 @@
     "opening": "Opening Thai QR…",
     "refundNote": "If this payment is refunded, Stripe emails you to ask for the bank account you paid from, then sends the money there.",
     "processing": "We're checking your payment. This page updates when it's done.",
-    "unavailable": "Thai QR isn't available for this booking. Pay by card or bank transfer.",
-    "error": "We couldn't open Thai QR. Try again, or pay by card or bank transfer."
+    "unavailable": "Thai QR isn't available for this booking. Choose another way to pay.",
+    "error": "We couldn't open Thai QR. Try again, or choose another way to pay."
   },
   "GoodToKnow": {
     "title": "Good to know",
@@ -1606,7 +1644,13 @@
     "paperAsk": "Ask the front desk if you need the right one.",
     "paperShow": "Show the details",
     "paperHidden": "What it is for stays hidden until you tap.",
-    "paperKeep": "This link works for a year. Save a PDF to keep the paper for longer."
+    "paperKeep": "This link works for a year. Save a PDF to keep the paper for longer.",
+    "helpTitle": "Need help?",
+    "chat": "Chat with us",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Call {phone}"
   },
   "Invite": {
     "title": "Invite friends",

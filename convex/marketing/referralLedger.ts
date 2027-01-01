@@ -17,6 +17,7 @@ import { issueGuestCredit, referralCommerce } from './private/guestCredit';
 import { settleTo } from './private/ledgerLines';
 import { paidInYearByPartner, partnerOwed } from './private/partnerOwed';
 import { moneyMoved } from './private/reviewFacts';
+import { manualReviewCredits } from './private/reviewQueue';
 
 /**
  * The referral money sweep and reads. Hourly: a scheduled programme version that has started
@@ -153,6 +154,7 @@ export const stages = marketingQuery({
 /**
  * Credits in one stage, newest release date first, with the same privacy as the credit review list. A
  * credit waiting in Review says whether money already moved on it (decided on its own, never in a batch).
+ * Review also lists the `manual` ones: pending, captured while the programme was off, with no stage.
  */
 export const list = marketingQuery({
   permission: 'sales',
@@ -164,11 +166,13 @@ export const list = marketingQuery({
       .order('desc')
       .take(LIMIT + 1);
     const within = rows.slice(0, LIMIT);
-    const visible = args.prepicked ? within.filter(row => row.prepicked === true) : within;
+    const manual = args.stage === 'review' && !args.prepicked ? await manualReviewCredits(ctx, LIMIT + 1) : [];
+    const visible = [...(args.prepicked ? within.filter(row => row.prepicked === true) : within), ...manual.slice(0, LIMIT)];
     return {
       rows: await Promise.all(visible.map(async row => ({
         ...(await creditRow(ctx, row, full)),
-        stage: row.stage!,
+        stage: row.stage ?? 'review',
+        manual: row.stage === undefined,
         payeeKind: row.payee?.kind ?? null,
         expected: row.expected ?? 0,
         releaseAt: row.releaseAt ?? null,
@@ -179,7 +183,7 @@ export const list = marketingQuery({
         programVersion: row.programVersion ?? null,
         moneyMoved: row.stage === 'review' ? await moneyMoved(ctx, row) : false,
       }))),
-      partial: rows.length > LIMIT,
+      partial: rows.length > LIMIT || manual.length > LIMIT,
     };
   },
 });

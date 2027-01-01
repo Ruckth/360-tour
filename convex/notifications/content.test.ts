@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { internal } from '../_generated/api';
+import { GUEST_EMAIL_COPY } from '../bookings/model';
 import type { Doc, Id } from '../_generated/dataModel';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../shared/guestProfileOptions';
 import { STAY_MESSAGES, type StayMessage } from '../shared/notifications/types';
@@ -45,11 +46,27 @@ describe.each(MESSAGE_LANGUAGES)('in %s', (guestLocale) => {
 		expect((await email(world, stay, 'pay')).text).toContain((await email(world, stay, 'pay')).values.amountDue);
 	});
 
+	it('the final price of a stay with a price range says so when the code took nothing off, and nothing else does', async () => {
+		const world = await resort({}), final = { rate: 1_000_000, condition: 'Low season', by: 'desk@example.com', at: at(0, '12:00') };
+		const priced = (rangeFinal: Doc<'bookings'>['rangeFinal']) => world.book({ status: 'confirmed', guestLocale, amountPaid: 500_000, accessToken: 'pay-token', rangeOffer: { ...rangeOffer, couponCode: 'SPA10' }, rangeFinal });
+		const [expired, better, used] = [await priced({ ...final, couponNotUsed: { code: 'sold_out' } }), await priced({ ...final, couponNotUsed: { code: 'direct_better' } }), await priced({ ...final, couponApplied: true })];
+		const lines = Object.values(GUEST_EMAIL_COPY[guestLocale].codeNotUsed).map((line) => line.replace('{code}', 'SPA10'));
+		const said = async (bookingId: Id<'bookings'>, message: StayMessage) => { const { text } = await email(world, bookingId, message); return lines.map((line) => text.includes(line)); };
+		expect([await said(expired, 'changed'), await said(better, 'changed'), await said(used, 'changed')]).toEqual([[true, false], [false, true], [false, false]]);
+		// Paid in full by the deposit, the final price is told by the confirmation.
+		expect([await said(better, 'confirmed'), await said(better, 'arrive')]).toEqual([[false, true], [false, false]]);
+	});
+
 	it('the check-out message gives the free late check-out that the Terms promise, and none when the usual time is that late', async () => {
 		const world = await resort({}), leave = async (checkOutLocal: string) => await email(world, await world.book({ status: 'confirmed', guestLocale, policySnapshot: { policyRevision: 1, cancellationText: null, checkInLocal: '15:00', checkOutLocal, at: at(0, '12:00') } }), 'leave');
 		const [early, late] = [await leave('11:00'), await leave('14:00')], promise = STAY_COPY[guestLocale].leave.late.replace('{time}', '14:00');
 		expect([early.text.includes('11:00'), early.text.includes(promise), early.values.lateCheckOutTime]).toEqual([true, true, '14:00']);
 		expect([late.text.includes('14:00'), late.text.includes(promise), late.values.lateCheckOutTime]).toEqual([true, false, '']);
+	});
+
+	it.each(['confirmed', 'changed'] as const)('the %s message says when the door opens and closes, and where it is', async (message) => {
+		const world = await resort({}), { text } = await email(world, await world.book({ status: 'confirmed', guestLocale: 'en' }), message);
+		for (const line of ['Check-in is from 14:00 on Fri, Nov 13, 2026.', 'Check-out is by 11:00 on Mon, Nov 16, 2026.', 'Your direct booking includes free late check-out until 14:00.', 'Address: 1 Sample Road', 'Contact: +66 81 000 0000 · stay@example.com']) expect(text).toContain(line);
 	});
 
 	/** The words of every email about these stays, sent the way the app sends them today or by the engine. */
@@ -106,8 +123,9 @@ describe('for this guest', () => {
 		['from abroad', { guestLocale: 'de' }, true], ['who never chose a language', {}, true], ['whose language is Thai', { guestLocale: 'th' }, false],
 	])('someone %s and the arrival card', async (_name, fields, expected) => {
 		const world = await resort({}), stay = await world.book({ status: 'confirmed', ...THREE, ...fields });
-		for (const message of ['trip', 'before'] as const) expect((await email(world, stay, message)).text.includes(CARD), message).toBe(expected);
-		for (const message of ['confirmed', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
+		expect((await email(world, stay, 'before')).text.includes(CARD)).toBe(expected);
+		// Only in the message three days ahead: a week ahead it is too early to fill in.
+		for (const message of ['confirmed', 'trip', 'arrive', 'leave', 'after'] as const) expect((await email(world, stay, message)).text, message).not.toContain(CARD);
 	});
 
 	it('a free pick-up is offered from three nights; without a ride nobody is promised a driver', async () => {

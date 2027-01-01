@@ -27,17 +27,20 @@ const PRICES = ['marketing/queries:catalog', 'marketing/queries:getCoupon', 'mar
  * Does a new function show up as "not in the table"? Add its row, with only what each person may see:
  *                                                          the     everything  everything      a manager
  *                                                          owner   but money   but openAll     with an empty list
+ * A fifth cell: a manager with only `book`, where that opens more than the empty list.
  */
 const ROWS = table(`
   bookings/admin:bookingFinancials                          $     -     -     $
   bookings/admin:bookingHistory                             NCW$  -     -     N$
   bookings/admin:findGuests                                 NC    -     -     -
+  bookings/admin:findStays                                  NC$   -     -     N$
   bookings/admin:getForAdmin                                NCW$  -     -     N$
   bookings/admin:listCalendarProperties                     $     -     -     $
   bookings/admin:listForAdmin                               NC$   -     -     N$
   bookings/admin:searchAttachableStays                      N     -     -     N
   bookings/admin:searchBookings                             NC$   -     -     N$
   bookings/bookings:getById                                 $     -     -     $
+  bookings/calendar/siteStays:today                         N     -     -     N
   bookings/guestEmailDelivery:failed                        N     -     -     N
   bookings/guestLinks:bookingCustomer                       NE    -     -     -
   bookings/guestLinks:customerStays                         N     N     -     -
@@ -50,6 +53,7 @@ const ROWS = table(`
   bookings/payments/stripe:pendingCaptureReviews            $     -     -     $
   bookings/stayAddOns:listStayAddOns                        $     -     -     $
   bookings/transferChecks:queue                             N$    -     N$    N$
+  bookings/transferChecks:waiting                           N$    -     N$    N$
   catalog/properties:adminList                              $     -     -     $
   commerce/history:guestPage                                N$    -     -     -
   commerce/history:staffPage                                N$    -     -     -
@@ -80,6 +84,7 @@ const ROWS = table(`
   marketing/queries:listCampaignCoupons                     $     $     $     $
   marketing/referralLedger:list                             N$    -     $     $
   marketing/referralLedger:partnerBalances                  $     -     $     $
+  marketing/report:dayMoney                                 N$    -     $     $
   marketing/report:getReport                                N$    -     $     $
   marketing/report:listSpend                                $     -     $     $
   marketing/statements:printData                            $     -     $     $
@@ -95,6 +100,7 @@ const ROWS = table(`
   notifications/admin:upcoming                              N     -     -     N
   pos/catalog:stableCatalog                                 $     -     $     $
   pos/commands/returnItems:get                              $     -     $     $
+  pos/commands/returnItems:toPay                            $     -     -     $
   pos/customerConsent:customerConsent                       W     W     -     -
   pos/customerCredit:adjustCredit                           $     -     -     -
   pos/customerCredit:creditOptions                          $     -     -     -
@@ -156,7 +162,9 @@ const ROWS = table(`
   services/admin:listAppointmentHistoryPage                 NCW   -     -     N
   services/admin:listSchedule                               NCW$  -     -     N$
   services/admin:listServices                               $     -     -     $
+  services/admin:unclosedVisits                             N     -     -     N
   services/admin:searchAppointments                         N     -     -     N
+  services/guests:guestsToBook                              NE    -     -     -     N
   services/intake:appointmentDetails                        WG    -     -     -
   services/pay/plans:forStaff                               $     -     -     -
   services/pay/plans:team                                   $     -     -     -
@@ -206,6 +214,7 @@ const HERE_ROWS = `
   bookings/admin:bookingHistory                             -     CW    -     -     -     -
   bookings/admin:getForAdmin                                -     CW    -     -     -     -
   bookings/admin:listForAdmin                               -     C     -     -     -     -
+  bookings/admin:findStays                                  -     C     -     -     -     -
   bookings/admin:searchBookings                             -     C     -     -     -     -
   bookings/guestLinks:customerStays                         N     N     N     N     N     N
   bookings/occupantRegistration:openForEdit                 N     -     -     -     -     -
@@ -238,7 +247,7 @@ const HERE_ROWS = `
   pos/customers:listCustomerOrders                          $     $     $     $     $     $
   pos/customers:listCustomers                               NE$   NE$   NE$   NE$   NE$   NE$
   pos/customers:payerPreview                                N     N     N     N     N     N
-  pos/customers:searchCustomers                             NC    NC    NE    NE    NE    NE
+  pos/customers:searchCustomers                             NCE   NC    NE    NE    NE    NE
   pos/guestProfileOptions:forCustomer                       W     W     W     -     -     -
   pos/memberships:customerMembership                        N     N     N     N     N     N
   pos/orderHistoryPages:corrections                         -     C     -     -     -     -
@@ -250,6 +259,7 @@ const HERE_ROWS = `
   pos/taxDocuments:list                                     NC$   NC$   NC$   NC$   NC$   NC$
   services/admin:listAppointmentHistoryPage                 -     CW    -     -     -     -
   services/admin:listSchedule                               -     CW    -     -     -     -
+  services/guests:guestsToBook                              -     E     -     -     -     -
   services/intake:appointmentDetails                        -     -     WG    W     -     -
   settings/recordHistory:list                               -     CW    -     -     -     -
   visits/activities:options                                 N     -     -     -     -     -
@@ -267,6 +277,7 @@ const HERE_ROWS = `
   visits/health:open                                        W     -     -     -     -     -
   visits/health:results                                     W     -     -     -     -     -
   visits/pageLink:target                                    N     N     N     N     N     N
+  visits/pageLink:today                                     N     N     N     N     N     N
   visits/stay:balance                                       $     $     $     $     $     $
   visits/stay:details                                       W     W     W     -     -     -
   visits/visit:open                                         NWG   NW    NW    NW    N     N
@@ -277,15 +288,15 @@ const HERE_ROWS = `
 /** A tax paper names its buyer in full, with the email it goes to: that is the paper, and it opens with `money` and reach. */
 const PAPERS = ['pos/customerCompanies:list', 'pos/taxDocuments:get', 'pos/taxDocuments:list'];
 /** A bill anyone at the till can be asked to take money for keeps its name, also when its customer isn't here; so does a voucher somebody hands over. */
-const PAYABLE = ['bookings/transferChecks:queue', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder', 'pos/vouchers:detail', 'pos/vouchers:openSlip'];
+const PAYABLE = ['bookings/transferChecks:queue', 'bookings/transferChecks:waiting', 'marketing/program:current', 'pos/orders:getOrder', 'pos/orders:listOpenOrders', 'pos/staffApprovals:forOrder', 'pos/vouchers:detail', 'pos/vouchers:openSlip'];
 
 /**
  * Not people but the records themselves, which keep what is written on them until the erasing gets there: the hotel's
- * stays and visits, bills with their own sources, invite rewards, chats and email sign-ups, and their histories.
+ * stays (a typed name on another site's stay too) and visits, bills with their own sources, invite rewards, chats and email sign-ups, and their histories.
  */
 const RECORDS = `
-  bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
-  bookings/transferChecks:queue services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
+  bookings/admin:bookingHistory bookings/admin:getForAdmin bookings/admin:listForAdmin bookings/calendar/siteStays:today bookings/guestEmailDelivery:failed bookings/guestLinks:bookingCustomer
+  bookings/transferChecks:queue bookings/transferChecks:waiting services/admin:listAppointmentHistoryPage services/admin:listSchedule services/intake:appointmentDetails settings/recordHistory:list
   pos/orders:getOrder pos/orders:listOpenOrders pos/orders:listOrders pos/orderHistoryPages:corrections pos/sourceReads:linkCandidates pos/sourceReads:listAttachable
   marketing/affiliates:getCredit marketing/affiliates:listCredits marketing/program:current marketing/queries:getCoupon marketing/referralLedger:list marketing/report:getReport marketing/profitability:report
   messaging/adminChat:getSessionDetail messaging/adminChat:listSessions messaging/adminChat:listTranscriptMessages messaging/leads:exportRows messaging/leads:list
@@ -333,8 +344,8 @@ type Person = (typeof PEOPLE)[number];
 type Row = Record<Person, string>;
 function table(text: string): Record<string, Row> {
   return Object.fromEntries(text.trim().split('\n').map(line => {
-    const [name, ...cells] = line.trim().split(/\s+/), [owner, noMoney, noReach, manager] = cells.map(cell => cell.replace('-', ''));
-    return [name, { owner, noMoney, noReach, manager, book: manager, care: manager, treat: manager, forms: manager, nothing: PRICES.includes(name) ? '$' : '' }];
+    const [name, ...cells] = line.trim().split(/\s+/), [owner, noMoney, noReach, manager, book = manager] = cells.map(cell => cell.replace('-', ''));
+    return [name, { owner, noMoney, noReach, manager, book, care: manager, treat: manager, forms: manager, nothing: PRICES.includes(name) ? '$' : '' }];
   }));
 }
 const NOTHING: Row = { owner: '', noMoney: '', noReach: '', manager: '', book: '', care: '', treat: '', forms: '', nothing: '' };
@@ -447,7 +458,8 @@ describe('the marks the sweep looks for', () => {
   });
 
   it('are never made of digits that happen to sit in an id or a token', () => {
-    for (const chance of [run, uuid, `/chat/76543${'b'.repeat(20)}`]) expect(marksIn(chance)).toEqual([]);
+    for (const chance of [run, uuid, `/chat/76543${'b'.repeat(20)}`, 'https://x.example/api/storage/upload?token=0.8176543210987']) expect(marksIn(chance)).toEqual([]);
+    expect(marksIn('https://x.example/pay?token=0.81&amount=76543')).toEqual(['$ ']);
   });
 
   it('are still found in a long run of letters and digits when they are a name, words, a phone or an email', () => {
@@ -537,8 +549,9 @@ describe('every save, read again before it is undone', () => {
    */
   const BRINGS = `
     bookings/commands/createBooking:createBooking bookings/commands/editBooking:editBooking bookings/commands/reopenBooking:reopenBooking
-    bookings/commands/updateBooking:updateBooking bookings/guestLinks:linkGuestCustomer
-    services/commands/correctAppointmentStatus:correctAppointmentStatus services/commands/rescheduleAppointment:rescheduleAppointment
+    bookings/commands/updateBooking:updateBooking bookings/guestLinks:linkGuestCustomer services/commands/bookTogether:bookTogether
+    services/commands/correctAppointmentStatus:correctAppointmentStatus services/commands/moveTogether:moveTogether
+    services/commands/rescheduleAppointment:rescheduleAppointment
     services/commands/setAppointmentAttendee:setAppointmentAttendee services/commands/updateAppointmentStatus:updateAppointmentStatus`.trim().split(/\s+/);
   it('brings the customer here for the owner in just these functions', () => {
     expect([...brings].sort()).toEqual(BRINGS);

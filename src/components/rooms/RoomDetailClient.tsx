@@ -1,16 +1,20 @@
 import Link from "@/platform/link";
 import { useHydrated } from "@tanstack/react-router";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { withSearch, type AppHref } from "@/platform/href";
 import { ChevronLeft, ChevronRight, Globe2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
+import { ShareStayButton } from "@/components/booking/ShareStayButton";
 import { useChatPageContext } from "@/components/chat/ChatContext";
+import { VillaStaySlot } from "@/components/rooms/VillaStaySlot";
+import { useStayDates } from "@/lib/booking/stay-dates";
+import { staySearch } from "@/lib/booking/stay-link";
 import { GoodToKnow } from "@/components/policies/GoodToKnow";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { RoomTourViewer } from "@/components/rooms/RoomTourViewer";
-import { DirectBookingBenefits } from "@/components/pricing/DirectBookingBenefits";
 import { PriceComparison } from "@/components/pricing/PriceComparison";
 import { VillaGoogleReviews } from "@/components/social/GoogleReviewLink";
 import { localizeHref } from "@/i18n/routing";
@@ -25,7 +29,7 @@ import type { TourRenderer } from "@/lib/tour/renderer";
 import { useTourOpenTiming } from "@/lib/tour/use-tour-open-timing";
 import { InviteBanner } from "@/components/invite/InviteBanner";
 
-export function RoomDetailClient({ property, renderer = "three" }: {
+export function RoomDetailClient({ property, renderer = "pannellum" }: {
   property: PublicVilla;
   renderer?: TourRenderer;
 }) {
@@ -58,7 +62,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
   const setChatContext = chatContext?.setContext;
   const clearChatContext = chatContext?.clearContext;
   const resort = getLocalizedResort(usePublicMessages());
-  const images = property.images.length ? property.images : [resort.heroImage];
+  // No photo shows the plain placeholder, never a stock picture of somewhere else.
+  const images = property.images.length ? property.images : [""];
 
   useEffect(() => { if (!showTour) cancel(); }, [cancel, showTour]);
 
@@ -74,11 +79,14 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     return () => clearChatContext?.();
   }, [clearChatContext, property.id, property.name, setChatContext]);
 
+  const dates = useStayDates();
   const roomPath: AppHref = `/rooms/${property.id}`;
-  const isTrial = renderer === "pannellum";
-  const standardTourHref = localizeHref(withSearch(roomPath, "tour=1"), locale);
-  const tourHref = isTrial ? withSearch(standardTourHref, "tourRenderer=pannellum") : standardTourHref;
-  const closeHref = localizeHref(isTrial ? withSearch(roomPath, "tourRenderer=pannellum") : roomPath, locale);
+  const older = renderer === "three";
+  // Where "Try again" goes if the lighter viewer and then the older one both failed to load.
+  const standardTourHref = localizeHref(withSearch(roomPath, "tour=1&tourRenderer=three"), locale);
+  const tourPath = localizeHref(withSearch(roomPath, "tour=1"), locale);
+  const tourHref = older ? standardTourHref : tourPath;
+  const closeHref = localizeHref(older ? withSearch(roomPath, "tourRenderer=three") : roomPath, locale);
   const preloadViewer = () => preloadTourRenderer(renderer);
 
   function openTour(event: MouseEvent<HTMLButtonElement>) {
@@ -86,14 +94,14 @@ export function RoomDetailClient({ property, renderer = "three" }: {
     begin();
     markTourBench("tour_open_requested");
     setShowTour(true);
-    router.replace(tourHref, { scroll: false });
+    router.push(tourHref, { scroll: false });
   }
 
   function closeTour() {
     cancel();
     if (galleryStart === "waiting") setGalleryStart("visible");
     setShowTour(false);
-    router.replace(closeHref, { scroll: false });
+    closeAddressPanel(router, closeHref);
   }
 
   function goTo(next: number) {
@@ -129,7 +137,8 @@ export function RoomDetailClient({ property, renderer = "three" }: {
                 <PropertyImage
                   src={images[galleryIndex]}
                   fallbackImages={images}
-                  alt={`${property.name} photo ${galleryIndex + 1}`}
+                  alt={images[galleryIndex] ? `${property.name} photo ${galleryIndex + 1}` : property.name}
+                  name={property.name}
                   priority
                   occluded={galleryStart === "covered" && galleryIndex === 0}
                   sizes="(min-width: 1024px) 760px, 100vw"
@@ -229,9 +238,16 @@ export function RoomDetailClient({ property, renderer = "three" }: {
             ) : null}
 
             <div className="mt-5 md:mt-8">
-              <h1 className="font-serif text-3xl font-semibold text-foreground md:text-4xl">
-                {property.name}
-              </h1>
+              <div className="flex flex-wrap items-start justify-between gap-x-3">
+                <h1 className="min-w-0 flex-1 basis-40 break-words font-serif text-3xl font-semibold text-foreground md:text-4xl">
+                  {property.name}
+                </h1>
+                <ShareStayButton
+                  title={property.name}
+                  path={dates.checkOut ? `/booking?${staySearch({ unit: property.id, ...dates })}` : roomPath}
+                  className="max-w-[60%] shrink-0"
+                />
+              </div>
               <p className="mt-1 text-sm text-muted-foreground md:text-lg">
                 {property.tagline}
               </p>
@@ -266,7 +282,6 @@ export function RoomDetailClient({ property, renderer = "three" }: {
               </div>
             </section>
 
-            <DirectBookingBenefits />
 
             {/* Live check-in times, cancellation and ways to pay; hidden while `guestPolicyPanels` is off. */}
             <GoodToKnow maxGuests={property.maxGuests} className="mt-8" />
@@ -280,6 +295,7 @@ export function RoomDetailClient({ property, renderer = "three" }: {
               property={property}
               onOpen360={openTour}
               onPreload360={preloadViewer}
+              stay={<VillaStaySlot property={property} />}
             />
           </div>
         </div>

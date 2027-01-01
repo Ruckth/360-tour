@@ -3,13 +3,15 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from 'convex/_generated/dataModel';
-import { NextOpenTime } from '@/components/admin/NewAppointmentDialog';
+import { NextOpenTime } from '@/components/admin/NextOpenTime';
 
 const state = vi.hoisted(() => ({ result: undefined as unknown, args: [] as unknown[] }));
 vi.mock('convex/react', () => ({ useMutation: () => vi.fn(), useQuery: (_ref: unknown, args: unknown) => { state.args.push(args); return state.result; } }));
 
 let root: Root;
 beforeEach(() => {
+  // Dates below are of 2026, and a date of another year also shows its year.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T10:00:00+07:00') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   state.args = [];
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -18,6 +20,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 const args = { serviceId: 'svc' as Id<'services'>, afterDate: '2026-12-01', staffId: 'mali' as Id<'staff'> };
 

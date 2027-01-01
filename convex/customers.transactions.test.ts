@@ -131,9 +131,9 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 	};
 	const payments = (customerId: Id<'customers'>, kind: 'stay' | 'visit' | 'receipt' | 'bill', id: string) =>
 		same(owner.query(api.pos.customerHistory.customerTransactionPayments, { customerId, kind, id }), owner.query(api.pos.customerMoney.payments, { customerId, kind, id }));
-	// The tab's answer is Unpaid's own, with its "To pay" rows beside it (customers.toPay.test.ts).
+	// The tab's answer is Unpaid's own for the bills, with its "To pay" rows beside it (customers.toPay.test.ts).
 	const unpaidOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
-		same(owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today }),
+		same(owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today }).then(({ unbilled, moreUnbilled, owed, ...bills }) => { void unbilled; void moreUnbilled; void owed; return bills; }),
 			owner.query(api.pos.customerMoney.unpaid, { customerId, today }).then(answer => Object.fromEntries(Object.entries(answer).filter(([key]) => !TO_PAY.includes(key))) as Pick<typeof answer, 'total' | 'bills'>));
 	const balancesOf = (customerId: Id<'customers'>, today = resortDay(0)) =>
 		same(owner.query(api.pos.customerHistory.customerBalances, { customerId, today }), owner.query(api.pos.customerMoney.balances, { customerId, today }));
@@ -237,7 +237,7 @@ describe('transactions', () => {
 		const seeded = await s.t.run(async ctx => {
 			const bookingId = await s.stay(ctx, mia, resortDay(1), { checkOut: resortDay(4), nights: 3, subtotal: 3000000, total: 3000000, amountPaid: 1000000, confirmationCode: 'CONF-MIA' });
 			await s.stayPayment(ctx, bookingId, 1000000);
-			const start = Date.now() + 3 * 3_600_000;
+			const start = resortMidnight(resortDay(0)) + 12 * 3_600_000; // Today, whatever the time: a booked visit is owed on its own day only.
 			const appointmentId = await s.visit(ctx, start + 3_600_000, { reportCustomerId: mia, status: 'booked', amountPaid: 20000 });
 			await s.visitPayment(ctx, appointmentId, 20000);
 			return { bookingId, appointmentId };

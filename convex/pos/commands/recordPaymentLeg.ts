@@ -9,12 +9,14 @@ import {
   assertActiveAttempt, attemptForOwner, attemptOwnerArgs, attemptView, needsPaymentCheck, paymentError, paymentRefusal,
 } from '../private/paymentAttempt';
 
+export const recordPaymentArgs = {
+  ...attemptOwnerArgs, kind: v.optional(v.union(v.literal('collection'), v.literal('give_back'))), legKey: v.string(), outcome: v.union(v.literal('taken'), v.literal('declined'), v.literal('unknown')),
+  received: v.optional(v.number()), reference: v.optional(v.string()),
+};
+
 export const recordPaymentLeg = staffMutation({
   capability: 'checkout',
-  args: {
-    ...attemptOwnerArgs, kind: v.optional(v.union(v.literal('collection'), v.literal('give_back'))), legKey: v.string(), outcome: v.union(v.literal('taken'), v.literal('declined'), v.literal('unknown')),
-    received: v.optional(v.number()), reference: v.optional(v.string()),
-  },
+  args: recordPaymentArgs,
   handler: async (ctx, args) => {
     try {
       const { attempt, order } = await attemptForOwner(ctx, ctx.staff, args);

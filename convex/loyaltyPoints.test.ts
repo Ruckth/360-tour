@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
+import { TransactionMetricsTracker } from 'convex-test/dist/transactionMetrics.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -89,8 +90,9 @@ async function setup() {
 		if (row) await ctx.db.replace(row._id, fields);
 		else await ctx.db.insert('loyaltyProgram', fields);
 	});
-	const sweep = async () => {
-		await t.mutation(internal.pos.loyalty.sweep, { phase: 'stays', cursor: null });
+	/** The nightly pass, or with `hourly` the short one. */
+	const sweep = async (hourly = false) => {
+		await t.mutation(internal.pos.loyalty.sweep, { phase: 'stays', cursor: null, ...(hourly ? {} : { full: true }) });
 		await t.finishAllScheduledFunctions(vi.runAllTimers);
 	};
 	const ledger = (customerId: Id<'customers'>) => t.run(async ctx => ({
@@ -217,6 +219,32 @@ describe('points lifecycle', () => {
 		clock.mockReturnValue(start + 420_000);
 		await sweep();
 		expect((await ledger(id)).entries.map(entry => [entry.points, entry.basis?.programRevision])).toEqual([[25, 1], [50, 3], [75, 4]]);
+	});
+
+	it('hourly re-checks the last 2 days only; the nightly pass goes over 30 days, page by page', async () => {
+		const { t, customer, stay, service, sweep, ledger, programSince } = await setup();
+		const fresh = await customer('Nicha', 'nicha@example.com'), older = await customer('Olan', 'olan@example.com');
+		await programSince(60);
+		await stay(fresh, day(-3), day(-1), { total: 500_000 });
+		await service(fresh, Date.now() - 86_400_000);
+		await stay(older, day(-12), day(-10), { total: 500_000 });
+		for (let i = 0; i < 101; i++) await service(older, Date.now() - 20 * 86_400_000 - i * 1_000);
+		const reads = vi.spyOn(TransactionMetricsTracker.prototype, 'trackRead');
+		await sweep(true);
+		const hourly = reads.mock.calls.length;
+		expect((await ledger(fresh)).account).toMatchObject({ balance: 75 });
+		expect((await ledger(older)).account).toBeNull();
+		reads.mockClear();
+		await sweep();
+		const nightly = reads.mock.calls.length;
+		reads.mockRestore();
+		expect((await ledger(older)).account).toMatchObject({ balance: 50 + 101 * 25 });
+		expect(hourly).toBeLessThan(60);
+		expect(nightly).toBeGreaterThan(hourly * 4);
+		// A continuation stays the same kind of pass.
+		const jobs = await t.run(ctx => ctx.db.system.query('_scheduled_functions').collect());
+		const kinds = jobs.filter(job => job.name.includes('loyalty')).map(job => job.args[0].full === true);
+		expect(kinds.lastIndexOf(false)).toBeLessThan(kinds.indexOf(true));
 	});
 
 	it('keeps the original clock bounds for each continuation of a paginated sweep', async () => {

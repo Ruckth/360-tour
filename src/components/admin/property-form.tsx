@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { IMAGE_TYPES, uploadProblem, type UploadKind } from "convex/shared/imageUploads";
@@ -98,10 +98,13 @@ export function SaveBar({
 export const IMAGE_ACCEPT = IMAGE_TYPES.join(",");
 
 /** Uploads a photo or panorama to Convex storage and returns its public URL. Throws a readable error. */
+/** Where an upload ended up. `storageId` only for Convex storage. */
+export type Uploaded = { url: string; storageId?: Id<"_storage"> };
+
 export function useImageUpload() {
   const generateUploadUrl = useMutation(api.catalog.adminProperties.generateUploadUrl);
-  const saveUploadedImage = useMutation(api.catalog.adminProperties.saveUploadedImage);
-  return async function upload(file: File, kind: UploadKind): Promise<string> {
+  const saveUploadedImage = useAction(api.catalog.adminProperties.saveUploadedImage);
+  return async function upload(file: File, kind: UploadKind): Promise<Uploaded> {
     const problem = uploadProblem(kind, file.type, file.size);
     if (problem) throw new Error(`${file.name}: ${problem}`);
     const response = await fetch(await generateUploadUrl(), {
@@ -113,7 +116,7 @@ export function useImageUpload() {
     const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
     const result = await saveUploadedImage({ storageId, kind });
     if ("error" in result) throw new Error(`${file.name}: ${result.error}`);
-    return result.url;
+    return { url: result.url, storageId: result.storageId };
   };
 }
 

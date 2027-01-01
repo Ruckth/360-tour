@@ -7,13 +7,15 @@ import { prepaidVatBase } from '../../shared/tenderProjection';
 import type { StoredProfitLine } from '../../shared/profitability';
 import { refuse } from '../../shared/refuse';
 import type { ReportDoc } from '../../shared/reportSources';
+import { visitCost } from '../../shared/serviceAddOns';
+import { addOnsNet } from '../../shared/staffPay/metrics';
 import { includedServiceVat, revenueRemaining, serviceReceiptShares } from '../../shared/serviceVat';
-import { resortTodayIso as dayOf } from '../../shared/time';
+import { resortDateTime, resortTodayIso as dayOf } from '../../shared/time';
 import { packageTimeline, type ProfitEvent } from './profitPackages';
 import { profitReceiptReader } from './profitReceipt';
 
 /**
- * One delivered visit, or the fees on one bill, as its `profitLines` rows. What a visit earned before VAT, on which day,
+ * One delivered visit, or the fees and walk-in massages on one bill, as their `profitLines` rows. What each earned before VAT, on which day,
  * for whom and at which recorded cost is decided here and nowhere else; the reader (profitFacts) selects by day, looks up
  * what can change for many visits at once (a back-dated cost, a merged customer) and adds up.
  */
@@ -28,11 +30,12 @@ async function visitEarnings(ctx: QueryCtx, visit: Visit) {
   const receipt = profitReceiptReader(ctx);
   const timeline = await packageTimeline(ctx, visit, receipt);
   if (!timeline && visit.rangeOffer && !visit.rangeFinal) return null;
-  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
+  const charged = visitCost(visit) - (visit.addOnsBilled ?? 0);
+  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(charged);
   return {
-    covered: timeline !== null, earned: timeline?.earned ?? visit.price - tax,
+    covered: timeline !== null, earned: (timeline?.earned ?? charged - tax) + addOnsNet({ ...visit, addOnsRefunded: 0 }),
     paidAt: timeline ? timeline.paidAt : visit.amountPaid > 0 ? visit.paidAt : undefined,
-    events: [...timeline?.events ?? [], ...(visit.amountRefunded > 0 ? await refundEvents(ctx, visit, tax) : [])],
+    events: [...timeline?.events ?? [], ...(visit.amountRefunded > 0 ? await refundEvents(ctx, visit, charged, tax) : []), ...(visit.addOnsRefunded ? await addOnRefundEvents(ctx, visit) : [])],
   };
 }
 
@@ -48,7 +51,19 @@ export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Doc<'appointm
   return money.events.reduce((sum, event) => sum + event.revenue, money.earned);
 }
 
-async function refundEvents(ctx: QueryCtx, visit: Visit, tax: number): Promise<ProfitEvent[]> {
+/** Money given back on the bill rows of the visit's add-ons, each as it reverses their revenue and tax, on its business day as the bill's reports have it. */
+async function addOnRefundEvents(ctx: QueryCtx, visit: Visit): Promise<ProfitEvent[]> {
+  const rows: ReportDoc<'orderLines'>[] = await readRangeWithinBudget(ctx, ctx.db.query('orderLines').withIndex('by_addOnAppointmentId', q => q.eq('addOnAppointmentId', visit._id)));
+  const refunds: ReportDoc<'orderRefunds'>[] = (await Promise.all(rows.map(row => readRangeWithinBudget(ctx, ctx.db.query('orderRefunds').withIndex('by_lineId', q => q.eq('lineId', row._id)))))).flat();
+  let given = 0;
+  return refunds.sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime).map(refund => {
+    const before = addOnsNet({ ...visit, addOnsRefunded: given });
+    given += refund.amount;
+    return { id: refund._id, at: resortDateTime(refund.businessDate, '12:00'), revenue: addOnsNet({ ...visit, addOnsRefunded: given }) - before, kind: 'Refund' };
+  });
+}
+
+async function refundEvents(ctx: QueryCtx, visit: Visit, charged: number, tax: number): Promise<ProfitEvent[]> {
   const refunds: ReportDoc<'appointmentRefunds'>[] = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', visit._id)));
   const events = refunds.filter(row => row.status !== 'pending').map(row => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
   // Pending provider refunds already reserve money in the appointment rollup.
@@ -56,8 +71,8 @@ async function refundEvents(ctx: QueryCtx, visit: Visit, tax: number): Promise<P
   if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
   events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   // Money collected above the final price is refundable surplus, outside earned revenue and VAT.
-  let balance = visit.rangeFinal ? Math.max(visit.price, visit.amountPaid) : visit.price;
-  const remaining = (value: number) => revenueRemaining(visit.rangeFinal ? Math.max(0, Math.min(visit.price, value)) : value, visit.price, tax);
+  let balance = visit.rangeFinal ? Math.max(charged, visit.amountPaid) : charged;
+  const remaining = (value: number) => revenueRemaining(visit.rangeFinal ? Math.max(0, Math.min(charged, value)) : value, charged, tax);
   return events.map(event => {
     const revenue = remaining(balance - event.amount) - remaining(balance);
     balance -= event.amount;
@@ -79,8 +94,8 @@ async function recordedCosts(ctx: QueryCtx, visit: Visit): Promise<Pick<NonNulla
 }
 
 /** What therapists earned on it, when anything was entered. Counts only while staff pay is on, so the reader decides. */
-async function commissionOf(ctx: QueryCtx, id: Id<'appointments'>) {
-  const entries: ReportDoc<'commissionEntries'>[] = await readRangeWithinBudget(ctx, ctx.db.query('commissionEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', 'appointment:' + id)));
+async function commissionOf(ctx: QueryCtx, sourceKey: string) {
+  const entries: ReportDoc<'commissionEntries'>[] = await readRangeWithinBudget(ctx, ctx.db.query('commissionEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', sourceKey)));
   return entries.length ? { commission: entries.reduce((sum, entry) => sum + entry.amount, 0) } : {};
 }
 
@@ -90,7 +105,7 @@ export async function visitLines(ctx: QueryCtx, id: Id<'appointments'>): Promise
   const day = dayOf(visit.end);
   // In another currency: only counted as left out.
   if (visit.currency !== 'THB') return [{ sourceId: id, day }];
-  const [money, recorded, commission] = await Promise.all([visitEarnings(ctx, visit), recordedCosts(ctx, visit), visit.actualCosts ? {} : commissionOf(ctx, id)]);
+  const [money, recorded, commission] = await Promise.all([visitEarnings(ctx, visit), recordedCosts(ctx, visit), visit.actualCosts ? {} : commissionOf(ctx, 'appointment:' + id)]);
   if (!money) return [];
   const { earned, paidAt, events } = money, { costs, version, basis } = recorded;
   // Only the attendee identifies a service customer. A payer or a matching name can belong to someone else.
@@ -112,22 +127,63 @@ export async function visitLines(ctx: QueryCtx, id: Id<'appointments'>): Promise
 /** Whether this row is a paid delivery: the first of a customer's makes them new. */
 export const isPaidDelivery = ({ kind, visit }: StoredProfitLine) => kind === 'Settlement' || Boolean(visit?.paid);
 
+const billTaxes = (lines: readonly ReportDoc<'orderLines'>[]) => serviceReceiptShares(lines.map(line => prepaidVatBase(line) ? 0 : line.saleSnapshot?.vatBase ?? lineVatBase(line)));
+const lineGrossPaid = (line: ReportDoc<'orderLines'>) => line.saleSnapshot?.paidShare ?? lineNet(line);
+
+/** What was given back of one row, as it reverses revenue and its share of the tax. */
+function givenBack(line: ReportDoc<'orderLines'>, gross: number, tax: number, refunds: readonly ReportDoc<'orderRefunds'>[]) {
+  const net = (value: number) => revenueRemaining(value, gross, tax);
+  let balance = gross;
+  return refunds.filter(refund => refund.lineId === line._id)
+    .sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime)
+    .map(refund => {
+      const revenue = net(balance - refund.amount) - net(balance);
+      balance -= refund.amount;
+      return { day: refund.businessDate, id: refund._id as string, revenue };
+    });
+}
+
 /** Cancellation and no-show fees on a bill, and what was given back of them. Separate from delivered visits, also when both are on one bill. */
 export function feeLines(bill: ReportDoc<'orders'>, paidOn: string, lines: readonly ReportDoc<'orderLines'>[], refunds: readonly ReportDoc<'orderRefunds'>[]): ProfitRow[] {
   if (bill.currency !== 'THB' || !lines.some(line => line.fee)) return [];
-  const taxes = serviceReceiptShares(lines.map(line => prepaidVatBase(line) ? 0 : line.saleSnapshot?.vatBase ?? lineVatBase(line)));
+  const taxes = billTaxes(lines);
   return lines.flatMap((line, index) => {
     if (!line.fee) return [];
-    const gross = line.saleSnapshot?.paidShare ?? lineNet(line), tax = taxes[index]!, net = (value: number) => revenueRemaining(value, gross, tax);
+    const gross = lineGrossPaid(line), tax = taxes[index]!;
     const row = (day: string, id: string, kind: 'Fee' | 'Refund', revenue: number): ProfitRow =>
       ({ sourceId: bill._id, day, line: { id, kind, revenue, ref: 'Order #' + bill.orderNumber, service: 'Cancellation and no-show fees', serviceId: 'fees', source: 'pos' } });
-    let balance = gross;
-    return [row(paidOn, line._id, 'Fee', gross - tax), ...refunds.filter(refund => refund.lineId === line._id)
-      .sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a._creationTime - b._creationTime)
-      .map(refund => {
-        const revenue = net(balance - refund.amount) - net(balance);
-        balance -= refund.amount;
-        return row(refund.businessDate, refund._id, 'Refund', revenue);
-      })];
+    return [row(paidOn, line._id, 'Fee', gross - tax), ...givenBack(line, gross, tax, refunds).map(({ day, id, revenue }) => row(day, id, 'Refund', revenue))];
   });
+}
+
+/** `total` in `parts` whole-satang parts, the first ones taking what is left over. */
+const split = (total: number, parts: number) => Array.from({ length: parts }, (_, index) => Math.trunc(total / parts) + (index < Math.abs(total % parts) ? Math.sign(total) : 0));
+
+/**
+ * Walk-in massages on a paid bill: service rows with no visit behind them, so each was delivered when it was sold,
+ * one delivery for each. A row linked to a visit after payment is that visit's; one paid by a package or given free
+ * was not paid for here.
+ */
+export async function walkInLines(ctx: QueryCtx, bill: ReportDoc<'orders'>, paidAt: number, lines: readonly ReportDoc<'orderLines'>[], refunds: readonly ReportDoc<'orderRefunds'>[]): Promise<ProfitRow[]> {
+  if (bill.status !== 'paid' || bill.currency !== 'THB') return [];
+  const walkIn = (line: ReportDoc<'orderLines'>) => line.kind === 'service' && !line.appointmentId && !line.fee;
+  if (!lines.some(walkIn)) return [];
+  const taxes = billTaxes(lines);
+  return (await Promise.all(lines.map(async (line, index): Promise<ProfitRow[]> => {
+    const gross = lineGrossPaid(line), tax = taxes[index]!;
+    if (!walkIn(line) || gross <= 0) return [];
+    const link: ReportDoc<'orderLineLinks'> | null = await ctx.db.query('orderLineLinks').withIndex('by_lineId_and_status', q => q.eq('lineId', line._id).eq('status', 'active')).first();
+    if (link?.appointmentId) return [];
+    const { commission } = await commissionOf(ctx, 'line:' + line._id);
+    const units = Math.max(1, Math.floor(line.qty)), shares = commission === undefined ? undefined : split(commission, units);
+    const row = (day: string, id: string, kind: 'Service' | 'Refund', revenue: number, unit = 0): ProfitRow => ({
+      sourceId: bill._id, day,
+      line: { id, kind, revenue, ref: 'Order #' + bill.orderNumber, service: line.name, serviceId: line.serviceId ?? 'till', source: 'pos',
+        visit: { end: paidAt, basis: 'Historical estimate', till: true, ...(shares ? { commission: shares[unit]! } : {}) } },
+    });
+    return [
+      ...split(gross - tax, units).map((revenue, unit) => row(dayOf(paidAt), unit ? line._id + '-' + unit : line._id, 'Service', revenue, unit)),
+      ...givenBack(line, gross, tax, refunds).map(({ day, id, revenue }) => row(day, id, 'Refund', revenue)),
+    ];
+  }))).flat();
 }

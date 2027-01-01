@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useSearchParams } from "@/platform/navigation";
 import { useRequestsWaiting } from "./use-requests-waiting";
 
 /*
@@ -53,10 +54,12 @@ export function AdminApprovalsQueue() {
   const store = useContext(StoreContext);
   const holds = useOpenHoldLabel();
   const requests = useRequestsWaiting();
+  // A staff message about one request opens the panel on it.
+  const linked = useSearchParams().get("approval") ?? undefined;
   if (!store) return null;
   return (
     <InlineErrorBoundary message="Approvals didn’t load." renderFallback={(retry) => <Unavailable publish={store.set} retry={retry} />}>
-      <CheckoutStaffControls heldGoods={holds} requests={requests} publish={store.set} />
+      <CheckoutStaffControls heldGoods={holds} requests={requests} publish={store.set} linked={linked} />
     </InlineErrorBoundary>
   );
 }
@@ -119,7 +122,7 @@ export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: ke
     );
   }
 
-  const { count, more, heldGoods, requests, open } = approvals;
+  const { count, more, missed, heldGoods, requests, open } = approvals;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -139,6 +142,11 @@ export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: ke
             <span data-approval-count="" className={COUNT}>
               {count}{more ? "+" : ""}
               <span className="sr-only"> waiting</span>
+            </span>
+          ) : missed ? (
+            <span data-approval-count="" className={cn(COUNT, "bg-destructive text-white")}>
+              {missed}
+              <span className="sr-only"> missed</span>
             </span>
           ) : null}
         </button>

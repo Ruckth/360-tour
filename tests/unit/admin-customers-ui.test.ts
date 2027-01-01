@@ -3,7 +3,7 @@ import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { commerceIntl } from "../support/commerce-intl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 
@@ -52,6 +52,7 @@ vi.mock("convex/react", () => ({
   // The directory's review count reads through useQueries, which reports a failure as an Error.
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
+    if (name === "pos/customerValue:notBackCounts") return [key, { 3: { count: 500, more: true }, 6: { count: 42, more: false }, 12: { count: 7, more: false } }];
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
     if (name === "pos/customers:customerLens") return [key, state.lens];
     if (name === "pos/customerSearch:customerSuggest") return [key, state.suggest];
@@ -154,7 +155,7 @@ const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt
 const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
-const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
+const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0, unbilled: [], moreUnbilled: false, owed: 850000 };
 const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
 const noHistory = { events: [], next: null, partial: false };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeProgress: null };
@@ -249,9 +250,21 @@ describe("Customers directory", () => {
     expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
     await openFilters();
-    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Not back in", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
     await act(async () => button("Done")!.click());
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
+  });
+
+  it("offers who is not back in 3, 6 or 12 months, each in the address with its count", async () => {
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "lapsed", months: 6 })));
+    const chips = [...document.querySelectorAll('nav[aria-label="Not back in"] a')];
+    expect(chips.map((chip) => [chip.textContent, chip.getAttribute("href"), chip.getAttribute("aria-current")])).toEqual([
+      ["3 months(500+)", "/admin/customers?view=lapsed&months=3", null],
+      ["6 months(42)", "/admin/customers?view=lapsed&months=6", "page"],
+      ["12 months(7)", "/admin/customers?view=lapsed", null],
+    ]);
+    expect(state.valueArgs.at(-1)).toMatchObject({ view: "lapsed", quietMonths: 6 });
+    expect(text()).toContain("Not back in 6 months");
   });
 
   it("switches views in the URL and marks merged rows with a link to the kept customer", async () => {
@@ -333,7 +346,7 @@ describe("Customers directory", () => {
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
     expect(text()).toContain("All customers · Sorted by lifetime spend in THB. Amounts marked Incomplete or THB only may be higher.");
     const views = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Customer views"] a')];
-    expect(views.map((a) => a.textContent)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    expect(views.map((a) => a.textContent)).toEqual(["All customers", "In house", "Arriving", "Not back in", "To chase", "Archived", "Needs review"]);
     expect(views.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["All customers"]);
   });
 
@@ -786,25 +799,28 @@ describe("Customer quick view", () => {
     expect(document.activeElement).toBe(link("Nicha Sutham"));
   });
 
-  it("closes with Back when this tab pushed the panel, and replaces when it came from a refresh or a link", async () => {
+  it("closes with Back when the panel was opened over the list, also after a refresh, and replaces when it came from elsewhere", async () => {
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    onTestFinished(() => { back.mockRestore(); window.history.replaceState(null, "", "/"); });
     await render();
     click(link("Nicha Sutham")!);
     expect(state.push).toHaveBeenCalledWith("/admin/customers?qv=cust_1", { scroll: false });
     state.push.mockClear();
+    // What the browser keeps of that push (panel-history.ts).
+    window.history.replaceState({ __openedOver: "/admin/customers" }, "", "/admin/customers?qv=cust_1");
     await render("cust_1");
     await panelShown();
     await pressEscape();
     expect(back).toHaveBeenCalledTimes(1);
     expect(state.push).not.toHaveBeenCalled();
-    // After Back the URL has no ?qv=; a panel opened from a link has no entry of ours to go back over.
+    // A panel opened from another page has no entry of the list to go back over.
     await render();
     back.mockClear();
+    window.history.replaceState(null, "", "/admin/customers?qv=cust_2");
     await render("cust_2");
     await pressEscape();
     expect(back).not.toHaveBeenCalled();
     expect(state.push).toHaveBeenCalledWith("/admin/customers", { scroll: false });
-    back.mockRestore();
   });
 
   it("names the panel after the customer and starts focus on Close", async () => {
@@ -976,7 +992,7 @@ describe("Needs review", () => {
     state.reviewCount = { count: 100, more: true };
     await render();
     await openFilters();
-    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Not back in", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
     await act(async () => button("Done")!.click());
     expect(searchInput()).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
@@ -1098,7 +1114,7 @@ describe("Needs review", () => {
     sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
     await openFilters();
-    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Not back in", "To chase", "Archived", "Needs review"]);
     await act(async () => button("Done")!.click());
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());
@@ -1226,9 +1242,25 @@ describe("Customer profile", () => {
     expect(links[0].textContent).toContain("Bill total ฿8,500");
   });
 
+  it("counts a stay the guest left without paying, by name, and opens it from there", async () => {
+    // The stay is of 2026: in another year its dates also show the year.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-10-25T10:00:00+07:00") });
+    const stay = { key: "stay:b1", kind: "stay", bookingId: "b1", title: "Stay at Pool Villa", checkIn: "2026-10-20", checkOut: "2026-10-22", at: Date.parse("2026-10-20T07:00:00Z"), currency: "THB", owed: 2700000, from: "2026-10-22" };
+    state.unpaid = { ...oneUnpaid, unbilled: [stay], owed: 3550000 };
+    await render();
+    expect(stat("Unpaid")).toBe("฿35,500");
+    expect(alertLines()).toEqual(["฿35,500 unpaid · Stay at Pool Villa, 1 open bill"]);
+    const rows = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Unpaid stays, visits and bills"] a')];
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/admin/hotel?booking=b1", "/admin/checkout?order=order_open"]);
+    expect(rows[0].textContent).toBe("Stay at Pool Villa · 20 Oct → 22 Oct฿27,000");
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [], unbilled: [stay], owed: 2700000 };
+    await render();
+    expect(alertLines()).toEqual(["฿27,000 unpaid · Stay at Pool Villa"]);
+  });
+
   it("lists each open bill with what it still owes, linking to it in Checkout; bills to check, review or not checked aren't added up", async () => {
     state.unpaid = {
-      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1,
+      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1, unbilled: [], moreUnbilled: false, owed: 1250000,
       bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o3", 99000, { state: "checkPayment" }),
         unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" }),
         unpaidBill("o6", 50000, { state: "awaitingApproval" }), unpaidBill("o7", 50000, { state: "couponReview" })],
@@ -1237,7 +1269,7 @@ describe("Customer profile", () => {
     await render();
     expect(stat("Unpaid")).toBe("฿12,500");
     expect(alertLines()).toEqual(["฿12,500 unpaid · Across 2 open bills, 5 more to check"]);
-    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
+    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Unpaid stays, visits and bills"] a')];
     expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
     expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
       "Order #o5 · Not checkedIn Checkout", "Order #o6 · Waiting for approvalIn Checkout", "Order #o7 · Coupon needs reviewIn Checkout"]);
@@ -1258,7 +1290,7 @@ describe("Customer profile", () => {
     expect(stat("Unpaid")).toBe("$120");
     expect(alertLines()).toEqual(["$120 unpaid · Across 1 open bill"]);
     expect(text()).not.toContain("Across 0 open bills");
-    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
+    expect([...document.querySelectorAll('[aria-label="Unpaid stays, visits and bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
     expect(notes()).toEqual([]);
   });
 
@@ -1269,7 +1301,7 @@ describe("Customer profile", () => {
     expect(stat("Unpaid")).toBe("4 open bills");
     expect(alertLines()).toEqual(["4 open bills · ฿12,500 · €50 · $186.50, 1 more to check"]);
     expect(notes()).toContain("Bills in different currencies are shown separately, never added together.");
-    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
+    expect([...document.querySelectorAll('[aria-label="Unpaid stays, visits and bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
   });
 
   it("keeps a foreign bill's amount when another bill awaits review", async () => {

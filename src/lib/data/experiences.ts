@@ -1,3 +1,4 @@
+import { LINK_CARD } from "@/lib/link-preview";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 
 export const experienceHeroImage = "/experiences/hero-samui-experiences.png";
@@ -51,6 +52,6 @@ export function experiencesSeo(messages: PublicMessages) {
     title: seo.experiencesTitle,
     description: seo.experiencesDescription,
     ogTitle: seo.experiencesOgTitle,
-    image: experienceHeroImage,
+    image: LINK_CARD,
   };
 }

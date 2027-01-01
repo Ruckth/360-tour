@@ -1,9 +1,11 @@
 import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
+import { billPlaceValidator } from '../shared/orderRow';
 import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 import { defineTable } from 'convex/server';
 import { messageLanguage } from '../shared/guestProfileOptions';
 import { notificationBookingFields } from '../shared/notifications/types';
+import { payPlanValidator } from '../shared/payPlan';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { commissionReason } from '../shared/staffPay/commission';
@@ -27,6 +29,34 @@ export const servicesTables = {
   key: v.string(), actor: v.string(), fingerprint: v.string(), orderId: v.id('orders'), lineId: v.id('orderLines')
  }).index('by_key', ['key']),
 
+	/**
+	 * What somebody booked, moved or cancelled in one go, for an hour (cleaned by services/maintenance): asked again after a
+	 * lost answer it is not saved twice, and Undo finds what was there. Ids and times, and a bill row's own price with its reason; `fingerprint` is a hash.
+	 */
+	appointmentSaves: defineTable({
+		key: v.string(), actor: v.string(), fingerprint: v.string(), savedAt: v.number(),
+		rows: v.array(v.object({
+			appointmentId: v.id('appointments'),
+			/** Its revision after the save: a higher one means somebody changed it since. */
+			revision: v.number(),
+			/** Where a moved or cancelled booking was, and what of that time its therapist was not free for even then. Missing: it was booked. */
+			before: v.optional(v.object({ start: v.number(), staffId: v.id('staff'), busy: v.array(v.object({ from: v.number(), to: v.number() })) })),
+			/** What it was before it was cancelled. */
+			cancelled: v.optional(v.union(v.literal('booked'), v.literal('arrived'))),
+			/** Whether the guest knew of it then, so taking the cancellation back is no news to them. */
+			guestKnew: v.optional(v.boolean()),
+			/** The unpaid bill it was on then, and whether Undo could not put it back there. */
+			bill: v.optional(billPlaceValidator),
+			offBill: v.optional(v.literal(true)),
+		})),
+		/** Bookings that were there before and got their mark from this save (`togetherId`). */
+		marked: v.optional(v.array(v.id('appointments'))),
+		/** A move or a cancellation the guest is told about; so is the way back. */
+		told: v.optional(v.boolean()),
+		/** The most beds in use where they were before a move or a cancellation, while Settings says never. */
+		bedsBefore: v.optional(v.number()),
+		undoneAt: v.optional(v.number()),
+	}).index('by_key', ['key']).index('by_savedAt', ['savedAt']),
 
 	appointmentPayments: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: storedPaymentMethod,
@@ -139,6 +169,8 @@ export const servicesTables = {
 		category: publicServiceFields.category,
 		durationMin: publicServiceFields.durationMin,
 		bufferMin: v.number(),
+		/** False: done without one of the resort's beds (a foot massage, in the villa). Missing means it uses one. */
+		usesBed: v.optional(v.boolean()),
 		price: publicServiceFields.price,
 		rangedPrice: publicServiceFields.rangedPrice,
 		options: v.optional(publicServiceFields.options),
@@ -267,6 +299,16 @@ export const servicesTables = {
 		reportCustomerId: v.optional(v.id('customers')),
 		actualCosts: v.optional(v.object({ staff: v.number(), materials: v.number(), tools: v.number(), version: v.number() })),
 		receiptVatShare: v.optional(v.number()),
+		/** Of `amountPaid`: the add-ons, when all of it was taken on the appointment itself. */
+		addOnsPaid: v.optional(v.number()),
+		/**
+		 * What the add-ons' own rows on its bill took, what of that went back, and its VAT: money beside `amountPaid`,
+		 * which is the massage's. Missing on a visit paid before add-ons were charged, which never owes them
+		 * (shared/serviceAddOns visitCost).
+		 */
+		addOnsBilled: v.optional(v.number()),
+		addOnsRefunded: v.optional(v.number()),
+		addOnsVat: v.optional(v.number()),
 		costScheduleId: v.optional(v.id('serviceCostSchedules')),
 		restoredCoverageAt: v.optional(v.number()),
 		coverage: v.optional(v.object({ grantId: v.id('sessionGrants'), useId: v.id('sessionUses'), priceBefore: v.optional(v.number()) })),
@@ -289,7 +331,7 @@ export const servicesTables = {
 		serviceDurationMin: v.optional(v.number()),
 		/**
 		 * Spa add-ons as sold (name, extra minutes, integer satang), so later catalogue edits don't change
-		 * the booking. `price` stays the service price; shared/serviceAddOns appointmentTotalPrice adds these.
+		 * the booking. `price` stays the service price; shared/serviceAddOns visitCost adds these.
 		 * `end` covers the service and these minutes; the turnaround follows. Missing means none.
 		 */
 		addOns: v.optional(v.array(v.object({
@@ -311,6 +353,14 @@ export const servicesTables = {
 		guestPhoneDigits: v.string(),
 		guestEmailNormalized: v.optional(v.string()),
 		bookingId: v.optional(v.id('bookings')),
+		/** How it will be paid, as said when booking: a plan only (shared/payPlan). Missing means nobody said. */
+		payPlan: v.optional(payPlanValidator),
+		/**
+		 * People who came together: a random mark, the same on each of them, made when they are booked in one save or
+		 * somebody is added. It ties only those with the same start. Missing: the phone number ties them
+		 * (src/lib/admin/parties.ts).
+		 */
+		togetherId: v.optional(v.string()),
 		chatSessionId: v.optional(v.id('conversations')),
 		source: v.union(
 			v.literal('web'),
@@ -368,6 +418,8 @@ export const servicesTables = {
 		/** Admin email, or "guest" for a chat cancellation. */
 		cancelledBy: v.optional(v.string()),
 		cancellationReason: v.optional(v.string()),
+		/** Taken back with Undo right after it was booked, while it is cancelled (shared/appointmentWindow:wasUndone). */
+		undone: v.optional(v.literal(true)),
 		/** The cancelled or no-show appointment this one was booked again from. */
 		rebookedFromId: v.optional(v.id('appointments'))
 	})

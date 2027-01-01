@@ -1,7 +1,7 @@
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { checkoutTabId } from "./checkout-tab-id";
+import { useKeptQuery } from "@/shared/convex/kept-queries";
 
 /** The paired displays, and whether this checkout tab drives them ("here"), another tab does, or none. */
 export function useDisplayDriver() {
@@ -14,6 +14,6 @@ export function useDisplayDriver() {
       mounted = false;
     };
   }, []);
-  const status = useQuery(api.pos.displays.listDisplays, clientId ? { clientId } : "skip");
+  const status = useKeptQuery(api.pos.displays.listDisplays, clientId ? { clientId } : "skip");
   return { clientId, displays: status?.displays, driver: status?.driver };
 }

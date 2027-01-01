@@ -1,182 +1,59 @@
 import { useForReach } from "@/components/admin/customers/use-for-today";
-import type { AppHref } from "@/platform/href";
 import { api } from "convex/_generated/api";
-import { BedDouble, CalendarClock, MessageCircle, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { appointmentGuestLabel, isOpenAppointmentStartingIn, useNow } from "@/lib/staff-bookings";
-import { useResortBusinessDate, staffTime } from "@/shared/format/dates";
-import { resortMidnight } from "convex/shared/time";
-import { Row } from "@/components/ui/layout/row";
-import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
-import { serviceWithAddOnsLabel } from "@/lib/service-options";
+import { DAY_MS, LATE_ARRIVAL_MS, resortMidnight } from "convex/shared/time";
+import { Button } from "@/components/ui/button";
+import { isOpenAppointmentOn, useNow } from "@/lib/staff-bookings";
 import Link from "@/platform/link";
-import { staffCalendarHref } from "@/lib/staff-links";
+import { staffDate, useResortBusinessDate } from "@/shared/format/dates";
 import { canOpenResortDesk } from "./admin-access";
-import { formatMoney } from "@/shared/format";
+import { todayBookingArgs } from "./calendar-days";
 import { useStaffAccess } from "./staff-access";
-import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
-import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
-import { customerPath } from "./customers/customer-ui";
-import { PageLink } from "./customers/PageLink";
-import { visitKey } from "convex/shared/visitKey";
-import { useGuestProfiles } from "./customers/useGuestProfiles";
-import { TierBadge } from "./customers/TierBadge";
-import { ChaseDueLink } from "./customers/ChaseDueLink";
-import { useKeptQueryStatus } from "@/shared/convex/kept-queries";
-import { TodayMarketingLine } from "./share/TodayMarketingLine";
-import { TodayStockLine } from "./TodayStockLine";
-
-const DAY_MS = 86_400_000;
-
-/** A link to the exact list a count describes: Hotel opens with that Today group expanded. */
-function hotelTodayHref(group: TodayGroup): AppHref {
-  return `/admin/hotel?today=${group}`;
-}
-
-function Tile({ title, icon: Icon, className, children }: { title: string; icon: LucideIcon; className?: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className={cn("grid min-w-0 content-start gap-2 rounded-xl border border-border bg-card p-3 sm:p-4", className)}>
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground sm:text-base">
-        <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-/** One count as a tappable stat: the label stays first so the link reads "Arriving 2". */
-function CountLink({ href, label, count }: { href: AppHref; label: string; count: number | string | undefined }) {
-  return (
-    <Link href={href} className="flex min-h-16 min-w-0 flex-col justify-between gap-1 rounded-lg bg-muted/40 px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <span className="text-muted-foreground">{label}</span>
-      <span role="status" className={cn("font-semibold tabular-nums text-foreground", count !== undefined && !/[a-z]/i.test(String(count)) ? "text-2xl leading-none" : "text-sm")}>{count === undefined ? <><span className="sr-only">Loading count</span><Skeleton className="h-6 w-8" /></> : count}</span>
-    </Link>
-  );
-}
+import { Counts } from "./today/Counts";
+import { DayLists } from "./today/DayLists";
+import { MoneyToday } from "./today/MoneyToday";
+import { useRead } from "./today/use-read";
+import { useWaiting } from "./today/waiting";
+import { WaitingList } from "./today/WaitingList";
+import { todayGroups } from "./TodayStrip";
 
 /**
- * Today for operations staff: each count comes from the same read model as the page it links to,
- * under that page's own server access check. A tile shows only when this person's capabilities
- * open its page. Hotel and Chats are the primary-resort desks, while Spa uses operations access.
+ * Today: the money taken, what waits for this person, then the day. Each part comes from the same read model as the
+ * page it links to, under that page's own server access check, and shows only when this person may open that page.
+ * Hotel and Chats are the primary-resort desks, while Spa uses operations access.
  */
 export function AdminTodayView() {
   const access = useStaffAccess();
-  const visitOn = access.customerSwitches?.visit === true;
   const canOpenHotel = canOpenResortDesk(access, "bookings");
   const canOpenChats = canOpenResortDesk(access, "chats");
   const canOpenSpa = access.capabilities.services;
-  const canOpenCheckout = access.capabilities.checkout;
   const today = useResortBusinessDate();
+  const lateDay = useResortBusinessDate(-LATE_ARRIVAL_MS);
   const now = useNow();
   const start = resortMidnight(today);
-  const stayResult = useKeptQueryStatus(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
-  const scheduleResult = useKeptQueryStatus(api.services.admin.listSchedule, useForReach(canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
-  const hotelFailed = stayResult.status === "error";
-  const spaFailed = scheduleResult.status === "error";
-  const stays = stayResult.data;
-  const schedule = scheduleResult.data;
-  const queue = useSafeQueueCounts(canOpenChats);
+  const stayRead = useRead(api.bookings.admin.listForAdmin, useForReach(canOpenHotel ? todayBookingArgs(today) : "skip"));
+  const scheduleRead = useRead(api.services.admin.listSchedule, useForReach(canOpenSpa ? { from: start, to: start + DAY_MS, appointmentsOnly: true } : "skip"));
+  const stays = stayRead.data;
 
-  const groups = stays ? todayGroups(stays.bookings, today) : null;
-  const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentStartingIn(appointment, start, start + DAY_MS));
-  const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
-  const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
-  // Company-wide staff also get each linked guest's profile (Customers Phase 2).
-  const profiles = useGuestProfiles(nextArrivals.map(stay => stay._id));
-  const waitingText = queue === undefined ? undefined : waitingBadge(queue?.waiting)?.text ?? (queue === null ? "Count unavailable" : "0");
-
-  // Spa or Chats alone fills the row instead of leaving an empty half.
-  const soloDesk = canOpenSpa !== canOpenChats;
-  const hotelCount = (group: TodayGroup) => hotelFailed ? "Count unavailable" : groups ? stays?.complete === false ? `${groups[group].length} (partial)` : groups[group].length : undefined;
+  const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
+  const villas = new Map(stays?.properties?.map((property) => [property._id as string, property.name]));
+  const open = scheduleRead.data?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
+  const upcoming = open?.filter((appointment) => appointment.end > now).sort((a, b) => a.start - b.start);
+  const waiting = useWaiting(today, now, groups, stayRead);
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
-        <div className="flex flex-wrap items-center gap-x-4">
-          <ChaseDueLink />
-          {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
-        </div>
+    <div className="mx-auto grid w-full max-w-7xl gap-4 px-4 py-4 sm:px-6">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+        <p className="text-sm text-muted-foreground"><time dateTime={today}>{staffDate(start, { weekday: true })}</time></p>
+        {access.capabilities.checkout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
       </div>
-      <TodayStockLine today={today} />
-      {access.capabilities.marketing ? <TodayMarketingLine today={today} /> : null}
-      {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="rounded-xl border p-4 text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
-      {/* Hotel leads at full width so Chats and Spa share the next row instead of each leaving half
-          a row empty; desktop fits all three tiles on one row. DOM order matches the visual order. */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {canOpenHotel ? (
-          <Tile title="Hotel" icon={BedDouble} className="col-span-2">
-            {stays?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <CountLink href={hotelTodayHref("arriving")} label="Arriving" count={hotelCount("arriving")} />
-              <CountLink href={hotelTodayHref("leaving")} label="Leaving" count={hotelCount("leaving")} />
-              <CountLink href={hotelTodayHref("inHouse")} label="In house" count={hotelCount("inHouse")} />
-              <CountLink href={hotelTodayHref("balanceDue")} label="Balance due" count={hotelCount("balanceDue")} />
-            </div>
-          </Tile>
-        ) : null}
-        {canOpenChats ? (
-          <Tile title="Chats" icon={MessageCircle} className={soloDesk ? "col-span-2" : undefined}>
-            <CountLink href="/admin/chats" label={queue === null ? "Open chat queue" : "Needs you"} count={waitingText} />
-          </Tile>
-        ) : null}
-        {canOpenSpa ? (
-          <Tile title="Spa" icon={CalendarClock} className={soloDesk ? "col-span-2" : undefined}>
-            <CountLink href={staffCalendarHref({ date: today, openOnly: true })} label="Open appointments" count={spaFailed ? "Count unavailable" : appointments?.length} />
-          </Tile>
-        ) : null}
-      </div>
-      {nextArrivals.length + nextAppointments.length > 0 ? (
-        <section aria-label="Today's stays and appointments" className="grid gap-3 sm:grid-cols-2">
-          {nextArrivals.length > 0 ? (
-            <div>
-              <h2 className="px-3 text-sm font-semibold sm:px-4">Arrivals today</h2>
-              <ul className="mt-1 divide-y divide-border">
-                {nextArrivals.map(stay => (
-                  <Row
-                    key={stay._id}
-                    href={`/admin/hotel?booking=${encodeURIComponent(stay._id)}`}
-                    title={<span className="block wrap-anywhere">{stay.guestName}</span>}
-                    meta={stay.owed > 0 ? <span className="text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
-                    // Beside the name, so it needs no line of its own. Off: the rows are as they were.
-                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "stay", bookingId: stay._id, date: today }) }} off={null}>
-                      {(href, customerId) => <span className="flex items-center gap-2">
-                        {customerId && profiles.has(stay._id) ? <TierBadge tier={profiles.get(stay._id)!.tier} /> : null}
-                        <Link href={href} aria-label={`Open visit: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>
-                      </span>}
-                    </PageLink> : undefined}
-                    controls={!visitOn && profiles.has(stay._id) ? <span className="flex items-center gap-2">
-                      <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link>
-                      <TierBadge tier={profiles.get(stay._id)!.tier} />
-                    </span> : null}
-                  />
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {nextAppointments.length > 0 ? (
-            <div>
-              <h2 className="px-3 text-sm font-semibold sm:px-4">Upcoming spa appointments</h2>
-              <ul className="mt-1 divide-y divide-border">
-                {nextAppointments.map(appointment => (
-                  <Row
-                    key={appointment._id}
-                    href={staffCalendarHref({ date: today, appointmentId: appointment._id })}
-                    title={<span className="block wrap-anywhere">{appointmentGuestLabel(appointment)}</span>}
-                    subtitle={serviceWithAddOnsLabel(appointment.serviceNameSnapshot, appointment)}
-                    meta={<span className="tabular-nums">{staffTime(appointment.start)}</span>}
-                    trailing={visitOn ? <PageLink target={{ visit: visitKey({ kind: "appointment", appointmentId: appointment._id }) }} off={null}>
-                      {href => <Link href={href} aria-label={`Open visit: ${appointmentGuestLabel(appointment)}`} className="inline-flex min-h-11 items-center text-xs font-medium whitespace-nowrap underline underline-offset-4">Open visit</Link>}
-                    </PageLink> : undefined}
-                  />
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
+      {access.marketingCapabilities?.sales ? <MoneyToday today={today} /> : null}
+      {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
+      <WaitingList waiting={waiting} />
+      {canOpenHotel ? <Counts groups={groups} complete={stays?.complete !== false} failed={stayRead.failed} retry={stayRead.again} /> : null}
+      {scheduleRead.failed ? (
+        <p className="flex flex-wrap items-center gap-x-2 text-sm"><span role="status">Could not read the spa day.</span><Button variant="ghost" className="min-h-11" aria-label="Try again: Spa" onClick={scheduleRead.again}>Try again</Button></p>
       ) : null}
+      <DayLists groups={groups} villas={villas} today={today} lateDay={lateDay} appointments={upcoming} open={open?.length} dayStart={start} />
     </div>
   );
 }

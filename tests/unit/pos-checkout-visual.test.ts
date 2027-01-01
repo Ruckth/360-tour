@@ -56,7 +56,7 @@ describe("checkout catalog photos", () => {
     expect(tile("Thai massage 60").querySelector("img")).toBeNull();
     expect(tile("Thai massage 60").querySelector("[data-photo-fallback]")).toBeTruthy();
     await click(tab("Rooms"));
-    expect(tile("Garden Villa").querySelector("img")?.getAttribute("src")).toBe("/garden-image.webp");
+    expect(tile("Garden Villa").querySelector("img")?.getAttribute("src")).toBe("/garden-suite-interior.webp");
     expect(tile("Sunrise Suite").querySelector("[data-photo-fallback]")).toBeTruthy();
     // Photos are decorative: the tile is named by its text, never by an image description.
     expect(tile("Garden Villa").querySelector("img")?.getAttribute("alt")).toBe("");
@@ -156,6 +156,8 @@ describe("checkout order rows", () => {
     await click(tile("Thai massage 60"));
     await settle();
     await click(tab("Rooms"));
+    // The direct price, as on the website, beside the full one struck through.
+    expect(tile("Garden Villa").textContent).toContain("฿7,225instead of ฿8,500");
     await click(tile("Garden Villa"));
     await settle();
     await click(tab("Extras"));
@@ -174,8 +176,8 @@ describe("checkout order rows", () => {
     await click(villa.querySelector('button[aria-label="One more night"]'));
     await settle();
     expect(row("Garden Villa").querySelector("output")?.textContent).toBe("2 nights");
-    expect(row("Garden Villa").textContent).toContain("฿8,500 each");
-    expect(row("Garden Villa").textContent).toContain("฿17,000");
+    expect(row("Garden Villa").textContent).toContain("฿7,225 each");
+    expect(row("Garden Villa").textContent).toContain("฿14,450");
 
     await click(row("Coconut water").querySelector('button[aria-label="One more"]'));
     await settle();

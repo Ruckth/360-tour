@@ -5,6 +5,7 @@ import { storedRefundMethod, tenderMethod } from '../shared/financeValidators';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { stayAddOnChargeUnitValidator, stayAddOnLimitValidator, stayAddOnPropertyScopeValidator } from '../shared/stayAddOns';
 import { LINE_KINDS } from '../shared/orderMath';
+export { orderLineCoverage, orderLineDiscount, orderLinePriceOverride } from '../shared/orderRow';
 import { guestPaper } from './paperTables';
 
 const catalogPrice = { price: v.number(), rangedPrice: v.optional(rangedPriceValidator) };
@@ -12,11 +13,11 @@ const catalogItem = { name: v.string(), currency: v.string(), imageUrl: v.option
 
 export const stableCatalogResult = v.object({
   services: v.array(v.object({
-    _id: v.id('services'), ...catalogItem, ...catalogPrice, category: v.string(), description: v.string(),
+    _id: v.id('services'), ...catalogItem, ...catalogPrice, category: v.string(),
     durationMin: v.number(), options: v.array(v.object({ durationMin: v.number(), ...catalogPrice })), staffIds: v.array(v.id('staff')),
   })),
   rooms: v.array(v.object({
-    _id: v.id('properties'), ...catalogItem, ...catalogPrice, tagline: v.string(), maxGuests: v.number(),
+    _id: v.id('properties'), ...catalogItem, ...catalogPrice, fullPrice: v.optional(v.number()), maxGuests: v.number(),
   })),
   stayAddOns: v.array(v.object({
     _id: v.id('stayAddOns'), ...catalogItem, currency: v.literal('THB'), description: v.string(), price: v.number(),
@@ -43,13 +44,6 @@ export const orderRefundTenderFields = [
   { method: storedRefundMethod },
   voucherTender,
 ] as const;
-
-export const orderLineCoverage = v.object({
-  grantId: v.id('sessionGrants'),
-  attendeeId: v.id('customers'),
-  useId: v.optional(v.id('sessionUses')),
-  priceBefore: v.number(),
-});
 
 export const saleTenderCell = v.union(
   v.object({ kind: v.literal('external'), amount: v.number() }),
@@ -254,6 +248,7 @@ export const displaysCurrentResult = v.union(v.object({
 "deposit": v.number(),
 "total": v.number(),
 "vat": v.number(),
+"vatUnknown": v.optional(v.literal(true)),
 "due": v.number(),
 "activeAt": v.number(),
 "goodwillDiscount": v.optional(v.number()),

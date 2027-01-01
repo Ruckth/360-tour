@@ -17,13 +17,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   anglesToHotspotPosition,
+  arrowInScene,
   HOTSPOT_RADIUS,
   hotspotPositionToAngles,
   nudgeHotspotPosition,
   toHotspotPosition,
   type HotspotPosition,
 } from "@/lib/tour-geometry";
+import { mergeHotspots, sameHotspots } from "convex/shared/hotspots";
 import { useConfirm } from "./ConfirmDialog";
+import { ConflictNotice } from "./ConflictNotice";
 import { SaveStatus, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
@@ -63,15 +66,10 @@ export function HotspotEditorDialog({
   const confirm = useConfirm();
   const save = useSaver();
   const targets = rooms.filter((other) => other._id !== room._id);
-  const [initial] = useState<Draft[]>(() =>
-    room.hotspots.map(({ id, label, targetRoomSlug, position }, key) => ({
-      key,
-      id,
-      label,
-      targetRoomSlug,
-      position: asPosition(position),
-    })),
-  );
+  const toDrafts = (hotspots: Room["hotspots"]) =>
+    hotspots.map(({ id, label, targetRoomSlug, position }, key): Draft => ({ key, id, label, targetRoomSlug, position: asPosition(position) }));
+  // The arrows this editor started from; a save is refused if someone else has changed them since.
+  const [{ base, initial }, setOpened] = useState(() => ({ base: room.hotspots, initial: toDrafts(room.hotspots) }));
   const [drafts, setDrafts] = useState(initial);
   const [previousDrafts, setPreviousDrafts] = useState<Draft[] | null>(null);
   const [mode, setMode] = useState<EditingMode>("Look");
@@ -178,6 +176,19 @@ export function HotspotEditorDialog({
     onClose();
   }
 
+  /** Their saved arrows with my unsaved ones on top. */
+  function reload() {
+    const mine = drafts.map((draft) => ({ ...draft, id: draft.id ?? "" }));
+    const merged = mergeHotspots(base, mine, room.hotspots).map((arrow, key): Draft => ({
+      key, id: arrow.id || undefined, label: arrow.label, targetRoomSlug: arrow.targetRoomSlug, position: asPosition([...arrow.position]),
+    }));
+    setOpened({ base: room.hotspots, initial: toDrafts(room.hotspots) });
+    setDrafts(merged);
+    setNextKey(merged.length);
+    setSelectedKey(null);
+    setPreviousDrafts(null);
+  }
+
   async function submit() {
     const invalid = drafts.find((draft) => !draft.label.trim() || !draft.targetRoomSlug);
     if (invalid) {
@@ -191,6 +202,7 @@ export function HotspotEditorDialog({
       setHotspots({
         roomId: room._id,
         hotspots: drafts.map(({ id, label, targetRoomSlug, position }) => ({ id, label, targetRoomSlug, position })),
+        expected: base,
       }),
     );
     if (saved) onClose();
@@ -214,7 +226,7 @@ export function HotspotEditorDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && void requestClose()}>
       <DialogContent
-        className="flex h-[90dvh] max-w-6xl flex-col gap-0 overflow-hidden p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none max-sm:[&>[data-slot=dialog-close]]:hidden"
+        className="flex h-[90dvh] max-w-6xl flex-col gap-0 overflow-hidden p-0 max-sm:pt-(--strip) max-sm:h-dvh max-sm:max-h-dvh max-sm:rounded-none max-sm:[&>[data-slot=dialog-close]]:hidden"
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(event) => {
           if (selectedKey === null) return;
@@ -240,6 +252,7 @@ export function HotspotEditorDialog({
             Save hotspots
           </Button>
         </div>
+        {!save.saving && !sameHotspots(base, room.hotspots) ? <ConflictNotice onReload={reload}>Someone else changed these arrows.</ConflictNotice> : null}
         {phone && !preview ? (
           <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5" role="group" aria-label="Hotspot editing mode">
             {(["Look", "Add", "Move"] as const).map((next) => (
@@ -275,7 +288,7 @@ export function HotspotEditorDialog({
                 onStatusChange={handleTextureStatus}
               >
                 {selected && !phone && !preview && panoramaState === "ready" ? (
-                  <Html position={selected.position} zIndexRange={ABOVE_MARKERS}>
+                  <Html position={arrowInScene(selected.position)} zIndexRange={ABOVE_MARKERS}>
                     <HotspotForm
                       draft={selected}
                       targets={targets}

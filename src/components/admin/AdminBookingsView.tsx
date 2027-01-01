@@ -6,10 +6,11 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { AdminBooking } from '../../lib/admin/booking-types';
-import { addDays, endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
+import { addDays } from "date-fns";
 import { Check, CircleDashed, Clock, Ban, PlusIcon, XIcon } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { EventCalendar, useEventCalendarNavigation } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
@@ -32,13 +33,14 @@ import {
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { addDaysIso, nightsBetweenIso } from '@/lib/booking/dates';
-import { resortTodayIso } from 'convex/shared/time';
+import { resortTime24, resortTodayIso } from 'convex/shared/time';
 import { useKeptQuery } from "@/shared/convex/kept-queries";
 import { errorText } from "@/shared/format/errors";
 import { STAFF_CALENDAR_FORMATS, staffDateTime } from "@/shared/format/dates";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
+import { closeAddressPanel } from "@/platform/address-panel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
 import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
@@ -46,32 +48,48 @@ import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-
 import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
 import { useTranslations } from "use-intl";
 import { cn } from "@/lib/utils";
+import { useStaffAccess } from "./staff-access";
 import { StripeCaptureReviews } from "./StripeCaptureReviews";
 import { StripePaymentIssues } from "./StripePaymentIssues";
 import { DidNotArrive } from "./notifications/DidNotArrive";
-import { BookingCleanupDialog } from "./BookingCleanupDialog";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
-import { RecordPaymentDialog } from "./BookingFinancials";
-import { CancelStayDialog } from "./BookingCorrectionDialogs";
-import { NewAppointmentDialog, type AppointmentDraft } from "./NewAppointmentDialog";
+import { PartyCount, PartyList, PartySpine } from "./PartyList";
+import { partiesOf } from "@/lib/admin/parties";
+import { usePhoneRules } from "./use-phone-rules";
+import type { AppointmentDraft } from "./NewAppointmentDialog";
 import { TodayStrip } from "./TodayStrip";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { BookingSheet, useBookingEditQuote, type BookingSheetAction } from "./BookingSheet";
+import type { BookingSheetAction } from "./BookingSheet";
+import { useBookingEditQuote } from "./useBookingEditQuote";
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
-import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
-import { IcalSourcesDialog } from "./IcalSourcesDialog";
+import type { BlockTarget } from "./DateBlockDialog";
+import {
+  BookingCleanupDialog,
+  BookingSheet,
+  CancelStayDialog,
+  DateBlockDialog,
+  IcalSourcesDialog,
+  NewAppointmentDialog,
+  NewBookingDialog,
+  OtaRatesDialog,
+  RecordPaymentDialog,
+  fetchToolDialogs,
+  useDeskDialogs,
+} from "./hotel-dialogs";
 import { useNewShortcut } from "./use-new-shortcut";
-import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
-import { OtaRatesDialog } from "./OtaRatesDialog";
+import { useOpenNewFromLink } from "./use-open-from-link";
+import type { NewBookingPrefill } from "./NewBookingDialog";
 import { StatusBadge } from "./StatusBadge";
 import { sourceLabel } from "./labels";
 import { formatMoney } from "@/shared/format";
 import {
   HOTEL_STATUSES,
+  OLDER_STAYS,
   balanceText,
   paidForPreview,
   displayDate,
+  stayBalance,
   hotelStatus,
   hotelStatusColor,
   notifyDefault,
@@ -80,6 +98,9 @@ import {
   stayConflicts,
   type AdminProperty,
 } from "./admin-bookings-shared";
+import { HOTEL_LIST_DAYS, HOTEL_VIEWS, hotelDays, hotelView } from "./calendar-days";
+import { HeldShort } from "./HeldForGuest";
+import { StayNightPrices } from "./StayNightPrices";
 import {
   buildHotelCalendarEvents,
   isoDate,
@@ -88,8 +109,7 @@ import {
 
 // Stable reference: the calendar rebuilds its settings when this object changes.
 const CALENDAR_I18N = { viewNames: { resource: "Villas", agenda: "List" }, formats: STAFF_CALENDAR_FORMATS };
-const VIEWS = ["month", "resource", "agenda"] as const satisfies CalendarView[];
-type HotelView = (typeof VIEWS)[number];
+const VIEW_NAMES: Record<(typeof HOTEL_VIEWS)[number], string> = { month: "Month", resource: "Villas", agenda: "List" };
 
 // Until Settings load, fall back to the defaults (afternoon check-in, late-morning check-out).
 const DEFAULT_CHECK_IN = "14:00";
@@ -99,15 +119,8 @@ const DEFAULT_CHECK_OUT = "11:00";
 // event transformation. `EventData` keeps its local name so the rest of the view is unchanged.
 type EventData = HotelEventData;
 
+type FoundBooking = Pick<AdminBooking, "_id" | "propertyId" | "status" | "checkIn">;
 export type Move = { booking: AdminBooking; propertyId: string; checkIn: string; checkOut: string };
-
-function initialRange() {
-  const today = new Date();
-  return {
-    from: isoDate(startOfWeek(startOfMonth(today))),
-    to: isoDate(addDays(endOfWeek(endOfMonth(today)), 1)),
-  };
-}
 
 /** A dragged or resized booking chip as new villa + dates; null when it isn't a valid stay. */
 function proposedMove(update: EventCalendarProposedUpdate<EventData>): Move | null {
@@ -133,21 +146,25 @@ export function AdminBookingsView() {
 
 function HotelBookings() {
   const branchId = useAdminBranch().branches.find(branch => branch.key === RESORT_BRANCH_KEY)?.id;
-  const [range, setRange] = useState(initialRange);
   // View, colours, zoom and villa columns follow the signed-in person.
   const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
+  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
+  const phone = useIsMobile(640);
+  const view = hotelView(prefs.view, phone);
+  const [range, setRange] = useState(() => hotelDays(view));
   const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
   const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
   const agendaBookingTrigger = useRef<HTMLElement | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
+  const quickOpener = useRef<Element | null>(null);
   const [creating, setCreating] = useState<NewBookingPrefill | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const [managingCalendars, setManagingCalendars] = useState(false);
-  // `?panel=ota-calendars` (the setup checklist's link) opens OTA calendars; closing clears it, so
+  // `?panel=ota-calendars` (the setup checklist's link; Today's adds `&villa=<id>`) opens Calendar links; closing clears it, so
   // Back still returns to where the link was followed.
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -164,8 +181,9 @@ function HotelBookings() {
     if (!searchParams.has(name)) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete(name);
+    if (name === "panel") params.delete("villa");
     // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
-    router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false, ignoreBlocker: true });
+    closeAddressPanel(router, params.size ? `/admin/hotel?${params}` : "/admin/hotel", { ignoreBlocker: true });
   }
   function closeCalendars() {
     setManagingCalendars(false);
@@ -173,6 +191,9 @@ function HotelBookings() {
   }
   const [managingRates, setManagingRates] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const [customising, setCustomising] = useState(false);
+  // Villa links, rates and deleting are the manager's, beside "Bookings and check-in".
+  const { operations } = useStaffAccess().capabilities;
   const [cleaningUp, setCleaningUp] = useState(false);
   // Errors and "can't drag that" hints replace the drag hint for a few seconds; successes go to the toast.
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -181,8 +202,6 @@ function HotelBookings() {
   const [moving, setMoving] = useState<Move | null>(null);
   const [stayDialog, setStayDialog] = useState<Extract<QuickAction, { kind: "pay" | "cancel" }> | null>(null);
   const [spaDraft, setSpaDraft] = useState<AppointmentDraft | null>(null);
-  // Below `sm` the villa filter moves into ⋯ and search folds to an icon.
-  const phone = useIsMobile(640);
 
   const picker = useKeptQuery(api.bookings.admin.listCalendarProperties, storedVilla === "all" ? "skip" : {});
   const selectedVilla = picker?.find((property) => property._id === storedVilla);
@@ -197,7 +216,6 @@ function HotelBookings() {
   const checkOutTime = profile?.checkOutTime ?? DEFAULT_CHECK_OUT;
   const today = resortTodayIso();
 
-  const view: HotelView = prefs.view && (VIEWS as readonly string[]).includes(prefs.view) ? (prefs.view as HotelView) : phone ? "agenda" : "month";
   const villaName = (id: string) => properties?.find((p) => p._id === id)?.name ?? "Villa";
 
   useEffect(() => {
@@ -222,12 +240,29 @@ function HotelBookings() {
     [orderedVillas, villa, hiddenVillas, villaColors],
   );
 
+  // Villas under one phone number on overlapping nights: one party. Only from numbers this person was sent.
+  const phoneRules = usePhoneRules(data?.bookings);
+  const parties = useMemo(() => partiesOf((data?.bookings ?? []).filter((booking) => booking.status !== "cancelled").map((booking) => ({
+    id: booking._id, phone: booking.contactHidden ? "" : booking.guestPhone, from: booking.checkIn, to: booking.checkOut, order: booking.createdAt,
+  })), phoneRules), [data?.bookings, phoneRules]);
+  const familyOf = (id: string, onOpen: (id: Id<"bookings">) => void) => {
+    const party = parties.get(id);
+    if (!party) return null;
+    const members = party.ids.flatMap((memberId) => {
+      const member = data?.bookings.find((booking) => booking._id === memberId);
+      return member ? [{ id: memberId, name: member.guestName, detail: `${villaName(member.propertyId)} · ${displayDate(member.checkIn)} → ${displayDate(member.checkOut)}`,
+        owes: stayBalance(member) > 0 ? `${formatMoney(stayBalance(member), member.currency)} due` : hotelStatus(statusKey(member)).label }] : [];
+    });
+    return <PartyList party={party} members={members} current={id} onOpen={(memberId) => onOpen(memberId as Id<"bookings">)} />;
+  };
+
   const events = useMemo<CalendarEvent<EventData>[]>(
     () => buildHotelCalendarEvents({ data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel, colorBy: prefs.colorBy, villaColors }).map(event => {
       const item = event.data;
-      return item?.kind === "booking" ? { ...event, title: `${item.booking.guestName}, ${data?.properties.find(p => p._id === item.booking.propertyId)?.name ?? "Villa"}, ${displayDate(item.booking.checkIn)} to ${displayDate(item.booking.checkOut)}, ${hotelStatus(statusKey(item.booking)).label}` } : event;
+      const party = item?.kind === "booking" ? parties.get(item.booking._id) : undefined;
+      return item?.kind === "booking" ? { ...event, title: `${item.booking.guestName}, ${data?.properties.find(p => p._id === item.booking.propertyId)?.name ?? "Villa"}, ${displayDate(item.booking.checkIn)} to ${displayDate(item.booking.checkOut)}, ${hotelStatus(statusKey(item.booking)).label}${party ? `, ${party.index} of ${party.size} under this number` : ""}` } : event;
     }),
-    [data, villa, showCancelled, checkInTime, checkOutTime, prefs.colorBy, villaColors],
+    [data, villa, showCancelled, checkInTime, checkOutTime, prefs.colorBy, villaColors, parties],
   );
   const villaLegend: LegendItem[] | null = prefs.colorBy === "resource"
     ? orderedVillas.filter((p) => villa === "all" || p._id === villa).map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))
@@ -237,7 +272,7 @@ function HotelBookings() {
     setSelected({ id, initialAction });
   }
 
-  function openFromSearch(booking: AdminBooking) {
+  function openFromSearch(booking: FoundBooking) {
     if (villa !== "all" && villa !== booking.propertyId) setVilla("all");
     if (booking.status === "cancelled") setShowCancelled(true);
     openDetails(booking._id);
@@ -287,8 +322,17 @@ function HotelBookings() {
   }
 
   function openQuick(booking: AdminBooking, element: Element) {
+    quickOpener.current = element;
     const { left, top, width, height } = element.getBoundingClientRect();
     setQuick({ booking, rect: { left, top, width, height } });
+  }
+
+  /** Focus goes back to the stay before a dialog opens from its card, so that dialog gives it back there too. */
+  function closeQuick() {
+    // The card goes first: its ⋯ menu would take the focus back.
+    flushSync(() => setQuick(null));
+    if (quickOpener.current instanceof HTMLElement) quickOpener.current.focus({ preventScroll: true });
+    quickOpener.current = null;
   }
 
   function openNew(checkIn: string, checkOut: string, propertyId?: string) {
@@ -296,7 +340,10 @@ function HotelBookings() {
     setCreating({ propertyId: propertyId ?? villaFor(checkIn, checkOut), checkIn, checkOut });
   }
   const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
+  useOpenNewFromLink(Boolean(data), startNew);
   useNewShortcut(startNew, Boolean(data));
+  useDeskDialogs(Boolean(data));
+  const openStay = selected?.id ?? linkedBookingId;
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -304,29 +351,33 @@ function HotelBookings() {
       <StripeCaptureReviews />
       <StripePaymentIssues />
       <DidNotArrive />
-      <TodayStrip villaName={villaName} onOpen={openQuick} />
+      <TodayStrip villaName={villaName} oneVilla={villa !== "all"} onOpen={openQuick} />
 
       {phone && villa !== "all" ? <Button variant="outline" onClick={() => setVilla("all")} aria-label={`Showing ${villaName(villa)} only. Show all villas`}>{villaName(villa)}<XIcon aria-hidden className="size-4" /></Button> : null}
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
+      {/* On a phone the calendar runs edge to edge, not in a card. */}
+      <Card className="max-sm:-mx-3 max-sm:-mb-4 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none flex min-h-0 flex-1 flex-col overflow-hidden [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
           onViewChange={setView}
-          views={[...VIEWS]}
+          views={[...HOTEL_VIEWS]}
           resources={resources}
           fixedWeeks={false}
-          agendaDayCount={14}
+          agendaDayCount={HOTEL_LIST_DAYS}
           renderEvent={({ occurrence }) => {
             const item = occurrence.event.data;
             if (item?.kind !== "booking") return <span className="w-full truncate bg-[repeating-linear-gradient(135deg,transparent_0_7px,color-mix(in_oklab,var(--color-foreground)_12%,transparent)_7px_8px)] text-xs">{occurrence.event.title}</span>;
             const b = item.booking;
             const status = statusKey(b);
             const Icon = status === "paid" ? Check : status === "cancelled" ? Ban : status === "pending" ? CircleDashed : Clock;
-            return <span className={`flex w-full min-w-0 items-start gap-1.5 ${status === "cancelled" ? "line-through" : ""}`}>
+            const party = parties.get(b._id);
+            return <span className={`flex w-full min-w-0 items-start gap-1.5 ${status === "cancelled" ? "line-through" : ""} ${party ? "ps-1" : ""}`}>
+              {party ? <PartySpine party={party} /> : null}
               <Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span className="grid min-w-0 text-xs leading-4">
-                <span className="truncate font-medium">{b.guestName}</span>
+                <span className="flex min-w-0 items-center gap-1"><span className="truncate font-medium">{b.guestName}</span>{party ? <PartyCount party={party} /> : null}</span>
                 <span className="truncate font-normal">{villaName(b.propertyId)}</span>
+                {b.heldUntil ? <span className="truncate font-normal"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               {status === "pending" ? <span aria-hidden className="absolute inset-0 rounded-[inherit] border border-dashed border-current" /> : null}
             </span>;
@@ -338,14 +389,17 @@ function HotelBookings() {
             const day = isoDate(segment.day);
             const phase = day === b.checkIn ? "Arrives" : day === b.checkOut ? "Leaves" : "In house";
             const status = statusKey(b);
-            return <span className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
+            const party = parties.get(b._id);
+            return <span className={`flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3 ${party ? "ps-1.5" : ""}`}>
+              {party ? <PartySpine party={party} /> : null}
               <span className="grid min-w-0 gap-0.5 text-left sm:gap-1">
-                <span className="truncate text-[15px] font-medium">{b.guestName}</span>
+                <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-[15px] font-medium">{b.guestName}</span>{party ? <PartyCount party={party} /> : null}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><span className="truncate">{villaName(b.propertyId)}</span><span className="shrink-0">· {phase}</span></span>
                 <span className="text-xs text-muted-foreground">{displayDate(b.checkIn)} → {displayDate(b.checkOut)}</span>
+                {b.heldUntil ? <span className="text-xs font-medium"><HeldShort until={b.heldUntil} payingUntil={b.payingUntil} /></span> : null}
               </span>
               <span className="grid max-w-[49%] grid-cols-[auto] justify-items-end gap-0.5 text-right sm:max-w-none sm:gap-1">
-                {b.owed > 0 && status !== "cancelled" ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(b.owed, b.currency)} due</span> : null}
+                {stayBalance(b) > 0 ? <span className="money font-sans text-[15px] font-medium tabular-nums wrap-anywhere">{formatMoney(stayBalance(b), b.currency)} due</span> : null}
                 <StatusBadge {...hotelStatus(status)} />
               </span>
             </span>;
@@ -436,26 +490,19 @@ function HotelBookings() {
               : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-16rem)] xl:group-has-[[data-hotel-pages]]/sidebar-wrapper:h-[calc(100dvh-13rem)] min-h-96 w-full",
           )}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" className="max-sm:w-11 max-sm:px-0" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onPointerEnter={NewBookingDialog.preload} onFocus={NewBookingDialog.preload} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
-            {phone ? (
-              villa !== "all" ? (
-                // The villa filter lives in ⋯ on a phone; a filtered calendar says so and clears in one tap.
-                <Button size="sm" variant="secondary" className="hidden max-w-40 sm:inline-flex" aria-label={`Showing ${villaName(villa)} only. Show all villas`} onClick={() => setVilla("all")}>
-                  <span className="truncate">{villaName(villa)}</span>
-                  <XIcon aria-hidden className="size-3.5" />
-                </Button>
-              ) : null
-            ) : (
+            {phone ? null : (
               <VillaPicker
                 properties={properties ?? []} value={villa} onChange={setVilla}
                 includeAll compact disabled={!properties}
-                className="w-36"
+                className="w-36 bg-transparent"
               />
             )}
-            {data === undefined ? <Spinner label="Loading bookings" /> : null}
-            <div className="ms-auto flex items-center gap-2">
+            {data === undefined ? phone ? <span role="status" className="sr-only">Loading bookings</span> : <Spinner label="Loading bookings" /> : null}
+            <div className="ms-auto flex items-center gap-1">
               <CalendarCustomize
+                menu={phone ? { open: customising, onOpenChange: setCustomising, button: toolsTrigger } : undefined}
                 colorBy={prefs.colorBy}
                 colorByOptions={[{ value: "status", label: t("status") }, { value: "resource", label: t("villa") }]}
                 onColorBy={(colorBy) => layout.update({ colorBy })}
@@ -477,18 +524,21 @@ function HotelBookings() {
                 label="More calendar tools"
                 buttonRef={toolsTrigger}
                 disabled={!properties}
+                onOpen={operations ? fetchToolDialogs : undefined}
                 items={[
                   ...(phone
                     ? [
-                        { group: "View", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
-                        ...(properties ?? []).map((p) => ({ group: "View", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
+                        ...HOTEL_VIEWS.map((option) => ({ group: "View", label: VIEW_NAMES[option], checked: view === option, disabled: !layout.ready, onSelect: () => setView(option) })),
+                        { group: "Villa", label: "All villas", checked: villa === "all", onSelect: () => setVilla("all") },
+                        ...(properties ?? []).map((p) => ({ group: "Villa", label: p.name, checked: villa === p._id, onSelect: () => setVilla(p._id) })),
                       ]
                     : []),
                   { group: "View", label: "Show cancelled", checked: showCancelled, onSelect: () => setShowCancelled((value) => !value) },
+                  { group: "View", label: t("customise"), hidden: !phone, disabled: !layout.ready, onSelect: () => setCustomising(true) },
                   { group: "Add", label: "Block dates", onSelect: () => setBlockTarget({ kind: "new", propertyId: villa !== "all" ? villa : undefined }) },
-                  { group: "Channels", label: "OTA calendars", onSelect: () => setManagingCalendars(true) },
-                  { group: "Channels", label: "OTA rates", onSelect: () => setManagingRates(true) },
-                  { group: "Maintenance", label: "Clean up old bookings…", description: "Review eligible bookings before deleting.", onSelect: () => setCleaningUp(true) },
+                  { group: "Channels", label: "Calendar links", hidden: !operations, onSelect: () => setManagingCalendars(true) },
+                  { group: "Channels", label: "OTA rates", hidden: !operations, onSelect: () => setManagingRates(true) },
+                  { group: "Maintenance", label: "Clean up old bookings…", hidden: !operations, description: "Review eligible bookings before deleting.", onSelect: () => setCleaningUp(true) },
                 ]}
               />
             </div>
@@ -522,8 +572,9 @@ function HotelBookings() {
         {!notice && view !== "agenda" ? <p className="hidden px-4 pb-2 text-xs text-muted-foreground pointer-fine:sm:block">Drag across days to book or block · drag a booking to move it, or its edge to change dates</p> : null}
       </Card>
 
-      <BookingSheet
-        bookingId={selected?.id ?? linkedBookingId}
+      {openStay ? <BookingSheet
+        party={familyOf(openStay, (id) => openDetails(id))}
+        bookingId={openStay}
         initialAction={selected?.initialAction}
         properties={properties ?? []}
         onClose={closeBooking}
@@ -538,17 +589,23 @@ function HotelBookings() {
           closeBooking();
           openStaySpa(booking, booking.propertyName);
         }}
-      />
+        onAnotherVilla={({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom }) => {
+          closeBooking();
+          setCreating({ checkIn, checkOut, guestName, guestPhone, guestEmail, guestLocale, heardFrom: heardFrom ?? undefined, another: true });
+        }}
+      /> : null}
       {quick ? (
         <BookingQuickActions
           key={quick.booking._id}
           target={quick}
           villaName={villaName(quick.booking.propertyId)}
-          onClose={() => setQuick(null)}
+          onClose={closeQuick}
           onOpenDetails={() => openDetails(quick.booking._id)}
           onAction={quickAction}
           onNotice={report}
-        />
+        >
+          {familyOf(quick.booking._id, (id) => { setQuick(null); openDetails(id); })}
+        </BookingQuickActions>
       ) : null}
       {stayDialog?.kind === "pay" ? (
         <RecordPaymentDialog
@@ -568,21 +625,26 @@ function HotelBookings() {
           services={[]}
           staff={[]}
           onClose={() => setSpaDraft(null)}
-          onCreated={(_id, start) => {
-            const name = spaDraft.stay?.guestName ?? "Guest";
+          onCreated={(_id, start, { guestName, someoneElseFree, serviceId, durationMin }) => {
+            const { stay } = spaDraft;
             setSpaDraft(null);
-            toast.show(`${name}: spa booked for ${staffDateTime(start)}, added to the balance due.`);
+            // Offered while another therapist is free then. It opens the form again; nothing is booked by itself.
+            const next = stay && someoneElseFree ? {
+              label: `Add another person · ${resortTime24(start)}`,
+              run: () => setSpaDraft({ date: resortTodayIso(start), start, stay, another: { serviceId, durationMin, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, guestLocale: stay.guestLocale } }),
+            } : undefined;
+            toast.show(`${guestName || "Guest"}: spa booked for ${staffDateTime(start)}, added to the balance due.`, next);
           }}
         />
       ) : null}
       {properties && blockTarget ? (
         <DateBlockDialog target={blockTarget} properties={properties} onClose={() => setBlockTarget(null)} />
       ) : null}
-      {properties ? (
-        <IcalSourcesDialog open={calendarsOpen} onClose={closeCalendars} properties={properties} />
+      {properties && calendarsOpen ? (
+        <IcalSourcesDialog open onClose={closeCalendars} properties={properties} villa={linkedPanel ? searchParams.get("villa") : null} />
       ) : null}
-      {properties ? (
-        <OtaRatesDialog open={managingRates} onClose={() => setManagingRates(false)} properties={properties} />
+      {properties && managingRates ? (
+        <OtaRatesDialog open onClose={() => setManagingRates(false)} properties={properties} />
       ) : null}
       {properties && cleaningUp ? <BookingCleanupDialog
         properties={properties}
@@ -770,6 +832,8 @@ export function MoveBookingDialog({
                 </span>
               </p>
               {price.kind === "changed" && price.note ? <p className="text-muted-foreground">{price.note}</p> : null}
+              {quote.status === "ready" ? <StayNightPrices nights={quote.quote.nights} currency={currency} /> : null}
+              {propertyId !== booking.propertyId ? <p className="text-muted-foreground">Every night at {property.name}’s rate now.</p> : null}
               {paid !== undefined && currency === booking.currency ? (
                 <p className="text-muted-foreground">
                   Guest paid {formatMoney(paid, booking.currency)}.{" "}
@@ -778,7 +842,7 @@ export function MoveBookingDialog({
               ) : null}
               </>}
             </div>
-            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" />
+            <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotifyChoice} action="the new dates" news={{ bookingId: booking._id, message: "changed" }} />
           </div>
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -818,7 +882,7 @@ export function MoveBookingDialog({
 }
 
 /** Finds a booking by guest name, phone, email or confirmation code and jumps the calendar to it. */
-function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: AdminBooking) => void }) {
+export function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPick: (booking: FoundBooking) => void }) {
   const { goTo } = useEventCalendarNavigation();
   const [text, setText] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -828,13 +892,14 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
     return () => clearTimeout(id);
   }, [text]);
   const active = query.length >= 2 && text.trim() === query;
-  const results = useQuery(api.bookings.admin.searchBookings, useForReach(active ? { query } : "skip"));
+  const results = useQuery(api.bookings.admin.findStays, useForReach(active ? { query } : "skip"));
   const today = resortTodayIso();
-  const upcoming = results?.filter((row) => row.checkOut >= today).sort((a, b) => {
+  const shown = results?.stays;
+  const upcoming = shown?.filter((row) => row.checkOut >= today).sort((a, b) => {
     if (a.checkIn <= today && b.checkIn <= today) return b.checkIn.localeCompare(a.checkIn);
     return a.checkIn.localeCompare(b.checkIn);
   });
-  const past = results?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
+  const past = shown?.filter((row) => row.checkOut < today).sort((a, b) => b.checkOut.localeCompare(a.checkOut));
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? "Villa";
   return (
     <AdminCalendarSearch label="Search bookings" placeholder="Guest, phone or code" value={text} onChange={setText} open={searchOpen} onOpenChange={setSearchOpen}>
@@ -842,7 +907,7 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 min-w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
           {results === undefined ? (
             <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
-          ) : results.length === 0 ? (
+          ) : results.stays.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">No bookings found.</p>
           ) : (
             ([["Current or upcoming", upcoming], ["Past", past]] as const).map(([label, rows]) => rows?.length ? (
@@ -878,6 +943,8 @@ function GuestSearch({ properties, onPick }: { properties: AdminProperty[]; onPi
               </section>
             ) : null)
           )}
+          {results?.more ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Showing the first {results.stays.length}. Type more to narrow it.</p> : null}
+          {results?.older && results.stays.length < 3 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{OLDER_STAYS}</p> : null}
         </div>
       ) : null}
     </AdminCalendarSearch>

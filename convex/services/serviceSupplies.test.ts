@@ -84,7 +84,7 @@ it('charges each item once at the primary branch and exposes the appointment in 
   await f.save(f.lines);
   const appointmentId = await f.book();
   await f.complete(appointmentId);
-  await expect(f.complete(appointmentId)).rejects.toThrow('transition');
+  await expect(f.complete(appointmentId)).rejects.toThrow('no longer fits this appointment');
   const appointment = await f.t.run(ctx => ctx.db.get(appointmentId));
   expect(await f.t.run(ctx => recordAppointmentChange(ctx, appointment!, { status: 'completed' }, { actor: 'retry', kind: 'status' }))).toBe(false);
   expect((await f.level(f.oil))?.onHand).toBe(30);
@@ -190,7 +190,7 @@ it.each(['empty', 'expired'])('flags an %s tracked item without posting or rever
     const category = await ctx.db.insert('productCategories', { name: 'Lots', sort: 2 });
     const id = await seedCountItem(ctx, branchId, category, { name: 'Cream', tracked: [] });
     if (scenario === 'expired') await writeStockMovement(ctx, {
-      branchId, variantId: id, delta: 4, kind: 'opening', actor: 'seed', sourceKey: 'expired', lotReceipt: { code: 'Old', expiresAt: now - 1 },
+      branchId, variantId: id, delta: 4, kind: 'opening', actor: 'seed', sourceKey: 'expired', lotReceipt: { code: 'Old', expiresAt: now - 86_400_000 },
     });
     return id;
   });
@@ -333,7 +333,7 @@ it('moves the recount time on a second shortage that posts nothing, so lots coun
     const category = await ctx.db.insert('productCategories', { name: 'Lots', sort: 2 });
     const id = await seedCountItem(ctx, branchId, category, { name: 'Cream', tracked: [] });
     for (const [code, quantity] of [['Old', 4], ['Older', 2]] as const) await writeStockMovement(ctx, {
-      branchId, variantId: id, delta: quantity, kind: 'opening', actor: 'seed', sourceKey: code, lotReceipt: { code, expiresAt: now - 1 },
+      branchId, variantId: id, delta: quantity, kind: 'opening', actor: 'seed', sourceKey: code, lotReceipt: { code, expiresAt: now - 86_400_000 },
     });
     return id;
   });

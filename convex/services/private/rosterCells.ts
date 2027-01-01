@@ -37,9 +37,16 @@ export function samePlan(a: DayPlan, b: DayPlan): boolean {
 	return shape(a) === shape(b);
 }
 
+export const MAX_BREAKS = 4;
+
+/** A break put on the calendar is so many quarter hours. */
+export function assertBreakMinutes(minutes: number) {
+	if (!Number.isInteger(minutes) || minutes % 15 || minutes < 15 || minutes > 240) refuse('refused', 'Choose a break of 15 minutes to 4 hours');
+}
+
 /** Sorted, non-overlapping shifts; breaks inside a shift. Off (no shifts) drops breaks. */
 export function normalizePlan(input: { shifts: DayPlan['shifts']; breaks: DayPlan['breaks']; note?: string }): DayPlan {
-	if (input.shifts.length > 4 || input.breaks.length > 4) refuse('refused', 'At most 4 shifts and 4 breaks per day');
+	if (input.shifts.length > 4 || input.breaks.length > MAX_BREAKS) refuse('refused', `At most 4 shifts and ${MAX_BREAKS} breaks per day`);
 	const range = (row: { start: string; end: string }) => {
 		assertValidTime(row.start);
 		assertValidTime(row.end);

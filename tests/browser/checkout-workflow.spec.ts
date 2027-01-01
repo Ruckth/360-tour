@@ -151,3 +151,18 @@ test('a paid unscheduled service is linked to its appointment from the receipt, 
   await expect(history.getByText('Row linked after payment · #1', { exact: true })).toBeVisible();
   expect(await printed()).toBe(issued);
 });
+
+test('a stay bill charges a massage add-on under its massage and counts breakfasts for its own stay', async ({ page }) => {
+  await open(page, '?scenario=stay-extras');
+  const order = page.getByRole('complementary', { name: 'Order', exact: true });
+  await expect(order.getByRole('button', { name: /^Hot stones/ })).toContainText('฿300.25');
+  await expect(order.getByRole('button', { name: 'Cash ฿27,900.25', exact: true })).toBeEnabled();
+  await page.getByRole('tab', { name: 'Extras' }).click();
+  await page.getByRole('button', { name: /^Breakfast.*350/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Breakfast' });
+  await expect(sheet).toContainText('Stay · Lagoon Pool Villa');
+  await expect(sheet.getByRole('button', { name: 'Link to a stay (optional)' })).toHaveCount(0);
+  await expect(sheet).toContainText('2 guests × 3 mornings');
+  await sheet.getByRole('button', { name: 'Add to order · ฿2,100' }).click();
+  await expect(order.getByRole('button', { name: 'Cash ฿30,000.25', exact: true })).toBeEnabled();
+});

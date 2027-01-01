@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { runTurnHandler } from '../concierge/model';
-import { createHarness } from '../testing/harness';
+import { createHarness, createChatHarness } from '../testing/harness';
 import type { InboundEvent } from './channels/adapter';
 import { consumeChatAdmission } from './chatAdmission';
 
@@ -20,7 +20,7 @@ let t: ReturnType<typeof createHarness>;
 let channel: Channel;
 let sends: Array<{ text?: string; typing: boolean; at: number }>;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
   vi.stubEnv('QUIET_MS', String(QUIET));
@@ -41,7 +41,7 @@ beforeEach(() => {
     // Messenger answers each send with its message id (B records them in providerMessages).
     return new Response(body.message ? JSON.stringify({ message_id: `mid.${sends.length}` }) : '{}');
   }));
-  t = createHarness(convexTest);
+  t = await createChatHarness(convexTest);
 });
 afterEach(() => {
   vi.clearAllTimers();
@@ -267,7 +267,7 @@ it('shows no typing once staff own the chat or admission would refuse, and surfa
   await wait(0);
   expect(sends).toEqual([]);
 
-  t = createHarness(convexTest);
+  t = await createChatHarness(convexTest);
   await say('m1', 'Hi');
   const { sessionId } = await byKey('m1');
   for (let spent = 0; spent < 20; spent++) await t.run(ctx => consumeChatAdmission(ctx, sessionId!));

@@ -9,9 +9,11 @@ import { ApprovalsNavButton } from "@/components/admin/AdminApprovals";
 import { ADMIN_MENU, OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/AdminNav";
 import { RailBranchButton, SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
 import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/admin/admin-routes";
+import { MY_SERVICES } from "@/components/admin/admin-access";
 import { useAdminNav, useStaffAccess } from "@/components/admin/staff-access";
-import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
-import { AdminRecordSearch } from "@/components/admin/AdminRecordSearch";
+import { useWaitingBadges } from "@/components/admin/waiting-transfers";
+import { AdminRecordSearch, AdminSearchShortcuts } from "@/components/admin/AdminRecordSearch";
+import { matchingActions, useSearchActions } from "@/components/admin/search-shortcuts";
 import { useMyPayAvailable } from "@/components/staff-pay/use-my-pay";
 import {
   Sidebar,
@@ -74,8 +76,23 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const phone = useIsMobile();
   const profile = useQuery(api.settings.settings.publicProfile, {});
   const myPay = useMyPayAvailable();
-  const { howTo } = useStaffAccess();
+  const { howTo, therapist: myServices } = useStaffAccess();
   const [query, setQuery] = useState("");
+  // Under the empty box, from the moment it is used until something else on the page is.
+  const [inSearch, setInSearch] = useState(false);
+  useEffect(() => {
+    if (!inSearch) return;
+    // Not on blur: a list that went away as a menu item was pressed would move that item first.
+    const leave = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-sidebar="sidebar"]')) setInSearch(false);
+    };
+    document.addEventListener("pointerdown", leave);
+    document.addEventListener("focusin", leave);
+    return () => {
+      document.removeEventListener("pointerdown", leave);
+      document.removeEventListener("focusin", leave);
+    };
+  }, [inSearch]);
   // Sections opened or closed by hand; otherwise only the current section shows its sub-pages.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const search = useRef<HTMLInputElement>(null);
@@ -109,11 +126,13 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const groups = !searching && isMobile
     ? mobileMenuGroups.map(label => ({ label, items: results.filter(({ href }) => mobileMenuGroup(href) === label) })).filter(({ items }) => items.length)
     : [{ label: searching ? "Results" : "Workspace", items: results }];
-  const waiting = useWaitingChatsBadge();
-  const firstHit = results[0]?.children?.[0]?.href ?? results[0]?.href;
+  const waiting = useWaitingBadges();
+  const actions = useSearchActions();
+  const firstHit = results[0]?.children?.[0]?.href ?? results[0]?.href ?? matchingActions(query, actions)[0]?.href;
 
   const close = () => {
     setQuery("");
+    setInSearch(false);
     if (isMobile) setOpenMobile(false);
   };
 
@@ -186,15 +205,17 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
               aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"}
               className={cn("pl-8 pr-10 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden", isMobile ? "h-11" : "h-9")}
               onChange={(event) => setQuery(event.target.value)}
+              onFocus={() => setInSearch(true)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && searching && firstHit) {
                   event.preventDefault();
                   router.push(firstHit);
                   close();
-                } else if (event.key === "Escape" && query) {
+                } else if (event.key === "Escape" && (query || inSearch)) {
                   event.preventDefault();
                   event.stopPropagation();
-                  setQuery("");
+                  if (query) setQuery("");
+                  else setInSearch(false);
                 }
               }}
             />
@@ -218,6 +239,9 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
       </SidebarHeader>
 
       <SidebarContent role="navigation" aria-label="Admin sections">
+        {inSearch && !query.trim() ? (
+          <AdminSearchShortcuts onOpen={close} />
+        ) : null}
         {groups.map(({ label: groupLabel, items }) => <SidebarGroup key={groupLabel}>
           <SidebarGroupLabel>{groupLabel}</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -234,10 +258,10 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
                       <Link href={href} aria-current={highlighted ? "page" : undefined} onClick={close}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>
-                        {href === "/admin/chats" && waiting ? (
+                        {waiting[href] ? (
                           <span className="ml-auto rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">
-                            <span aria-hidden="true">{waiting.text}</span>
-                            <span className="sr-only">{waiting.label}</span>
+                            <span aria-hidden="true">{waiting[href].text}</span>
+                            <span className="sr-only">{waiting[href].label}</span>
                           </span>
                         ) : null}
                       </Link>
@@ -280,10 +304,11 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>)}
-        <p role="status" className={results.length ? "sr-only" : "px-2 py-3 text-sm text-sidebar-foreground/70"}>
+        {searching ? <AdminRecordSearch query={query} onOpen={close} /> : null}
+        {/* Once a record or an action is listed, "no pages" is only said to screen readers. */}
+        <p role="status" className={results.length ? "sr-only" : "px-2 py-3 text-sm text-sidebar-foreground/70 [[aria-label='Matching_records']:has(a)~&]:sr-only"}>
           {!searching ? "" : results.length ? `${results.length} ${results.length === 1 ? "section" : "sections"} found` : `No pages match “${query.trim()}”.`}
         </p>
-        {searching ? <AdminRecordSearch query={query} onOpen={close} /> : null}
       </SidebarContent>
 
       <SidebarFooter className="p-2">
@@ -299,14 +324,16 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
-              <Link href="/service-fulfillment" onClick={close}>
-                <CalendarCheck aria-hidden />
-                <span>My services</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {myServices ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
+                <Link href={MY_SERVICES} onClick={close}>
+                  <CalendarCheck aria-hidden />
+                  <span>My services</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
           {myPay ? (
             <SidebarMenuItem>
               <SidebarMenuButton asChild tooltip="My pay" className={cn(isMobile && "h-11")}>

@@ -14,6 +14,9 @@ import { DAY_MS } from './shared/time';
 import { MAX_TIME_OFF_DAYS } from './shared/timeOff';
 import schema from './schema';
 
+// Guests are offered card here; who is offered it is guestCard.test.ts.
+vi.mock('./bookings/payments/config', async original => ({ ...await original<typeof import('./bookings/payments/config')>(), cardOfferedTo: async () => true }));
+
 const modules = import.meta.glob('./**/*.ts');
 const date = '2026-09-25';
 const at = (time: string) => localDateTimeUtc(date, time);
@@ -386,8 +389,12 @@ describe('admin services', () => {
 		expect(calendar.schedule.blocks).toHaveLength(12);
 		expect(today.tables).toEqual(['staffGrants', 'appointments', 'staff']);
 		expect(today.schedule).toEqual({
-			appointments: calendar.schedule.appointments, staff: [], services: [], blocks: [], shifts: [], patternHistory: []
+			appointments: calendar.schedule.appointments, staff: [], services: [], blocks: [], shifts: []
 		});
+		// The Spa calendar asks the team and the services on their own; a tab opened before that still gets them here.
+		const days = await measure({ ...range, lists: false });
+		expect(days.schedule).toEqual({ ...calendar.schedule, staff: [], services: [] });
+		expect(days.tables).not.toContain('services');
 	});
 
 	it('reschedules with conflict checks and enforces status transitions', async () => {
@@ -412,7 +419,7 @@ describe('admin services', () => {
 		});
 		await admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, { appointmentId: second.appointmentId });
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: second.appointmentId, expectedRevision: 1 });
-		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('Invalid appointment status transition');
+		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId: second.appointmentId, status: 'arrived' })).rejects.toThrow('That step no longer fits this appointment. Reload it and choose again.');
 	});
 
 	it('moves appointments without changing their length and refuses to archive staff with upcoming appointments', async () => {
@@ -638,6 +645,7 @@ describe('admin services', () => {
 		const range = { from: at('00:00'), to: at('23:00') };
 		const schedule = await admin.query(api.services.admin.listSchedule, range);
 		expect(schedule.staff).toMatchObject([{ _id: staffId, status: 'archived' }]);
+		expect((await admin.query(api.services.admin.listSchedule, { ...range, lists: false })).staff).toEqual(schedule.staff);
 		expect(schedule.appointments.map((a) => a._id)).toEqual([appointmentId]);
 		const summary = await admin.query(api.services.admin.listSchedule, { ...range, appointmentsOnly: true });
 		expect(summary.appointments).toEqual(schedule.appointments);

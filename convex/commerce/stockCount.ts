@@ -2,6 +2,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { requireBranchAccess } from '../branches/model';
+import { payMonthClosed } from '../services/model';
 import { COUNT_RECOUNT_DEFAULT } from '../shared/commerce/stockCount';
 import {
   addFoundLotToCount, addItemToCount, cancelCountRound, COUNT_MAX_QUANTITY, findCountLine, listCountRounds,
@@ -11,7 +12,7 @@ import {
 import { prepareCountPage as prepareCountRoundPage } from './private/stockCountPrepare';
 import { postCountPage as postCountRoundPage } from './private/stockCountPosting';
 import {
-  approveCountRound, readCountPostedChanges, readCountPostingNotes, readCountApproval, readCountReview, readCountReviewLines, readCountSalesWindow,
+  approveCountRound, readCountDating, readCountPostedChanges, readCountPostingNotes, readCountApproval, readCountReview, readCountReviewLines, readCountSalesWindow,
   retryPostingRound, sendLinesBack, setLineReasons,
 } from './private/stockCountReview';
 import { readPolicyForSave, writeStockPolicy } from './private/stockAccess';
@@ -184,6 +185,13 @@ export const countReview = staffQuery({
   handler: (ctx, args) => readCountReview(ctx, ctx.staff, args),
 });
 
+/** At approval of a count made in an earlier month: which date it can get. Null when there's nothing to ask. */
+export const countDating = staffQuery({
+  capability: 'checkout', scope: selected,
+  args: round,
+  handler: (ctx, args) => readCountDating(ctx, ctx.staff, args, month => payMonthClosed(ctx, month)),
+});
+
 /** For the Counts list's card: whether this person may approve the round (`countReview`'s own rule). */
 export const countApproval = staffQuery({
   capability: 'checkout', scope: selected,
@@ -239,6 +247,8 @@ export const approveCount = staffMutation({
   args: {
     ...round, operationKey: v.string(), expectedRevision: v.number(),
     confirmSelfApproval: v.optional(v.boolean()), asPartial: v.optional(v.boolean()),
+    /** Date lines counted in an earlier month the day they were counted (`countDating`); left out: today. */
+    dateAsCounted: v.optional(v.boolean()),
   },
   handler: (ctx, args) => approveCountRound(ctx, ctx.staff, args),
 });
@@ -255,5 +265,5 @@ export const retryCountPosting = staffMutation({
 export const postCountPage = internalMutation({
   args: { sessionId: v.id('stockCountSessions'), cursor: v.string() },
   returns: v.null(),
-  handler: (ctx, { sessionId, cursor }) => postCountRoundPage(ctx, sessionId, cursor),
+  handler: (ctx, { sessionId, cursor }) => postCountRoundPage(ctx, sessionId, cursor, month => payMonthClosed(ctx, month)),
 });

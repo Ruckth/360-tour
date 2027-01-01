@@ -51,9 +51,9 @@ export function CountEntry({ t, line, label, autosave, blind, onNext = focusNext
 
   return (
     <div className="grid justify-items-end gap-1">
-      <div className="flex items-center gap-1">
+      <div className="flex items-center">
         <Button
-          type="button" variant="outline" size="icon" className="size-11"
+          type="button" variant="ghost" size="icon" className="size-11"
           aria-label={t("entry.less", { name: label })}
           disabled={disabled || value === undefined || value === 0}
           onClick={() => autosave.edit(line, String((value ?? 0) - 1))}
@@ -78,10 +78,10 @@ export function CountEntry({ t, line, label, autosave, blind, onNext = focusNext
           onChange={(event) => autosave.edit(line, event.target.value)}
           onBlur={() => autosave.settle(line._id)}
           onKeyDown={onKeyDown}
-          className="h-11 w-20 text-center text-base tabular-nums"
+          className="h-11 w-16 px-1 text-center text-base tabular-nums"
         />
         <Button
-          type="button" variant="outline" size="icon" className="size-11"
+          type="button" variant="ghost" size="icon" className="size-11"
           aria-label={t("entry.more", { name: label })}
           disabled={disabled || parsed.kind === "invalid" || (value ?? 0) >= STOCK_MAX_QUANTITY}
           onClick={() => autosave.edit(line, String((value ?? 0) + 1))}

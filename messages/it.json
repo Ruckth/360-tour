@@ -18,7 +18,9 @@
     "book": "Prenota",
     "language": "Lingua",
     "services": "Servizi",
-    "account": "Il mio account"
+    "account": "Il mio account",
+    "copyAddress": "Copia indirizzo",
+    "addressCopied": "Indirizzo copiato"
   },
   "Home": {
     "welcome": "Benvenuto",
@@ -28,7 +30,8 @@
     "villasIntro": "Tre esperienze diverse, ognuna con tour virtuali immersivi a 360°.",
     "experience": "Esperienza",
     "amenitiesTitle": "Servizi del resort",
-    "amenitiesIntro": "Tutto ciò che serve per un soggiorno indimenticabile, incluso in ogni villa.",
+    "amenityFrom": "da {price}",
+    "amenityPickup": "Transfer in arrivo gratis da {nights} notti",
     "location": "Posizione",
     "locationCopy": "Adagiato sulla collina con vista sul Golfo di Thailandia, {resortName} è a pochi minuti da spiagge incontaminate, immersioni di livello mondiale e mercati locali vivaci. Una volta varcati i nostri cancelli, il mondo resta fuori.",
     "beginStay": "Inizia il soggiorno",
@@ -36,7 +39,7 @@
     "contactUs": "Contattaci",
     "viewVillas": "Vedi le ville",
     "openInMaps": "Apri in Google Maps",
-    "showInteractiveMap": "Mostra mappa interattiva"
+    "fromPrice": "Da {price} a notte"
   },
   "Experiences": {
     "eyebrow": "Esperienze",
@@ -131,14 +134,14 @@
     "directRate": "Tariffa diretta",
     "bookDirect": "Prenota diretto",
     "explore360First": "Prima esplora 360°",
-    "directBenefits": "Vantaggi della prenotazione diretta",
     "unavailableTitle": "I dettagli della villa sono temporaneamente non disponibili",
     "unavailableDetail": "Non riusciamo a raggiungere il catalogo delle ville in questo momento. Riprova tra poco.",
     "loadErrorTitle": "Qualcosa è andato storto",
     "loadErrorDetail": "Impossibile caricare questa villa in questo momento. Riprova.",
     "tryAgain": "Riprova",
     "pageUnavailableTitle": "Pagina temporaneamente non disponibile",
-    "pageUnavailableDetail": "Riprova."
+    "pageUnavailableDetail": "Riprova.",
+    "pageTitle": "{name} — villa a Koh Samui"
   },
   "Booking": {
     "confirmAndPay": "Conferma e paga",
@@ -148,6 +151,7 @@
     "cancellationPolicy": "Condizioni di cancellazione",
     "loadingTerms": "Caricamento delle condizioni di prenotazione…",
     "agreeTerms": "Ho letto e accetto le <link>condizioni di prenotazione</link> e le condizioni di cancellazione indicate sopra.",
+    "agreeFirst": "Selezioni questa casella per procedere al pagamento.",
     "termsChanged": "Le condizioni di prenotazione o di cancellazione sono appena cambiate. Rileggile e accettale di nuovo.",
     "holdAfterConfirm": "Le date vengono riservate per {minutes} minuti dopo la conferma. Avviando il pagamento, la riserva viene estesa fino alla scadenza della sessione di pagamento.",
     "holdUntil": "Le date sono riservate fino a {time}.",
@@ -185,15 +189,13 @@
     "email": "Email",
     "phone": "Telefono / WhatsApp",
     "required": "Obbligatorio",
-    "guestDetailsIntro": "Inserisci i contatti che l’host dovrà usare per questa prenotazione.",
-    "fullNameHint": "Usa lo stesso nome che userai al check-in. Esempio: Maya Chen.",
     "fullNameExample": "Maya Chen",
     "fullNameError": "Inserisci almeno 2 caratteri.",
     "emailExample": "maya@example.com",
     "emailError": "Inserisci un indirizzo email valido.",
+    "emailSlip": "Intendeva {domain}?",
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Inserisci un numero di telefono o WhatsApp valido per il paese scelto, oppure aggiungi il prefisso con +.",
-    "livePaymentNote": "Poi blocchiamo le tue date e mostriamo l'importo dovuto prima del pagamento.",
     "payLinkReady": "La prenotazione è salvata e le date sono bloccate. Procedi al pagamento per completare.",
     "datesBlocked": "Date bloccate",
     "notAvailable": "{propertyName} non è disponibile per parte di questo soggiorno. Scegli un’altra villa o altre date.",
@@ -229,7 +231,7 @@
     "missingConfirmationToken": "A questo link di conferma manca il token di accesso sicuro.",
     "bookingNotFound": "Prenotazione non trovata.",
     "unableToVerify": "Impossibile verificare questa prenotazione.",
-    "paymentCouldNotConfirm": "Impossibile confermare il pagamento.",
+    "paymentCouldNotConfirm": "Impossibile confermare il pagamento. Ricarica questa pagina prima di pagare di nuovo.",
     "verifyingBooking": "Verifica prenotazione",
     "bookingConfirmed": "Prenotazione confermata",
     "bookingNotConfirmed": "Prenotazione non confermata",
@@ -255,11 +257,13 @@
     "paySettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "payHoldExpired": "Il blocco di queste date è terminato. Crea una nuova prenotazione.",
     "payClosed": "Questa prenotazione non può più essere pagata online. Contattaci se hai bisogno di aiuto.",
+    "noOnlinePay": "Il pagamento online non è disponibile al momento. Contattaci e ti aiuteremo a pagare.",
     "viewConfirmation": "Vedi conferma",
     "stayAcceptUpdatedOffer": "Accetta l’offerta aggiornata",
     "stayPriceRange": "Fascia di prezzo del soggiorno: {range}",
     "stayDeposit": "Acconto: {amount}",
-    "stayCouponLater": "Il codice {code} sarà valutato quando verrà fissato il prezzo finale.",
+    "stayCouponLater": "Il codice {code} viene scalato quando fissiamo il prezzo finale, se è ancora utilizzabile.",
+    "includesTax": "IVA e servizio inclusi",
     "stayDepositPaid": "Acconto versato: {amount}",
     "stayDepositTermsUnavailable": "Le condizioni di questo pagamento non sono state salvate.",
     "stayDepositHistoryTruncated": "Contatta il resort per consultare il resto dello storico degli acconti.",
@@ -271,7 +275,21 @@
     "proposalHoldExpired": "Il blocco di queste date è terminato. Chiedi un nuovo riepilogo in chat.",
     "proposalSettled": "Questa prenotazione è già pagata. Non serve nessun altro pagamento.",
     "proposalUnavailable": "Questo link di pagamento non è disponibile. Apri l’ultimo link ricevuto o inizia una nuova prenotazione.",
-    "viewInAccount": "Vedi le tue prenotazioni in Il mio account"
+    "viewInAccount": "Vedi le tue prenotazioni in Il mio account",
+    "share": "Condividi",
+    "linkCopied": "Link copiato",
+    "continueStay": "Riprendi: {villa}, {dates}",
+    "linkDatesPast": "Le date di questo link sono passate. Scegline altre.",
+    "linkDatesFar": "Le date di questo link non sono ancora prenotabili. Scegli date più vicine.",
+    "changeVilla": "Cambia",
+    "needMoreRoom": "Serve più spazio? Aggiungi una seconda villa dopo questa prenotazione.",
+    "needMoreRoomTaken": "Serve più spazio? Le altre ville sono occupate in queste notti.",
+    "bookAnotherVilla": "Prenota un’altra villa per queste date",
+    "anotherVillaTaken": "Le altre ville sono occupate in queste notti.",
+    "stepHeld": "Date bloccate per {duration}",
+    "stepPay": "Paga {amount}",
+    "stepConfirmed": "Confermata dopo la verifica del pagamento",
+    "nextSteps": "Cosa succede dopo"
   },
   "Coupon": {
     "haveCode": "Hai un codice?",
@@ -342,6 +360,7 @@
     "allowEmailFollowUp": "Potete scrivermi via email per questa conversazione.",
     "sendRateLimited": "È stato raggiunto il limite orario di messaggi della chat. Il messaggio non è stato inviato. Riprova più tardi o contattaci via e-mail.",
     "sendFailed": "Non abbiamo potuto confermare l’invio del messaggio. Riprova; la bozza è stata salvata.",
+    "messageTooLong": "Il messaggio supera il limite di {over, plural, one {# carattere} other {# caratteri}}. Accorcialo o invialo in due parti.",
     "propertyTitle": "Concierge {propertyName}",
     "open": "Apri chat concierge",
     "close": "Chiudi chat",
@@ -412,6 +431,9 @@
     "suggestionAirport": "Potete aiutare con il transfer dall’aeroporto?",
     "suggestionAmenitiesIncluded": "Cosa è incluso nella villa?",
     "suggestionLocation": "Quanto sono vicini spiaggia e ristoranti?",
+    "suggestionSpa": "Massaggi e prezzi",
+    "suggestionTimes": "Orari di check-in e check-out",
+    "suggestionDirections": "Come si arriva?",
     "restartConfirmTitle": "Ricominciare questa conversazione?",
     "restartConfirmBody": "I tuoi messaggi e il testo non inviato verranno cancellati.",
     "restartKeep": "Continua a chattare",
@@ -456,7 +478,6 @@
     "tagline": "Dove l’oceano incontra la serenità",
     "description": "Una collezione boutique di ville di lusso sulle colline di Koh Samui, con viste panoramiche sul Golfo di Thailandia, piscine private e un servizio senza fretta che trasforma il soggiorno in ricordo.",
     "location": "Koh Samui, Thailand",
-    "locationImageAlt": "Vue aérienne de Koh Samui, Thailand",
     "amenities": {
       "infinityPool": "Piscine à débordement",
       "spaWellness": "Spa & bien-être",
@@ -481,7 +502,6 @@
     "pool-villa": {
       "tagline": "Paradiso privato con piscina infinity",
       "description": "Vivi il lusso nella spaziosa Tideglass Pool Residence con piscina infinity privata, zona living aperta e giardino tropicale. Le vetrate a tutta altezza portano il panorama dentro ogni stanza.",
-      "storyTagline": "Mattine che iniziano con un tuffo privato sotto il cielo aperto",
       "amenities": {
         "privatePool": "Piscina privata",
         "wifi": "WiFi",
@@ -494,7 +514,6 @@
     "garden-suite": {
       "tagline": "Rifugio sereno immerso nella natura",
       "description": "Immersa nei giardini tropicali, la Mossbell Garden Suite offre una fuga tranquilla con camera spaziosa, bagno moderno e terrazza privata. Svegliati con il canto degli uccelli e il profumo del frangipani.",
-      "storyTagline": "Un angolo quieto dell’isola, avvolto nel verde",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Aria condizionata",
@@ -506,7 +525,6 @@
     "penthouse": {
       "tagline": "Vita loft boho incorniciata dagli alberi",
       "description": "Canopy Halo Loft è una villa luminosa in stile loft con alte finestre, legno caldo, tessuti neutri e dettagli boho. Pedana letto, lounge e angolo cottura creano un rifugio intimo sopra gli alberi.",
-      "storyTagline": "Svegliarsi tra luce morbida, legno caldo e finestre sugli alberi",
       "amenities": {
         "wifi": "WiFi",
         "airConditioning": "Aria condizionata",
@@ -573,7 +591,7 @@
     "leadBody": "Recevez le lien de réservation directe et un rappel de la villa que vous venez d’explorer.",
     "leadEmailPlaceholder": "you@example.com",
     "invalidEmail": "Saisissez une adresse e-mail valide.",
-    "saveError": "Impossible d’enregistrer cet e-mail.",
+    "saveError": "Impossible d’enregistrer cet e-mail. Riprova.",
     "save": "Sauvegarder",
     "viewerLabel": "Tour 360° di {propertyName}",
     "emailLabel": "Email",
@@ -647,7 +665,7 @@
       "holdTitle": "Preventivi, blocco delle date e pagamento",
       "holdQuote": "Un riepilogo del prezzo, nel modulo di prenotazione o nella nostra chat, è un preventivo: non riserva le date.",
       "holdMinutes": "Quando confermi una prenotazione, blocchiamo le date per {minutes} minuti mentre paghi. La pagina della prenotazione mostra l’ora esatta in cui il blocco termina.",
-      "holdPay": "Avviando il pagamento con carta, le date restano bloccate finché quella pagina di pagamento non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
+      "holdPay": "Quando apri una pagina di pagamento sicura, le date restano bloccate finché quella pagina non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
       "holdConfirmed": "La prenotazione è confermata quando il pagamento è verificato o quando il nostro team la conferma.",
       "arrivalTitle": "Arrivo e partenza",
       "arrivalTimes": "Il check-in è dalle {checkIn} e il check-out entro le {checkOut}, ora del resort (Koh Samui).",
@@ -678,6 +696,12 @@
       "none": "Al momento della prenotazione non erano previste condizioni di cancellazione. Chiedi al nostro team prima di pagare.",
       "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team.",
       "noPolicySet": "Per questa prenotazione non sono state stabilite condizioni di cancellazione."
+    },
+    "payBy": "Paga con {methods}",
+    "payWith": {
+      "card": "carta",
+      "promptpay": "QR thailandese (PromptPay)",
+      "transfer": "bonifico bancario"
     }
   },
   "ServiceCatalog": {
@@ -746,6 +770,10 @@
     "stripe": "Stripe",
     "other": "Altro"
   },
+  "Connection": {
+    "saving": "Nessuna connessione. Non ancora salvato, tieni aperta questa pagina.",
+    "shown": "Nessuna connessione. Contenuto caricato alle {time}."
+  },
   "Consent": {
     "label": "Scelta sulla misurazione",
     "message": "Possiamo contare le visualizzazioni di pagina e ricordare le tue visite per 30 giorni, per capire quali dei nostri link e codici QR funzionano? Nulla viene condiviso con gli inserzionisti e tutto resta disattivato finché non acconsenti.",
@@ -754,7 +782,7 @@
     "accept": "Consenti"
   },
   "Legal": {
-    "lastUpdated": "Ultimo aggiornamento: 8 dicembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 30 dicembre 2026",
     "returnHome": "Torna alla home",
     "contactTitle": "Contatti",
     "privacy": {
@@ -1225,8 +1253,9 @@
     "transferHint": "Paga dall'app della tua banca. Confermiamo appena arriva il denaro.",
     "payByCard": "Paga invece con carta",
     "tryAgain": "Riprova",
-    "error": "Non è andato a buon fine. Riprova oppure paga con carta.",
+    "error": "Non è andato a buon fine. Riprova oppure scegli un altro metodo di pagamento.",
     "sentError": "Non siamo riusciti a registrare che hai inviato il bonifico. Riprova. Se hai già inviato il denaro, non pagare di nuovo: tocca «Contatti» qui sotto e comunicaci il tuo riferimento.",
+    "anotherWaiting": "Stiamo ancora verificando un altro tuo bonifico. Attendi la nostra risposta prima di inviare altro denaro, oppure contattaci, per esempio se hai già inviato anche questo.",
     "loadError": "Non siamo riusciti a caricare i dati del bonifico. Ricarica la pagina per riprovare.",
     "reload": "Ricarica la pagina",
     "copy": "Copia",
@@ -1244,6 +1273,8 @@
     "sendBy": "Invia il denaro e tocca «Ho inviato il bonifico» entro {time}.",
     "sent": "Ho inviato il bonifico",
     "checking": "In attesa che verifichiamo il tuo bonifico. Avremo finito entro {time}.",
+    "checkingStay": "Grazie. Stiamo verificando il tuo bonifico presso la nostra banca. Le tue date restano riservate finché non rispondiamo; non devi fare altro.",
+    "partPaid": "Abbiamo ricevuto {received}. Restano da pagare {left}.",
     "confirmed": "Bonifico ricevuto. Il numero della tua ricevuta è {receipt}.",
     "closed": {
       "not_found": "Non abbiamo trovato il tuo bonifico. Se l'hai inviato, tocca «Contatti» qui sotto e comunicaci il tuo riferimento così possiamo abbinarlo.",
@@ -1356,7 +1387,14 @@
     "call": "Chiama il {phone}",
     "termsTitle": "Condizioni di cancellazione",
     "termsNone": "Per questo soggiorno non sono state fissate condizioni di cancellazione. Chiedici se hai domande.",
-    "termsUnknown": "Chiedici le condizioni di cancellazione di questo soggiorno."
+    "termsUnknown": "Chiedici le condizioni di cancellazione di questo soggiorno.",
+    "addMassage": "Aggiungi un massaggio",
+    "aboutBooking": "Sulla prenotazione {reference}: ",
+    "changeDates": "Cambia date",
+    "askCancel": "Chiedi di annullare",
+    "changeDatesMessage": "Vorrei cambiare le date.",
+    "askCancelMessage": "Vorrei annullare.",
+    "staffDecide": "Ci invia un messaggio. Nulla cambia finché il team non risponde."
   },
   "FindTrip": {
     "pageTitle": "Trova il mio viaggio",
@@ -1386,8 +1424,8 @@
     "opening": "Apertura del QR thailandese…",
     "refundNote": "Se questo pagamento viene rimborsato, Stripe ti chiede via email il conto bancario da cui hai pagato e vi invia il denaro.",
     "processing": "Stiamo verificando il tuo pagamento. Questa pagina si aggiorna appena è completato.",
-    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Paga con carta o bonifico bancario.",
-    "error": "Impossibile aprire il QR thailandese. Riprova oppure paga con carta o bonifico bancario."
+    "unavailable": "Il QR thailandese non è disponibile per questa prenotazione. Scegli un altro metodo di pagamento.",
+    "error": "Impossibile aprire il QR thailandese. Riprova oppure scegli un altro metodo di pagamento."
   },
   "GoodToKnow": {
     "title": "Buono a sapersi",
@@ -1606,7 +1644,13 @@
     "paperAsk": "Se ti serve quello corretto, chiedi alla reception.",
     "paperShow": "Mostra i dettagli",
     "paperHidden": "Il contenuto resta nascosto finché non tocchi.",
-    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo."
+    "paperKeep": "Questo link funziona per un anno. Salva un PDF per conservare il documento più a lungo.",
+    "helpTitle": "Hai bisogno di aiuto?",
+    "chat": "Chatta con noi",
+    "whatsapp": "WhatsApp",
+    "line": "LINE",
+    "email": "Email",
+    "call": "Chiama {phone}"
   },
   "Invite": {
     "title": "Invita amici",

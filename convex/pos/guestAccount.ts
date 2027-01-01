@@ -11,6 +11,8 @@ import { stayState } from '../shared/customerValue';
 import { isCalendarDate } from '../shared/dates';
 import { sha256 } from '../shared/displayTokens';
 import { LOYALTY_CURRENCY } from '../shared/loyalty';
+import { appointmentMoney } from '../shared/appointmentMoney';
+import { wasUndone } from '../shared/appointmentWindow';
 import { roundMoney } from '../shared/orderMath';
 import { bookingHoldExpiresAt } from '../shared/siteSettings';
 import { stayMoney } from '../shared/stayMoney';
@@ -31,6 +33,7 @@ import {
 	requireLinkedGuest as requireGuest, type LinkedGuest as Guest,
 } from './private/guestSession';
 import { appendRecordHistory } from '../audit/model';
+import { visitCost, visitReceived } from '../shared/serviceAddOns';
 
 /**
  * The signed-in guest's own account. Every
@@ -152,7 +155,7 @@ async function readBookings(ctx: QueryCtx, guest: Guest, day: string) {
 	const rows = [
 		...await Promise.all([...previousStays.slice(0, LIST), ...nextStays.slice(0, LIST)]
 			.filter(stay => owners.some(owner => canSeeGuestStay(stay, owner, guest))).map(stay => stayRow(stay, name, day, now))),
-		...[...previousServices.slice(0, LIST), ...nextServices.slice(0, LIST)].map(appointment => serviceRow(appointment, now)),
+		...[...previousServices.slice(0, LIST), ...nextServices.slice(0, LIST)].filter(appointment => !wasUndone(appointment)).map(appointment => serviceRow(appointment, now)),
 	];
 	const current = rows.filter(row => ACTIVE.has(row.status)).sort((a, b) => (a.startAt ?? Date.parse(a.from)) - (b.startAt ?? Date.parse(b.from)) || a.from.localeCompare(b.from));
 	const past = rows.filter(row => !ACTIVE.has(row.status)).sort((a, b) => b.from.localeCompare(a.from) || (b.startAt ?? 0) - (a.startAt ?? 0));
@@ -182,7 +185,7 @@ export const bookingHistory = authenticatedQuery({
 		if (args.kind === 'service') {
 			const page = await mergedStream(owners.map(owner => db.query('appointments').withIndex('by_attendeeId_and_start',
 				q => q.eq('attendeeId', owner._id)).order('desc')), ['start']).paginate(options);
-			return { ...page, page: page.page.map(item => serviceRow(item, now)) };
+			return { ...page, page: page.page.filter(item => !wasUndone(item)).map(item => serviceRow(item, now)) };
 		}
 		const page = await mergedStream(owners.map(owner => db.query('bookings').withIndex('by_customerId_and_checkIn',
 			q => q.eq('customerId', owner._id)).order('desc')), ['checkIn']).paginate(options);
@@ -306,7 +309,7 @@ export const booking = authenticatedQuery({
 			const money = stayMoney(stay);
 			const services = await ctx.db.query('appointments').withIndex('by_booking', q => q.eq('bookingId', stay._id)).take(LIST);
 			const own: BookingRow[] = [];
-			for (const appointment of services) if (await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) own.push(serviceRow(appointment, now));
+			for (const appointment of services) if (!wasUndone(appointment) && await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) own.push(serviceRow(appointment, now));
 			return {
 				row: await stayRow(stay, propertyNames(ctx), day, now), nights: stay.nights,
 				money: { currency: money.currency, total: money.total, paid: money.net, refunded: money.refunded, owed: money.owed },
@@ -319,11 +322,11 @@ export const booking = authenticatedQuery({
 			const id = ctx.db.normalizeId('appointments', raw ?? '');
 			const appointment = id ? await ctx.db.get(id) : null;
 			if (!appointment || !await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) return null;
-			const paid = roundMoney(appointment.amountPaid - appointment.amountRefunded);
+			const total = visitCost(appointment), { net: paid, refunded } = visitReceived(appointment);
 			const stay = appointment.bookingId ? await ctx.db.get(appointment.bookingId) : null;
 			return {
 				row: serviceRow(appointment, now), nights: null,
-				money: { currency: appointment.currency, total: appointment.price, paid, refunded: appointment.amountRefunded, owed: appointment.status === 'cancelled' ? 0 : Math.max(0, roundMoney(appointment.price - paid)) },
+				money: { currency: appointment.currency, total, paid, refunded, owed: appointmentMoney(appointment).expected },
 				cancellationPolicy: servicePolicy(appointment),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id)).take(LIST)),
 				services: [], stayKey: stay && await ownsGuestStay(ctx, stay, guest) ? `stay:${stay._id}` : null,

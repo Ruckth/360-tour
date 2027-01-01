@@ -95,7 +95,7 @@ export function LanguageSwitcher({
         disabled={!hydrated}
         aria-label={a11y("language")}
         className={cn(
-          "inline-flex h-9 items-center justify-between gap-2 rounded-full border text-xs font-semibold shadow-sm transition focus:outline-none focus:ring-3 focus:ring-ring/40",
+          "relative after:absolute after:-inset-1 inline-flex h-9 items-center justify-between gap-2 rounded-full border text-xs font-semibold shadow-sm transition focus:outline-none focus:ring-3 focus:ring-ring/40",
           compact ? "w-[4.25rem] px-3" : "w-[8rem] px-3",
           solid
             ? "border-border bg-background/90 text-foreground hover:bg-muted"

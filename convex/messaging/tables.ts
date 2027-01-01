@@ -121,6 +121,9 @@ export const messagingTables = {
 		latestMessageAt: v.optional(v.number()),
 		adminSortAt: v.optional(v.number()),
 		adminSearchText: v.optional(v.string()),
+		/** The number's digits and last four, so number search reads an index (adminChatMetadata chatPhoneFields). */
+		visitorPhoneDigits: v.optional(v.string()),
+		visitorPhoneLast4: v.optional(v.string()),
 		// Guest message an admin marked as settled; clears the unanswered warning.
 		settledGuestMessageId: v.optional(v.id('messages')),
 
@@ -213,6 +216,8 @@ export const messagingTables = {
 		.index('by_visitor', ['visitorId'])
 		.index('by_channel_and_channelAccountId_and_channelRecipientId', ['channel', 'channelAccountId', 'channelRecipientId'])
 		.index('by_adminSortAt', ['adminSortAt'])
+		.index('by_visitorPhoneDigits', ['visitorPhoneDigits'])
+		.index('by_visitorPhoneLast4', ['visitorPhoneLast4'])
         .index('by_inboxState_and_adminStatus_and_latestMessageAt', ['inboxState', 'adminStatus', 'latestMessageAt'])
         .index('by_inboxState_and_lastActivityAt', ['inboxState', 'lastActivityAt'])
 		.index('by_latestMessageAt', ['latestMessageAt'])
@@ -253,6 +258,16 @@ export const messagingTables = {
 	})
 		.index('by_requestId', ['requestId'])
 		.index('by_sessionId', ['sessionId']),
+
+
+	/**
+	 * When a guest with an open web chat was last seen, kept apart from `conversations` so a heartbeat doesn't re-run
+	 * every chat list and badge. The later of this and the chat's own `lastSeenAt` counts (chatPresence.ts seenAt).
+	 */
+	chatPresence: defineTable({
+		sessionId: v.id('conversations'),
+		lastSeenAt: v.number()
+	}).index('by_sessionId', ['sessionId']).index('by_lastSeenAt', ['lastSeenAt']),
 
 
 	chatBrowserHandoffs: defineTable({

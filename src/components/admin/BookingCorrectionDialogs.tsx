@@ -2,23 +2,30 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
-import { satangToBaht } from "convex/shared/money";
 import Link from "@/platform/link";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Disclosure } from "@/components/ui/disclosure";
+import { ReasonField } from "@/components/ui/reason-field";
+import { orderPath } from "@/components/checkout/checkout-source";
 import { cn } from "@/lib/utils";
-import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
-import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
-import { STATUS_LABELS } from "./labels";
+import { resortTodayIso } from "convex/shared/time";
+import { useRouter } from "@/platform/navigation";
+import { staffDateTime } from "@/shared/format/dates";
+import { NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
+import { paidByThaiQr, stayRefundSources, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
+import { useForReach } from "./customers/use-for-today";
+import { PaidBar } from "./PaidBar";
+import { RefundRows, useRefundRows } from "./RefundRows";
+import { useStaffAccess } from "./staff-access";
 import { formatMoney } from "@/shared/format";
 import { governingPolicy } from "./BookingTermsAccepted";
-import { displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
+import { displayDate, newAttemptKey, parseAmount, serverTodayIso } from "./admin-bookings-shared";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
-const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
 
 /** The stay a correction affects: villa, check-in → checkout, and how many nights. */
 function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "propertyName" | "checkIn" | "checkOut" | "nights">; nightsLabel: string }) {
@@ -34,28 +41,76 @@ function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "p
   );
 }
 
+const CANCEL_REASONS = ["Changed plans", "Unwell", "Travel problem", "Booked by mistake"];
+const NO_SHOW_REASONS = ["No answer", "Missed the flight", "Went elsewhere"];
+/** Why a spa visit of the stay is not cancelled with it (shared/stayCancel visitStays). */
+const VISIT_KEPT = { done: "Already done", session: "Paid with a package session", paid: "Already paid" } as const;
+
+type StayVisit = FunctionReturnType<typeof api.bookings.admin.stayAppointments>["appointments"][number];
 /**
- * Cancels a stay. A paid stay keeps its payment unless staff record a refund of any part of it
- * here, in the same save. The guest email choice is explicit and defaults to no for past stays.
+ * The stay's spa visits: booked ones go too unless staff untick them; an arrived guest's only when they tick it.
+ * `leaving`: only those from the new check-out day that have not begun, and on that day itself none unless ticked.
  */
-export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail; onClose: () => void }) {
+export function useVisitsToCancel(bookingId: BookingDetail["_id"], leaving?: { on: string; now: number }) {
+  const data = useQuery(api.bookings.admin.stayAppointments, useForReach({ bookingId }));
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const day = (visit: StayVisit) => resortTodayIso(visit.start);
+  const visits = (data?.appointments ?? []).filter((visit) => visit.stays !== "over" && (!leaving || (day(visit) >= leaving.on && visit.start > leaving.now)));
+  const ticked = (visit: StayVisit) => visit.stays === null && (ticks[visit._id] ?? (visit.status === "booked" && (!leaving || day(visit) > leaving.on)));
+  return {
+    visits, ticked, edited: Object.keys(ticks).length > 0, loading: data === undefined, complete: data?.complete !== false,
+    tick: (id: string, on: boolean) => setTicks((now) => ({ ...now, [id]: on })),
+    chosen: visits.filter(ticked).map((visit) => ({ appointmentId: visit._id, expectedRevision: visit.revision })),
+  };
+}
+
+export function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCancel> }) {
+  if (list.loading) return <p role="status" className="text-sm text-muted-foreground">Loading spa bookings…</p>;
+  if (!list.visits.length) return null;
+  return (
+    <fieldset className="grid min-w-0 gap-1">
+      <legend className="text-sm font-medium">Spa bookings: cancel too</legend>
+      <ul className="divide-y divide-border rounded-lg border border-border px-3">
+        {list.visits.map((visit) => (
+          <li key={visit._id}>
+            <label className={cn("flex min-h-12 items-center gap-3 py-2 text-sm", visit.stays && "text-muted-foreground")}>
+              <input type="checkbox" className="size-5 shrink-0 accent-foreground" checked={list.ticked(visit)} disabled={visit.stays !== null} onChange={(event) => list.tick(visit._id, event.target.checked)} />
+              <span className="min-w-0 wrap-anywhere">
+                {visit.serviceName}
+                <span className="block text-muted-foreground tabular-nums">
+                  {staffDateTime(visit.start, { weekday: true })}{visit.therapist ? ` · ${visit.therapist}` : ""}{visit.stays && visit.stays !== "over" ? ` · ${VISIT_KEPT[visit.stays]}` : visit.status === "arrived" ? " · Guest is here" : ""}
+                </span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {list.complete ? null : <p className="text-xs text-muted-foreground">There are more than fit here. Check the spa calendar.</p>}
+    </fieldset>
+  );
+}
+
+/**
+ * Cancels a stay, or marks one whose guest never came as a no-show. A paid stay keeps its payment unless staff
+ * give back any part of it here, each payment the way it was paid; its spa visits go with it. One save does all of
+ * it. The guest email choice is explicit and defaults to no for past stays. A no-show fee is a bill of its own.
+ */
+export function CancelStayDialog({ booking, noShow = false, onClose }: { booking: BookingDetail; noShow?: boolean; onClose: () => void }) {
   const cancelStay = useMutation(api.bookings.commands.cancelStay.cancelStay);
+  const addStayFee = useMutation(api.pos.commands.addStayFee.addStayFee);
+  const router = useRouter();
+  const { capabilities, cashierRules } = useStaffAccess();
   const { money } = booking;
-  const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund") }));
+  // Without the approver's switch the stay is cancelled by the policy, and the payment is kept.
+  const { approve } = capabilities;
+  const paid = money.net > 0;
+  const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund"), feeKey: newAttemptKey("no-show-fee") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
   const [rangeCancellation, setRangeCancellation] = useState<"guest" | "resort">("guest");
-  const data = useQuery(api.bookings.admin.bookingFinancials, choice === "refund" ? { bookingId: booking._id } : "skip");
-  const sources = data ? bookingRefundSources(data) : [];
-  const [target, setTarget] = useState<string | null>(null);
-  const selected = target ?? sources[0]?.value ?? "";
-  const source = sources.find(s => s.value === selected);
+  const data = useQuery(api.bookings.admin.bookingFinancials, paid ? { bookingId: booking._id } : "skip");
+  const refund = useRefundRows(data ? stayRefundSources(data) : [], { cap: money.net, currency: money.currency, attempt: reviewed.key });
   const [attempt, setAttempt] = useState<Parameters<typeof cancelStay>[0] | null>(null);
-  const [amountText, setAmountText] = useState(String(satangToBaht(money.net)));
-  const thaiQr = paidByThaiQr(data);
-  // Once the payments load, a Thai QR stay has no method until staff pick one, and never "Stripe".
-  const [picked, setMethod] = useState<RefundMethod | null>(null);
-  const method = thaiQr ? (picked === "stripe" ? null : picked) : picked ?? (booking.hasStripePayment ? "stripe" : "cash");
-  const [refundReason, setRefundReason] = useState("");
+  const visits = useVisitsToCancel(booking._id);
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
   // Departing from the policy (e.g. refunding inside its no-refund window) needs a reason; the server records who.
@@ -63,101 +118,108 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const [exceptionReason, setExceptionReason] = useState("");
   const policy = governingPolicy(booking);
   const when = useEffectiveTime();
-  const paid = money.net > 0;
   const fullRefund = booking.rangeOffer && paid && (rangeCancellation === "resort" || !booking.rangeOffer.cancellationPolicy.trim());
   const refunding = paid && choice === "refund" && !fullRefund;
-  const amount = parseAmount(amountText);
-  const cap = Math.min(money.net, source?.left ?? 0);
-  const amountProblem = !refunding ? null : amount === null || amount <= 0 ? "Enter an amount, at most 2 decimals." : amount > cap ? `At most ${formatMoney(cap, money.currency)} from this payment. Record other refunds separately.` : null;
-  const kept = fullRefund ? 0 : refunding && amount !== null ? money.net - amount : money.net;
+  const thaiQr = paidByThaiQr(data);
+  // What the payments don't account for (an old record) is still money kept.
+  const listed = refund.parts.reduce((sum, part) => sum + part.amount, 0);
+  const parts = [...refund.parts.map((part) => ({ ...part, back: fullRefund ? part.amount : refunding ? part.back : 0 })),
+    ...(money.net > listed ? [{ key: "rest", label: data ? "Not listed" : "Payments", amount: money.net - listed, back: 0 }] : [])];
 
+  // A no-show fee: only what the stay costs and nobody paid, never by itself.
+  // It is an amount typed at the till, so it takes that right.
+  const feeMost = noShow && capabilities.checkout && (approve || cashierRules.customPrice === "cashier") && booking.currency === "THB" ? Math.max(0, booking.total - money.net) : 0;
+  const [feeChosen, setCharging] = useState(false);
+  const charging = feeChosen && feeMost > 0 && !refunding;
+  const [feeText, setFeeText] = useState("");
+  const fee = parseAmount(feeText);
+  const feeProblem = charging && feeText.trim() && (fee === null || fee <= 0 || fee > feeMost) ? `Enter an amount up to ${formatMoney(feeMost, booking.currency)}.` : null;
+  const feeReady = !charging || (fee !== null && fee > 0 && fee <= feeMost);
+  const [cancelled, setCancelled] = useState(false);
+
+  const nights = `${booking.nights} ${booking.nights === 1 ? "night" : "nights"}`;
+  const stripeRange = booking.rangeOffer && refund.stripe;
   return (
     <ChangeConfirmDialog
-      title="Cancel this stay?"
-      description={
-        fullRefund ? "The nights are released and all funds must go back through their original payment sources." : paid
-          ? "Cancelling refunds nothing: keep the payment, or record the refund you give back."
-          : "Its nights are released."
-      }
-      rows={[
-        { label: "Status", before: hotelLabels[booking.status] ?? booking.status, after: "Cancelled" },
-        ...(paid ? [{ label: "Kept", before: formatMoney(money.net, money.currency), after: formatMoney(kept, money.currency) }] : []),
-      ]}
-      confirmLabel={refunding ? booking.rangeOffer && method === "stripe" ? "Cancel & request Stripe refund" : "Cancel & record refund" : fullRefund ? "Cancel & start full refund" : "Cancel stay"}
-      keepLabel="Keep stay"
+      title={noShow ? "Mark as a no-show?" : "Cancel this stay?"}
+      description={`${booking.propertyName} · ${displayDate(booking.checkIn)} → ${displayDate(booking.checkOut)}. ${noShow ? "The nights left are free to sell again." : `${booking.nights === 1 ? "Its night is" : `Its ${nights} are`} free to sell again.`}`}
+      rows={[]}
+      confirmLabel={cancelled ? "Add the fee again" : fullRefund ? "Cancel & start full refund" : refunding ? stripeRange ? "Cancel & request Stripe refund" : `Cancel & record refund ${formatMoney(refund.total, money.currency)}` : noShow ? charging ? "Mark no-show & open the fee" : "Mark as no-show" : "Cancel stay"}
+      keepLabel={cancelled ? "Close" : noShow && booking.checkOut > serverTodayIso() ? "Still coming" : "Keep stay"}
       destructive
-      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete || !method)))}
-      footnote={refunding ? booking.rangeOffer && method === "stripe" ? "The refund is pending until Stripe confirms the return." : thaiQr ? THAI_QR_REFUND_NOTE : "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
+      confirmDisabled={!attempt && !cancelled && (when.at === null || visits.loading || !feeReady || (exception && !exceptionReason.trim()) || (refunding && (!reason.trim() || !data?.complete || !refund.ready)))}
+      footnote={refunding ? stripeRange ? "The refund is pending until Stripe confirms the return." : thaiQr ? THAI_QR_REFUND_NOTE : refund.stripe ? "Refund online payments in Stripe first. This only records it." : "Give the money back yourself. This only records it." : undefined}
       onConfirm={async () => {
-        const args = attempt ?? {
-          bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
-          ...(booking.rangeOffer && paid ? { rangeCancellation } : {}),
-          ...(exception ? { policyExceptionReason: exceptionReason } : {}),
-          ...(refunding ? { refund: { amount: amount!, currency: money.currency, method: method!, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
-        };
-        if (refunding) setAttempt(args);
-        await cancelStay(args);
+        if (!cancelled) {
+          const args = attempt ?? {
+            bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
+            ...(noShow ? { noShow: true } : {}),
+            ...(booking.rangeOffer && paid ? { rangeCancellation } : {}),
+            ...(exception ? { policyExceptionReason: exceptionReason } : {}),
+            ...(refunding ? { refunds: refund.refunds({ reason: reason.trim(), effectiveAt: when.at! }) } : {}),
+            ...(visits.chosen.length ? { visits: visits.chosen } : {}),
+          };
+          if (refunding) setAttempt(args);
+          await cancelStay(args);
+        }
+        if (!charging || !fee) return;
+        setCancelled(true);
+        const { orderId } = await addStayFee({ bookingId: booking._id, amount: fee, idempotencyKey: reviewed.feeKey });
+        router.push(orderPath(orderId));
       }}
       onClose={onClose}
     >
-      <StaySummary booking={booking} nightsLabel="Nights released" />
-      {attempt ? <p className="text-sm text-muted-foreground">Retry sends the same cancellation and refund details. Reopen to review a different correction.</p> : null}
-      <fieldset disabled={Boolean(attempt)} className="grid min-w-0 gap-4 disabled:opacity-70">
+      {cancelled ? <p role="status" className="text-sm">The stay is marked as a no-show. Only the fee is missing.</p> : null}
+      {attempt && !cancelled ? <p className="text-sm text-muted-foreground">Retry sends the same cancellation and refund. Reopen to change it.</p> : null}
+      <fieldset disabled={Boolean(attempt) || cancelled} className="grid min-w-0 gap-4 disabled:opacity-70">
       {booking.rangeOffer && paid ? <div className="grid gap-2">
         <span id="range-cancel-source" className="text-sm font-medium">Who cancelled?</span>
         <ToggleGroup value={rangeCancellation} onValueChange={setRangeCancellation} aria-labelledby="range-cancel-source">
           <ToggleGroupItem value="guest">Guest</ToggleGroupItem>
           <ToggleGroupItem value="resort">Resort</ToggleGroupItem>
         </ToggleGroup>
-        {fullRefund ? <p className="text-sm">Return {formatMoney(money.net, money.currency)} to the original payment source. Online-only payments are sent back through Stripe.</p> : null}
+        {fullRefund ? <p className="text-sm">Everything goes back the way it was paid. Online payments go back through Stripe.</p> : null}
       </div> : null}
-      {paid && !fullRefund ? (
-        <div className="grid gap-2">
-          <span id="cancel-money" className="text-sm font-medium">The guest paid {formatMoney(money.net, money.currency)}</span>
-          <ToggleGroup value={choice} onValueChange={setChoice} aria-labelledby="cancel-money">
-            <ToggleGroupItem value="keep" className="min-h-9 flex-1">Keep the payment</ToggleGroupItem>
-            <ToggleGroupItem value="refund" className="min-h-9 flex-1">Record a refund</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+      {paid ? <PaidBar parts={parts} currency={money.currency} /> : null}
+      {paid && !fullRefund && !approve ? <p className="text-sm">The payment is kept. Someone who approves refunds can give money back afterwards.</p> : null}
+      {paid && !fullRefund && approve ? (
+        <ToggleGroup value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
+          <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
+          <ToggleGroupItem value="refund" className="min-h-11 flex-1">Record a refund</ToggleGroupItem>
+        </ToggleGroup>
       ) : null}
-      {refunding ? (
-        <>
-          {data === undefined ? <p role="status">Loading refundable payments…</p> : !data?.complete ? <p role="alert">Review the complete payment history before recording a refund. You can still cancel and keep the payment.</p> : <BookingRefundSourcePicker id="cancel-refund-source" sources={sources} value={selected} onChange={setTarget} />}
-          <div className="grid gap-2">
-            <Label htmlFor="cancel-refund-amount">Refund amount ({money.currency})</Label>
-            <Input id="cancel-refund-amount" inputMode="decimal" value={amountText} onChange={(event) => setAmountText(event.target.value)} aria-invalid={Boolean(amountProblem)} aria-describedby="cancel-refund-hint" />
-            <p id="cancel-refund-hint" className={cn("text-xs", amountProblem ? "text-destructive" : "text-muted-foreground")}>
-              {amountProblem ?? (kept > 0 ? `${formatMoney(kept, money.currency)} stays kept (for example a cancellation fee).` : "The whole payment is refunded.")}
-            </p>
-          </div>
-          <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
-          {method === null ? <p className="text-xs text-muted-foreground">{PICK_REFUND_METHOD}</p> : null}
-          <div className="grid gap-2">
-            <Label htmlFor="cancel-refund-reason">Refund reason (required)</Label>
-            <Textarea id="cancel-refund-reason" required maxLength={500} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} />
-          </div>
-        </>
-      ) : null}
-      <div className="grid gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="cancel-policy">
-        <span className="font-medium">{policy.label}</span>
+      {refunding ? data === undefined ? <p role="status" className="text-sm">Loading refundable payments…</p>
+        : !data?.complete ? <p role="alert" className="text-sm">Review the complete payment history before recording a refund. You can still cancel and keep the payment.</p>
+          : <RefundRows id="cancel-refund" refund={refund} currency={money.currency} /> : null}
+      {feeMost > 0 && !refunding ? <div className="grid gap-2">
+        <ToggleGroup value={charging ? "fee" : "none"} onValueChange={(value) => setCharging(value === "fee")} aria-label="No-show fee">
+          <ToggleGroupItem value="none" className="min-h-11 flex-1">Charge nothing</ToggleGroupItem>
+          <ToggleGroupItem value="fee" className="min-h-11 flex-1">Charge a fee</ToggleGroupItem>
+        </ToggleGroup>
+        {charging ? <>
+          <Label htmlFor="no-show-fee">No-show fee ({booking.currency}), at most {formatMoney(feeMost, booking.currency)}</Label>
+          <Input id="no-show-fee" inputMode="decimal" value={feeText} onChange={(event) => setFeeText(event.target.value)} aria-invalid={Boolean(feeProblem)} aria-describedby={feeProblem ? "no-show-fee-problem" : undefined} />
+          {feeProblem ? <p id="no-show-fee-problem" className="text-xs text-destructive">{feeProblem}</p> : null}
+        </> : null}
+      </div> : null}
+      <VisitsToCancel list={visits} />
+      <ReasonField id="cancel-reason" label={refunding ? "Reason (required)" : "Reason (optional)"} required={refunding} chips={noShow ? NO_SHOW_REASONS : CANCEL_REASONS} maxLength={500} value={reason} onChange={setReason} />
+      <Disclosure label="Cancellation policy" data-testid="cancel-policy" contentClassName="grid gap-2">
+        <p className="text-xs text-muted-foreground">{policy.label}</p>
         <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
-        <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" className="h-5 w-5" checked={exception} onChange={(event) => setException(event.target.checked)} />
+        {approve ? <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="size-5 accent-foreground" checked={exception} onChange={(event) => setException(event.target.checked)} />
           <span>This cancellation is an exception to the policy</span>
-        </label>
+        </label> : null}
         {exception ? (
           <div className="grid gap-2">
             <Label htmlFor="cancel-exception-reason">Why the exception (required, kept in the booking history)</Label>
             <Textarea id="cancel-exception-reason" required maxLength={500} value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} />
           </div>
         ) : null}
-      </div>
-      <ReceivedAtField id="cancel-when" verb="Cancelled" label={refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
-      <div className="grid gap-2">
-        <Label htmlFor="cancel-reason">Cancellation reason (optional)</Label>
-        <Input id="cancel-reason" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
-      </div>
-      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" />
+      </Disclosure>
+      <ReceivedAtField id="cancel-when" verb={noShow ? "Marked" : "Cancelled"} label={noShow ? "Marked as a no-show on" : refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
+      <NotifyGuestField id="cancel-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the cancellation" news={{ bookingId: booking._id, message: "cancelled" }} />
       </fieldset>
     </ChangeConfirmDialog>
   );
@@ -221,6 +283,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
           {paid ? "Money is still kept on it, so it reopens paid and confirmed." : "Online bookings reopen confirmed: pending ones expire automatically."}
         </p>
       )}
+      {booking.noShow ? <p className="text-sm text-muted-foreground">A no-show fee stays on its own bill. Discard or refund it in Checkout.</p> : null}
       <div className="grid gap-2">
         <Label htmlFor="reopen-reason">Reason (required)</Label>
         <Textarea id="reopen-reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Cancelled by mistake, guest arrived after all…" />
@@ -232,7 +295,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
           <p className="text-xs text-muted-foreground">Allowed only for stays that started in the past.</p>
         </div>
       ) : null}
-      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" /> : null}
+      {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} hidden={booking.contactHidden} checked={notify} onChange={setNotify} action="the confirmed booking" news={{ bookingId: booking._id, message: "confirmed" }} /> : null}
       </>)}
     </ChangeConfirmDialog>
   );
