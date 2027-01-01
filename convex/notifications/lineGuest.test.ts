@@ -16,7 +16,8 @@ beforeEach(() => {
 afterEach(closeResort);
 
 type World = Awaited<ReturnType<typeof resort>>;
-type Push = { to: string; text: string; key: string };
+/** `text`: what the message says in words; a card brings them beside it. */
+type Push = { to: string; text: string; key: string; card?: { hero: { url: string }; footer: { contents: { action: { uri: string } }[] } } };
 type LineDoes = 'accept' | 'lost' | 'taken' | 'refuse' | 'used_up';
 
 /** A fake LINE in front of the fake mail provider: it only writes down what it is asked. */
@@ -30,9 +31,11 @@ function fakeLine() {
 		if (!url.startsWith('https://api.line.me/')) return await mail(input, init);
 		if (url.endsWith('/quota')) return answer(200, { type: 'limited', value: line.limit });
 		if (url.endsWith('/consumption')) return answer(200, { totalUsage: line.used });
-		const body = JSON.parse(String(init?.body)) as { to?: string; messages: { text: string }[] };
+		const body = JSON.parse(String(init?.body)) as { to?: string; messages: { text: string; altText?: string; contents?: Push['card'] }[] };
 		if (url.endsWith('/reply')) { replies.push(body.messages[0].text); return answer(200); }
-		pushes.push({ to: body.to!, text: body.messages[0].text, key: new Headers(init?.headers).get('x-line-retry-key') ?? '' });
+		const [message] = body.messages;
+		expect(body.messages).toHaveLength(1);
+		pushes.push({ to: body.to!, text: message.altText ?? message.text, ...(message.contents ? { card: message.contents } : {}), key: new Headers(init?.headers).get('x-line-retry-key') ?? '' });
 		const does = line.does.shift() ?? 'accept';
 		if (does === 'lost') throw new TypeError('fetch failed');
 		if (does === 'used_up') return answer(429, { message: 'You have reached your monthly limit.' });
@@ -252,6 +255,46 @@ describe('booking messages on LINE', () => {
 		expect(await world.states()).toEqual(['confirmed sent line:sent']);
 		expect((await world.jobs())[0].contactAt).toBeUndefined();
 		expect(await world.t.run((ctx) => ctx.db.query('staffSends').collect())).toEqual([]);
+	});
+
+	describe('with a picture of the villa', () => {
+		const pictured = async (does: LineDoes[] = []) => {
+			vi.stubEnv('MESSAGING_IMAGE_SECRET', 'images_test_only');
+			const world = await setup(), mine = await world.stay();
+			await world.t.run(async (ctx) => { for (const villa of await ctx.db.query('properties').collect()) await ctx.db.patch(villa._id, { images: ['/villas/sample.webp'] }); });
+			await world.link(mine.page, 'Ua');
+			world.line.does.push(...does);
+			await world.confirm(mine.id);
+			return world;
+		};
+
+		it('goes as one card: the picture, and the same link as in its text', async () => {
+			const { pushes, states, t } = await pictured();
+			expect(pushes).toHaveLength(1);
+			expect(pushes[0].card!.hero.url).toMatch(/^https:\/\/resort\.example\/api\/messaging\/image\?src=https%3A%2F%2Fresort\.example%2Fvillas%2Fsample\.webp&sig=/);
+			expect(pushes[0].text.split('\n')).toContain(pushes[0].card!.footer.contents[0].action.uri);
+			expect(await states()).toEqual(['confirmed sent line:sent']);
+			expect(await t.run((ctx) => ctx.db.query('staffSends').collect())).toEqual([]);
+		});
+
+		it('asks again with the very same card and key after a lost answer', async () => {
+			const world = await pictured(['lost', 'taken']);
+			await later(world);
+			expect(world.pushes).toEqual([world.pushes[0], world.pushes[0]]);
+			expect(await world.states()).toEqual(['confirmed sent line:sent']);
+		});
+
+		it('goes as its text, under the same key, when LINE won’t take the card', async () => {
+			const { pushes, states, mails } = await pictured(['refuse']);
+			expect(pushes.map((push) => [push.key, push.card !== undefined])).toEqual([[pushes[0].key, true], [pushes[0].key, false]]);
+			expect(pushes[1].text).toBe(pushes[0].text);
+			expect([await states(), mails().length]).toEqual([['confirmed sent line:sent'], 0]);
+		});
+
+		it('the next app goes when LINE takes neither', async () => {
+			const { pushes, states, mails } = await pictured(['refuse', 'refuse']);
+			expect([pushes.length, await states(), mails().length]).toEqual([2, ['confirmed sent line:refused email:sent'], 1]);
+		});
 	});
 
 	it('a lost answer is asked again with the same key, and counts as may have arrived', async () => {

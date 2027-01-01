@@ -488,6 +488,7 @@ import type * as notifications_private_engine from "../notifications/private/eng
 import type * as notifications_private_erased from "../notifications/private/erased.js";
 import type * as notifications_private_forChange from "../notifications/private/forChange.js";
 import type * as notifications_private_handOver from "../notifications/private/handOver.js";
+import type * as notifications_private_line_card from "../notifications/private/line/card.js";
 import type * as notifications_private_line_guest from "../notifications/private/line/guest.js";
 import type * as notifications_private_line_links from "../notifications/private/line/links.js";
 import type * as notifications_private_line_reply from "../notifications/private/line/reply.js";
@@ -983,6 +984,7 @@ import type * as shared_notifications_appointment from "../shared/notifications/
 import type * as shared_notifications_clock from "../shared/notifications/clock.js";
 import type * as shared_notifications_details from "../shared/notifications/details.js";
 import type * as shared_notifications_flightAnswer from "../shared/notifications/flightAnswer.js";
+import type * as shared_notifications_lineCard from "../shared/notifications/lineCard.js";
 import type * as shared_notifications_lineGuest from "../shared/notifications/lineGuest.js";
 import type * as shared_notifications_names from "../shared/notifications/names.js";
 import type * as shared_notifications_rules from "../shared/notifications/rules.js";
@@ -1627,6 +1629,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/private/erased": typeof notifications_private_erased;
   "notifications/private/forChange": typeof notifications_private_forChange;
   "notifications/private/handOver": typeof notifications_private_handOver;
+  "notifications/private/line/card": typeof notifications_private_line_card;
   "notifications/private/line/guest": typeof notifications_private_line_guest;
   "notifications/private/line/links": typeof notifications_private_line_links;
   "notifications/private/line/reply": typeof notifications_private_line_reply;
@@ -2122,6 +2125,7 @@ declare const fullApi: ApiFromModules<{
   "shared/notifications/clock": typeof shared_notifications_clock;
   "shared/notifications/details": typeof shared_notifications_details;
   "shared/notifications/flightAnswer": typeof shared_notifications_flightAnswer;
+  "shared/notifications/lineCard": typeof shared_notifications_lineCard;
   "shared/notifications/lineGuest": typeof shared_notifications_lineGuest;
   "shared/notifications/names": typeof shared_notifications_names;
   "shared/notifications/rules": typeof shared_notifications_rules;

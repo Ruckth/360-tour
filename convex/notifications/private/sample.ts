@@ -10,7 +10,7 @@ import { resortDateTime, resortTodayIso } from '../../shared/time';
 import { writeEmail } from './apps/email';
 import { appointmentContent } from './appointmentContent';
 import { stayContent, type Content } from './content';
-import { lineText } from './line/guest';
+import { guestCard, lineText } from './line/guest';
 import type { StaySubject } from './subjects';
 import { chooseText, isTextLanguage, readAs } from './whatsapp/template';
 
@@ -71,14 +71,14 @@ export async function previewContent(ctx: QueryCtx, message: StayMessage | Appoi
 	}
 	if (!content) return null;
 	const { subject, title, blocks } = content;
-	const text = chooseText(message, content.values, content.link);
+	const text = chooseText(message, content.values, content.link), card = guestCard(message, content);
 	return {
 		subject, title,
 		// Links of a sample open nothing, so only their words are sent.
 		blocks: blocks.map((block) => block.type === 'button' ? { type: 'button' as const, label: block.label } : block),
 		/** As WhatsApp shows it; null when none of our texts says this, or not in this language. */
 		whatsapp: text && isTextLanguage(locale) ? readAs(text, locale, content.values) : null,
-		/** As LINE shows it: plain text, addresses written out. */
-		line: lineText(message, content),
+		/** As LINE shows it: a picture card, or plain text with addresses written out. */
+		line: lineText(message, content), lineCard: card && { ...card, buttons: card.buttons.map(({ label }) => label) },
 	};
 }

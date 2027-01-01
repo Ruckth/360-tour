@@ -243,6 +243,11 @@ const preview = ({ message, locale }: { message: string; locale: keyof typeof ME
     ],
     whatsapp,
     line,
+    // Only a message about a stay has a villa to show.
+    lineCard: isAppointment || params.has("nophoto") ? null : {
+      photo: "/pool-villa-pool.webp", title: `${PREVIEW[locale] ?? PREVIEW.en} · Sample Villa`,
+      facts: [{ text: "Fri 8 Jan – Wed 13 Jan", large: true }, { text: "Check-in: from 14:00" }], buttons: ["Open My trip", "Open the arrival card"],
+    },
   };
 };
 

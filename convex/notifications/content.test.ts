@@ -182,3 +182,13 @@ describe('for this guest', () => {
 		expect((await email(world, stay, 'confirmed', false)).text).not.toContain('write to you again');
 	});
 });
+
+it('brings a picture of the villa, and none of a stand-in, for a villa without one or for a message about two villas', async () => {
+	const world = await resort({}), stay = await world.book({ status: 'confirmed' }), other = await world.book({ status: 'confirmed', propertyId: await world.villa('villa-two') });
+	const photo = (images: string[], two = false) => world.t.run(async (ctx) => {
+		const mine = (await ctx.db.get(stay))!;
+		await ctx.db.patch(mine.propertyId, { images });
+		return (await stayContent(ctx, 'before', await staySubject(ctx, mine), { locale: 'en', link: LINK, more: true, ...(two ? { also: [(await ctx.db.get(other))!] } : {}) })).photo ?? null;
+	});
+	expect([await photo(['/garden-image.webp', '/villas/one.webp', '/villas/two.webp']), await photo(['/garden-image.webp']), await photo([]), await photo(['/villas/one.webp'], true)]).toEqual(['/villas/one.webp', null, null, null]);
+});
