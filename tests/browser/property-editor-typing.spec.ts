@@ -86,7 +86,7 @@ for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
     test("an arrow label I am typing is not replaced", async ({ page }) => {
       await page.goto(`${EDITOR}&tab=tourScenes`);
       // A room is one row until it is opened.
-      await page.getByRole("button", { name: /^1\. / }).click();
+      await page.getByRole("button", { name: "1. Living deck", exact: true }).click();
       await page.locator("summary", { hasText: "exact hotspot positions" }).first().click();
       const label = page.getByLabel("Hotspot label").first();
       await add(label, " ");

@@ -149,6 +149,8 @@ export function BookingRulesCalendarPreview({
     : null;
   const srSummary = `Guest calendar preview: minimum ${state.minNights} ${state.minNights === 1 ? "night" : "nights"}, unpaid hold ${state.unpaidHoldMinutes} minutes, last check-in ${lastCheckInLabel}${cutoffLabel ? `, ${cutoffLabel}` : ""}.`;
 
+  // The key names check-out days only while the month shown has some.
+  const shownUntil = dateToIso(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0));
   const sampleNights = state.sampleCheckInIso ? nightsBetweenIso(state.sampleCheckInIso, state.sampleCheckOutIso) : 0;
 
   /** As for a guest: a day after the check-in is the check-out; any other, or a day after both are chosen, starts again. */
@@ -161,9 +163,10 @@ export function BookingRulesCalendarPreview({
   return (
     <div
       data-testid="booking-rules-calendar-preview"
-      className="grid min-w-0 gap-3 border-t border-border pt-4 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-8"
+      className="grid min-w-0 gap-3 border-t border-border pt-4 sm:col-span-2 md:grid-cols-[19rem_minmax(0,1fr)] md:items-start md:gap-8"
     >
-      <div className="grid min-w-0 gap-2">
+      <div className="grid min-w-0 gap-3">
+        <h4 className="text-[13px] font-medium">What guests can book</h4>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {unsaved ? <span className="rounded-full bg-accent/25 px-2 py-0.5 font-medium text-foreground">Preview</span> : null}
           <span className="rounded-full bg-muted px-2.5 py-0.5 font-medium text-foreground tabular-nums">
@@ -197,16 +200,16 @@ export function BookingRulesCalendarPreview({
               Under {state.minNights} nights
             </span>
           ) : null}
-          {state.noCheckInWindow ? null : (
+          {state.isCheckOutOnly(shownUntil) ? (
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="inline-block h-0 w-3 border-b-2 border-dotted border-muted-foreground" />
               Check-out only
             </span>
-          )}
+          ) : null}
         </div>
       </div>
 
-      <div className="w-full max-w-[19rem] overflow-hidden">
+      <div className="w-full max-w-[19rem] overflow-hidden md:order-first">
         <Calendar
           mode="range"
           appearance="booking"

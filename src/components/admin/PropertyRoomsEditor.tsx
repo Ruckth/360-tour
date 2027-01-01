@@ -172,7 +172,8 @@ function RoomCard({
         onClick={() => setOpen(!open)}
         className="flex min-h-14 w-full items-center gap-3 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <Thumb src={room.imagePath} className="aspect-[2/1] w-20 shrink-0" />
+        {/* px, not rem: with large text the name needs the width. */}
+        <Thumb src={room.imagePath} className="aspect-[2/1] w-[80px] shrink-0" />
         <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
           {position}. {room.name}
           {unsaved ? <span className="font-normal text-muted-foreground"> · not saved</span> : null}

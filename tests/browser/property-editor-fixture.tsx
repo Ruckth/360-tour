@@ -44,6 +44,16 @@ const room = (n: number, slug: string, name: string): Doc<"tourScenes"> => ({
 });
 let rooms = [room(1, "living-deck", layoutMode ? LONG.title : "Living deck"), room(2, "pool", "Pool")];
 
+if (params.has("doors")) {
+  // Six rooms: doors both ways, one way, past a neighbour, and one room only the tour's list leads to.
+  const names = ["Living deck", "Pool", "Master bedroom with sea view", "Bathroom", "Second bedroom", "Roof terrace"];
+  const doors = [[1, 2], [0], [3, 0], [], [3], []];
+  rooms = names.map((name, n) => ({
+    ...room(n + 1, `room-${n}`, name),
+    hotspots: [...doors[n], ...(n === 2 ? [4] : [])].map((to, i) => ({ id: `a${n}${i}`, label: names[to], targetRoomSlug: `room-${to}`, position: [0, 0, -10] })),
+  }));
+}
+
 const access: StaffAccessView = {
   email: "narin@auraliscove.co", role: "owner", pendingInvitation: null, companyScope: true, branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {

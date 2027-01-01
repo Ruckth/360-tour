@@ -208,7 +208,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
       )}
       <section className="space-y-3">
         <h2 className="text-base font-semibold">Card through Stripe</h2>
-        {settings.readiness.testMode !== "refused" && <Alert><AlertDescription>{CARD[settings.readiness.card]}</AlertDescription></Alert>}
+        {settings.readiness.testMode !== "refused" && <p className="text-sm text-muted-foreground">{CARD[settings.readiness.card]}</p>}
         <label className="flex min-h-11 items-center justify-between gap-4">
           <span className="text-sm font-medium">Offer card to guests</span>
           <Switch checked={card} onCheckedChange={card => edit({ card })} disabled={settings.readiness.card === "needs_stripe" && !card} aria-label="Offer card to guests" />
@@ -235,7 +235,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
       </section>
       <section className="space-y-3 border-t border-border pt-6">
         <h2 className="text-base font-semibold">Bank transfer for stays</h2>
-        <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}</AlertDescription></Alert>
+        <p className="text-sm text-muted-foreground">{READINESS[settings.readiness.transfer]}</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="gp-bank">Bank</Label>
             <Input id="gp-bank" value={bankName} onChange={e => edit({ bankName: e.target.value })} maxLength={80} /></div>

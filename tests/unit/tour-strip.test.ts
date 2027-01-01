@@ -80,7 +80,7 @@ describe("TourStrip", () => {
     expect(host.textContent).toContain("Start");
     expect(host.textContent).toContain("No doors lead from the start to Roof.");
     expect(host.textContent).not.toMatch(/reach/i);
-    const spoken = [...host.querySelectorAll("button .wrap-anywhere")].map((el) => el.textContent);
+    const spoken = [...host.querySelectorAll("button")].map((el) => el.getAttribute("aria-label"));
     expect(spoken).toEqual([
       "1. Entry. The tour starts here. Doors to Pool.",
       "2. Pool. No doors.",

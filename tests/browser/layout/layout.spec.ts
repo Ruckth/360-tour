@@ -894,7 +894,7 @@ layoutCase("property-editor", (_vp, open) => test("property editor: a long villa
 
   await page.goto(`${editor}&tab=tourScenes`);
   // A room is one row until it is opened.
-  await page.getByRole("main").getByRole("button", { name: /^1\. / }).click();
+  await page.getByRole("main").locator("button[aria-expanded]").filter({ hasText: /^1\. / }).click();
   const room = page.getByRole("main").locator("li").filter({ has: page.locator("form") }).first();
   await expect(room).toBeVisible();
   await run.check("360 rooms");

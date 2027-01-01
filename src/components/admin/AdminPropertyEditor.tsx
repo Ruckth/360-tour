@@ -189,18 +189,20 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
                 </Section>
               </div>
             ) : null}
-            {tab === "photos" ? (
-              <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
-            ) : tab === "tourScenes" ? (
-              <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
-            ) : tab === "calendar" ? (
-              <>
-              <VillaCalendarColor property={data.property} />
-              <Section title="Calendar links" description="A night sold on one site closes on all of them.">
-                <IcalSourcesPanel propertyId={data.property._id} />
-              </Section>
-              </>
-            ) : null}
+            <div className="grid gap-4 empty:hidden">
+              {tab === "photos" ? (
+                <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
+              ) : tab === "tourScenes" ? (
+                <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
+              ) : tab === "calendar" ? (
+                <>
+                  <VillaCalendarColor property={data.property} />
+                  <Section title="Calendar links" description="A night sold on one site closes on all of them.">
+                    <IcalSourcesPanel propertyId={data.property._id} />
+                  </Section>
+                </>
+              ) : null}
+            </div>
           </div>
           <HistoryDisclosure hint="changes and deleted villas">
             <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />

@@ -88,10 +88,10 @@ export function listOnlyText(names: readonly string[]): string | null {
   return `No doors lead from the start to ${rooms}. Guests find ${names.length === 1 ? "it" : "them"} only in the list of rooms.`;
 }
 
-/** One room, for screen readers: where it leads, and whether doors lead to it. */
-function spokenDoors(node: TourStripNode) {
+/** One room in words, for screen readers: where its doors lead, and whether doors lead to it. */
+function spokenRoom(node: TourStripNode) {
   const to = node.leadsTo.length ? `Doors to ${node.leadsTo.join(", ")}` : "No doors";
-  return `. ${node.isStart ? "The tour starts here. " : ""}${to}.${node.reachable ? "" : " Only in the list of rooms."}`;
+  return `${node.index + 1}. ${node.room.name}. ${node.isStart ? "The tour starts here. " : ""}${to}.${node.reachable ? "" : " Only in the list of rooms."}`;
 }
 
 /**
@@ -106,7 +106,7 @@ export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelec
   return (
     <div className="grid min-w-0 gap-2 pb-2" data-testid="tour-strip">
       {listOnly ? (
-        <p className={cn("flex items-start gap-1.5 text-pretty text-[13px] leading-5", TONES.warning.text)}>
+        <p className={cn("flex items-start gap-1.5 text-pretty text-sm", TONES.warning.text)}>
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 wrap-anywhere">{listOnly}</span>
         </p>
@@ -117,34 +117,34 @@ export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelec
       >
         {nodes.map((node, i) => (
           <li key={node.room._id} className="flex shrink-0 items-start gap-1">
-            <div className="grid w-24 gap-1">
+            <div className="grid w-28 gap-1">
               <button
                 type="button"
+                aria-label={spokenRoom(node)}
                 onClick={() => onSelect?.(node.room._id)}
                 className="group relative grid w-full gap-1 rounded-md p-1 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="relative">
                   <Thumb src={node.room.imagePath} className="aspect-[2/1] w-full rounded-[4px]" />
                   {node.isStart ? (
-                    <span aria-hidden className="absolute start-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background">
-                      <Flag aria-hidden className="size-2.5" />
+                    <span aria-hidden className="absolute start-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-xs font-semibold leading-none text-background">
+                      <Flag aria-hidden className="size-3" />
                       Start
                     </span>
                   ) : null}
                 </div>
-                <span className="line-clamp-2 text-[11px] font-medium leading-tight text-foreground wrap-anywhere">
+                <span className="line-clamp-2 text-xs font-medium leading-tight text-foreground wrap-anywhere">
                   {node.index + 1}. {node.room.name}
-                  <span className="sr-only">{spokenDoors(node)}</span>
                 </span>
                 {!node.reachable ? (
-                  <span aria-hidden className={cn("flex items-center gap-1 text-[11px] font-medium leading-tight", TONES.warning.text)}>
+                  <span aria-hidden className={cn("flex items-center gap-1 text-xs font-medium leading-tight", TONES.warning.text)}>
                     <TriangleAlert className="size-3 shrink-0" />
                     Only in the list
                   </span>
                 ) : null}
               </button>
               {node.otherDoors.length > 0 ? (
-                <div aria-hidden className="grid gap-0.5 px-1 text-[11px] leading-tight text-muted-foreground">
+                <div aria-hidden className="grid gap-0.5 px-1 text-xs leading-tight text-muted-foreground">
                   {node.otherDoors.slice(0, 2).map((door) => (
                     <span key={door.targetSlug} className="truncate" title={`Door to ${door.targetName}`}>
                       {door.targetIndex > node.index ? "→" : "←"} {door.targetName}
@@ -159,7 +159,7 @@ export function TourStrip({ rooms, onSelect }: { rooms: readonly Room[]; onSelec
             {i < nodes.length - 1 ? (
               <span
                 aria-hidden
-                className="flex h-12 w-5 shrink-0 items-center justify-center text-muted-foreground"
+                className="flex h-14 w-5 shrink-0 items-center justify-center text-muted-foreground"
                 title={
                   node.toNext && node.fromNext
                     ? `Doors both ways between ${node.room.name} and ${nodes[i + 1].room.name}`

@@ -228,7 +228,7 @@ test.describe("Settings panels", () => {
         await expect(panel.getByText("Default 2,500/hr", { exact: true })).toBeVisible();
         await expect(panel.getByRole("button", { name: "About reply limits" })).toHaveCount(0);
         await expect(fastReplies).toBeFocused();
-        const lineLimit = panel.getByLabel("LINE");
+        const lineLimit = panel.getByRole("textbox", { name: "LINE" });
         await lineLimit.fill("1500");
         await expect(panel.getByText("3,500/hr", { exact: true })).toBeVisible();
         await expect(panel.getByText("Preview · Default 2,500/hr", { exact: true })).toBeVisible();
