@@ -86,7 +86,7 @@ export const givenAway = marketingQuery({
   permission: 'sales',
   args: { from: v.string(), to: v.string() },
   returns: v.union(v.null(), v.object({
-    coupons: givenSum, discounts: givenSum, customPrices: givenSum, refunds: givenSum, goodwill: givenSum,
+    coupons: givenSum, discounts: givenSum, customPrices: givenSum, refunds: givenSum, goodwill: givenSum.extend({ units: v.number() }),
     villas: v.object({ list: v.number(), agreed: v.number(), count: v.number(), rows: v.array(givenRow) }),
     partial: v.boolean(),
   })),

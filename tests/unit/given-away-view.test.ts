@@ -17,7 +17,7 @@ it("draws one bar for each way, opens who and which bill, and adds nothing up", 
   const stays: string[] = [];
   show(GIVEN_AWAY, stays);
   expect([...host.querySelectorAll('ul[aria-label="Given away"] > li')].map((li) => li.textContent)).toEqual([
-    "Coupons฿5,400", "Staff discounts฿3,125", "Custom prices at the till฿800", "Refunds฿12,070", "Goodwill฿1,200",
+    "Coupons฿5,400", "Staff discounts฿3,125", "Custom prices at the till฿800", "Refunds฿12,070", "Goodwill1 session + ฿1,200",
   ]);
   act(() => bar("Refunds").click());
   const rows = () => [...host.querySelectorAll('ul[aria-label="Refunds"] li')].map((li) => li.textContent);
@@ -42,7 +42,22 @@ it("tells villa prices apart, with the list price and what was agreed", () => {
 
 it("opens nothing for someone who isn't shown who", () => {
   const bare = (sum: { amount: number; count: number }) => ({ ...sum, rows: [] });
-  show({ ...GIVEN_AWAY, coupons: bare(GIVEN_AWAY.coupons), discounts: bare(GIVEN_AWAY.discounts), customPrices: bare(GIVEN_AWAY.customPrices), refunds: bare(GIVEN_AWAY.refunds), goodwill: bare(GIVEN_AWAY.goodwill), villas: { ...GIVEN_AWAY.villas, rows: [] }, partial: true });
+  show({ ...GIVEN_AWAY, coupons: bare(GIVEN_AWAY.coupons), discounts: bare(GIVEN_AWAY.discounts), customPrices: bare(GIVEN_AWAY.customPrices), refunds: bare(GIVEN_AWAY.refunds), goodwill: { ...bare(GIVEN_AWAY.goodwill), units: 1 }, villas: { ...GIVEN_AWAY.villas, rows: [] }, partial: true });
   expect(host.querySelectorAll("button")).toHaveLength(0);
   expect(host.textContent).toContain("these are at least the amounts");
+  expect(host.querySelector("summary")!.textContent).toBe("Given away · at least staff discounts ฿3,125, custom prices ฿800, goodwill 1 session + ฿1,200");
+});
+
+it("is one closed line that says what staff gave, sessions as sessions, and one plain line when there is nothing", () => {
+  const none = { amount: 0, count: 0, rows: [] }, villas = { list: 0, agreed: 0, count: 0, rows: [] };
+  const nothing: Given = { coupons: none, discounts: none, customPrices: none, refunds: none, goodwill: { ...none, units: 0 }, villas, partial: false };
+  show({ ...nothing, coupons: GIVEN_AWAY.coupons, goodwill: { ...none, count: 1, units: 5 } });
+  expect(host.querySelector("details")!.open).toBe(false);
+  expect(host.querySelector("summary")!.textContent).toBe("Given away · goodwill 5 sessions");
+  expect(host.querySelector("h2")!.textContent).toBe("Given away");
+  show(nothing);
+  expect(host.textContent).toBe("Given away · nothing in these dates");
+  expect(host.querySelector("details")).toBeNull();
+  show(undefined);
+  expect(host.textContent).toBe("Given away · loading…");
 });

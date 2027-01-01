@@ -11,7 +11,7 @@ import type { Href } from "@/platform/href";
 import Link from "@/platform/link";
 import { formatMoney } from "@/shared/format";
 import { staffDate } from "@/shared/format/dates";
-import { pluralize, SkeletonRows } from "../../admin-bulk";
+import { pluralize } from "../../admin-bulk";
 import { personLabel } from "../../person-label";
 
 export type Given = NonNullable<FunctionReturnType<typeof api.marketing.report.givenAway>>;
@@ -23,6 +23,9 @@ const WAYS: { key: Way; label: string }[] = [
   { key: "coupons", label: "Coupons" }, { key: "discounts", label: "Staff discounts" }, { key: "customPrices", label: "Custom prices at the till" },
   { key: "refunds", label: "Refunds" }, { key: "goodwill", label: "Goodwill" },
 ];
+
+/** What the closed line says: these are nowhere else on the page. */
+const BY_STAFF = [["discounts", "staff discounts"], ["customPrices", "custom prices"], ["goodwill", "goodwill"]] as const;
 
 /** Asked once for the dates on screen, like the report above it: every sale would otherwise read them all again. */
 export function GivenAway({ from, to, asOf, ...opens }: { from: string; to: string; asOf: number } & Opens) {
@@ -43,26 +46,35 @@ export function GivenAway({ from, to, asOf, ...opens }: { from: string; to: stri
   return <GivenAwayView given={current?.given} {...opens} />;
 }
 
-/** One bar for each way money was given away. A tap opens who gave it and on which bill. Villa prices are told apart, in no bar. */
+/**
+ * One line until it is opened: what staff gave, as the tiles above already say coupons and refunds. Open, one bar for each way;
+ * a tap on a bar opens who gave it and on which bill. Villa prices are told apart, in no bar.
+ */
 export function GivenAwayView({ given, ...opens }: { given: Given | null | undefined } & Opens) {
   const title = useId();
   const [open, setOpen] = useState<string | null>(null);
   if (given === null) return null;
+  const heading = <h2 id={title} className="inline text-base font-semibold text-foreground">Given away</h2>;
+  // Goodwill in sessions has no amount of its own: the sessions are what was given.
+  const said = (key: Way, { amount }: Given[Way]) => key === "goodwill" && given?.goodwill.units
+    ? [pluralize(given.goodwill.units, "session"), ...(amount ? [formatMoney(amount)] : [])].join(" + ") : formatMoney(amount);
   const rows = given ? WAYS.flatMap(({ key, label }): BarRow[] => {
     const { amount, count, rows } = given[key];
-    return count ? [{ key, label, amount, value: formatMoney(amount), ...(rows.length ? { detail: () => <GivenRows label={label} rows={rows} count={count} {...opens} /> } : {}) }] : [];
+    return count ? [{ key, label, amount, value: said(key, given[key]), ...(rows.length ? { detail: () => <GivenRows label={label} rows={rows} count={count} {...opens} /> } : {}) }] : [];
   }) : [];
+  const byStaff = given ? BY_STAFF.flatMap(([key, name]) => given[key].count ? [`${name} ${said(key, given[key])}`] : []) : [];
   return (
     <section aria-labelledby={title} data-testid="given-away" className="grid min-w-0 gap-1">
-      <h2 id={title} className="text-base font-semibold text-foreground">Given away</h2>
-      {given === undefined ? <SkeletonRows label="Loading what was given away" rows={2} /> : (
-        <>
+      {given === undefined || !rows.length && !given.villas.count && !given.partial ? (
+        <p className="py-2 text-sm text-muted-foreground">{heading} · <span role="status">{given ? "nothing in these dates" : "loading…"}</span></p>
+      ) : (
+        <Disclosure label={heading} hint={byStaff.length ? `${given.partial ? "at least " : ""}${byStaff.join(", ")}` : undefined}>
           {given.partial ? <p role="status" className="text-sm text-muted-foreground">Too many bills for one look: these are at least the amounts. Choose fewer days.</p> : null}
           {rows.length ? <BarList label="Given away" rows={rows} open={open} onOpen={setOpen} /> : <p className="text-sm text-muted-foreground">Nothing in these dates.</p>}
           {given.villas.count ? (
             <VillaPrices villas={given.villas} {...opens} />
           ) : null}
-        </>
+        </Disclosure>
       )}
     </section>
   );

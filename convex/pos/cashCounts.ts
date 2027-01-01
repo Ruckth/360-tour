@@ -54,7 +54,9 @@ export const day = staffQuery({
     })),
     counts: v.array(v.object({
       _id: v.id('cashCounts'), at: v.number(), by: v.string(), mine: v.boolean(),
-      figures: v.optional(v.object({ counted: v.number(), float: v.number(), methods: v.array(methodSum), changed: v.array(methodSum), left: v.optional(v.number()), note: v.optional(v.string()) })),
+      figures: v.optional(v.object({ counted: v.number(), float: v.number(), methods: v.array(methodSum), changed: v.array(methodSum), left: v.optional(v.number()), note: v.optional(v.string()),
+        /** A sale was missing from what was expected when it was counted. */
+        salesMissing: v.optional(v.literal(true)) })),
     })),
   })),
   handler: async (ctx, args) => {
@@ -65,19 +67,23 @@ export const day = staffQuery({
     const mine = (row: Doc<'cashCounts'>) => row.countedBy === ctx.staff.tokenIdentifier;
     const otherDays = ctx.staff.role !== 'cashier', open = otherDays || counts.some(mine);
     return {
-      otherDays, start: await startOf(ctx, args.day, counts), expected: open ? now : null,
+      otherDays, start: await startOf(ctx, args.day, counts), expected: open ? { methods: now.methods, stillAdding: now.stillAdding, partial: now.partial, otherCurrency: now.otherCurrency, otherBranches: now.otherBranches } : null,
       counts: counts.map(row => ({
         _id: row._id, at: row.at, by: row.countedByEmail, mine: mine(row),
         ...(open ? { figures: {
           counted: row.counted, float: row.float, methods: row.methods, changed: changedSince(row.methods, now.methods),
-          ...(row.left === undefined ? {} : { left: row.left }), ...(row.note ? { note: row.note } : {}),
+          ...(row.left === undefined ? {} : { left: row.left }), ...(row.note ? { note: row.note } : {}), ...(row.salesMissing ? { salesMissing: true as const } : {}),
         } } : {}),
       })),
     };
   },
 });
 
-/** Saves a count with what was expected at that moment. Sent again after a lost answer (`clientKey`), it is the same count. */
+/**
+ * Saves a count with what was expected at that moment. Sent again after a lost answer (`clientKey`), it is the same count.
+ * It waits for sales that are being added now, which takes seconds: their money is in the drawer already. One that could
+ * not be added holds nobody up, and the count says so.
+ */
 export const count = staffMutation({
   capability: 'checkout',
   args: { day: v.string(), counted: v.number(), float: v.number(), clientKey: v.string() },
@@ -91,9 +97,13 @@ export const count = staffMutation({
     if (counts.length >= COUNTS_A_DAY) refuse('COUNT_LIMIT', 'This day was counted too many times. Ask the owner.');
     const now = await resortDay(ctx, args.day);
     if (!now) refuse('COUNT_NOT_READY', 'The day’s money is still being added up. Try again in a few minutes.');
+    if (now.updating) refuse('COUNT_SALES_COMING', 'The last sales are still being added. Save again in a minute.');
+    // What stays for the next day is still what was said before, unless less than that was counted now.
+    const left = counts[0]?.left;
     return await ctx.db.insert('cashCounts', {
       day: args.day, sequence: (counts[0]?.sequence ?? 0) + 1, counted: args.counted, float: args.float, methods: now.methods,
       countedBy: ctx.staff.tokenIdentifier, countedByEmail: ctx.staff.email, at: Date.now(), clientKey: args.clientKey,
+      ...(left !== undefined && left <= args.counted ? { left } : {}), ...(now.stillAdding ? { salesMissing: true as const } : {}),
     });
   },
 });

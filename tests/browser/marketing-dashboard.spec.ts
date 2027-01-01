@@ -110,6 +110,10 @@ for (const width of [390, 820, 1440]) for (const theme of ["light", "dark"] as c
     await open(page, width, "given-away", theme);
     await expect(page.getByTestId("money-by-method")).toContainText(/Cash|Card|Transfer/);
     const given = page.getByTestId("given-away");
+    // Closed it is one line, two on a phone, and says what stands nowhere else.
+    expect((await given.boundingBox())!.height).toBeLessThan(width === 390 ? 80 : 50);
+    await expect(given.getByRole("button")).toHaveCount(0);
+    await given.getByText("staff discounts ฿3,125, custom prices ฿800, goodwill 1 session + ฿1,200").click();
     await expect(given).toContainText(/Coupons.*฿5,400.*Staff discounts.*฿3,125.*Refunds.*฿12,070/s);
     await expect(given).toContainText("Villa prices agreed for 2 stays: ฿105,000, list price ฿124,000");
     await expect(given.getByRole("link")).toHaveCount(0);

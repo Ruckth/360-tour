@@ -1,11 +1,12 @@
 import { releaseCheckoutHolds } from '../../commerce/model';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
-import { staffMutation } from '../../auth/model';
+import { staffMutation, worksAtResort } from '../../auth/model';
 import { settleStayTransferCheck } from '../../bookings/model';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable } from '../../services/model';
 import { effectiveTime } from '../../shared/bookingMoney';
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { assertBenefitsFree } from '../private/benefitClaims';
 import { preflightAttempt } from '../private/attemptPreflight';
@@ -84,6 +85,7 @@ export const settlePaymentAttempt = staffMutation({
     const result = await writeOrderPayment(ctx, order, cart, sale.payments, ctx.staff, {
       key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase), vatLater: sale.snapshots.map(vatComesLater),
       defaultSeller: { tokenIdentifier: ctx.staff.tokenIdentifier },
+      ...(orderSellingBranch(order) || await worksAtResort(ctx, ctx.staff) ? {} : { paidAtBranchId: ctx.staff.branchIds[0] }),
     });
     await writeCommercePayment(ctx, sale, ctx.staff.email, now, { attemptId: attempt._id, review: stockReview });
     await releaseCheckoutHolds(ctx, order._id, ctx.staff.email);

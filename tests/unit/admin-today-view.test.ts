@@ -601,7 +601,7 @@ describe("what is left of the month before", () => {
     await tap(button("December: 4 things left", month));
     expect([...month.querySelectorAll("a")].map((one) => [one.textContent, one.getAttribute("href")])).toEqual([
       ["1 visit still open", "/admin/staff/calendar?date=2026-12-28&scope=open"], ["2 bills not paid", "/admin/checkout?order=bill1"],
-      ["Staff pay not marked as paid", "/admin/staff/pay?month=2026-12"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost"],
+      ["Staff pay not marked as paid", "/admin/staff/pay?month=2026-12"], ["100+ items without a cost", "/admin/stock/valuation?view=needs-cost&scope=all"],
     ]);
     expect(month.textContent).not.toContain("Staff pay closed");
     await tap(button("1 done", month));

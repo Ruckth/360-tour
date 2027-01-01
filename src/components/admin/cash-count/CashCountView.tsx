@@ -22,9 +22,9 @@ import { CountResult, EarlierCounts, OtherWays } from "./CountResult";
 export function CashCountView() {
   const access = useStaffAccess();
   const today = useResortBusinessDate();
-  // A cashier who counts late counts the evening before, until 06:00.
+  // Until 06:00 the page is about the evening before: that is the drawer somebody closes after midnight.
   const evening = useResortBusinessDate(-COUNT_LATE_MS);
-  const [chosen, choose] = useViewInAddress("day", today, (value) => isIsoDate(value) && value <= today);
+  const [chosen, choose] = useViewInAddress("day", evening, (value) => isIsoDate(value) && value <= today);
   // The day whose count is being typed stays on screen when midnight passes meanwhile.
   const [typing, setTyping] = useState<string | null>(null);
   const [again, setAgain] = useState(false);

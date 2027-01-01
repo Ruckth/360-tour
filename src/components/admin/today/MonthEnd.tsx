@@ -29,7 +29,7 @@ const ROWS: Record<Row["key"], { left: (row: Row) => string; done: string; href:
   payPaid: { left: () => "Staff pay not marked as paid", done: "Staff pay paid", href: (_, month) => adminPayMonthPath(month) },
   partners: { left: ({ left, more }) => several(left, more, "partner to pay", "partners to pay"), done: "Partners paid", href: () => "/admin/marketing/affiliates?tab=payouts" },
   stock: { left: ({ branches }) => `Stock not counted${branches ? `: ${branches.join(", ")}` : ""}`, done: "Stock counted", href: () => "/admin/stock/counts" },
-  costs: { left: ({ left, more }) => several(left, more, "item without a cost", "items without a cost"), done: "Every item has a cost", href: () => "/admin/stock/valuation?view=needs-cost" as AppHref },
+  costs: { left: ({ left, more }) => several(left, more, "item without a cost", "items without a cost"), done: "Every item has a cost", href: () => "/admin/stock/valuation?view=needs-cost&scope=all" as AppHref },
   papers: { left: ({ left, more }) => several(left, more, "paper missing", "papers missing"), done: "No papers missing", href: () => "/admin/customers/settings?tab=receipts" as AppHref },
   counts: { left: ({ left, more }) => several(left, more, "day the drawer wasn't counted", "days the drawer wasn't counted"), done: "Drawer counted every day", href: ({ at }) => (at ? `/admin/cash-count?day=${at}` : "/admin/cash-count") as AppHref },
 };

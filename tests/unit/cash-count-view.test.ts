@@ -70,14 +70,15 @@ it("does not save an empty drawer as nothing counted", async () => {
 });
 
 const past = "It is past midnight.";
-it.each([
-  ["2026-12-27T23:59:00+07:00", "2026-12-27", false],
-  ["2026-12-28T00:30:00+07:00", "2026-12-27", true],
-  ["2026-12-28T05:59:00+07:00", "2026-12-27", true],
-  ["2026-12-28T06:00:00+07:00", "2026-12-28", false],
-])("opens a cashier's page at %s on %s", async (now, day, late) => {
+it.each((["cashier", "manager"] as const).flatMap((role) => [
+  [role, "2026-12-27T23:59:00+07:00", "2026-12-27", false] as const,
+  [role, "2026-12-28T00:30:00+07:00", "2026-12-27", true] as const,
+  [role, "2026-12-28T05:59:00+07:00", "2026-12-27", true] as const,
+  [role, "2026-12-28T06:00:00+07:00", "2026-12-28", false] as const,
+]))("opens a %s's page at %s on %s", async (role, now, day, late) => {
   vi.setSystemTime(Date.parse(now));
-  await show();
+  state.day = { ...state.day as object, otherDays: role === "manager" };
+  await show(staffAccessFor(role));
   expect(state.asked.at(-1)).toEqual({ day });
   expect(host.textContent!.includes(past)).toBe(late);
   await type("Cash in the drawer", "100");
@@ -85,16 +86,17 @@ it.each([
   expect(state.count).toHaveBeenCalledWith(expect.objectContaining({ day }));
 });
 
-it("keeps a manager on the evening they counted after midnight", async () => {
+// Saved before 06:00 the page is about that evening anyway; after it, the manager is taken to the day they counted.
+it.each([["00:10", false], ["06:10", true]])("keeps a manager on the evening they typed before midnight and saved at %s", async (time, taken) => {
   state.day = { ...state.day as object, otherDays: true };
   await show(staffAccessFor("manager"));
   await type("Cash in the drawer", "100");
-  vi.setSystemTime(Date.parse("2026-12-28T00:10:00+07:00"));
+  vi.setSystemTime(Date.parse(`2026-12-28T${time}:00+07:00`));
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(host.textContent).toContain(past);
   await save();
   expect(state.count).toHaveBeenCalledWith(expect.objectContaining({ day: "2026-12-27" }));
-  expect(state.choose).toHaveBeenLastCalledWith("2026-12-27");
+  expect(state.choose.mock.calls).toEqual(taken ? [["2026-12-27"]] : []);
 });
 
 it("asks nothing for somebody of another branch", async () => {

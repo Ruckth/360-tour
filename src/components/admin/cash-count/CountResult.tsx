@@ -59,6 +59,7 @@ export function CountResult({ count, figures, focus, onTyping, onAgain }: { coun
         <Row label="Cash that came in">{formatMoney(cash.in)}</Row>
         {cash.out ? <Row label="Cash given back">{formatMoney(-cash.out)}</Row> : null}
       </dl>
+      {figures.salesMissing ? <p className="text-sm">A sale was missing when this was counted, so more may have been expected.</p> : null}
       {figures.changed.length ? (
         <div role="status" className="grid gap-1 text-sm">
           <p className="font-medium">Changed since the count</p>
