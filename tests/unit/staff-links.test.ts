@@ -50,3 +50,20 @@ it('a free time on the roster opens the calendar with a new booking there', () =
   expect(parseStaffCalendarLink(new URLSearchParams('date=2026-12-01&at=25:00'))).not.toHaveProperty('bookAt');
   expect(staffCalendarHref({ bookAt: '10:15' })).toBe('/admin/staff/calendar');
 });
+
+it('a time a guest agreed to in a chat opens the calendar with their massage in the hand', () => {
+  const asked = { serviceId: 'thai123abc', minutes: 90, people: 2, chat: 'chat456def' }, href = staffCalendarHref({ date: '2026-12-01', bookAt: '10:15', asked });
+  expect(href).toBe('/admin/staff/calendar?date=2026-12-01&at=10%3A15&new=1&service=thai123abc&minutes=90&people=2&chat=chat456def');
+  const read = (search: string) => parseStaffCalendarLink(new URLSearchParams(search));
+  expect(read(href.split('?')[1])).toMatchObject({ date: '2026-12-01', bookAt: '10:15', asked });
+  // Without a time it agrees to nothing, and half of it is nothing either: the bar opens as usual.
+  expect(staffCalendarHref({ date: '2026-12-01', asked })).toBe('/admin/staff/calendar?date=2026-12-01');
+  for (const broken of ['service=thai123abc&minutes=90&people=2', 'service=a%20b&minutes=90&people=2&chat=chat456def', 'service=thai123abc&minutes=0&people=2&chat=chat456def', 'service=thai123abc&minutes=90&people=1.5&chat=chat456def', 'service=thai123abc&people=2&chat=chat456def']) expect(read(`date=2026-12-01&at=10:15&${broken}`)).not.toHaveProperty('asked');
+  expect(read('service=thai123abc&minutes=90&people=2&chat=chat456def')).not.toHaveProperty('asked');
+});
+
+it('a customer’s page opens the calendar with a new booking for them', () => {
+  expect(staffCalendarHref({ customerId: 'cust123abc' })).toBe('/admin/staff/calendar?new=1&customer=cust123abc');
+  expect(parseStaffCalendarLink(new URLSearchParams('new=1&customer=cust123abc'))).toMatchObject({ customerId: 'cust123abc' });
+  expect(parseStaffCalendarLink(new URLSearchParams('new=1&customer=a%20b'))).not.toHaveProperty('customerId');
+});

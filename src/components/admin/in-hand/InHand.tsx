@@ -6,7 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { RULE_TEXT } from "@/components/admin/customer-visit/list/parts/rules";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { and, bookArgs, forForm, newBooking, notKept, placesAsk, waitArgs, waitsFor, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type HeldForm, type Intake } from "@/lib/admin/in-hand/hold";
+import { and, bookArgs, forCustomer, forForm, fromChat, newBooking, notKept, placesAsk, waitArgs, waitsFor, withPerson, type HandBooking, type HandMassage, type HandSnapshot, type HeldForm, type Intake } from "@/lib/admin/in-hand/hold";
 import type { Wanted } from "@/lib/admin/in-hand/places";
 import { formatDate } from "@/shared/format/dates";
 import { errorText } from "@/shared/format/errors";
@@ -54,7 +54,8 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   const addOnById = useMemo(() => new Map(addOns.map((addOn) => [addOn._id as string, addOn])), [addOns]);
   const nameOf = useCallback((id: string) => staff.find((person) => person._id === id)?.name ?? "Somebody", [staff]);
 
-  const [booking, setBooking] = useState<HandBooking>(() => start.back?.booking ?? start.booking ?? firstBooking(services, start.wanted?.staffId));
+  const [given] = useState(() => start.booking ?? askedBooking(start, services) ?? (start.customer && forCustomer(start.customer, services, firstMassage(services).service)));
+  const [booking, setBooking] = useState<HandBooking>(() => start.back?.booking ?? given ?? firstBooking(services, start.wanted?.staffId));
   const [saving, setSaving] = useState<"book" | "wait" | null>(null), [error, setError] = useState("");
 
   const massages = [...new Set(booking.people.map((person) => person.serviceId))].sort().join();
@@ -83,7 +84,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   }, [change, setChosen]);
 
   // Typed or chosen by hand: leaving the page would lose it.
-  const typed = booking !== start.booking && (booking.guest !== null || booking.search.trim() !== "" || booking.notes.trim() !== "" || booking.people.some((person) => person.name.trim() !== ""));
+  const typed = booking !== given && (booking.guest !== null || booking.search.trim() !== "" || booking.notes.trim() !== "" || booking.people.some((person) => person.name.trim() !== ""));
   useUnsavedGuard(typed || saving !== null, { search: false });
 
   const save = useMutation(api.services.commands.bookTogether.bookTogether);
@@ -134,7 +135,7 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
   return (
     <HandBar
       booking={booking} services={services} serviceById={serviceById} addOns={addOns} addOnById={addOnById} intakes={intakes} staff={staff} places={places}
-      error={error} saving={saving !== null} savingText={saving === "wait" ? "No connection. They are on the waiting list as soon as you are back online." : undefined} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back && !start.booking} mayChangeBeds={mayChangeBeds}
+      error={error} saving={saving !== null} savingText={saving === "wait" ? "No connection. They are on the waiting list as soon as you are back online." : undefined} walkIn={place !== null && place.start - now <= WALK_IN_MS} asksGuest={!start.back && !given} mayChangeBeds={mayChangeBeds}
       nameOf={nameOf}
       onBooking={change} onPerson={changePerson} onEverybody={(next) => change((before) => ({ ...before, people: before.people.map(next) }))}
       onForm={() => onForm(forForm(booking, intakes))}
@@ -145,6 +146,12 @@ export function InHand({ start, store, date, onDate, schedule, services, staff, 
       onClose={() => onClose(left())}
     />
   );
+}
+
+/** Said yes to in a chat. Without that massage on sale the bar opens as usual. */
+function askedBooking({ asked }: HandStart, services: readonly Service[]) {
+  const service = asked && services.find((one) => one._id === asked.serviceId);
+  return service && fromChat(asked, service);
 }
 
 function firstBooking(services: readonly Service[], staffId?: StaffId): HandBooking {

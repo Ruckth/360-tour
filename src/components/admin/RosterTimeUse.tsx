@@ -6,7 +6,7 @@ import { resortTime24, resortTodayIso } from "convex/shared/time";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { HATCH } from "@/components/admin/PaidBar";
-import { useMayBook } from "@/components/admin/SiteStayDetails";
+import { useMayBook } from "@/components/admin/may-book";
 import { Button } from "@/components/ui/button";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { useNow } from "@/lib/staff-bookings";

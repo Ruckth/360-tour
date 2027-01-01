@@ -18,7 +18,8 @@ import { sourceLabel } from '@/components/admin/labels';
 import { errorText } from '@/shared/format/errors';
 import { staffDate, staffDateTime } from '@/shared/format/dates';
 import { resortMidnight } from 'convex/shared/time';
-import { useMayBook, useWork } from './SiteStayDetails';
+import { useMayBook } from './may-book';
+import { useWork } from './SiteStayDetails';
 
 type Property = { _id: Id<'properties'>; name: string };
 type Source = FunctionReturnType<typeof api.bookings.calendar.ical.listSources>[number];

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/shared/format/errors";
 import { useStaffAccess } from "./staff-access";
+import { useMayBook } from "./may-book";
 
 /** Runs one action at a time and keeps what went wrong on screen. */
 export function useWork(fallback: string) {
@@ -22,12 +23,6 @@ export function useWork(fallback: string) {
     finally { setBusy(false); }
   };
   return { busy, error, run };
-}
-
-/** Whether this person may change stays, as the server asks: only people with their own list need the switch for it. */
-export function useMayBook() {
-  const { ownList, customerPermissions } = useStaffAccess();
-  return !ownList || !customerPermissions || customerPermissions.includes("book");
 }
 
 /** Who may look a guest up by name while booking. The server keeps that to those who book massages: front desk with only the stays types the name. */

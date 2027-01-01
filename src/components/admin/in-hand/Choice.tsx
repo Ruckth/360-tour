@@ -93,6 +93,15 @@ export function Lines({ label, lines, value, onChoose, searchable = false, searc
     goes.current = false;
     goTo(to);
   }, [to]);
+  // A long list opens where the chosen line is, once its place on the screen is known.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const list = found.current?.closest<HTMLElement>("[role=dialog]"), line = found.current?.querySelector("button[aria-pressed=true]");
+      const below = list && line ? line.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom : 0;
+      if (list && below > 0) list.scrollTop += below + list.clientHeight / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return (
     <div ref={found} role="group" aria-label={label} onKeyDown={moveFocus} className="grid gap-0.5">
       {searchable || search ? (

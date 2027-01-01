@@ -45,6 +45,8 @@ test("a guest who asked for their therapist never makes room", async ({ page }) 
   await full(page);
   await page.evaluate(() => window.desk.spa((spa) => { const anna = spa.appointments.find((one) => one.guestName === "Anna Schmidt")!; anna.askedStaffId = anna.staffId; }));
   await page.getByRole("button", { name: "New appointment" }).first().click();
+  // The bar takes its room from the calendar: the hours stand still only after it.
+  await expect(main(page)).toContainText("10:00 with");
   await tap(page, MALI, 16);
   await expect(said(page)).toHaveText(/^Mali has Anna/);
   await page.waitForTimeout(200);

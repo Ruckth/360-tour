@@ -4,7 +4,7 @@ import { resortDateTime } from "convex/shared/time";
 import type { IntakeField } from "convex/shared/intakeRules";
 import { firstMassage, firstQuestion } from "@/components/admin/in-hand/first";
 import { firstName, guestName } from "@/lib/admin/in-hand/calendar";
-import { allSame, and, asLastTime, bookAgain, bookArgs, canWait, forForm, fromWaiting, handPrice, massageName, newBooking, notKept, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, waitArgs, waitsFor, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
+import { allSame, and, asLastTime, bookAgain, bookArgs, canWait, forCustomer, forForm, fromChat, fromWaiting, handPrice, massageName, newBooking, notKept, placesAsk, planFor, pressures, sessionsLeft, stayOn, unanswered, waitArgs, waitsFor, withPeople, withPerson, withService, type Intake, type StayGuest } from "@/lib/admin/in-hand/hold";
 
 const id = <T extends "services" | "staff" | "serviceAddOns" | "bookings">(text: string) => text as Id<T>;
 const service = (name: string, fields: Partial<Doc<"services">> = {}) => ({ _id: id<"services">(name), name, durationMin: 60, bufferMin: 15, price: 1200_00, currency: "THB", staffIds: [], status: "active", category: "Massage", ...fields }) as unknown as Doc<"services">;
@@ -241,4 +241,32 @@ describe("what the form with every field takes over", () => {
     expect(withGuest(null, { people }).massage.pressure).toBe("Firm");
     expect(forForm({ ...newBooking(thai), people }, new Map([["thai", intake([pressure], false)]])).massage.pressure).toBeUndefined();
   });
+});
+
+describe("agreed in a chat", () => {
+  const chat = "chat1" as Id<"conversations">, guest = { name: "Maya Lin", phone: "+66810000021", email: "", language: "de" as const };
+  test("that massage for as many people, for whom the chat is with; Save says which chat", () => {
+    const booking = fromChat({ durationMin: 90, people: 2, chat, guest }, thai);
+    expect(booking).toMatchObject({ guest: { kind: "new", ...guest }, people: [{ serviceId: "thai", durationMin: 90 }, { serviceId: "thai", durationMin: 90 }], chat });
+    const place = { start: noon("2026-11-12"), staffIds: [id<"staff">("nok"), id<"staff">("dao")] };
+    expect(bookArgs(booking, place, services, addOns)).toMatchObject({ chatSessionId: chat, people: [{ guestName: "Maya Lin", guestPhone: "+66810000021" }, {}] });
+    expect(bookArgs({ ...booking, chat: undefined }, place, services, addOns)).not.toHaveProperty("chatSessionId");
+    // The full form, opened from the bar, keeps it too.
+    expect(forForm(booking, new Map())).toMatchObject({ chat, name: "Maya Lin" });
+  });
+  test("a chat that says nothing of them, and a length that isn't on sale any more", () => {
+    expect(fromChat({ durationMin: 90, people: 1, chat, guest: null }, thai).guest).toBeNull();
+    expect(fromChat({ durationMin: 90, people: 1, chat, guest: { name: "", phone: "", email: "" } }, thai).guest).toBeNull();
+    expect(fromChat({ durationMin: 75, people: 9, chat, guest: null }, thai).people.map((person) => person.durationMin)).toEqual([60, 60, 60, 60]);
+  });
+});
+
+test("opened from a customer's page: their last massage at its length, and the rest of it in one press", () => {
+  const anna = { name: "Anna Sample", contact: { kind: "phone" as const, last4: "0041" }, customerId: "c1" as StayGuest["customerId"], last: { ...last, serviceId: thai._id, minutes: 90, addOnIds: [] }, sessions: [] };
+  const booking = forCustomer(anna, [foot, thai], foot);
+  expect(booking).toMatchObject({ guest: { kind: "before", name: "Anna Sample", customerId: "c1" }, people: [{ serviceId: "thai", durationMin: 90, staffId: undefined }] });
+  expect(asLastTime(booking, new Map([[thai._id as string, { ...thai, staffIds: [id<"staff">("nok")] }]]), [], () => true)).toMatchObject({ staffId: "nok" });
+  // Never here, or that massage is no longer on sale: the usual one.
+  expect(forCustomer({ ...anna, last: null }, [foot, thai], foot).people[0].serviceId).toBe("foot");
+  expect(forCustomer(anna, [foot], foot).people[0]).toMatchObject({ serviceId: "foot", durationMin: 45 });
 });

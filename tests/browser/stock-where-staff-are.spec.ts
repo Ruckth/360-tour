@@ -255,6 +255,7 @@ for (const locale of locales) {
 test("the line refits when the phone turns and when the language is longer", async ({ page }) => {
   await answer(page, NINE, waiting(5));
   await page.goto(till());
+  await page.locator("[data-signed-in=receiver]").waitFor();
   await expect(moreButton(page)).toBeVisible();
   const upright = await line(page).locator("a").count();
   await page.setViewportSize({ width: 844, height: 390 });
@@ -292,6 +293,7 @@ for (const [name, jobs, buttons] of [
 test("the keyboard reaches only what is shown, and after the button what it opened", async ({ page }) => {
   await answer(page, NINE, waiting(5));
   await page.goto(till());
+  await page.locator("[data-signed-in=receiver]").waitFor();
   await expect(moreButton(page)).toBeVisible();
   const links = line(page).locator("a");
   const fitted = await links.count();

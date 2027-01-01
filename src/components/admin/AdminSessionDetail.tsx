@@ -36,6 +36,7 @@ import {
   formatDateTime,
   latestColleagueReply,
   relativeTime,
+  replyWindowOver,
   truncate,
   visitorLabel,
 } from "@/components/admin/admin-chat-format";
@@ -244,6 +245,7 @@ export function AdminSessionDetail({
   actions,
   replyAction,
   onBook,
+  onFreeTimes,
   actionError,
   followUp,
   composerNotice,
@@ -284,6 +286,8 @@ export function AdminSessionDetail({
   replyAction?: ReactNode;
   /** Set for staff who may book a stay. */
   onBook?: () => void;
+  /** Set for staff who may book a massage. */
+  onFreeTimes?: () => void;
   actionError?: ReactNode;
   /** Set when the list beside this pane is empty: the pane says so instead of "choose one". */
   emptyList?: boolean;
@@ -411,8 +415,7 @@ export function AdminSessionDetail({
     colleague && now - colleague.at < COLLEAGUE_NOTE_MS ? `${colleague.name} replied ${relativeTime(colleague.at, now)}` : null,
   ].filter(Boolean).join(" · ");
   const windowClosesAt = replyWindow?.applies ? replyWindow.closesAt : undefined;
-  const replyWindowClosed =
-    replyWindow?.applies === true && (typeof windowClosesAt !== "number" || now > windowClosesAt);
+  const replyWindowClosed = replyWindowOver(replyWindow, now);
   const replyWindowClosingSoon =
     !replyWindowClosed && typeof windowClosesAt === "number" && windowClosesAt - now < WINDOW_WARNING_MS;
 
@@ -443,10 +446,11 @@ export function AdminSessionDetail({
   const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiOff ? "Staff only" : session.aiPaused ? "AI paused" : "AI on";
 
   // What can be done with the chat stands flat under the reply box, so the words of the guest and the answer come first.
-  const tools = (insert?: ReactNode) => insert || onBook || replyAction || handoff ? (
+  const tools = (insert?: ReactNode) => insert || onBook || onFreeTimes || replyAction || handoff ? (
     <div role="group" aria-label="Chat tools" className="-mx-2 mt-1 flex flex-wrap gap-1">
       {insert}
       {onBook ? <Button type="button" variant="ghost" size="sm" className={CHAT_TOOL} aria-label="Book a stay" onClick={onBook}><CalendarPlus className="size-4" aria-hidden="true" />Book</Button> : null}
+      {onFreeTimes ? <Button type="button" variant="ghost" size="sm" className={CHAT_TOOL} aria-label="Send free times" onClick={onFreeTimes}><Clock3 className="size-4" aria-hidden="true" />Free times</Button> : null}
       {replyAction}
       {handoff}
     </div>

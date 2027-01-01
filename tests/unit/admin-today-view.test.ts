@@ -204,7 +204,8 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving0");
     expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due—");
     expect(host.querySelector('a[href="/admin/hotel?today=arriving"] [data-count]')?.className).toContain("text-muted-foreground");
-    expect(region("Arrivals")).toBeNull();
+    // No rows, but the day's first stay can start there.
+    expect(region("Arrivals")?.textContent).toBe("Arrivals 0New stay");
     expect(region("Owing")).toBeNull();
   });
 

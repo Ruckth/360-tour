@@ -7,7 +7,8 @@ import Link from "@/platform/link";
 import { stayRange } from "../admin-bookings-shared";
 import { useConfirm } from "../ConfirmDialog";
 import { sourceLabel } from "../labels";
-import { useMayBook, useWork } from "../SiteStayDetails";
+import { useMayBook } from "../may-book";
+import { useWork } from "../SiteStayDetails";
 
 export type Asked = FunctionReturnType<typeof api.bookings.calendar.siteStays.today>["asked"][number];
 

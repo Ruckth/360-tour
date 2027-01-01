@@ -25,7 +25,8 @@ test("takes a photo, then lines the next one up with it", async ({ page }) => {
   const camera = page.getByRole("dialog", { name: "Take photos" });
   await camera.getByRole("button", { name: "Take photo" }).tap();
   await camera.getByRole("button", { name: "Save photo" }).tap();
-  await expect(tiles(page)).toHaveCount(1);
+  // "Saving…" takes a while on a busy machine: the photo is made smaller first.
+  await expect(tiles(page)).toHaveCount(1, { timeout: 20_000 });
   await page.getByRole("button", { name: "Take photos" }).tap();
   await expect(camera.getByText(/Line up with the faint photo from/)).toBeVisible();
   await expect(camera.getByTestId("outline")).toBeVisible();

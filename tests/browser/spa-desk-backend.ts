@@ -248,6 +248,11 @@ export function spaDeskBackend(desk: SpaDesk) {
           phone: one.guestPhone ?? "", email: one.guestEmail ?? "", ...(one.guestLocale ? { language: one.guestLocale } : {}), stay: one.bookingId && guest?.checkIn ? { bookingId: one.bookingId, villaName: guest.villaName!, checkIn: guest.checkIn, checkOut: guest.checkOut! } : null,
         } : null;
       },
+      // Whose page a booking is opened from. Nobody else is known here.
+      "services/guests:savedGuest": ({ customerId }: { customerId: string }) => {
+        const one = desk.guests.find((guest) => guest.customerId === customerId);
+        return one ? guestsToBook(one.name, resortTodayIso(Date.now())).before.find((found) => found.customerId === customerId) ?? null : null;
+      },
       "services/addOns:listAddOns": () => desk.addOns,
       "services/intake:appointmentDetails": () => null,
       "notifications/admin:beforeVisitChange": ({ appointmentId }: { appointmentId: string }) => desk.tells ? { apps: byId(appointmentId).guestEmail ? ["email"] : [], soon: true, held: false, nothing: byId(appointmentId).guestEmail ? null : "no_app", confirmation: false, canSkip: true } : null,

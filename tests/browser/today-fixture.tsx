@@ -15,6 +15,7 @@ import "@/app.css";
 /*
  * Today on a made-up day. ?day=full (12 arrivals, 9 leaving, 8 owing, things waiting) or empty.
  * ?who=owner (sees money), manager (no money), spa (spa desk only). ?fail=1: the messages and the spa day can't be read.
+ * ?mayNotBook: somebody with their own list who doesn't change stays and massages.
  * ?visit=1: the guest's visit page is on. ?month=left (the default on a full day), done: what is left of the month before, for the owner.
  */
 const params = new URLSearchParams(location.search);
@@ -28,6 +29,7 @@ const access: StaffAccessView = {
   email: "desk@example.test", role: who === "owner" ? "owner" : "manager", pendingInvitation: null, companyScope: who !== "spa", branches: [], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: who === "spa" ? { ...none, services: true, operations: true } : all,
   ...(who === "owner" ? { marketingCapabilities: { sales: true } as never } : {}),
+  ...(params.has("mayNotBook") ? { ownList: true as const, customerPermissions: [] } : {}),
   ...(params.get("visit") === "1" ? { customerSwitches: { visit: true } as never } : {}),
 };
 

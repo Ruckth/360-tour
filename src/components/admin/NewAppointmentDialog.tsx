@@ -296,6 +296,9 @@ export function NewAppointmentDialog({
     setError("");
     try {
       const answers = intake ? validateIntakeAnswers(intake.fields, "booking", "desk", intakeAnswers) : undefined;
+      const person = stay
+        ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
+        : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) };
       const result = await createAppointment({
         serviceId,
         ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
@@ -311,9 +314,9 @@ export function NewAppointmentDialog({
         // The therapist they asked for in the bar, while the same one is chosen here.
         ...(massage?.staffId && massage.staffId === staffId ? { askedStaffId: massage.staffId } : {}),
         ...(held?.waitingId ? { waitingId: held.waitingId } : {}),
-        ...(stay
-          ? { guestName: who.trim() || stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
-          : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
+        ...person,
+        // A booking is kept with its chat only with a name and a phone.
+        ...(held?.chat && person.guestName && person.guestPhone ? { chatSessionId: held.chat } : {}),
         ...(rebook || held?.again ? { rebookedFromId: rebook?._id ?? held?.again } : {}),
         ...(returning.pick ? { found: true, ...(returning.customerId ? { customerId: returning.customerId } : {}) }
           : same ? { found: true, ...(held?.customerId ? { customerId: held.customerId } : {}) } : {}),

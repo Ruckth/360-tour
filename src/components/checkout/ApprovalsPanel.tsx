@@ -155,7 +155,12 @@ function ApprovalsButton({ heldGoods, requests, publish, linked }: { heldGoods: 
     setOpen(false);
   }, [open, rows.length, more, notice]);
 
+  /** `result` is empty while a decision is on its way: the line of the one before goes, so the panel never closes with it. */
   function onDecided(requestId: string, result: string) {
+    if (!result) {
+      setNotice("");
+      return;
+    }
     const others = rowsNow.current.filter((row) => row._id !== requestId).length;
     setSelectedId(null);
     // Older pages may still hold requests: keep the panel open on them.

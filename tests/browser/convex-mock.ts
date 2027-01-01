@@ -212,8 +212,9 @@ export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0],
   useWatched(!backend || args === "skip" ? [] : asked.map(({ cursor, numItems }) => [name, { ...(args as object), paginationOpts: { numItems, cursor } }]));
   if (!backend) {
     const handler = query && args !== "skip" ? queryHandlers.get(name) : undefined;
-    const results = handler ? (handler(args as never) as unknown[]) : [];
-    return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
+    const results = handler ? (handler(args as never) as unknown[] | undefined) : [];
+    // `?late=`: not there yet.
+    return results ? { results, status: "Exhausted", isLoading: false, loadMore: () => undefined } : { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
   }
   if (args === "skip") return { results: [], status: "LoadingFirstPage", isLoading: true, loadMore: () => undefined };
   const requested = asked;

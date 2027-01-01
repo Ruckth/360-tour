@@ -475,6 +475,8 @@ registerFixtureFunctions({
     },
     "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => (holdPreferences ? undefined : preferences[calendar] ?? null),
     "services/admin:listServices": () => services,
+    // Who a chat is with, for a booking opened from it; ?nobodyChat: it says nothing of them.
+    "services/chatTimes:guest": () => params.has("nobodyChat") ? { name: "", email: "", phone: "" } : { name: "Marta Silva", email: "marta@example.com", phone: "+351 555 010 020", language: "es" as const },
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to, lists }: { from: number; to: number; lists?: boolean }) => {
       const shifts = [];
@@ -502,7 +504,7 @@ registerFixtureFunctions({
       const midnight = at(date, "00:00"), minute = (time: number) => Math.round((time - midnight) / 60_000);
       return { workStartMin: minute(at(date, spa.hours.from)), workEndMin: minute(at(date, spa.hours.to)), busyBlocks: desk.appointments.filter((one) => one._id !== appointmentId && one.staffId === staffId && one.status !== "cancelled" && one.status !== "no_show" && one.start >= midnight && one.start < midnight + DAY_MS).map((one) => ({ startMin: minute(one.start), endMin: minute(one.blockedUntil), label: "Booked" })) };
     },
-    "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
+    "services/admin:findNextOpenSlot": () => ({ slot: null, from: day(1), through: day(14) }),
     "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({
       limited: false,
       stays: desk.stays.filter((s) => s.status !== "cancelled" && s.checkIn <= date && s.checkOut >= date && s.guestName.toLowerCase().includes(query.trim().toLowerCase())).map((s) => ({

@@ -158,3 +158,18 @@ export const waitingGuest = adminQuery({
 		};
 	},
 });
+
+/** One customer as the booking bar takes them, opened from their own page: what guestsToBook says of somebody who was found. Null: not for this person to open, or they take no new visit. */
+export const savedGuest = adminQuery({
+	args: { customerId: v.id('customers'), ...seenOnArg },
+	returns: v.union(v.null(), v.object({ ...known, name: v.string(), contact })),
+	handler: async (ctx, { customerId }) => {
+		const staff = ctx.operationsAccess;
+		requireListed(staff, 'book');
+		if (!await worksAtResort(ctx, staff) || !await reachReader(ctx, staff).customer(customerId)) return null;
+		const profiles = await profilesOf(ctx, customerId), [profile] = profiles;
+		if (!profile || profile.archivedAt !== undefined || (await erasingProfiles(ctx, profiles.map(one => one._id))).size) return null;
+		// eslint-disable-next-line convex-queries/no-clock -- which prepaid sessions can still be used: read once, as the bar opens
+		return { ...await guestReader(ctx, Date.now())(profiles), name: profile.name, contact: maskContact(profile.phone, profile.email) };
+	},
+});
