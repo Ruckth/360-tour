@@ -77,9 +77,9 @@ type Appointment = Doc<"appointments"> & { contactHidden?: true };
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-12 grid-cols-[96px_minmax(0,1fr)] items-start gap-3 py-3 text-sm">
-      <dt className="pt-px text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-foreground">{children}</dd>
+    <div className="flex min-h-12 flex-wrap items-start gap-x-3 py-3 text-sm">
+      <dt className="w-24 shrink-0 pt-px text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-[min(10rem,100%)] flex-1 wrap-anywhere text-foreground">{children}</dd>
     </div>
   );
 }
@@ -225,7 +225,7 @@ export function AppointmentSheet({
   const turnaround = appointment ? turnaroundMinutes(appointment) : 0;
   const visitPage = access.customerSwitches?.visit === true;
   const statusLine = appointment && status ? (
-    <SheetDescription className={cn("mt-2 flex flex-wrap items-center gap-2", visitPage && "order-last col-span-2")}><StatusBadge {...status} />
+    <SheetDescription className={cn("mt-2 flex flex-wrap items-center gap-2", visitPage && "order-last w-full")}><StatusBadge {...status} />
       {!editing && next ? (
         <Button variant={balanceDue ? "ghost" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
           {pending === next ? <Spinner className="text-current" /> : null}
@@ -260,14 +260,14 @@ export function AppointmentSheet({
               With the visit page on, the status line runs the full width, under the icons too, so its buttons
               stay on one line. With it off the header is as it always was.
             */}
-            <header className={visitPage ? "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3" : "flex items-start justify-between gap-3"}>
-              <div className="min-w-0">
+            <header className={cn("flex flex-wrap items-start justify-between gap-x-3", !visitPage && "gap-y-3")}>
+              <div className="min-w-[min(6.5rem,100%)] flex-1">
                 <p className="mb-1 text-xs text-muted-foreground">Appointment</p>
                 <SheetTitle className="text-balance font-serif text-2xl font-semibold"><span className="sr-only">Appointment · </span>{appointment.guestName || "Unnamed guest"}</SheetTitle>
                 {visitPage ? null : statusLine}
               </div>
               {visitPage ? statusLine : null}
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex flex-wrap items-center gap-0.5">
                 <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={startEditing}><Pencil aria-hidden className="size-4" /></Button>
                 {!editing ? (
                   <MoreMenu
@@ -314,8 +314,8 @@ export function AppointmentSheet({
                   </Detail>
                   {addOns.length || (offered?.length && !lock) ? (
                     <Detail label="Add-ons">
-                      <span className="flex items-start justify-between gap-2">
-                        <span className="min-w-0">
+                      <span className="flex flex-wrap items-start justify-between gap-2">
+                        <span className="min-w-[min(5rem,100%)] flex-1">
                           {addOns.length ? addOns.map((addOn) => <span key={addOn.addOnId} className="block">{addOnLine(addOn, appointment.currency)}</span>) : "None"}
                           {addOns.length && appointment.paymentStatus !== "unpaid" && !appointment.rangeOffer && appointment.addOnsBilled === undefined && appointment.addOnsPaid === undefined ? <span className="block text-xs text-muted-foreground">Not charged: this visit was paid before add-ons were.</span> : null}
                           {lock && addOns.length ? <span className="block text-xs text-muted-foreground">{lock}</span> : null}
@@ -330,7 +330,7 @@ export function AppointmentSheet({
                   ) : null}
                   <Detail label="Staff">
                     {staff ? (
-                      <span className="flex items-center gap-2">
+                      <span className="flex flex-wrap items-center gap-x-2">
                         <StaffAvatar staff={staff} className="size-6" />
                         {appointment.staffNameSnapshot ?? staff.name} <span className="text-muted-foreground">· {staff.role}</span>
                       </span>
@@ -382,8 +382,8 @@ export function AppointmentSheet({
                     </Detail>
                   ) : null}
                   {appointment.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : null}
-                  {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
-                  {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
+                  {appointment.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${appointment.guestPhone}`}>{appointment.guestPhone}</a></Detail> : null}
+                  {appointment.guestEmail ? <Detail label="Email"><a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${appointment.guestEmail}`}>{appointment.guestEmail}</a></Detail> : null}
                   {appointment.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{appointment.notes}</span></Detail> : null}
                   {appointment.bookingId && access.capabilities.bookings ? <Detail label="Villa stay"><Button variant="link" className="-my-3 h-auto min-h-11 pointer-coarse:min-h-11 w-full max-w-full justify-between whitespace-normal px-0 text-left font-normal text-foreground" disabled={!stay} onPointerEnter={LazyBookingSheet.preload} onFocus={LazyBookingSheet.preload} onTouchStart={LazyBookingSheet.preload} onClick={() => setStayOpen(true)}><span className="sr-only">Open stay · </span><span className="grid min-w-0"><span className="truncate">{stay ? stay.propertyName : "Loading stay…"}</span>{stay ? <span className="text-sm text-muted-foreground"><span className="sr-only"> · </span>until {displayDate(stay.checkOut)}</span> : null}</span><ChevronRight aria-hidden className="size-4 shrink-0" /></Button></Detail> : null}
                   {appointment.rebookedFromId ? <Detail label="Booked again">{originalReference === undefined ? "Loading original reference…" : originalReference ? `From ${originalReference}` : "Original appointment unavailable"}</Detail> : null}
@@ -506,7 +506,7 @@ function AddAnotherPerson({ appointment, service, onAdd }: { appointment: Appoin
   const free = slots?.some((slot) => slot.start === appointment.start);
   return (
     <div className="grid justify-items-start gap-1 py-2">
-      <Button variant="ghost" className="-ms-4 h-11" disabled={!free} onClick={onAdd}>
+      <Button variant="ghost" className="-ms-4 h-auto min-h-11 max-w-[calc(100%+1rem)] shrink text-start whitespace-normal" disabled={!free} onClick={onAdd}>
         <UserPlus aria-hidden className="size-4" />Add another person · {resortTime24(appointment.start)}
       </Button>
       {free === false ? <p className="text-xs text-muted-foreground">Nobody else is free at that time.</p> : null}

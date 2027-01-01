@@ -184,18 +184,18 @@ export function CancelStayDialog({ booking, noShow = false, onClose, onSaved }: 
       {paid ? <PaidBar parts={parts} currency={money.currency} /> : null}
       {paid && !fullRefund && !approve ? <p className="text-sm">The payment is kept. Someone who approves refunds can give money back afterwards.</p> : null}
       {paid && !fullRefund && approve ? (
-        <ToggleGroup variant="segmented" value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
-          <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
-          <ToggleGroupItem value="refund" className="min-h-11 flex-1">Record a refund</ToggleGroupItem>
+        <ToggleGroup variant="segmented" sizing="fit" className="w-full" value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
+          <ToggleGroupItem value="keep" className="min-h-11 flex-auto">Keep the payment</ToggleGroupItem>
+          <ToggleGroupItem value="refund" className="min-h-11 flex-auto">Record a refund</ToggleGroupItem>
         </ToggleGroup>
       ) : null}
       {refunding ? data === undefined ? <p role="status" className="text-sm">Loading refundable payments…</p>
         : !data?.complete ? <p role="alert" className="text-sm">Review the complete payment history before recording a refund. You can still cancel and keep the payment.</p>
           : <RefundRows id="cancel-refund" refund={refund} currency={money.currency} /> : null}
       {feeMost > 0 && !refunding ? <div className="grid gap-2">
-        <ToggleGroup variant="segmented" value={charging ? "fee" : "none"} onValueChange={(value) => setCharging(value === "fee")} aria-label="No-show fee">
-          <ToggleGroupItem value="none" className="min-h-11 flex-1">Charge nothing</ToggleGroupItem>
-          <ToggleGroupItem value="fee" className="min-h-11 flex-1">Charge a fee</ToggleGroupItem>
+        <ToggleGroup variant="segmented" sizing="fit" className="w-full" value={charging ? "fee" : "none"} onValueChange={(value) => setCharging(value === "fee")} aria-label="No-show fee">
+          <ToggleGroupItem value="none" className="min-h-11 flex-auto">Charge nothing</ToggleGroupItem>
+          <ToggleGroupItem value="fee" className="min-h-11 flex-auto">Charge a fee</ToggleGroupItem>
         </ToggleGroup>
         {charging ? <>
           <Label htmlFor="no-show-fee">No-show fee ({booking.currency}), at most {formatMoney(feeMost, booking.currency)}</Label>

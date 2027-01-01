@@ -714,8 +714,8 @@ export function NewBookingDialog({
           </fieldset>
           {/* Separate from the scroller: the footer never covers a field. */}
           <DialogFooter className="-mx-5 shrink-0 flex-col gap-2 border-t border-border bg-card px-5 pt-3 shadow-[0_-8px_12px_-10px_rgb(0_0_0/0.15)] pb-[max(env(safe-area-inset-bottom),1rem)] sm:flex-col sm:items-stretch">
-            <div className="flex w-full items-center justify-between gap-3">
-              <p className="min-w-0 text-xs" aria-live="polite" data-sentence-budget="ignore">
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+              <p className="min-w-[min(6rem,100%)] flex-1 text-xs" aria-live="polite" data-sentence-budget="ignore">
                 <span className="block font-sans text-lg font-semibold tabular-nums">Total {total !== null ? formatMoney(total, property?.currency ?? "THB") : "—"}</span>{" "}
                 {nights > 0 ? <span className="text-muted-foreground">{nights} {nights === 1 ? "night" : "nights"}</span> : null}
               </p>

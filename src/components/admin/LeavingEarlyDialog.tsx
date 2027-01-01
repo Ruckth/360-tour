@@ -102,9 +102,9 @@ export function LeavingEarlyDialog({ booking, properties, onClose, onSaved }: { 
         </div>
         {money.net > 0 ? <PaidBar parts={parts} currency={money.currency} /> : null}
         {credit > 0 ? <>
-          <ToggleGroup variant="segmented" value={choice} onValueChange={setChoice} aria-label="What happens to the nights not slept">
-            <ToggleGroupItem value="back" className="min-h-11 flex-1">Give back</ToggleGroupItem>
-            <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
+          <ToggleGroup variant="segmented" sizing="fit" className="w-full" value={choice} onValueChange={setChoice} aria-label="What happens to the nights not slept">
+            <ToggleGroupItem value="back" className="min-h-11 flex-auto">Give back</ToggleGroupItem>
+            <ToggleGroupItem value="keep" className="min-h-11 flex-auto">Keep the payment</ToggleGroupItem>
           </ToggleGroup>
           {giving ? data === undefined ? <p role="status" className="text-sm">Loading refundable payments…</p>
             : !data?.complete ? <p role="alert" className="text-sm">Review the complete payment history before recording a refund. You can still keep the payment.</p>

@@ -178,13 +178,13 @@ export function RescheduleDialog({
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">Time</legend>
           {options === undefined ? (
-            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+            <div role="status" aria-label="Finding open times" className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">
               {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9" />)}
             </div>
           ) : chips.length === 0 ? (
             full ? null : <p className="text-sm text-muted-foreground">No open times on this day.</p>
           ) : (
-            <div ref={revealSelected} className="relative grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto p-0.5 sm:grid-cols-6">
+            <div ref={revealSelected} className="relative grid max-h-48 grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5 overflow-y-auto p-0.5">
               {chips.map((time) => {
                 const active = time === start;
                 // The booked time itself is never flagged; a moved time that isn't open is.
@@ -195,7 +195,7 @@ export function RescheduleDialog({
                     size="sm"
                     chosen={active}
                     data-selected={active || undefined}
-                    className={cn("px-0 tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
+                    className={cn("px-0 whitespace-nowrap tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
                     onClick={() => setStart(time)}
                   >
                     {staffTime(time)}

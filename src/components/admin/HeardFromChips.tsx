@@ -33,7 +33,7 @@ export function HeardFromChips({
             disabled={disabled}
             onClick={() => onChange(pressed ? null : option)}
             className={cn(
-              "inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ease-out pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45",
+              "inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition-colors duration-150 ease-out pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45",
               pressed ? "bg-foreground text-background" : "hover:bg-muted",
             )}
           >

@@ -649,7 +649,7 @@ export function NewAppointmentDialog({
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
             <p aria-live="polite" className={summary ? "min-w-0 self-center text-sm text-muted-foreground sm:me-auto" : "sr-only"}>{summary}</p>
-            <Button type="submit" disabled={saving || returning.loading || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
+            <Button type="submit" className="h-auto min-h-10 shrink whitespace-normal" disabled={saving || returning.loading || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}
             </Button>

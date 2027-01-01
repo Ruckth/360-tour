@@ -117,7 +117,7 @@ export function AppointmentTimeSection({
         key={slot.start}
         size="sm"
         chosen={active}
-        className="px-0 tabular-nums"
+        className="px-0 whitespace-nowrap tabular-nums"
         onClick={() => onChooseStart(slot.start, false)}
       >
         {resortTime24(slot.start)}
@@ -150,7 +150,7 @@ export function AppointmentTimeSection({
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">Time</legend>
           {loading ? (
-            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+            <div role="status" aria-label="Finding open times" className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">
               {Array.from({ length: 8 }, (_, i) => (
                 <Skeleton key={i} className="h-9" />
               ))}
@@ -180,7 +180,7 @@ export function AppointmentTimeSection({
           ) : openSlots?.length === 0 ? (
             noOpenTimes
           ) : (
-            <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-6">
+            <div className="grid max-h-48 grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5 overflow-y-auto">
               {openSlots?.map(timeChip)}
               {otherTimeChip}
             </div>

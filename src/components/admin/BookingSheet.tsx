@@ -104,9 +104,9 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-12 grid-cols-[96px_minmax(0,1fr)] items-start gap-3 py-3 text-sm">
-      <dt className="pt-px text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-foreground">{children}</dd>
+    <div className="flex min-h-12 flex-wrap items-start gap-x-3 py-3 text-sm">
+      <dt className="w-24 shrink-0 pt-px text-[0.8125rem] text-muted-foreground">{label}</dt>
+      <dd className="min-w-[min(10rem,100%)] flex-1 wrap-anywhere text-foreground">{children}</dd>
     </div>
   );
 }
@@ -359,14 +359,14 @@ function BookingDetails({
 
   return (
     <div className="grid gap-5">
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-[min(6.5rem,100%)] flex-1">
           <p className="mb-1 text-xs text-muted-foreground">Villa stay</p>
           <SheetTitle className="text-balance font-serif text-2xl font-semibold">{booking.guestName}</SheetTitle>
           <TabTitle record={firstName(booking.guestName)} />
           <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} /></SheetDescription>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex flex-wrap items-center gap-0.5">
           {steps}
           {editable ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
@@ -502,16 +502,16 @@ function BookingDetails({
           </span>
         </Detail>
         {booking.contactHidden ? <Detail label="Contact"><span className="text-muted-foreground">{CONTACT_NOT_SHOWN}</span></Detail> : <>
-        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
+        {booking.guestPhone ? <Detail label="Phone"><a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`tel:${booking.guestPhone}`}>{booking.guestPhone}</a></Detail> : null}
         <Detail label="Email">
-          {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
+          {booking.guestEmail ? <a className="-my-3 inline-flex min-h-11 max-w-full items-center rounded underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring" href={`mailto:${booking.guestEmail}`}>{booking.guestEmail}</a> : "—"}
           {booking.guestEmail && booking.guestEmailsOff ? <span className="block text-muted-foreground">Entered without guest emails</span> : null}
         </Detail>
         </>}
         <Detail label="Source">
           {sourceLabel(booking.source)}
           <BookingMarketingSource attribution={booking.marketingAttribution} resultsLink={staffAccess.capabilities.marketing} />
-          {booking.source === "admin" ? <span className="mt-1.5 block"><span className="text-[13px] text-muted-foreground">Booked through</span> <span className="font-medium wrap-anywhere">{throughText(booking.bookedThrough, booking.agentName)}</span></span> : null}
+          {booking.source === "admin" ? <span className="mt-1.5 block"><span className="text-[0.8125rem] text-muted-foreground">Booked through</span> <span className="font-medium wrap-anywhere">{throughText(booking.bookedThrough, booking.agentName)}</span></span> : null}
           {hasTrackedLink(booking) ? null : <BookingHeardFrom bookingId={booking._id} heardFrom={booking.heardFrom} />}
         </Detail>
         <Detail label="Created">
@@ -553,7 +553,7 @@ function BookingDetails({
 
       {showCustomer ? (
         <section className="grid gap-2 border-t border-border pt-4">
-          <h3 className="text-[13px] text-muted-foreground">Customer (staying guest)</h3>
+          <h3 className="text-[0.8125rem] text-muted-foreground">Customer (staying guest)</h3>
           <InlineErrorBoundary resetKey={booking._id} message="Couldn't load this stay's customer. Try again.">
             <BookingGuestCustomer bookingId={booking._id} guest={{ name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null }} />
           </InlineErrorBoundary>
@@ -561,7 +561,7 @@ function BookingDetails({
       ) : null}
 
       {booking.contactHidden ? null : <div className="grid gap-2 border-t border-border pt-4">
-        <Label className="text-[13px] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
+        <Label className="text-[0.8125rem] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
         <Textarea
           id="booking-notes"
           value={notes}

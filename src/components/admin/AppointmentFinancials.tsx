@@ -178,7 +178,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
         <>
           {owed > 0 ? <Button disabled={disabled} onClick={() => router.push(`/admin/checkout?appointment=${appointment._id}`)}>Take payment</Button> : null}
           {data && appointment.paymentStatus === "unpaid" && appointment.status !== "cancelled" ? (
-            <span className="inline-flex items-center justify-center gap-1"><Button variant="ghost" className="min-h-11 flex-none" disabled={disabled} onClick={() => setDialog({ kind: "pay" })}>Record external payment…</Button><InfoTip label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
+            <span className="inline-flex items-center justify-center gap-1"><Button variant="ghost" className="h-auto min-h-11 shrink whitespace-normal" disabled={disabled} onClick={() => setDialog({ kind: "pay" })}>Record external payment…</Button><InfoTip label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
           ) : null}
         </>
       ) : (

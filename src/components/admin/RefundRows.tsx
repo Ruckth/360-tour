@@ -73,7 +73,7 @@ export function RefundRows<Reference>({ id, refund, currency }: { id: string; re
         {refund.rows.map((row, index) => (
           <li key={row.source.key} className="grid min-w-0 gap-1.5">
             <p className="text-sm wrap-anywhere">{row.source.name} <span className="text-muted-foreground tabular-nums">· {formatMoney(row.source.left, currency)} left</span></p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(6.5rem,100%),1fr))] gap-2">
               <Input id={`${id}-amount-${index}`} inputMode="decimal" value={row.text} onChange={(event) => refund.set(row.source.key, { text: event.target.value })}
                 aria-label={`Give back of ${row.source.name} (${currency})`} aria-invalid={Boolean(row.problem)} aria-describedby={row.problem ? `${hint}-${index}` : undefined} className="min-h-11" />
               <SelectField id={`${id}-method-${index}`} aria-label={`How ${row.source.name} goes back`} placeholder="Given back by" value={row.method ?? ""}

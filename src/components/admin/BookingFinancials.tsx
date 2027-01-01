@@ -243,10 +243,10 @@ function LoadedBookingFinancials({
           {headline.amount === null ? <h3 id="booking-payments" className="text-xl font-semibold">{headline.label}</h3> : <>
           <h3 id="booking-payments" className="text-xs font-medium text-muted-foreground">{headline.label}</h3>
           <p className="font-sans text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatMoney(headline.amount, money.currency)}</p></>}
-          {siteNote ? <p className="text-[13px] text-muted-foreground">{siteNote}</p> : null}
-          {parts ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{parts}</p> : null}
-          {booking.spaApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
-          {booking.extrasApart > 0 ? <p className="font-sans text-[13px] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
+          {siteNote ? <p className="text-[0.8125rem] text-muted-foreground">{siteNote}</p> : null}
+          {parts ? <p className="font-sans text-[0.8125rem] tabular-nums text-muted-foreground">{parts}</p> : null}
+          {booking.spaApart > 0 ? <p className="font-sans text-[0.8125rem] tabular-nums text-muted-foreground">{formatMoney(booking.spaApart, money.currency)} of it is paid on the appointment</p> : null}
+          {booking.extrasApart > 0 ? <p className="font-sans text-[0.8125rem] tabular-nums text-muted-foreground">{formatMoney(booking.extrasApart, money.currency)} of it is on a separate bill, under Extras</p> : null}
           {booking.dueComplete === false ? <p className="text-sm text-destructive">There may be more to pay: too many visits or open bills to count them all.</p> : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
@@ -264,7 +264,7 @@ function LoadedBookingFinancials({
           {checkoutDue(booking) > 0 ? <BookedOnBill visits={bookedAhead(booking)} currency={money.currency} /> : null}
           {canPay ? (
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
-              <span className="inline-flex w-full items-center justify-center gap-1 sm:w-auto"><Button variant="ghost" className="min-h-11 flex-none" disabled={booking.checkoutLive} onClick={() => setDialog({ kind: "pay" })}>
+              <span className="inline-flex w-full items-center justify-center gap-1 sm:w-auto"><Button variant="ghost" className="h-auto min-h-11 shrink whitespace-normal" disabled={booking.checkoutLive} onClick={() => setDialog({ kind: "pay" })}>
                 {justBooked && data.payments.length === 0 ? "Paid now" : "Record external payment…"}
               </Button><InfoTip className="size-11 after:inset-0" label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
             </DisabledReason>
