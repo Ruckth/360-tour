@@ -124,12 +124,13 @@ export function ChangeConfirmDialog({
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
           {keepLabel === null ? null : (
-            <Button type="button" variant="outline" onClick={() => void dismiss()} disabled={pending}>
+            <Button type="button" variant="ghost" className="h-auto min-h-10 shrink whitespace-normal" onClick={() => void dismiss()} disabled={pending}>
               {keepLabel}
             </Button>
           )}
           <Button
             type="button"
+            className="h-auto min-h-10 shrink whitespace-normal"
             variant={destructive ? "destructive" : "default"}
             onClick={confirm}
             disabled={pending || confirmDisabled}

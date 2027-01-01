@@ -147,6 +147,97 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
   });
 });
 
+const board = (page: Page) => page.getByRole("button", { name: "Board" });
+const villas = (page: Page) => page.getByRole("list", { name: "Villas today" }), therapists = (page: Page) => page.getByRole("list", { name: "Therapists today" });
+
+test("phone: the day board is one row of numbers until it is opened, and stays as it was left", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: SIZES.phone, hasTouch: true, timezoneId: "Asia/Bangkok" })).newPage();
+  await open(page);
+  const hotel = page.getByRole("region", { name: "Hotel" });
+  await expect(board(page)).toHaveAttribute("aria-expanded", "false");
+  // No taller than the counts it took the place of.
+  await expect.poll(async () => Math.round((await hotel.boundingBox())!.height)).toBe(44);
+  await expect(villas(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Therapists" })).toHaveCount(0);
+  await board(page).click();
+  await expect(villas(page).getByRole("listitem")).toHaveCount(3);
+  await expect(therapists(page).getByRole("listitem")).toHaveCount(3);
+  expect(await small(page)).toEqual([]);
+  await fits(page);
+  await shot(page, "board-phone");
+  await page.reload();
+  await expect(villas(page)).toBeVisible();
+  // Twice the text: names and amounts wrap, and nothing goes past its bar or the screen.
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await expect.poll(() => villas(page).getByRole("link").evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent))).toEqual([]);
+  await board(page).click();
+  await expect(villas(page)).toHaveCount(0);
+  await page.context().close();
+});
+
+test("phone: the spa desk's board is one line until it is opened", async ({ page }) => {
+  await page.setViewportSize(SIZES.phone);
+  await open(page, "?who=spa");
+  await page.getByRole("button", { name: "6 massages today" }).click();
+  await expect(therapists(page).getByRole("link")).toHaveCount(6);
+  await expect(villas(page)).toHaveCount(0);
+  await fits(page);
+});
+
+test("computer: every bar lies in its villa or at its time, adds up to the numbers, and opens the stay or the massage", async ({ page }) => {
+  await page.setViewportSize(SIZES.computer);
+  await open(page, "?villas=15");
+  await page.clock.setFixedTime(new Date("2026-11-12T14:20:00+07:00"));
+  await page.reload();
+  const bars = villas(page).getByRole("link");
+  await expect(bars).toHaveCount(23);
+  await expect(page.locator("[data-phase=arriving]")).toHaveCount(12);
+  await expect(page.locator("[data-phase=leaving]")).toHaveCount(9);
+  const due = (await bars.allTextContents()).map((text) => Number(/฿([\d,]+) due/.exec(text)?.[1].replaceAll(",", "") ?? 0)).reduce((sum, one) => sum + one, 0);
+  await expect(page.getByRole("link", { name: "Balance due: 8 stays, ฿61,400" })).toContainText("฿61,400");
+  expect(due).toBe(61_400);
+  await expect(page.getByRole("link", { name: "Ada Quist, arriving, Sea Fern Villa, ฿12,500 due" })).toHaveAttribute("href", "/admin/hotel?booking=fxbkg000000");
+  // Leaving is the left half of the villa's line, arriving the right half.
+  const [out, line, into] = await Promise.all(["[data-phase=leaving]", "[data-villa=villa0]", "[data-phase=arriving]"].map(async (one) => (await page.locator(one).first().boundingBox())!));
+  expect(out.x + out.width).toBeLessThan(line.x + line.width / 2);
+  expect(into.x).toBeGreaterThan(line.x + line.width / 2);
+  // Nobody's villas wait behind their number.
+  await expect(villas(page).getByRole("listitem")).toHaveCount(12);
+  await page.getByRole("button", { name: "3 quiet" }).click();
+  await expect(villas(page).getByRole("listitem")).toHaveCount(15);
+
+  const massage = page.getByRole("link", { name: /^14:00 to 15:00: Farid Holm, Thai massage, with Mali, Booked$/ });
+  await expect(massage).toHaveAttribute("href", /\/admin\/staff\/calendar\?date=2026-11-12&appointment=fxapt2$/);
+  await expect(page.getByRole("link", { name: /^11:00 to 12:00: Dario Fenn.*Arrived$/ })).toContainText("11:00 Arrived");
+  // The time now is said in words, and its line stands a third into the hour that began at 14:00.
+  await expect(page.getByRole("region", { name: "Therapists" })).toContainText("Now 14:20");
+  const hour = (await page.locator('[data-place][data-time="14:00"]').first().boundingBox())!, clock = (await page.locator("[data-now]").first().boundingBox())!, bar = (await massage.boundingBox())!;
+  expect(Math.abs(clock.x - (hour.x + hour.width / 3))).toBeLessThan(2);
+  expect(Math.abs(bar.x - hour.x)).toBeLessThan(2);
+  await fits(page);
+  for (const dark of [false, true]) {
+    await page.evaluate((on) => document.documentElement.classList.toggle("dark", on), dark);
+    await shot(page, `board-computer-${dark ? "dark" : "light"}`);
+    // Words on a bar 4.5 to 1, the bar's edge beside the page 3 to 1.
+    const low = await page.evaluate(() => {
+      const draw = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+      const paint = (...colors: string[]) => { draw.clearRect(0, 0, 1, 1); for (const color of colors) { draw.fillStyle = color; draw.fillRect(0, 0, 1, 1); } return [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const light = (rgb: number[]) => rgb.map((one) => one / 255).map((one) => one <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4).reduce((sum, one, index) => sum + one * [0.2126, 0.7152, 0.0722][index], 0);
+      const ratio = (a: number[], b: number[]) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+      const ground = getComputedStyle(document.querySelector("main")!).backgroundColor;
+      return [...document.querySelectorAll<HTMLElement>("[data-stay], [data-bar]")].flatMap((bar) => {
+        const style = getComputedStyle(bar), edge = [style.borderLeftWidth, style.borderRightWidth].findIndex((width) => width !== "0px");
+        return [
+          ...(ratio(paint(ground, style.backgroundColor, style.color), paint(ground, style.backgroundColor)) < 4.5 ? [`words ${bar.textContent}`] : []),
+          ...(edge >= 0 && ratio(paint(ground, [style.borderLeftColor, style.borderRightColor][edge]), paint(ground)) < 3 ? [`edge ${bar.textContent}`] : []),
+        ];
+      });
+    });
+    expect(low, dark ? "dark" : "light").toEqual([]);
+  }
+});
+
 for (const [size, viewport] of Object.entries({ ...SIZES, tablet: { width: 820, height: 1180 } })) test(`${size}: what is left of the month before is one line that opens its rows`, async ({ page }) => {
   await page.setViewportSize(viewport);
   await open(page);

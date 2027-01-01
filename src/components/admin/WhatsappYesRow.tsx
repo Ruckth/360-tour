@@ -60,12 +60,12 @@ function Row({ record }: Props) {
     }
   }
   return (
-    <div className="grid min-h-12 grid-cols-[96px_minmax(0,1fr)] items-start gap-3 py-3 text-sm">
-      <dt className="pt-px text-[13px] text-muted-foreground">WhatsApp</dt>
-      <dd className="grid min-w-0 gap-2">
+    <div className="flex min-h-12 flex-wrap items-start gap-x-3 py-3 text-sm">
+      <dt className="w-24 shrink-0 pt-px text-[0.8125rem] text-muted-foreground">WhatsApp</dt>
+      <dd className="grid min-w-[min(10rem,100%)] flex-1 gap-2">
         <span className="break-words">{words(said)}</span>
         {/* Not disabled while it saves, so the keyboard stays on it. */}
-        <Button ref={button} type="button" variant="outline" size="sm" className="min-h-11 justify-self-start" aria-disabled={saving} onClick={() => void save()}>
+        <Button ref={button} type="button" variant="ghost" size="sm" className="-ms-3 min-h-11 justify-self-start" aria-disabled={saving} onClick={() => void save()}>
           {saving ? <Spinner label="Saving" /> : null}{asks.confirmLabel}
         </Button>
         {error ? <span role="alert" className="text-destructive">{error}</span> : null}

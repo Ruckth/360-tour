@@ -115,7 +115,7 @@ export function AppointmentHistory({
           ))}
         </ol>
       )}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>{status === "LoadingMore" ? "Loading history…" : "Load earlier history"}</Button> : null}
+      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="ghost" className="-ms-4 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>{status === "LoadingMore" ? "Loading history…" : "Load earlier history"}</Button> : null}
     </Disclosure>
   );
 }

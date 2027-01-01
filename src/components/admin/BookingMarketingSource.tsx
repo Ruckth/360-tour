@@ -51,7 +51,7 @@ export function BookingMarketingSource({ attribution, resultsLink = false }: { a
       {last && resultsLink ? (
         <Link
           href={campaignResultsHref(last.campaignId)}
-          className="-my-1 inline-flex min-h-8 items-center gap-0.5 rounded text-[13px] font-medium underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          className="-my-1 inline-flex min-h-8 items-center gap-0.5 rounded text-[0.8125rem] font-medium underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
         >
           Campaign results
           <ChevronRight aria-hidden className="size-3.5" />
@@ -93,7 +93,7 @@ export function BookingHeardFrom({ bookingId, heardFrom }: { bookingId: Id<"book
   return (
     <div className="mt-2 grid gap-1.5" data-testid="booking-heard-from">
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
-        <span id={`${id}-label`} className="text-[13px] text-muted-foreground">
+        <span id={`${id}-label`} className="text-[0.8125rem] text-muted-foreground">
           Heard from
         </span>
         {heardFrom && !changing ? <span className="font-medium">{HEARD_FROM_LABELS[heardFrom]}</span> : null}
@@ -102,7 +102,7 @@ export function BookingHeardFrom({ bookingId, heardFrom }: { bookingId: Id<"book
             type="button"
             size="sm"
             variant="ghost"
-            className="-my-1 h-8 px-2 text-[13px] text-muted-foreground"
+            className="-my-1 h-8 px-2 text-[0.8125rem] text-muted-foreground"
             aria-expanded={changing}
             aria-controls={`${id}-chips`}
             disabled={pending}
@@ -116,7 +116,7 @@ export function BookingHeardFrom({ bookingId, heardFrom }: { bookingId: Id<"book
       <ExpandableContent open={open} id={`${id}-chips`}>
         <HeardFromChips labelledBy={`${id}-label`} value={heardFrom} onChange={(next) => void choose(next)} disabled={pending} className="pb-0.5" />
       </ExpandableContent>
-      {error ? <p role="alert" className="text-[13px] text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-[0.8125rem] text-destructive">{error}</p> : null}
       {/* The answer line already shows what was saved; screen readers still hear it. */}
       <p role="status" className="sr-only">{saved}</p>
     </div>

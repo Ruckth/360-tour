@@ -91,7 +91,7 @@ export function ChangeAddOnsDialog({ appointment, offered, staffName, onClose }:
           </p>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Keep as is</Button>
+            <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Keep as is</Button>
             <Button type="button" disabled={saving || !changed || offered === undefined} onClick={() => void save()}>
               {saving ? <Spinner className="text-current" /> : null}
               Save add-ons

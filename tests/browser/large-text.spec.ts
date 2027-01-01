@@ -10,6 +10,9 @@ async function open(page: Page, path: string, ready: (page: Page) => Locator) {
   test.setTimeout(120_000);
   await page.goto(`/tests/browser/${path}`);
   await ready(page).waitFor({ timeout: 90_000 });
+  await twiceTheText(page);
+}
+async function twiceTheText(page: Page) {
   await page.addStyleTag({ content: "html { font-size: 200% !important }" });
   // Strips and the calendar measure themselves again after the text grew; before that everything still fits.
   await page.waitForTimeout(750);
@@ -37,6 +40,99 @@ test("hotel calendar: the ⋯ menu with the views, and New booking", async ({ pa
   await noSideways(page);
   await acrossTheScreen(button(page, "More calendar tools"));
   await acrossTheScreen(button(page, "New booking"));
+});
+
+/** The window fits: nothing in it scrolls sideways. */
+const windowFits = (dialog: Locator) => expect.poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth), { message: "the window scrolls sideways" }).toBeLessThanOrEqual(0);
+/** Neither lies over the other. */
+async function apart(one: Locator, other: Locator) {
+  const [a, b] = [(await one.boundingBox())!, (await other.boundingBox())!];
+  expect(a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1, `${one} and ${other} cover each other`).toBe(true);
+}
+const calendarView = (calendar: "hotel" | "staff", view: string) => `prefs=${encodeURIComponent(JSON.stringify({ [calendar]: { calendar, view, updatedAt: 1 } }))}`;
+const onCalendar = (page: Page, name: string) => page.locator("[data-slot=event-calendar-event]", { hasText: name }).first();
+/** A stay's full window, from its bar on the calendar. */
+async function stayWindow(page: Page, name: string) {
+  await onCalendar(page, name).click();
+  const details = button(page, "Details"), sheet = page.getByRole("dialog", { name, exact: true });
+  await details.or(sheet).first().waitFor();
+  if (await details.isVisible()) await details.click();
+  await sheet.waitFor();
+  return sheet;
+}
+async function fromMore(page: Page, menu: string, item: string | RegExp) {
+  await button(page, menu).click();
+  await page.getByRole("menuitem", { name: item }).click();
+  return page.getByRole("dialog").last();
+}
+
+test("a stay's window: what is owed, and every button under it", async ({ page }) => {
+  await open(page, `booking-desk.html?${calendarView("hotel", "month")}&resort`, (page) => onCalendar(page, "Anna Schmidt"));
+  const sheet = await stayWindow(page, "Anna Schmidt");
+  await acrossTheScreen(sheet.getByText("฿27,500", { exact: true }).first());
+  for (const name of ["Take payment", /^Record external payment/, "Record check-out", "More booking actions"]) await acrossTheScreen(sheet.getByRole("button", { name }).first());
+  await windowFits(sheet);
+});
+
+test("cancelling a stay: both answers about the payment in one piece", async ({ page }) => {
+  await page.goto(`/tests/browser/booking-desk.html?${calendarView("hotel", "month")}&scenario=cancel`);
+  await stayWindow(page, "Maya Lin");
+  await twiceTheText(page);
+  const ask = await fromMore(page, "More booking actions", "Cancel stay");
+  const [keep, back] = [ask.getByRole("radio", { name: "Keep the payment" }), ask.getByRole("radio", { name: "Record a refund" })];
+  for (const answer of [keep, back]) { await acrossTheScreen(answer); await notCut(answer); }
+  await apart(keep, back);
+  await acrossTheScreen(ask.getByRole("button", { name: "Cancel stay" }));
+  await windowFits(ask);
+});
+
+test("leaving early: the amount that goes back, how, and the button that says it", async ({ page }) => {
+  await open(page, `booking-desk.html?${calendarView("hotel", "month")}`, (page) => onCalendar(page, "Lena Fischer"));
+  await stayWindow(page, "Lena Fischer");
+  const ask = await fromMore(page, "More booking actions", "Leaving early");
+  const [amount, how] = [ask.getByRole("textbox", { name: /^Give back of/ }), ask.getByRole("combobox", { name: /goes back$/ })];
+  await notCut(amount);
+  await notCut(how);
+  await apart(amount, how);
+  const save = ask.getByRole("button", { name: /^Save & record refund ฿/ });
+  await acrossTheScreen(save);
+  await notCut(save);
+  await windowFits(ask);
+});
+
+test("New booking: the total is not under the button, and the days don't lie over each other", async ({ page }) => {
+  await open(page, `booking-desk.html?${calendarView("hotel", "month")}`, (page) => button(page, "More calendar tools"));
+  const form = await fromMore(page, "More calendar tools", /^New booking, all fields/);
+  const create = form.getByRole("button", { name: "Create booking" });
+  await acrossTheScreen(create);
+  await apart(form.getByText(/^Total/), create);
+  const [arrive, leave] = [form.getByRole("button", { name: /^Check-in/ }).first(), form.getByRole("button", { name: /^Check-out/ }).first()];
+  for (const day of [arrive, leave]) await notCut(day);
+  await apart(arrive, leave);
+  await windowFits(form);
+});
+
+test("a massage's window: add-ons in words, and every button whole", async ({ page }) => {
+  await open(page, `booking-desk.html?view=staff&addOns&${calendarView("staff", "resource")}&scenario=cancel`, (page) => onCalendar(page, "Ken Tanaka"));
+  await onCalendar(page, "Ken Tanaka").click();
+  await page.getByTestId("open-booking").getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Open the full page" }).click();
+  const sheet = page.getByRole("dialog", { name: /Ken Tanaka/ });
+  expect((await sheet.getByText("None", { exact: true }).boundingBox())!.width, "None runs down letter by letter").toBeGreaterThan(50);
+  for (const name of ["Take payment", /^Record external payment/, "Change add-ons", "Mark arrived", "More appointment actions"]) await acrossTheScreen(sheet.getByRole("button", { name }).first());
+  await windowFits(sheet);
+});
+
+test("New appointment: every start time and the button that books one", async ({ page }) => {
+  await open(page, `booking-desk.html?view=staff&addOns&${calendarView("staff", "resource")}`, (page) => button(page, "New appointment"));
+  await button(page, "New appointment").click();
+  await page.getByTestId("in-hand").getByRole("button", { name: "How it’s paid, pressure and note" }).click();
+  await button(page, "Another start time, or work already done…").click();
+  const form = page.getByRole("dialog", { name: "New appointment" }), book = form.getByRole("button", { name: /^Book / });
+  await acrossTheScreen(book);
+  await notCut(book);
+  for (const time of await form.getByRole("button", { name: /^\d\d:\d\d$/ }).all()) await notCut(time);
+  await windowFits(form);
 });
 
 test("a visit: the main button of the step", async ({ page }) => {

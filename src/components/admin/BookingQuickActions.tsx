@@ -143,7 +143,7 @@ export function BookingQuickActions({
           {editable && booking.status === "pending" ? (
             <Button
               size="sm"
-              variant={due > 0 ? "outline" : "default"}
+              variant={due > 0 ? "ghost" : "default"}
               onClick={() =>
                 run(() => updateBooking({ bookingId: booking._id, action: "confirm", expectedRevision: booking.revision }), `${booking.guestName}: confirmed.`)
               }
@@ -211,7 +211,7 @@ export function BookingQuickActions({
         {problems.length ? (
           <div role="alert" className="grid gap-1 text-sm text-destructive">
             {problems.map((problem) => <p key={problem}>{problem}</p>)}
-            <Button size="sm" variant="outline" className="justify-self-start" onClick={() => { onClose(); onOpenDetails(); }}>
+            <Button size="sm" variant="ghost" className="-ms-3 justify-self-start" onClick={() => { onClose(); onOpenDetails(); }}>
               Open the stay
             </Button>
           </div>

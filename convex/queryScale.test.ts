@@ -245,6 +245,9 @@ describe('admin calendar', () => {
 		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings'), ...money, ...Array<string>(20).fill('bookings')]);
 		expect(money.sort()).toEqual(owed.sort());
 		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });
+		// Today names its villas from this one answer: the rows were read anyway, so nothing more is.
+		expect(today.data.villas).toEqual(all.data.properties.map(({ _id, name, status }) => ({ _id, name, status })));
+		expect(today.data.villas).toContainEqual({ _id: propertyId, name: 'Villa', status: 'archived' });
 		expect(today.data.bookings.map(row => row._id).sort()).toEqual([...all.data.bookings.map(row => row._id), overdue].sort());
 		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability', ...owedFor(1)]);
 		expect(selected.ids.filter(id => id === propertyId)).toHaveLength(1);

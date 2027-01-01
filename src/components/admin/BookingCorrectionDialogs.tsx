@@ -30,7 +30,7 @@ type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.ge
 /** The stay a correction affects: villa, check-in → checkout, and how many nights. */
 function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "propertyName" | "checkIn" | "checkOut" | "nights">; nightsLabel: string }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-border px-3 py-2 text-sm">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
       <dt className="text-muted-foreground">Villa</dt>
       <dd className="font-medium">{booking.propertyName}</dd>
       <dt className="text-muted-foreground">Stay</dt>
@@ -70,7 +70,7 @@ export function VisitsToCancel({ list }: { list: ReturnType<typeof useVisitsToCa
   return (
     <fieldset className="grid min-w-0 gap-1">
       <legend className="text-sm font-medium">Spa bookings: cancel too</legend>
-      <ul className="divide-y divide-border rounded-lg border border-border px-3">
+      <ul className="divide-y divide-border border-y border-border">
         {list.visits.map((visit) => (
           <li key={visit._id}>
             <label className={cn("flex min-h-12 items-center gap-3 py-2 text-sm", visit.stays && "text-muted-foreground")}>
@@ -175,7 +175,7 @@ export function CancelStayDialog({ booking, noShow = false, onClose, onSaved }: 
       <fieldset disabled={Boolean(attempt) || cancelled} className="grid min-w-0 gap-4 disabled:opacity-70">
       {booking.rangeOffer && paid ? <div className="grid gap-2">
         <span id="range-cancel-source" className="text-sm font-medium">Who cancelled?</span>
-        <ToggleGroup value={rangeCancellation} onValueChange={setRangeCancellation} aria-labelledby="range-cancel-source">
+        <ToggleGroup variant="segmented" value={rangeCancellation} onValueChange={setRangeCancellation} aria-labelledby="range-cancel-source">
           <ToggleGroupItem value="guest">Guest</ToggleGroupItem>
           <ToggleGroupItem value="resort">Resort</ToggleGroupItem>
         </ToggleGroup>
@@ -184,18 +184,18 @@ export function CancelStayDialog({ booking, noShow = false, onClose, onSaved }: 
       {paid ? <PaidBar parts={parts} currency={money.currency} /> : null}
       {paid && !fullRefund && !approve ? <p className="text-sm">The payment is kept. Someone who approves refunds can give money back afterwards.</p> : null}
       {paid && !fullRefund && approve ? (
-        <ToggleGroup value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
-          <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
-          <ToggleGroupItem value="refund" className="min-h-11 flex-1">Record a refund</ToggleGroupItem>
+        <ToggleGroup variant="segmented" sizing="fit" className="w-full" value={choice} onValueChange={setChoice} aria-label="What happens to the payment">
+          <ToggleGroupItem value="keep" className="min-h-11 flex-auto">Keep the payment</ToggleGroupItem>
+          <ToggleGroupItem value="refund" className="min-h-11 flex-auto">Record a refund</ToggleGroupItem>
         </ToggleGroup>
       ) : null}
       {refunding ? data === undefined ? <p role="status" className="text-sm">Loading refundable payments…</p>
         : !data?.complete ? <p role="alert" className="text-sm">Review the complete payment history before recording a refund. You can still cancel and keep the payment.</p>
           : <RefundRows id="cancel-refund" refund={refund} currency={money.currency} /> : null}
       {feeMost > 0 && !refunding ? <div className="grid gap-2">
-        <ToggleGroup value={charging ? "fee" : "none"} onValueChange={(value) => setCharging(value === "fee")} aria-label="No-show fee">
-          <ToggleGroupItem value="none" className="min-h-11 flex-1">Charge nothing</ToggleGroupItem>
-          <ToggleGroupItem value="fee" className="min-h-11 flex-1">Charge a fee</ToggleGroupItem>
+        <ToggleGroup variant="segmented" sizing="fit" className="w-full" value={charging ? "fee" : "none"} onValueChange={(value) => setCharging(value === "fee")} aria-label="No-show fee">
+          <ToggleGroupItem value="none" className="min-h-11 flex-auto">Charge nothing</ToggleGroupItem>
+          <ToggleGroupItem value="fee" className="min-h-11 flex-auto">Charge a fee</ToggleGroupItem>
         </ToggleGroup>
         {charging ? <>
           <Label htmlFor="no-show-fee">No-show fee ({booking.currency}), at most {formatMoney(feeMost, booking.currency)}</Label>
@@ -274,7 +274,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
       {pendingAllowed ? (
         <div className="grid gap-2">
           <span id="reopen-status" className="text-sm font-medium">Reopen as</span>
-          <ToggleGroup value={confirmed ? "confirmed" : "pending"} onValueChange={(value) => setConfirmed(value === "confirmed")} aria-labelledby="reopen-status">
+          <ToggleGroup variant="segmented" value={confirmed ? "confirmed" : "pending"} onValueChange={(value) => setConfirmed(value === "confirmed")} aria-labelledby="reopen-status">
             <ToggleGroupItem value="confirmed" className="min-h-9 flex-1">Confirmed (holds nights)</ToggleGroupItem>
             <ToggleGroupItem value="pending" className="min-h-9 flex-1">Pending</ToggleGroupItem>
           </ToggleGroup>

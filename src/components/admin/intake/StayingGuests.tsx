@@ -6,7 +6,6 @@ import { api } from "convex/_generated/api";
 import { applicableIntakeFields, type IntakeAnswers, type IntakeField } from "convex/shared/intakeRules";
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -153,7 +152,7 @@ function GuestRoster({ target, villa, reference, roster, className, onDirtyChang
   const registered = roster.guests.filter(guest => guest.status !== "pending").length;
 
   return (
-    <Card className={cn("grid gap-2 p-3 shadow-none sm:p-4", className)}>
+    <section aria-labelledby={headingId} className={cn("grid gap-2 border-t border-border pt-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 id={headingId} ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
         <RegisterCount registered={registered} expected={roster.expected} rows={rows.length} />
@@ -221,14 +220,14 @@ function GuestRoster({ target, villa, reference, roster, className, onDirtyChang
               {read ? <p role="alert" className="text-sm text-destructive">{read.error}</p> :
                 <p role="status" className="text-sm text-muted-foreground">Opening registration…</p>}
               <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-                <Button variant="outline" onClick={close}>Cancel</Button>
+                <Button variant="ghost" onClick={close}>Cancel</Button>
                 {read ? <Button onClick={() => void load(selection.guest)}>Try again</Button> : null}
               </DialogFooter>
             </>
           )}
         </DialogContent> : null}
       </Dialog>
-    </Card>
+    </section>
   );
 }
 
@@ -279,7 +278,7 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-        <Button type="button" variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={working} onClick={onClose}>Cancel</Button>
         <Button variant="destructive" disabled={working || !reason}>{working ? "Removing…" : "Remove guest"}</Button>
       </DialogFooter>
     </form>
@@ -373,7 +372,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
       </fieldset>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
-        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
         {conflict ? <Button type="button" onClick={onReload}>Review current registration</Button> :
           <Button disabled={saving}>{saving ? "Confirming…" : "Confirm registration"}</Button>}
       </DialogFooter>
@@ -403,7 +402,7 @@ function SavedDocumentNumber({ target, revision }: { target: OccupantTarget; rev
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span aria-live="polite">Saved number {number ?? "••••"}</span>
       {number ? <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11" onClick={() => setNumber(undefined)}>Hide number</Button> :
-        <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={loading} onClick={() => void verifyOriginal()}>
+        <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11" disabled={loading} onClick={() => void verifyOriginal()}>
           {loading ? "Revealing…" : "Reveal to verify original"}
         </Button>}
       {error ? <p role="alert" className="basis-full text-destructive">{error}</p> : null}
