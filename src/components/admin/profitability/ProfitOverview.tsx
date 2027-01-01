@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { Row } from '@/components/ui/layout/row';
 import Link from '@/platform/link';
 import { SelectField } from '@/components/ui/select-field';
 import { costTotal, metricNames, type ProfitFilters, type ProfitMetric } from 'convex/shared/profitability';
@@ -60,50 +61,58 @@ export function Overview({
           : 'No identified new customers in this period')),
   };
 
-  // Calm unboxed metric line item with click-through to the transaction ledger.
+  // No box: the row's highlight alone holds a figure and its month buttons. Its inset reaches past the text, so the
+  // figures stand on one edge with the page.
   const metricItem = (metric: ProfitMetric) => (
-    <div className="grid min-w-0 content-start gap-1 py-2">
-      <Link
+    <div className="-mx-4 -my-2 grid min-w-0 overflow-hidden rounded-lg">
+      <Row
+        variant="card"
         href={href(true, { metric, additional: null })}
-        className="group grid min-w-0 gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="font-medium">{metricNames[metric]}</span>
-          <ArrowUpRight aria-hidden="true" size={14} className="shrink-0 opacity-70 transition group-hover:opacity-100" />
-        </span>
-        <span
-          className={
-            'break-words font-semibold tracking-tight tabular-nums text-foreground ' +
-            (s[metric] === null ? 'text-lg text-muted-foreground' : 'text-xl sm:text-2xl')
-          }
-        >
-          {money(s[metric])}
-        </span>
-        <span className="text-xs leading-relaxed text-muted-foreground">
-          {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b className="text-foreground">Partial · </b>}
-          {note[metric]}
-        </span>
-      </Link>
-      {metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 ? (
-        <ul aria-label="Unconfirmed monthly accounts" className="text-xs">
-          {report.missingMonths.map((month) => (
-            <li key={month}>
-              {openMonth ? (
-                <button
-                  type="button"
-                  className="min-h-9 text-primary underline pointer-coarse:min-h-11"
-                  onClick={() => openMonth(month)}
-                  aria-label={'Review monthly accounts for ' + month}
-                >
-                  {month}
-                </button>
-              ) : (
-                <span>{month}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+        title={
+          <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            {metricNames[metric]}
+            <ArrowUpRight aria-hidden="true" size={14} className="shrink-0" />
+          </span>
+        }
+        subtitle={
+          <>
+            <span
+              className={
+                'mt-1 block break-words font-semibold tracking-tight tabular-nums ' +
+                (s[metric] === null ? 'text-lg text-muted-foreground' : 'text-xl sm:text-2xl text-foreground')
+              }
+            >
+              {money(s[metric])}
+            </span>
+            <span className="mt-1 block leading-relaxed">
+              {metric === 'gross' && s.gross !== null && s.missingCount > 0 && <b className="text-foreground">Partial · </b>}
+              {note[metric]}
+            </span>
+          </>
+        }
+        controls={
+          metric === 'net' && s.net === null && !narrowed && report.missingMonths.length > 0 ? (
+            <ul aria-label="Unconfirmed monthly accounts" className="text-xs">
+              {report.missingMonths.map((month) => (
+                <li key={month}>
+                  {openMonth ? (
+                    <button
+                      type="button"
+                      className="min-h-9 text-primary underline pointer-coarse:min-h-11"
+                      onClick={() => openMonth(month)}
+                      aria-label={'Review monthly accounts for ' + month}
+                    >
+                      {month}
+                    </button>
+                  ) : (
+                    <span>{month}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null
+        }
+      />
     </div>
   );
 

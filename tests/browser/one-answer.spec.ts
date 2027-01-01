@@ -55,7 +55,8 @@ for (const switches of ["off", "on"]) {
     await expect(arrivals.first()).toBeVisible();
     const all = await reads(page);
     expect(all.filter((read) => read.name === "bookings/guestLinks:arrivalCustomers")).toEqual([{ name: "bookings/guestLinks:arrivalCustomers", wave: 2 }]);
-    expect(await later(page, 2)).toEqual([]);
+    // Who needs cover is asked once the page is there, so the page never waits for it.
+    expect(await later(page, 2)).toEqual(["3 services/cover:needsCover"]);
     expect(await refused(page)).toEqual([]);
   });
 }
