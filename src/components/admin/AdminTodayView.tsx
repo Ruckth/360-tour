@@ -37,7 +37,7 @@ export function AdminTodayView() {
   const stays = stayRead.data;
 
   const groups = stays ? todayGroups(stays.bookings, today, lateDay) : null;
-  const villas = new Map(stays?.properties?.map((property) => [property._id as string, property.name]));
+  const villas = new Map(stays?.villas?.map((villa) => [villa._id as string, villa.name]));
   const open = scheduleRead.data?.appointments.filter((appointment) => isOpenAppointmentOn(appointment, start, start + DAY_MS, now));
   const upcoming = open?.filter((appointment) => appointment.end > now).sort((a, b) => a.start - b.start);
   const waiting = useWaiting(today, now, groups, stayRead);

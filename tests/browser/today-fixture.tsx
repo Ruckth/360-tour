@@ -63,7 +63,7 @@ const empty = () => ({ page: [], isDone: true, continueCursor: "" });
 
 registerFixtureFunctions({
   queries: {
-    "bookings/admin:listForAdmin": () => ({ complete: true, properties: VILLAS.map((name, n) => ({ _id: `villa${n}`, name })), blocks: [], dateBlocks: [], bookings: stays }),
+    "bookings/admin:listForAdmin": () => ({ complete: true, properties: [], villas: VILLAS.map((name, n) => ({ _id: `villa${n}`, name, status: "active" })), blocks: [], dateBlocks: [], bookings: stays }),
     "services/admin:listSchedule": fail ? down : () => ({ appointments }),
     "messaging/adminChat:queueCounts": () => ({ waiting: full ? 2 : 0, inProgress: 0 }),
     "pos/customerFollowUps:chaseDueCount": () => ({ count: full ? 3 : 0, more: false }),

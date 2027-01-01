@@ -10,12 +10,12 @@ import { addDaysIso } from "@/lib/booking/dates";
 
 const mocks = vi.hoisted(() => ({ calls: [] as [string, unknown][], search: "", queue: { waiting: 3, inProgress: 0 } as unknown, complete: true, failHotel: false, failSpa: false, spaAddOns: undefined as unknown, late: [] as object[], overnight: [] as object[], refunds: [] as object[], sites: undefined as unknown, transfers: undefined as unknown, saved: [] as [string, unknown][], dropped: [] as string[], reads: {} as Record<string, unknown>, refuse: new Set<string>() }));
 const today = serverTodayIso();
-const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
+const stay = (id: string, checkIn: string, checkOut: string, owed = 0) => ({ _id: id, propertyId: "villa1", guestName: id, checkIn, checkOut, status: "confirmed", villaDue: owed, spaDue: 0, currency: "THB" });
 function readMock(name: string, args: unknown) {
   mocks.calls.push([name, args]);
   if (args === "skip") return undefined;
   if (name in mocks.reads) return mocks.reads[name];
-  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
+  if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, properties: [], villas: [{ _id: "villa1", name: "Sea Fern Villa", status: "active" }], bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }, ...mocks.overnight] };
@@ -126,6 +126,8 @@ describe("Today home (D01)", () => {
     expect(region("Leaving")!.textContent).toContain("c");
     expect(region("Owing")!.querySelector("h2")?.textContent).toBe("Owing 13");
     expect(region("Owing")!.textContent).toContain("฿2,500");
+    // The villa's name comes with the stays: the server sends Today no `properties`.
+    for (const name of ["Arrivals", "Leaving", "Owing"]) expect(region(name)!.querySelector("[data-slot=row-subtitle]")?.textContent, name).toContain("Sea Fern Villa");
     // Nothing was read for these rows beyond the stays already loaded.
     expect(new Set(mocks.calls.filter(([name]) => name.startsWith("bookings/admin")).map(([name]) => name))).toEqual(new Set(["bookings/admin:listForAdmin"]));
   });
