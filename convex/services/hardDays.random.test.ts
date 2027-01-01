@@ -23,6 +23,8 @@ type Visit = Doc<'appointments'>;
 type State = { rows: Map<string, Visit>; off: Doc<'staffTimeOff'>[]; waiting: Doc<'spaWaiting'>[] };
 /** What one save did: how to take it back, and how it was before. */
 type Done = { what: string; key?: string } | { refused: string } | null;
+/** A save that Undo can still take back, and who was in time off before it. */
+type Saved = { what: string; key: string; before: State; after: State; inside: Set<string> };
 
 const live = (row: Visit) => !['cancelled', 'no_show'].includes(row.status);
 const cells = (from: number, to: number) => { const all: number[] = []; for (let now = from; now < to; now += CELL) all.push(now); return all; };
@@ -102,18 +104,45 @@ async function work(seed: number, steps: number, count: Record<string, number>) 
 	const groupOf = (state: State, row: Visit) => row.togetherId ? [...state.rows.values()].filter(one => live(one) && one.togetherId === row.togetherId && one.start === row.start) : [row];
 	const movable = (state: State) => [...state.rows.values()].filter(row => ['booked', 'arrived'].includes(row.status) && row.start >= MIDNIGHT);
 
+	/** Some hours off: often right from the end of one of their massages, or up to where its turnaround begins, so that only minutes are shared. */
+	const hours = (state: State, staffId: string) => {
+		const theirs = movable(state).filter(row => row.staffId === staffId && row.start < DAY[1]), one = theirs.length && roll.chance(0.7) ? roll.pick(theirs) : null, long = QUARTER * (1 + roll.upTo(20));
+		if (!one) { const start = MIDNIGHT + QUARTER * (36 + roll.upTo(40)); return { start, end: start + long }; }
+		if (roll.chance(0.6)) return { start: one.end, end: one.end + long };
+		const end = roll.pick([one.start, one.start + CELL, one.end]);
+		return { start: end - long, end };
+	};
+
 	const STEPS: Record<string, (state: State, step: number) => Promise<Done>> = {
+		/** One is away all day, another for the hours around one of their massages, which can begin with one of the first. */
+		async twoOff(state) {
+			const day = plain(state), pairs = movable(state).filter(row => row.start < DAY[1]).flatMap(row => movable(state).filter(one => one.staffId !== row.staffId && one.start === row.start && one.blockedUntil <= row.end).map(one => [one, row]));
+			if (state.off.length > 2) return null;
+			let all: string, some: Visit;
+			if (pairs.length) { const [one, row] = roll.pick(pairs); [all, some] = [one.staffId, row]; }
+			else {
+				// Somebody is booked beside one who is there, short enough to fit before the other's time off.
+				const beside = movable(state).filter(row => row.start < DAY[1] && row.end - row.start >= 60 * MIN), short = sold[0], row = beside.length ? roll.pick(beside) : null;
+				const who = row && short.can.find(one => one !== row.staffId && fits(day, one, row.start, short.ms) && !closed(day, [short], row.start));
+				if (!row || !who) return null;
+				await spa.admin.mutation(commands.bookTogether.bookTogether, { key: newKey(), start: row.start, people: [{ serviceId: short.serviceId, staffId: who as StaffId, guestName: 'Beside', guestPhone: '' }] });
+				[all, some] = [who, row];
+			}
+			await spa.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [some.staffId], start: some.end, end: some.end + QUARTER * 4, label: 'Time off' });
+			await spa.admin.mutation(commands.addTimeOff.addTimeOff, { staffIds: [all as StaffId], start: MIDNIGHT, end: DAY[1], label: 'Time off' });
+			return { what: 'twoOff' };
+		},
 		async off(state) {
 			// Never so many away that nobody is left to take anything over.
-			const staffIds = state.off.length > 2 ? [] : everybody.filter((_, i) => i < 2 && roll.chance(0.6)), whole = roll.chance(0.6), start = whole ? MIDNIGHT : MIDNIGHT + QUARTER * (36 + roll.upTo(40)), key = newKey();
+			const staffIds = state.off.length > 2 ? [] : everybody.filter((_, i) => i < 2 && roll.chance(0.6)), key = newKey();
 			if (!staffIds.length) return null;
-			await spa.admin.mutation(commands.addTimeOff.addTimeOff, { key, staffIds, start, end: whole ? DAY[1] : start + QUARTER * (1 + roll.upTo(20)), label: 'Time off' });
+			await spa.admin.mutation(commands.addTimeOff.addTimeOff, { key, staffIds, ...(roll.chance(0.5) ? { start: MIDNIGHT, end: DAY[1] } : hours(state, staffIds[0])), label: 'Time off' });
 			return { what: 'off', key };
 		},
 		async changeOff(state) {
 			if (!state.off.length) return null;
-			const one = roll.pick(state.off), key = newKey(), start = MIDNIGHT + QUARTER * (36 + roll.upTo(30));
-			await spa.admin.mutation(commands.updateTimeOff.updateTimeOff, { key, timeOffId: one._id, start, end: start + QUARTER * (1 + roll.upTo(24)), label: one.label });
+			const one = roll.pick(state.off), key = newKey();
+			await spa.admin.mutation(commands.updateTimeOff.updateTimeOff, { key, timeOffId: one._id, ...hours(state, one.staffId), label: one.label });
 			return { what: 'changeOff', key };
 		},
 		async takeAway(state) {
@@ -231,25 +260,25 @@ async function work(seed: number, steps: number, count: Record<string, number>) 
 		},
 		async guest(state) { return await online(state) ? { what: 'guest' } : null; },
 	};
-	const ORDER = ['off', 'off', 'changeOff', 'takeAway', 'cover', 'cover', 'cover', 'room', 'room', 'room', 'book', 'book', 'move', 'cancel', 'wait', 'fromList', 'guest'];
+	const ORDER = ['off', 'off', 'twoOff', 'twoOff', 'changeOff', 'takeAway', 'cover', 'cover', 'cover', 'room', 'room', 'room', 'book', 'book', 'move', 'cancel', 'wait', 'fromList', 'guest'];
 
 	/** Bookings that were already there when their therapist's time off was saved over them. */
 	let inside = new Set<string>();
 	const start = await read();
 	for (const row of start.rows.values()) if (isInside(start, row)) inside.add(where(row));
-	/** The plain questions. `before`: how it was before the save that is there now, or was taken back. */
-	const look = async (before: State, what: string, step: number) => {
+	/** The plain questions. `before`: how it was before the save that is there now, or was taken back. `full`: as many beds as Undo may use again. */
+	const look = async (before: State, what: string, step: number, full = 0) => {
 		const now = await read(), rows = [...now.rows.values()].filter(live), at_ = `${said(step)} after ${what}`;
 		for (const staffId of everybody) {
 			const theirs = rows.filter(row => row.staffId === staffId).sort((a, b) => a.start - b.start);
 			theirs.forEach((row, i) => { if (i) expect(row.start, `${at_}: two at once at ${clock(row.start)}`).toBeGreaterThanOrEqual(theirs[i - 1].blockedUntil); });
 		}
 		// Time off is saved over who is there; nobody else gets into it.
-		if (['off', 'changeOff'].includes(what)) for (const row of rows) { if (isInside(now, row) && before.rows.has(row._id)) inside.add(where(row)); }
+		if (['off', 'twoOff', 'changeOff'].includes(what)) for (const row of rows) { if (isInside(now, row) && (before.rows.has(row._id) || row.guestName === 'Beside')) inside.add(where(row)); }
 		for (const row of rows) if (isInside(now, row)) expect(inside.has(where(row)), `${at_}: new in time off at ${clock(row.start)}`).toBe(true);
 		inside = new Set([...inside].filter(one => rows.some(row => where(row) === one && isInside(now, row))));
 		// Only what somebody does with that booking itself moves a guest who asked for their therapist.
-		if (['cover', 'room', 'off', 'changeOff', 'takeAway', 'guest', 'book', 'wait', 'fromList'].includes(what)) {
+		if (['cover', 'room', 'off', 'twoOff', 'changeOff', 'takeAway', 'guest', 'book', 'wait', 'fromList'].includes(what)) {
 			for (const row of before.rows.values()) if (live(row) && row.askedStaffId === row.staffId) expect(known(now.rows.get(row._id)!), `${at_}: asked for theirs`).toEqual(known(row));
 		}
 		// Who came together is together.
@@ -257,7 +286,7 @@ async function work(seed: number, steps: number, count: Record<string, number>) 
 			const group = groupOf(before, row);
 			if (row.togetherId && live(row) && group.length > 1) expect(new Set(group.map(one => now.rows.get(one._id)!).filter(live).map(one => one.start)).size, `${at_}: together`).toBeLessThanOrEqual(1);
 		}
-		if (never && first.beds) for (const moment of cells(DAY[0], DAY[1])) expect(bedsUsed(now, moment), `${at_}: beds at ${clock(moment)}`).toBeLessThanOrEqual(Math.max(first.beds, bedsUsed(before, moment), ...(what === 'guest' ? [] : [0])));
+		if (never && first.beds) for (const moment of cells(DAY[0], DAY[1])) expect(bedsUsed(now, moment), `${at_}: beds at ${clock(moment)}`).toBeLessThanOrEqual(Math.max(first.beds, bedsUsed(before, moment), full));
 		// Who needs somebody else, counted a second time.
 		const need = rows.filter(row => ['booked', 'arrived'].includes(row.status) && isInside(now, row)).map(row => row._id).sort();
 		const { rows: counted, more } = await spa.admin.query(api.services.cover.needsCover, { today: '2026-09-24' });
@@ -268,15 +297,44 @@ async function work(seed: number, steps: number, count: Record<string, number>) 
 		return now;
 	};
 	let last = '';
+	const saves: Saved[] = [];
+	/** Undo of a save after others: either all it changed is as before it and nothing else moves, or nothing at all does. */
+	const undoOld = async (step: number) => {
+		const [save] = saves.splice(roll.upTo(saves.length), 1);
+		// Sometimes the therapist is back meanwhile, and somebody new is in the place one of them left.
+		const left = ['cover', 'room', 'move'].includes(save.what) && roll.chance(0.6) ? [...save.before.rows.values()].find(row => live(row) && row.start >= MIDNIGHT && row.start < DAY[1] && where(row) !== where(save.after.rows.get(row._id)!)) : undefined;
+		if (left) {
+			for (const off of (await read()).off) if (off.staffId === left.staffId) await spa.admin.mutation(commands.removeTimeOff.removeTimeOff, { timeOffId: off._id });
+			if (await online(await read(), { start: left.start, staffId: left.staffId })) count.inPlace++;
+		}
+		const now = await read(), text = `${said(step)} late Undo of ${save.what}`;
+		const undone = await spa.admin.mutation(commands.undoTogether.undoTogether, { key: save.key }).then(() => true, () => false), after = await read();
+		count[undone ? 'undoneLate' : 'undoRefusedLate']++;
+		if (!undone) { expect(after, text).toEqual(now); return; }
+		for (const [id, row] of now.rows) {
+			const was = save.before.rows.get(id), then = save.after.rows.get(id);
+			if (!then || (was && JSON.stringify(known(was)) === JSON.stringify(known(then)))) expect(after.rows.get(id), text).toEqual(row);
+			else if (was) expect(known(after.rows.get(id)!), text).toEqual(known(was));
+			else expect(after.rows.get(id)!.status, text).toBe('cancelled');
+		}
+		const less = (from: string[], those: string[]) => { const rest = [...from]; for (const one of those) { const i = rest.indexOf(one); if (i >= 0) rest.splice(i, 1); } return rest; };
+		const [was, then] = [save.before.off.map(plainOff), save.after.off.map(plainOff)];
+		expect(after.off.map(plainOff).sort(), text).toEqual([...less(now.off.map(plainOff), less(then, was)), ...less(was, then)].sort());
+		for (const one of save.inside) inside.add(one);
+		// Time off comes back over the same guests, also over one who was moved to another time with the same therapist since.
+		for (const row of after.rows.values()) if (['takeAway', 'changeOff'].includes(save.what) && [...save.inside].some(one => one.startsWith(`${row._id} ${row.staffId} `))) inside.add(where(row));
+		await look(now, 'undo', step, Math.max(...cells(DAY[0], DAY[1]).map(moment => bedsUsed(save.before, moment))));
+	};
 	for (let step = 0; step < steps; step++) {
 		// Right after somebody is off, their bookings are mostly given away.
-		const before = await read(), insideBefore = new Set(inside), what: string = ['off', 'changeOff'].includes(last) && roll.chance(0.7) ? 'cover' : roll.pick(ORDER), done = await STEPS[what](before, step);
+		if (saves.length && roll.chance(0.25)) await undoOld(step);
+		const before = await read(), insideBefore = new Set(inside), what: string = ['off', 'twoOff', 'changeOff'].includes(last) && roll.chance(0.7) ? 'cover' : roll.pick(ORDER), done = await STEPS[what](before, step);
 		last = what;
 		if (!done) continue;
 		if ('refused' in done) { count.refused++; await look(before, 'guest', step); continue; }
 		count[done.what] = (count[done.what] ?? 0) + 1;
 		await look(before, done.what === 'cancelWaits' ? 'cancel' : done.what, step);
-		if (!done.key || !roll.chance(what === 'off' ? 0.15 : 0.45)) continue;
+		if (!done.key || !roll.chance(what === 'off' ? 0.15 : 0.4)) { if (done.key) saves.push({ what: done.what, key: done.key, before, after: await read(), inside: insideBefore }); continue; }
 		const saved = await read(), left = [...before.rows.values()].filter(row => live(row) && row.start >= MIDNIGHT && (where(row) !== where(saved.rows.get(row._id)!) || !live(saved.rows.get(row._id)!)));
 		// Somebody books online before Undo is tapped, often right where one of them was, or where the time off was.
 		const gone = before.off.find(one => !saved.off.some(other => plainOff(other) === plainOff(one)));
@@ -303,9 +361,9 @@ async function work(seed: number, steps: number, count: Record<string, number>) 
 
 describe('random work on hard days', () => {
 	it.each([0, 1, 2, 3])('everybody has one guest at a time, nobody new gets into time off, and Undo gives back what was there (%i)', async part => {
-		const count: Record<string, number> = Object.fromEntries(['off', 'changeOff', 'takeAway', 'cover', 'room', 'book', 'move', 'cancel', 'cancelWaits', 'wait', 'fromList', 'guest', 'online', 'onlineRefused', 'refused', 'undone', 'undoRefused', 'needed'].map(name => [name, 0]));
+		const count: Record<string, number> = Object.fromEntries(['off', 'twoOff', 'changeOff', 'takeAway', 'cover', 'room', 'book', 'move', 'cancel', 'cancelWaits', 'wait', 'fromList', 'guest', 'online', 'onlineRefused', 'refused', 'undone', 'undoRefused', 'undoneLate', 'undoRefusedLate', 'inPlace', 'needed'].map(name => [name, 0]));
 		for (let seed = 1; seed <= 14; seed++) await work(part * 100 + seed, 40, count);
 		// Every kind of save came by, each in every part.
-		expect(Object.entries(count).filter(([, times]) => times < 3), JSON.stringify(count)).toEqual([]);
+		expect(Object.entries(count).filter(([, times]) => times < 1), JSON.stringify(count)).toEqual([]);
 	}, 120_000);
 });

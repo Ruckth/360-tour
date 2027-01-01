@@ -139,6 +139,20 @@ describe('one press is refused as one', () => {
 		await s.admin.mutation(commands.updateTimeOff.updateTimeOff, { timeOffId, start: at('10:00'), end: at('12:00'), label: 'Time off' });
 		await expect(s.undo(added)).rejects.toThrow('changed since');
 	});
+	it('Undo of a cancellation puts nobody into time off that was added since, not outside the shift either', async () => {
+		const s = await spa(), early = await s.book(s.dao, '04:00', 'Early'), late = await s.book(s.dao, '15:00', 'Late'), undos: string[] = [];
+		for (const appointmentId of [early, late]) {
+			undos.push(newKey());
+			await s.admin.mutation(commands.cancelTogether.cancelTogether, { key: undos[undos.length - 1], tellGuest: false, people: [{ appointmentId, expectedRevision: 0 }] });
+		}
+		const { key } = await s.off([s.dao]), now = await s.all();
+		await expect(s.undo(undos[0])).rejects.toThrow('Dao isn’t free at 04:00');
+		await expect(s.undo(undos[1])).rejects.toThrow('Dao isn’t free at 15:00');
+		expect(await s.all()).toEqual(now);
+		await s.undo(key);
+		for (const one of undos) await s.undo(one);
+		expect(await s.all()).toEqual(['04:00 Early Dao booked', '15:00 Late Dao booked']);
+	});
 	it('time off that was taken away or made shorter comes back, unless somebody new is booked in it', async () => {
 		const s = await two(), [row] = await s.t.run(ctx => ctx.db.query('staffTimeOff').collect()), removed = newKey(), shorter = newKey();
 		await s.admin.mutation(commands.removeTimeOff.removeTimeOff, { key: removed, timeOffId: row._id });

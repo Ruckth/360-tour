@@ -45,10 +45,11 @@ export const servicesTables = {
 			revision: v.number(),
 			/**
 			 * Where a moved or cancelled booking was, and what of that time its therapist was not free for even then; `booked`: what of it
-			 * was with another guest, which time off must not hide. Missing: it was booked.
+			 * was with another guest, which time off must not hide, and `off`: what of it was time off, which the end of a shift must
+			 * not hide. Missing: it was booked.
 			 */
 			before: v.optional(v.object({
-				start: v.number(), staffId: v.id('staff'), busy: busyTimes, booked: v.optional(busyTimes),
+				start: v.number(), staffId: v.id('staff'), busy: busyTimes, booked: v.optional(busyTimes), off: v.optional(busyTimes),
 				/** Its length and price, when the save made it shorter. */
 				terms: v.optional(v.object({ end: v.number(), blockedUntil: v.number(), price: v.number(), serviceDurationMin: v.optional(v.number()), serviceNameSnapshot: v.optional(v.string()) })),
 			})),

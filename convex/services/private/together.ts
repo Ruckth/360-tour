@@ -144,6 +144,15 @@ async function otherBookings(ctx: MutationCtx, staffId: Id<'staff'>, from: numbe
 	return found;
 }
 
+/** When this therapist is off between these times. */
+async function timeOffBetween(ctx: MutationCtx, staffId: Id<'staff'>, from: number, to: number): Promise<Range[]> {
+	const found: Range[] = [];
+	for await (const off of overlappingTimeOff(ctx, staffId, from, to)) found.push([Math.max(off.start, from), Math.min(off.end, to)]);
+	return found;
+}
+
+const asTimes = (ranges: readonly Range[]) => ranges.map(([from, to]) => ({ from, to }));
+
 /** Where they are now, for Undo: read before they change. */
 async function asBefore(ctx: MutationCtx, appointments: readonly Doc<'appointments'>[]) {
 	const all = appointments.map(row => row._id), rows: Omit<SaveRow, 'revision'>[] = [];
@@ -151,8 +160,8 @@ async function asBefore(ctx: MutationCtx, appointments: readonly Doc<'appointmen
 		const staff = await ctx.db.get(staffId);
 		// Nobody can be on a shift that was never there: Undo must not hold that against them.
 		const busy = staff ? await staffBusyRanges(ctx, staff, from, blockedUntil, all) : [];
-		const booked = await otherBookings(ctx, staffId, from, blockedUntil, all);
-		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: busy.map(([from, to]) => ({ from, to })), ...(booked.length ? { booked: booked.map(([from, to]) => ({ from, to })) } : {}) } });
+		const booked = await otherBookings(ctx, staffId, from, blockedUntil, all), off = await timeOffBetween(ctx, staffId, from, blockedUntil);
+		rows.push({ appointmentId: _id, before: { start: from, staffId, busy: asTimes(busy), ...(booked.length ? { booked: asTimes(booked) } : {}), ...(off.length ? { off: asTimes(off) } : {}) } });
 	}
 	const beds = await bedsFor(ctx, {});
 	const bedsBefore = beds?.whenFull === 'never' ? await mostBedsUsed(ctx, appointments.map((row): Range => [row.start, row.blockedUntil])) : undefined;
@@ -303,7 +312,9 @@ export async function undoSave(ctx: MutationCtx, save: Doc<'appointmentSaves'>):
 		const [staff, service] = await Promise.all([ctx.db.get(before.staffId), ctx.db.get(appointment.serviceId)]);
 		if (!staff || !service || staff.status !== 'active' || newlyBusy(await staffBusyRanges(ctx, staff, window.start, window.blockedUntil, moving), before.busy)
 			// Time off that was there then must not hide a booking that came after it was taken away.
-			|| newlyBusy(await otherBookings(ctx, staff._id, window.start, window.blockedUntil, moving), before.booked ?? [])) {
+			|| newlyBusy(await otherBookings(ctx, staff._id, window.start, window.blockedUntil, moving), before.booked ?? [])
+			// Nor may a time outside their shift, which was no free time then either, hide time off that was added since.
+			|| newlyBusy(await timeOffBetween(ctx, staff._id, window.start, window.blockedUntil), before.off ?? [])) {
 			refuse('refused', `Can’t undo: ${staff?.name ?? 'the therapist'} isn’t free at ${resortTime24(before.start)} any more.`);
 		}
 		back.push({ at, appointment, staff, service, window, reason: 'Undo', warnings: [], ...(terms && { terms: { price: terms.price, serviceDurationMin: terms.serviceDurationMin, serviceNameSnapshot: terms.serviceNameSnapshot } }) });
