@@ -74,3 +74,16 @@ for (const size of [100, 200]) test(`a rule's conditions are read in words on a 
   }
   expect(await out(page)).toEqual([]);
 });
+
+for (const size of [100, 200]) test(`a level-up waiting for the owner: whole and without accessibility problems, ${size}% text`, async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-01-04T10:00:00+07:00"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/browser/pay-month.html?request=1");
+  await page.addStyleTag({ content: `html{font-size:${size}%!important}` });
+  await page.getByRole("button", { name: /Review/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Bee reached Senior" });
+  await expect(sheet.getByRole("button", { name: "Hold to approve Senior" })).toBeVisible();
+  await expect(sheet.getByText("฿15,000 → ฿18,000 a month")).toBeVisible();
+  expect(await sheet.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+  expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
+});

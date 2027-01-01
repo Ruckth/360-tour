@@ -305,6 +305,7 @@ function ApproveLevelSheetBody({
           <>
             <ReasonField
               compact
+              className="[&_button]:max-w-full [&_button]:whitespace-normal"
               value={reason}
               onChange={(next) => {
                 setReason(next);

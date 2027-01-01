@@ -89,10 +89,10 @@ registerFixtureFunctions({
   queries: {
     "services/pay/programme:current": () => ({
       enabled: true, version, inForceVersion: version, programme, effectiveFrom: "2026-12-01", defaultsInUse: false,
-      scheduled: [{ version: version + 1, effectiveFrom: "2027-01-01", effectiveAt: resortMidnight("2027-01-01"), reason: "Yearly review", changes: [{ path: "groups.senior.rates.service", before: "15%", after: "16%" }] }],
+      scheduled: [{ version: version + 1, effectiveFrom: "2027-01-01", effectiveAt: resortMidnight("2027-01-01"), reason: "Yearly review", changes: [{ path: "groups.senior.rates", before: "Services 15%", after: "Services 16%" }] }],
       usage: { levels: { trainee: 1, therapist: 3, senior: 1 }, groups: { therapist: 4, senior: 1, none: 1 } },
     }),
-    "services/pay/programme:history": () => [{ version, savedByEmail: BY, savedAt: resortMidnight("2026-12-01"), effectiveFrom: "2026-12-01", status: "active", reason: "First rates", changes: [{ path: "groups.therapist.rates.service", before: "None", after: "10%" }] }],
+    "services/pay/programme:history": () => [{ version, savedByEmail: BY, savedAt: resortMidnight("2026-12-01"), effectiveFrom: "2026-12-01", status: "active", reason: "First rates", changes: [{ path: "groups.therapist.rates", before: "Services None", after: "Services 10%" }] }],
     "services/pay/plans:team": () => [{ staffId, name: NAME, avatarUrl: null, color: "#c2410c", role: "Therapist", status: "active", hireDate: "2025-03-03", next: null, loginEmail: "kanya@example.com",
       current: { levelId: "therapist", groupId: "therapist", followsLevel: true, salary: { kind: "monthly", amount: 1_500_000 }, floor: null, latestRowId: null, cancellations: 0, levelName: "Therapist", groupName: "Therapist" } }],
     "services/admin:listServices": () => services,
