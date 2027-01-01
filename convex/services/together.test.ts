@@ -434,6 +434,22 @@ describe('taking it back right after', () => {
 		await spa.book('14:00', [{ staffId: mali }]);
 		await expect(spa.undo(bed)).rejects.toThrow('Can’t undo: the beds are full at 14:00 now.');
 	});
+	it('gives none back to a stay that was cancelled since, and one to a stay that was cancelled before', async () => {
+		const spa = await spaOfFour(), stayId = await spa.t.run(async ctx => insertFixture(ctx, 'bookings', {
+			propertyId: await ctx.db.insert('properties', { slug: 'hill-villa', name: 'Hill Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' }), guestName: 'Sample Guest', guestPhone: guest.guestPhone, guests: 2, nights: 2, checkIn: DATE, checkOut: addDays(DATE, 2),
+			subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: NOW, confirmationCode: 'STAY-1',
+		}));
+		const stay = (more: Partial<Doc<'bookings'>>) => spa.t.run(ctx => ctx.db.patch(stayId, more));
+		const [first] = await spa.book('14:00', [{ bookingId: stayId }]), key = newKey();
+		await spa.cancel([first], { key });
+		vi.setSystemTime(Date.now() + MINUTE);
+		await stay({ status: 'cancelled', cancelledAt: Date.now() });
+		await expect(spa.undo(key)).rejects.toThrow('the stay was cancelled since');
+		expect((await spa.row(first.appointmentId)).status).toBe('cancelled');
+		await stay({ cancelledAt: NOW - MINUTE });
+		await spa.undo(key);
+		expect((await spa.row(first.appointmentId)).status).toBe('booked');
+	});
 	it('counts a real cancellation, whatever reason somebody typed', async () => {
 		const spa = await spaOfFour(), key = newKey(), [slip] = await spa.book('09:00', [{}], { key });
 		await spa.undo(key);

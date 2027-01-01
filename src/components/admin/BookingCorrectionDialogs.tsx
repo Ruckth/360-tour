@@ -284,6 +284,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
           {paid ? "Money is still kept on it, so it reopens paid and confirmed." : "Online bookings reopen confirmed: pending ones expire automatically."}
         </p>
       )}
+      {booking.noShow ? <p className="text-sm text-muted-foreground">A no-show fee stays on its own bill. Discard or refund it in Checkout.</p> : null}
       <div className="grid gap-2">
         <Label htmlFor="reopen-reason">Reason (required)</Label>
         <Textarea id="reopen-reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Cancelled by mistake, guest arrived after all…" />

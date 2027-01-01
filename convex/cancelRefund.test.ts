@@ -574,6 +574,15 @@ describe('a no-show fee for a villa', () => {
     await expect(s.fee(1000, 'stay-fee-0004')).rejects.toThrow('already');
   });
 
+  it('is owed by the customer the app had linked by phone, though the no-show took that link off', async () => {
+    const s = await missed({ guestPhone: '081 000 0001', guestEmail: 'customer@example.com', guestEmailNormalized: 'customer@example.com', customerLink: { source: 'auto', at: 1, by: 'system' } });
+    await s.noShowStay();
+    expect((await s.get(s.bookingId)).customerId).toBeUndefined();
+    const { orderId } = await s.fee(5000);
+    expect((await s.get(orderId)).customerId).toBe(s.customerId);
+    expect((await s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId: s.customerId, today: TODAY })).owed).toBe(5000);
+  });
+
   it('can be added again after the bill was discarded, also for a guest without a profile', async () => {
     const s = await missed({ customerId: undefined });
     await s.noShowStay();

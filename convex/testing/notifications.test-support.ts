@@ -5,7 +5,6 @@ import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { configFrom, withTimeIds, type MessageId, type NotificationConfig, type SentMessageSetting } from '../shared/notifications/types';
 import { BOOKING_RULE_DEFAULTS } from '../shared/siteSettings';
-import type { CustomerPermission } from '../shared/customerPermissions';
 import { DAY_MS, resortTodayIso } from '../shared/time';
 import { insertFixture } from './completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './staff.test-support';
@@ -144,7 +143,7 @@ export async function resort(row?: Partial<Omit<SettingsRow, '_id' | '_creationT
 	return {
 		start: press('start'), stop: press('stop'), pause: press('pause'), resume: press('resume'),
 		/** Someone of the team, at the resort or at a shop elsewhere. */
-		staff: async (role: 'manager' | 'cashier', access?: CustomerPermission[], place: 'resort' | 'shop' = 'resort') => {
+		staff: async (role: 'manager' | 'cashier', access?: Doc<'staffGrants'>['customerAccess'], place: 'resort' | 'shop' = 'resort') => {
 			const identity = { email: `${role}@example.com`, tokenIdentifier: `issuer|${role}`, emailVerified: true };
 			await t.run(async (ctx) => {
 				const branchId = await seedTestBranch(ctx, place === 'resort' ? undefined : place);

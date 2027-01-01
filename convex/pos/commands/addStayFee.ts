@@ -2,6 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import { appendRecordHistory } from '../../audit/model';
 import { staffMutation } from '../../auth/model';
+import { customerWhenReopened } from '../../bookings/model';
 import { attemptKey } from '../../shared/bookingMoney';
 import { assertMoney } from '../../shared/money';
 import { assertPrice, orderTitle } from '../../shared/orderMath';
@@ -48,8 +49,10 @@ export const addStayFee = staffMutation({
 		}
 		if (other) refuse('refused', `A no-show fee for this stay is already on ${orderTitle(other.order.orderNumber)}.`);
 
+		// The no-show took off a customer who was linked by phone or email: the fee is still theirs to pay.
+		const guest = await customerWhenReopened(ctx, booking);
 		// Someone who may not open the customer still gets the guest's name from the stay.
-		const customerId = booking.customerId && await reachReader(ctx, actor).customer(booking.customerId) ? booking.customerId : undefined;
+		const customerId = guest && await reachReader(ctx, actor).customer(guest) ? guest : undefined;
 		const order = await orderForWrite(ctx, { customerId }, actor);
 		await ctx.db.patch(order._id, { tripBookingId: booking._id });
 		const villa = (await ctx.db.get(booking.propertyId))?.name ?? 'Villa', now = Date.now();
