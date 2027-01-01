@@ -58,7 +58,8 @@ Packages are made in Staff bookings › Packages & vouchers, also while selling 
 
 - 180 days unless the package says otherwise, until 23:59 Bangkok time on its last day. No days of grace.
 - By default the money of unused paid sessions is kept: they can't be used, but a manager can refund them or extend the
-  package. So it isn't lost, and it has no place in "Expired, unused". Packages & vouchers says this in one line.
+  package. So it isn't lost, and it has no place in "Expired, unused". Packages & vouchers says this in one line,
+  and under "Still owed to guests" how much it is, apart from the packages that can still be used.
 - The owner can choose in Checkout rules that sessions end with the package. Then no money can be refunded for them, and
   extending the package brings them back as goodwill. That unused money is not in the "Expired, unused" figure either.
 - Each package follows the choice it was sold with.

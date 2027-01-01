@@ -151,6 +151,22 @@ describe("dashboard view", () => {
     vi.useRealTimers();
   });
 
+  it("Finance draws the net by how it was paid; Marketing and one property don't", () => {
+    const bars = () => document.querySelector('[data-testid="money-by-method"]');
+    const cash = december("cash");
+    cash.tenderByDay = [
+      { day: "2026-12-10", method: "transfer", moneyIn: 3_000_000, moneyOut: 0 }, { day: "2026-12-10", method: "cash", moneyIn: 200_000, moneyOut: 0 },
+      { day: "2026-12-11", method: "cash", moneyIn: 20_000, moneyOut: 6_000 }, { day: "2026-12-10", method: "order", moneyIn: 0, moneyOut: 0 },
+    ];
+    const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
+    render(ready(cash), finance);
+    expect([...bars()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Cash฿2,140฿2,200 in · ฿60 given back", "Transfer฿30,000"]);
+    render(ready(cash), { ...finance, request: { ...finance.request, property: "prop-canopy" } });
+    expect(bars()?.textContent ?? "").not.toContain("฿30,000");
+    render(ready(december("cohort")), january);
+    expect(bars()).toBeNull();
+  });
+
   it("Finance says so, without a split, when not every sale could be looked at", () => {
     const finance = { ...january, request: { ...january.request, basis: "cash" as const } };
     render(ready({ ...december("cash"), heldRead: undefined }), finance);

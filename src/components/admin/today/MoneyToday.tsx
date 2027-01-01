@@ -12,15 +12,13 @@ import Link from "@/platform/link";
 import { resortTodayIso } from "convex/shared/time";
 import { formatMoney } from "@/shared/format";
 import { canOpenResortDesk } from "../admin-access";
+import { methodName } from "../method-names";
 import { useStaffAccess } from "../staff-access";
 import { useRead } from "./use-read";
 import { useRoom } from "./use-room";
 
 type Day = NonNullable<FunctionReturnType<typeof api.marketing.report.dayMoney>>;
 type Receipt = NonNullable<Day["receipts"]>[number];
-
-const METHOD: Record<string, string> = { cash: "Cash", card: "Card", transfer: "Transfer", stripe: "Stripe", qr: "QR", promptpay: "Thai QR", order: "Through a bill", other: "Other" };
-const methodName = (method: string) => METHOD[method] ?? method;
 
 /**
  * The money of one resort day, for people who see the company's money: what came in, what went back, by how it was

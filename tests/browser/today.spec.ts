@@ -12,8 +12,8 @@ const open = async (page: Page, query = "") => {
 };
 const shot = async (page: Page, name: string) => {
   if (!shots) return;
-  await page.screenshot({ path: `${shots}/${name}.png` });
-  await page.screenshot({ path: `${shots}/${name}-whole.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/${name}.png`, animations: "disabled" });
+  await page.screenshot({ path: `${shots}/${name}-whole.png`, fullPage: true, animations: "disabled" });
 };
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 const small = (page: Page) => page.locator("main button:visible, main a:visible").evaluateAll((all) =>
@@ -145,4 +145,42 @@ for (const [size, viewport] of Object.entries(SIZES)) test.describe(size, () => 
     await fits(page);
     await shot(page, `failed-${size}`);
   });
+});
+
+for (const [size, viewport] of Object.entries({ ...SIZES, tablet: { width: 820, height: 1180 } })) test(`${size}: what is left of the month before is one line that opens its rows`, async ({ page }) => {
+  await page.setViewportSize(viewport);
+  await open(page);
+  const month = page.getByRole("region", { name: "Left of October" });
+  const line = month.getByRole("button", { name: "October: 6 things left" });
+  await expect(line).toHaveAttribute("aria-expanded", "false");
+  await expect(month.getByRole("listitem")).toHaveCount(0);
+  await line.click();
+  await expect(month.getByRole("link")).toHaveText([
+    "3 visits still open", "2 bills not paid", "Staff pay not marked as paid", "Stock not counted: Koh Samui, Tideglass Pool Residence at Chaweng Beach", "100+ items without a cost", "1 day the drawer wasn't counted",
+  ]);
+  await expect(month.getByRole("link", { name: /visits still open/ })).toHaveAttribute("href", "/admin/staff/calendar?date=2026-10-28&scope=open");
+  await expect(month.getByRole("link", { name: /drawer/ })).toHaveAttribute("href", "/admin/cash-count?day=2026-10-04");
+  await fits(page);
+  if (size === "phone") expect(await small(page)).toEqual([]);
+  for (const dark of [false, true]) {
+    await page.evaluate((on) => document.documentElement.classList.toggle("dark", on), dark);
+    await shot(page, `month-${size}-${dark ? "dark" : "light"}`);
+  }
+  await month.getByRole("button", { name: "4 done" }).click();
+  await expect(month.getByRole("listitem").filter({ hasText: "Every sold line has a seller" })).toBeVisible();
+});
+
+test("the month's line goes when all is done, after the 20th, and is never asked for who isn't the owner", async ({ page }) => {
+  const line = page.getByRole("button", { name: /^October: / });
+  await open(page, "?month=done");
+  // Once it is known to be done, not even its room is kept.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("today-month-done"))).toBe("2026-10");
+  await expect(line).toHaveCount(0);
+  await open(page, "?who=manager");
+  await expect(page.getByRole("region", { name: "Waiting for you" }).getByRole("listitem").first()).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await page.clock.setFixedTime(new Date("2026-11-21T10:00:00+07:00"));
+  await page.goto("/tests/browser/today.html");
+  await expect(page.getByRole("region", { name: "Waiting for you" }).getByRole("listitem").first()).toBeVisible();
+  await expect(line).toHaveCount(0);
 });

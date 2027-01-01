@@ -1930,7 +1930,8 @@
           "label": "Sections de la valorisation",
           "value": "Valeur",
           "margins": "Marges",
-          "losses": "Pertes"
+          "losses": "Pertes",
+          "used": "Utilisé en soins"
         },
         "title": "Valorisation",
         "loading": "Chargement de la valorisation du stock",
@@ -2221,6 +2222,17 @@
           "correction": "Rectification",
           "opening_stock": "Stock d'ouverture"
         }
+      },
+      "used": {
+        "about": "À propos du stock utilisé en soins",
+        "intro": "Ce que les articles utilisés en soins ont coûté, selon la méthode de l'entreprise. Une visite corrigée rend ses articles.",
+        "loading": "Chargement du stock utilisé en soins",
+        "notStarted": "Le stock utilisé en soins apparaît une fois la valorisation lancée.",
+        "total": "Utilisé en {date}",
+        "items": "Valeur par article",
+        "noCost": "Hors du total, faute de coût enregistré : {items}.",
+        "empty": "Aucun stock utilisé en soins en {date}.",
+        "more": "{count, plural, one {# autre article est compté} other {# autres articles sont comptés}} dans le total."
       },
       "compare": {
         "tab": "Toutes les succursales",

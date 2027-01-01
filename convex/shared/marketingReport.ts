@@ -144,6 +144,8 @@ export type ReportData = {
 	properties: { id: Id<'properties'>; name: string }[];
 	/** Spend entries that overlap the range (deleted ones left out). */
 	spend: ReportSpend[];
+	/** Money by the way it was paid, day by day. On cash dates a stay paid on a bill is under what the guest handed over. */
+	tenderByDay?: { day: string; method: string; moneyIn: number; moneyOut: number }[];
 	excluded: { nonThb: number };
 	/** The read budget ran out: figures are incomplete and the UI must say so. */
 	truncated: boolean;
