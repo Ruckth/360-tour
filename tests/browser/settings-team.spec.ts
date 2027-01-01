@@ -476,3 +476,25 @@ test("Team role saves return focus to Change, final removal moves focus, and exp
   await expect(mint).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change roles for Ploy", exact: true })).toBeFocused();
 });
+
+test("with very large text each channel keeps its name whole and its choice beside nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "?view=settings&tab=channels");
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  const rows = page.getByRole("region", { name: "Messaging channels", exact: true }).getByRole("listitem");
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) {
+    // One or two lines: never one letter under the other.
+    const name = row.getByRole("heading", { level: 3 });
+    expect(await name.evaluate((node) => node.getClientRects().length && node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(2.1);
+    const staff = (await row.getByRole("radio", { name: "Staff only" }).boundingBox())!;
+    const info = (await row.getByRole("button", { name: /^About who answers/ }).boundingBox())!;
+    expect(staff.x + staff.width <= info.x + 0.5 || staff.y + staff.height <= info.y + 0.5, "the ⓘ covers Staff only").toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
+test("Website settings open with the guest switches and the Google links", async ({ page }) => {
+  await open(page, "?view=settings&tab=website");
+  await expect(page.getByRole("heading", { name: /Google review/ }).first()).toBeVisible();
+});

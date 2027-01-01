@@ -1,6 +1,7 @@
 import { percentToBasisPoints } from "convex/shared/money";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { GOOGLE_REVIEW_DEFAULTS } from "convex/shared/googleReviews";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { DEFAULT_CASHIER_RULES, type CashierRules } from "convex/shared/staffTypes";
 import { ConvexError } from "convex/values";
@@ -294,6 +295,7 @@ registerFixtureFunctions({
     })),
     "settings/cashierRules:getCashierRules": () => team.rules,
     "settings/settings:get": () => ({ ...mergeSiteSettings(null), revision: 0 }),
+    "settings/googleReviews:get": () => ({ ...GOOGLE_REVIEW_DEFAULTS, revision: 0 }),
     "settings/settings:setupChecklist": () => incompleteSetup ? {
       profileSaved: true, villaReady: true, aiProblem: "ANTHROPIC_API_KEY is missing", email: false, stripe: false,
       messagingImageSecret: false, icalSynced: false,

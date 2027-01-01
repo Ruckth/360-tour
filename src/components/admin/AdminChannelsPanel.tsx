@@ -61,7 +61,7 @@ export function ChannelsPanel() {
                 return (
                   <li key={channel.channel} className="min-w-0 py-4 first:pt-0 last:pb-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <h3 className="min-w-0 flex-1 break-words text-[15px] font-medium text-foreground">{sourceLabel(channel.channel)}</h3>
+                      <h3 className="min-w-0 flex-auto text-[15px] font-medium text-foreground [overflow-wrap:break-word]">{sourceLabel(channel.channel)}</h3>
                       <StatusBadge {...channelHealthMeta(config, env?.configured, channel, now)} />
                     </div>
                     {missing.length ? (
@@ -135,8 +135,8 @@ function WhoAnswers({ channel, ai, appReplies }: { channel: "line" | "whatsapp" 
   ].filter((note) => note !== null);
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-1">
-        <ToggleGroup variant="segmented" tone="subtle" className="min-w-0 flex-1 sm:w-72 sm:flex-none" aria-label={`Who answers on ${sourceLabel(channel)}`}
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <ToggleGroup variant="segmented" tone="subtle" className="min-w-0 flex-auto sm:w-72 sm:flex-none" aria-label={`Who answers on ${sourceLabel(channel)}`}
           value={ai ? "ai" : "staff"} disabled={!owner || state.saving} onValueChange={(value) => void save(value === "ai")}>
           <ToggleGroupItem value="ai" className="min-h-11">AI answers</ToggleGroupItem>
           <ToggleGroupItem value="staff" className="min-h-11">Staff only</ToggleGroupItem>
