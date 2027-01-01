@@ -270,8 +270,9 @@ test('purchasing searches posted documents and restores filtered queues from det
   if (!draft.reference || !request.reference || !receipt.reference) throw new Error('Seeded purchasing documents need printable references.');
   const hub = '/admin/stock/purchasing';
 
-  // A seven-digit issued order with a one-word supplier name keeps its total and "To receive" amounts
-  // whole and in view at every width: nothing is clipped and the card never needs a sideways scroll.
+  // A seven-digit issued order with a one-word supplier name keeps its total whole and in view at every width:
+  // nothing is clipped and the card never needs a sideways scroll. What is to come is the same amount, so it is
+  // said once (tests/browser/stock-purchasing.spec.ts has an order with both).
   const wideSupplierId = (await owner.mutation(purchasing.addSupplier, {
     branchId, name: `Kohsamuiwholesalespasuppliescooperative${token}`, confirmSimilar: true, operationKey: crypto.randomUUID(),
   })).id as Id<'suppliers'>;
@@ -286,7 +287,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     const amounts = largeRow.getByText('฿1,234,567.89', { exact: true });
-    await expect(amounts).toHaveCount(2);
+    await expect(amounts).toHaveCount(1);
+    await expect(largeRow).not.toContainText('to come');
     for (const amount of await amounts.all()) {
       expect((await amount.boundingBox())!.height).toBeLessThan(24);
       // The long name wraps inside its column, so the whole amount shows without scrolling the card.
