@@ -65,7 +65,7 @@ function Row({ record }: Props) {
       <dd className="grid min-w-0 gap-2">
         <span className="break-words">{words(said)}</span>
         {/* Not disabled while it saves, so the keyboard stays on it. */}
-        <Button ref={button} type="button" variant="outline" size="sm" className="min-h-11 justify-self-start" aria-disabled={saving} onClick={() => void save()}>
+        <Button ref={button} type="button" variant="ghost" size="sm" className="-ms-3 min-h-11 justify-self-start" aria-disabled={saving} onClick={() => void save()}>
           {saving ? <Spinner label="Saving" /> : null}{asks.confirmLabel}
         </Button>
         {error ? <span role="alert" className="text-destructive">{error}</span> : null}

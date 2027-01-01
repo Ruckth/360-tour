@@ -179,7 +179,7 @@ export function BookingHistory({
         </ol>
       )}
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <Button variant="outline" size="sm" className="justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
+        <Button variant="ghost" size="sm" className="-ms-3 justify-self-start" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? "Loading history…" : "Load earlier history"}
         </Button>
       ) : null}

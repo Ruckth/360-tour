@@ -102,7 +102,7 @@ export function LeavingEarlyDialog({ booking, properties, onClose, onSaved }: { 
         </div>
         {money.net > 0 ? <PaidBar parts={parts} currency={money.currency} /> : null}
         {credit > 0 ? <>
-          <ToggleGroup value={choice} onValueChange={setChoice} aria-label="What happens to the nights not slept">
+          <ToggleGroup variant="segmented" value={choice} onValueChange={setChoice} aria-label="What happens to the nights not slept">
             <ToggleGroupItem value="back" className="min-h-11 flex-1">Give back</ToggleGroupItem>
             <ToggleGroupItem value="keep" className="min-h-11 flex-1">Keep the payment</ToggleGroupItem>
           </ToggleGroup>

@@ -124,7 +124,7 @@ export function ChangeConfirmDialog({
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
           {keepLabel === null ? null : (
-            <Button type="button" variant="outline" onClick={() => void dismiss()} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={() => void dismiss()} disabled={pending}>
               {keepLabel}
             </Button>
           )}

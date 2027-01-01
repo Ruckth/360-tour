@@ -12,7 +12,6 @@ import Link from "@/platform/link";
 import { useRef, useState, type ReactNode } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { InfoTip } from "@/components/ui/info-tip";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,10 +101,10 @@ export function BookingFinancials({
 }) {
   const data = useQuery(api.bookings.admin.bookingFinancials, { bookingId: booking._id });
   const history = (records?: ReactNode) => (
-    <Card className="p-4 shadow-none"><BookingHistory bookingId={booking._id} currency={booking.currency} villaName={villaName ?? (() => "Villa")}>
+    <div className="border-t border-border pt-2"><BookingHistory bookingId={booking._id} currency={booking.currency} villaName={villaName ?? (() => "Villa")}>
       {records}
       {orders}
-    </BookingHistory></Card>
+    </BookingHistory></div>
   );
   if (data === undefined) return <><Skeleton className="h-20 w-full" aria-label="Loading payments" />{children}{history()}</>;
   if (data === null) return <>{children}{history()}</>;
@@ -239,7 +238,7 @@ function LoadedBookingFinancials({
 
   return (
     <>
-      <Card role="region" aria-labelledby="booking-payments" className="grid gap-4 p-4 shadow-none">
+      <section aria-labelledby="booking-payments" className="grid gap-3">
         <div data-sentence-budget="ignore">
           {headline.amount === null ? <h3 id="booking-payments" className="text-xl font-semibold">{headline.label}</h3> : <>
           <h3 id="booking-payments" className="text-xs font-medium text-muted-foreground">{headline.label}</h3>
@@ -271,7 +270,7 @@ function LoadedBookingFinancials({
             </DisabledReason>
           ) : null}
           {approve && money.refundable > 0 ? (
-            <Button variant="outline" onClick={() => setDialog({ kind: "refund" })}>
+            <Button variant="ghost" onClick={() => setDialog({ kind: "refund" })}>
               Record refund
             </Button>
           ) : null}
@@ -282,7 +281,7 @@ function LoadedBookingFinancials({
             {problems.map((problem) => <p key={problem}>{problem}</p>)}
           </div>
         ) : null}
-      </Card>
+      </section>
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
 
       {children}
