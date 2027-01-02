@@ -32,7 +32,7 @@ export const staffTaskUndo = v.union(
     until: v.optional(v.number()),
   }),
   /**
-   * A stock cost method change (tasks/changeCostMethod.ts): `cancel` takes the waiting change back (the undo), `reapply`
+   * A stock cost method change (commerce/private/aiTasks/changeCostMethod.ts): `cancel` takes the waiting change back (the undo), `reapply`
    * records it again (the redo). Either works only until the change starts (`until` = its effective date).
    */
   v.object({

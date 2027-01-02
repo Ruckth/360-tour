@@ -15,7 +15,7 @@ import { storedProfitLineValidator } from '../shared/profitability';
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
 
-	// Marketing release 1: campaigns, short links and coupon catalog (see convex/marketing.ts).
+	// Marketing release 1: campaigns, short links and coupon catalog.
 
   serviceProfitViews: defineTable({
     owner: v.string(), from: v.string(), to: v.string(), named: v.boolean(), expiresAt: v.number(),

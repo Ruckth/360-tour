@@ -418,7 +418,7 @@ export const changeMethod = internalMutation({
     // The operator's own request key: the approval reference and the settings revision it starts from. Running the same
     // command again after it recorded the change starts from a newer revision and is refused as already waiting
     // (STOCK_COSTING_CHANGE_PENDING), so it never records twice; after a cancel (another newer revision), the same
-    // reference can be recorded again. Ask AI uses ask-ai:<changeId> instead (tasks/changeCostMethod.ts).
+    // reference can be recorded again. Ask AI uses ask-ai:<changeId> instead (commerce/private/aiTasks/changeCostMethod.ts).
     const { revision } = await readCommerceSettings(ctx);
     await changeCostMethod(ctx, actor, args, { clientKey: `stock-costing-change:${args.approvalRef.trim()}:r${revision}` });
     return null;

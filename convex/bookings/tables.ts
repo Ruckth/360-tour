@@ -401,7 +401,7 @@ export const bookingsTables = {
 
 
 	/**
-	 * Money received for a stay, one row per recorded payment (lib/bookingMoney.ts). The booking's
+	 * Money received for a stay, one row per recorded payment (shared/bookingMoney.ts). The booking's
 	 * `amountPaid` is the transactional total; these rows say where each part came from. Rows are
 	 * never deleted: a mistaken manual entry is marked cancelled, and online money is never changed.
 	 * Every new payment has an explicit source row.
