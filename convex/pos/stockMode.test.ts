@@ -113,8 +113,8 @@ async function branchlessOrder(fx: Fixture, key: string, quantity: number, defau
 function readState({ t, branchId }: Fixture, variantId: Id<'productVariants'>, orderId?: Id<'orders'>) {
   return t.run(async ctx => ({
     stock: await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique(),
-    exceptions: (await ctx.db.query('stockExceptions').withIndex('by_branchId_and_status', q => q.eq('branchId', branchId).eq('status', 'open')).collect())
-      .filter(row => row.variantId === variantId && (!orderId || row.orderId === orderId)),
+    exceptions: (await ctx.db.query('stockExceptions').collect())
+      .filter(row => row.branchId === branchId && row.status === 'open' && row.variantId === variantId && (!orderId || row.orderId === orderId)),
   }));
 }
 

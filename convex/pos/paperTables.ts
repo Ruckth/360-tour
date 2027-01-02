@@ -163,8 +163,7 @@ export const paperTables = {
 			v.object({ kind: v.literal('stopped'), linkId: v.id('receiptLinks') }),
 		),
 		by: v.string(), at: v.number(),
-	}).index('by_documentId_and_at', ['documentId', 'at']).index('by_snapshotId_and_at', ['snapshotId', 'at'])
-		.index('by_customerId_and_at', ['customerId', 'at']),
+	}).index('by_documentId_and_at', ['documentId', 'at']).index('by_snapshotId_and_at', ['snapshotId', 'at']),
 
 	/** What one tap asked for and what it got, so the same tap again gets the same answer and nothing else ever does. Kept for a month. */
 	paperRequests: defineTable({

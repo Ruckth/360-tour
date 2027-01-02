@@ -111,8 +111,8 @@ async function runSeed(w: World, seed: number) {
         ...await ctx.db.query('stockLotBalances').withIndex('by_branchId_and_variantId_and_inStock_and_expiresAt', q => q.eq('branchId', branchId).eq('variantId', variantId).eq('inStock', false)).collect(),
       ],
       sellable: (await readStockAvailability(ctx, { branchId, variantId, onHand: (await ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique())?.onHand ?? 0 })).sellable,
-      exceptions: (await ctx.db.query('stockExceptions').withIndex('by_branchId_and_status', q => q.eq('branchId', branchId).eq('status', 'open')).collect())
-        .filter(row => row.variantId === variantId),
+      exceptions: (await ctx.db.query('stockExceptions').collect())
+        .filter(row => row.branchId === branchId && row.status === 'open' && row.variantId === variantId),
     }));
     const onHand = state.stock?.onHand ?? 0;
     expect(onHand, 'on hand = the expected balance').toBe(expectedOnHand);
