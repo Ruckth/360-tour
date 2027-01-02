@@ -244,7 +244,7 @@ describe('My pay after someone left', () => {
       s.bee.query(api.services.admin.listSchedule, seen),
       s.bee.query(api.services.admin.listStaff, {}),
       s.bee.query(api.services.roster.getWeek, { weekStart: '2026-12-28' }),
-      s.bee.query(api.bookings.admin.searchBookings, { query: 'Guest' }),
+      s.bee.query(api.bookings.admin.findStays, { query: 'Guest' }),
     ];
     const refused = async () => (await Promise.allSettled(others())).map(result => result.status);
     const before = await refused();

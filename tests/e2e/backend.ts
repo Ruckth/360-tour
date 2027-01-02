@@ -150,7 +150,7 @@ async function writeSeededTranscript(
         requestId,
         content: message.content,
       });
-      await owner.mutation(api.messaging.adminReply.complete, { requestId });
+      await owner.action(api.messaging.adminReply.deliverChannel, { requestId });
     }
   }
   await owner.mutation(api.messaging.adminChat.setKeepWithStaff, {

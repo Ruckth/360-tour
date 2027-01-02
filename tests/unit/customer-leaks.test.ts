@@ -38,7 +38,6 @@ const ROWS = table(`
   bookings/admin:listCalendarProperties                     $     -     -     $
   bookings/admin:listForAdmin                               NC$   -     -     N$
   bookings/admin:searchAttachableStays                      N     -     -     N
-  bookings/admin:searchBookings                             NC$   -     -     N$
   bookings/bookings:getById                                 $     -     -     $
   bookings/calendar/siteStays:today                         N     -     -     N
   bookings/guestEmailDelivery:failed                        N     -     -     N
@@ -229,7 +228,6 @@ const HERE_ROWS = `
   bookings/admin:getForAdmin                                -     CW    -     -     -     -
   bookings/admin:listForAdmin                               -     C     -     -     -     -
   bookings/admin:findStays                                  -     C     -     -     -     -
-  bookings/admin:searchBookings                             -     C     -     -     -     -
   bookings/guestLinks:customerStays                         N     N     N     N     N     N
   bookings/occupantRegistration:openForEdit                 N     -     -     -     -     -
   bookings/occupantRegistration:revealDocumentNumber        W     -     -     -     -     -

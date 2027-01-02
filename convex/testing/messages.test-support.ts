@@ -10,6 +10,12 @@ export async function recordTestGuest(t: TestConvexForDataModel<DataModel>, args
   return t.run(ctx => recordGuest(ctx, args.sessionId, args.content));
 }
 
+/** Sends a claimed desk reply as the chat page does, without the network call: starts the delivery, then records what the channel accepted. */
+export async function finishTestReply(staff: Pick<TestConvexForDataModel<DataModel>, 'mutation'>, requestId: string, providerMessageIds?: string[]) {
+  await staff.mutation(internal.messaging.adminReply.beginChannelDelivery, { requestId });
+  return staff.mutation(internal.messaging.adminReply.finishProviderSend, { requestId, ...(providerMessageIds ? { providerMessageIds } : {}) });
+}
+
 /** Prepare a claimed turn fixture, then use the real atomic worker commit. */
 export async function commitTestAssistant(t: TestConvexForDataModel<DataModel>, args: {
   sessionId: Id<'conversations'>; content: string; replyToMessageId?: Id<'messages'>;

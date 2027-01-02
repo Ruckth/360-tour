@@ -1,5 +1,5 @@
 import { asTestOwner } from './testing/staff.test-support';
-import { recordTestGuest, commitTestAssistant } from './testing/messages.test-support';
+import { recordTestGuest, commitTestAssistant, finishTestReply } from './testing/messages.test-support';
 import { acceptTestEvent, completeTestEvent } from './testing/turn.test-support';
 // @vitest-environment edge-runtime
 
@@ -1049,7 +1049,7 @@ describe("adminChat inbox lifecycle", () => {
 
     await admin.mutation(api.messaging.adminChat.setSessionStatus, { sessionId, status: "archived" });
     await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: "4bafb3d0-c486-4848-8592-99854e083290", content: "Following up" });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "4bafb3d0-c486-4848-8592-99854e083290" });
+    await finishTestReply(admin, "4bafb3d0-c486-4848-8592-99854e083290");
     expect((await t.run((ctx) => ctx.db.get(sessionId)))?.adminStatus).toBe("resolved");
 
     await recordTestGuest(t, { sessionId,  content: "Hello again" });
