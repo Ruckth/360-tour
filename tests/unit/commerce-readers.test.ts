@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
-import { isTargetRow, targetApproval, type TargetQueueRow } from "@/components/checkout/approval-readers";
+import { targetApproval, type TargetQueueRow } from "@/components/checkout/approval-readers";
 import { historyEntry, receiptReturnable } from "@/components/checkout/commerce-readers";
 
 const id = (value: string) => value as Id<"staffApprovalRequests">;
@@ -41,11 +41,6 @@ describe("Returns and edits waiting for a manager", () => {
     orderId: "fxorder" as Id<"orders">, lineId: undefined, label: "returnItems", summary: { amount: 129000, partCount: 1 },
   } as TargetQueueRow;
   const request = { _id: id("fxappr3"), requesterEmail: "nok@example.com", createdAt: 1, expiresAt: 2, resolvedAt: undefined, approverEmail: undefined, reason: "Maya was ill" };
-
-  it("leaves order-scoped requests to the existing panel", () => {
-    expect(isTargetRow(edit)).toBe(true);
-    expect(isTargetRow({ ...edit, kind: "discount" } as never)).toBe(false);
-  });
 
   it("shows a row before its detail loads, then its reason, label and revisions", () => {
     expect(targetApproval(edit, undefined)).toMatchObject({ reason: "", status: "pending", targetLabel: null, revisions: [], adjustmentKind: "extend" });

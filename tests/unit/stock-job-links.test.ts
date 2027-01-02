@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import {
   countItemHref, countsToReviewHref, deliveriesDueHref, expiredLotsHref, heldDeliveriesHref, itemActivityHref, jobCount, lowStockHref,
-  movementHref, newTransferHref, readStockJobParams, receiveItemHref, receiveOrderHref, recountHref, requestsToApproveHref,
-  requestsToOrderHref, transfersArrivingHref, writeOffItemHref,
+  movementHref, newTransferHref, readStockJobParams, receiveOrderHref, recountHref, requestsToApproveHref,
+  requestsToOrderHref, transfersArrivingHref,
 } from "@/components/stock/job-links";
 
 const variant = "v1" as Id<"productVariants">;
@@ -13,8 +13,6 @@ describe("Stock job links", () => {
     ["items to recount", recountHref(), "/admin/stock/balances?view=recount&job=count"],
     ["low on stock", lowStockHref(), "/admin/stock/balances?view=low-stock"],
     ["count one item", countItemHref(variant), "/admin/stock/balances?countVariantId=v1"],
-    ["receive one item", receiveItemHref(variant), "/admin/stock/balances?receiveVariantId=v1"],
-    ["write off one item", writeOffItemHref(variant), "/admin/stock/balances?writeOffVariantId=v1"],
     ["expired lots", expiredLotsHref(), "/admin/stock/balances?job=expired"],
     ["one count to review", countsToReviewHref("s1" as Id<"stockCountSessions">), "/admin/stock/counts/s1"],
     ["counts to review", countsToReviewHref(), "/admin/stock/counts"],
@@ -38,7 +36,7 @@ describe("one-shot params", () => {
   it("reads what the links write", () => {
     expect(read(recountHref())).toEqual({ ...none, job: "count" });
     expect(read(expiredLotsHref())).toEqual({ ...none, job: "expired" });
-    expect(read(writeOffItemHref(variant))).toEqual({ ...none, writeOffVariantId: "v1" });
+    expect(read("/admin/stock/balances?writeOffVariantId=v1")).toEqual({ ...none, writeOffVariantId: "v1" });
     expect(read(newTransferHref(variant))).toEqual({ ...none, newTransferVariantId: "v1" });
   });
 

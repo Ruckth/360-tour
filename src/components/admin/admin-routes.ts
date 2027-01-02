@@ -166,10 +166,6 @@ export const ADMIN_MARKETING_PAGES = [
 export type AdminMarketingPage = (typeof ADMIN_MARKETING_PAGES)[number]["id"];
 const ADMIN_MARKETING_DEFAULT: AdminMarketingPage = "dashboard";
 
-export function isAdminMarketingPage(value: string): value is AdminMarketingPage {
-  return ADMIN_MARKETING_PAGES.some((page) => page.id === value);
-}
-
 export function adminMarketingPath(page: AdminMarketingPage): AdminHref {
   return `/admin/marketing/${page}`;
 }

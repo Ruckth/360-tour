@@ -10,7 +10,6 @@ import {
   adminPageTitle,
   adminRedirectPath,
   adminStaffTabPath,
-  isAdminMarketingPage,
   isAdminStaffTab,
   searchAdminNav,
   type AdminHref,
@@ -115,11 +114,6 @@ describe("admin routes", () => {
       ["Coupons", "/admin/marketing/coupons"],
       ["Affiliates", "/admin/marketing/affiliates"],
     ]);
-    expect(isAdminMarketingPage("coupons")).toBe(true);
-    expect(isAdminMarketingPage("affiliates")).toBe(true);
-    expect(isAdminMarketingPage("access")).toBe(true);
-    expect(isAdminMarketingPage("dashboard")).toBe(true);
-    expect(isAdminMarketingPage("reports")).toBe(false);
     expect(adminMarketingPath("campaigns")).toBe("/admin/marketing/campaigns");
   });
 

@@ -11,8 +11,6 @@ type QueueRow = FunctionReturnType<typeof api.pos.staffApprovals.pendingPage>["p
 export type TargetQueueRow = Extract<QueueRow, { kind: "adjustment" | "returnItems" }>;
 type ApprovalDetail = FunctionReturnType<typeof api.pos.staffApprovals.detail>;
 
-export const isTargetRow = (row: QueueRow): row is TargetQueueRow => row.kind === "adjustment" || row.kind === "returnItems";
-
 /** A voucher's name alone doesn't say which one: its masked code comes first. */
 function labelOf(target: Extract<ApprovalDetail, { kind: "adjustment" }>["target"]) {
   if (!target || !("label" in target)) return null;

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ReactNode } from "react";
-import { getPropertyById } from "@/lib/data/properties";
+import { properties } from "@/lib/data/properties";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockLoadTourViewer, viewerRenders } = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ function deferred<T>() {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const villa = getPropertyById("pool-villa");
+const villa = properties.find((property) => property.id === "pool-villa");
 if (!villa) throw new Error("Missing pool villa fixture");
 const props = { property: villa, onClose: () => {}, closeHref: "/rooms/pool-villa" };
 
