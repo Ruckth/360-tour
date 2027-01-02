@@ -434,7 +434,7 @@ describe("PayGroupsTab", () => {
     const scheduledRow = {
       version: 4,
       effectiveFrom: "2027-02-01",
-      effectiveAt: 1_800_000_000_000,
+      effectiveAt: Date.now() + 30 * 86_400_000,
       reason: "Earlier review",
       changes: [{ path: "groups.senior.rates", before: "Service 15%", after: "Service 16%" }],
     };
@@ -508,7 +508,7 @@ describe("PayGroupsTab", () => {
         {
           version: 7,
           effectiveFrom: "2027-01-01",
-          effectiveAt: 1_800_000_000_000,
+          effectiveAt: Date.now() + 30 * 86_400_000,
           reason: "New year rates",
           changes: [{ path: "groups.therapist.rates", before: "Service 10%", after: "Service 12%" }],
         },

@@ -153,6 +153,8 @@ for (const [name, viewport] of [["a short phone", { width: 360, height: 640 }], 
   test(`every step plays in the big view on ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto("/admin/how-to/stock.write_off");
+    // On a narrow window the page scrolls to the player when the guide starts. A press in that moment lands beside the button.
+    await expect(phase(page, "held")).toBeVisible(played());
     await page.getByRole("button", { name: "Bigger" }).click();
     const dialog = page.getByRole("dialog");
     for (const step of ["way", ...GUIDES["stock.write_off"].steps.map(({ id }) => id)]) {

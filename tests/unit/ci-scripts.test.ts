@@ -1,10 +1,11 @@
-// CI helper scripts: shard planning (.github/scripts/{unit,booking}-shard.mjs) and tracking-issue.sh.
+// CI helper scripts: shard planning (.github/scripts/{unit,booking}-shard.mjs), its measured seconds, and tracking-issue.sh.
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { planComponentShards } from "../../.github/scripts/booking-shard.mjs";
+import { summarize } from "../../.github/scripts/refresh-test-seconds.mjs";
 import { planUnitShards } from "../../.github/scripts/unit-shard.mjs";
 
 describe("planUnitShards", () => {
@@ -63,6 +64,25 @@ describe("planComponentShards", () => {
     // The two heaviest groups land on different shards.
     const couponShard = shards.findIndex((s) => s.ids.includes("coupon-1"));
     expect(aheadShard).not.toBe(couponShard);
+  });
+});
+
+describe("measured seconds", () => {
+  it("takes the median of the runs, lists the slow unit files, and names a case far above its file's others", () => {
+    const run = (slow: number, quick: number) => [
+      { unit: { "convex/slow.test.ts": slow, "tests/unit/quick.test.ts": 0.2 } },
+      { components: { "pay.spec.ts": { "pays": quick, "pays twice": quick + 1, "every page": slow } } },
+    ];
+    expect(summarize([...run(40, 2), ...run(90, 2), ...run(44, 3)])).toEqual({
+      unit: { "convex/slow.test.ts": 44 },
+      components: { "pay.spec.ts": { case: 2.5, slow: { "every page": 44 } } },
+    });
+  });
+
+  it("plans with them: a slow case fills a shard of its own", () => {
+    const discovered = ["slow", "a", "b", "c", "d", "e"].map((title, line) => ({ file: "pay.spec.ts", line, id: title, title }));
+    const shards = planComponentShards(discovered, 2, { "pay.spec.ts": { case: 2, slow: { slow: 44 } } });
+    expect(shards.map(({ ids }) => ids)).toEqual([["slow"], ["a", "b", "c", "d", "e"]]);
   });
 });
 

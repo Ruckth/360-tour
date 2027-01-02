@@ -23,7 +23,7 @@ const rule = (message, create) => ({ meta: { type: "problem", schema: [], messag
  * no-sync-scripts, no-unwanted-polyfillio, no-assign-module-variable), one named rule each so an
  * exemption names exactly one check.
  */
-export const reactAppPlugin = {
+const reactAppPlugin = {
   rules: {
     "no-raw-img": rule("Use Image from @/platform/image (optimized, responsive). A raw <img> needs a justified exemption.", (context) => ({
       JSXOpeningElement(node) { if (isElement(node, "img")) context.report({ node, messageId: "violation" }); },

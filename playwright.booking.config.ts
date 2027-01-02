@@ -8,6 +8,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   // Independent component cases can run concurrently within each CI shard.
   fullyParallel: true,
+  // A leftover test.only would skip every other test and still pass.
+  forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 4 : 2,
   // One retry in CI, like the E2E suite: a test that needed it is listed as a warning on the run (booking-shard.mjs).
   retries: process.env.CI ? 1 : 0,
@@ -19,7 +21,8 @@ export default defineConfig({
   use: {
     baseURL,
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    // Recording every test to keep the failed ones is slow. CI records the second try, and uploads it when that fails too.
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
   },
   webServer: {
     command: `bun run vite build --config ${viteConfig} && bun run vite preview --config ${viteConfig} --host 127.0.0.1 --port ${port} --strictPort`,

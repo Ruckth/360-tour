@@ -3,7 +3,7 @@
 //
 // Many agents share one Mac, so local runs use Bun's checker, which follows the same TypeScript 7
 // rules with less than half of tsc's memory. CI and Vercel use TypeScript's own checker.
-// Two checks run at a time on one machine, in a queue shared with industrial-sas.
+// Two checks run at a time on one machine, in a queue every project on it shares.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';

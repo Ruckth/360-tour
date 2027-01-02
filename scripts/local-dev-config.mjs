@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { disabledServices } from './local-integration-config.mjs';
 
-export const clerkFields = ['NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY', 'CLERK_JWT_ISSUER_DOMAIN'];
+const clerkFields = ['NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY', 'CLERK_JWT_ISSUER_DOMAIN'];
 const fields = [...clerkFields, 'LOCAL_DEV_OWNER_EMAILS', 'LOCAL_DEV_PORT'];
 
 /** Parse comma-separated LOCAL_DEV_OWNER_EMAILS, ignoring blank entries (such as a trailing comma).

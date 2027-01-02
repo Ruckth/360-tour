@@ -1,0 +1,59 @@
+name: Dates ahead (weekly)
+# Runs the unit, DOM and Convex tests with the clock one and two months ahead. A test with a date written into it goes
+# red here, weeks before that date turns every pull request red. libfaketime moves the clock of the test processes only
+# (https://github.com/wolfcw/libfaketime): the runner keeps the real time.
+on:
+  schedule:
+    - cron: '41 1 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dates-weekly
+  cancel-in-progress: false
+jobs:
+  tests:
+    name: +${{ matrix.days }} days (${{ matrix.shard }})
+    runs-on: ubuntu-24.04-arm # as the unit job in verify.yml
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [31, 62]
+        shard: [1, 2, 3, 4]
+    env:
+      VITEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install libfaketime
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends faketime
+      - name: Unit, DOM, Convex and repository-guard shard, ${{ matrix.days }} days ahead
+        env:
+          # Only the date moves: how long something took is still measured in real time.
+          FAKETIME_DONT_FAKE_MONOTONIC: '1'
+        run: |
+          faketime -f '+${{ matrix.days }}d' node -p '"The tests run on " + new Date().toISOString()'
+          faketime -f '+${{ matrix.days }}d' node .github/scripts/unit-shard.mjs ${{ matrix.shard }} 4
+
+  # A red scheduled run is easy to miss: it opens (or updates) one bot-owned issue, and the next green run closes it.
+  report:
+    needs: tests
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Tests will fail on a coming date
+          PROBLEM: ${{ needs.tests.result != 'success' && 'The weekly run with the clock 31 and 62 days ahead failed. The failing job names the days, and its log names the tests. Derive the dates in the test from today, or set the clock inside it, before that date comes.' || '' }}
+        run: bash .github/scripts/tracking-issue.sh

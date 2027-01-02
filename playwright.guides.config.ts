@@ -13,6 +13,8 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   outputDir: "test-results/guides",
   fullyParallel: true,
+  // A leftover test.only would skip every other test and still pass.
+  forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 4 : 2,
   // A guide that needs a second try is a guide that sometimes fails for people.
   retries: 0,

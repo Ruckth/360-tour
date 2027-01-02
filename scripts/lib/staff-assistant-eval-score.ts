@@ -3,7 +3,7 @@
  * Pure: a case's expectations against what convex/maintenance/staffAssistantEval.ts:evalCase returned.
  */
 
-export type EvalCall = { name: string; args: Record<string, unknown> };
+type EvalCall = { name: string; args: Record<string, unknown> };
 export type EvalResult = { model: string; reply: string | null; choices: string[]; calls: EvalCall[]; cards: number; guide?: string | null };
 
 export type EvalExpect = {
@@ -33,7 +33,7 @@ export type EvalExpect = {
 };
 
 /** A card earlier in the conversation (plan v1.1), turned into history by the real historyMessages. */
-export type EvalHistoryCard = {
+type EvalHistoryCard = {
   id: string;
   kind: string;
   op: string;
@@ -49,9 +49,9 @@ export type EvalHistoryCard = {
   undo?: string;
 };
 
-export type EvalHistoryItem = { role: "staff" | "assistant"; text: string; howTo?: { guide: string; step?: number } } | { card: EvalHistoryCard };
+type EvalHistoryItem = { role: "staff" | "assistant"; text: string; howTo?: { guide: string; step?: number } } | { card: EvalHistoryCard };
 
-export type EvalCase = {
+type EvalCase = {
   id: string;
   say: string;
   history?: EvalHistoryItem[];

@@ -47,7 +47,7 @@ export function sharedRuntime(root, rule) {
 }
 
 /** The lockfile expects one shared runtime unless it nests the runtime under an importer chain. */
-export function lockExpectsShared(/** @type {string} */ lockText, /** @type {(typeof SHARED_RUNTIMES)[number]} */ rule) {
+function lockExpectsShared(/** @type {string} */ lockText, /** @type {(typeof SHARED_RUNTIMES)[number]} */ rule) {
   return !rule.importers.some(chain => lockText.includes(`"${[...chain, rule.shared].join('/')}"`));
 }
 
