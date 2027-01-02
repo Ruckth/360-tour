@@ -1,0 +1,651 @@
+{
+  "unit": {
+    "convex/bookings/trip.test.ts": 3.8,
+    "convex/commerce/stockCount.test.ts": 3,
+    "convex/commerce/stockCountReview.test.ts": 5.4,
+    "convex/commerce/stockGoLive.test.ts": 5.7,
+    "convex/commerce/stockMargins.test.ts": 4.2,
+    "convex/commerce/stockValuation.test.ts": 11.4,
+    "convex/commerce/stockValuationLimits.test.ts": 45,
+    "convex/commerce/stockValuationOracle.test.ts": 18.9,
+    "convex/commerce/stockValueTotals.test.ts": 6.5,
+    "convex/customerReach.test.ts": 3.8,
+    "convex/customers.directory.test.ts": 4.8,
+    "convex/customers.history.test.ts": 3.4,
+    "convex/customers.toPayShops.test.ts": 13.5,
+    "convex/customers.transactions.test.ts": 101,
+    "convex/customers.value.test.ts": 3.3,
+    "convex/marketing/profitability.test.ts": 31.5,
+    "convex/marketingReport.test.ts": 4.8,
+    "convex/notifications/again.test.ts": 3.6,
+    "convex/notifications/appointments.changes.test.ts": 4.1,
+    "convex/notifications/appointments.news.test.ts": 4.8,
+    "convex/notifications/appointments.random.test.ts": 55.7,
+    "convex/notifications/appointments.test.ts": 9.6,
+    "convex/notifications/content.test.ts": 4.2,
+    "convex/notifications/engine.test.ts": 20.4,
+    "convex/notifications/gathered.test.ts": 10.3,
+    "convex/notifications/lineGuest.test.ts": 7.7,
+    "convex/notifications/lookBack.test.ts": 3.3,
+    "convex/notifications/order.test.ts": 34.6,
+    "convex/notifications/returnedEmail.test.ts": 8.7,
+    "convex/notifications/settings.test.ts": 15.3,
+    "convex/notifications/staff.test.ts": 4.9,
+    "convex/notifications/start.test.ts": 9.4,
+    "convex/notifications/times.test.ts": 33.7,
+    "convex/notifications/whatsapp.test.ts": 22.6,
+    "convex/notifications/whatsappReply.test.ts": 11,
+    "convex/notifications/whatsappSetup.test.ts": 5.4,
+    "convex/notifications/whatsappStop.test.ts": 11.3,
+    "convex/paymentAttempts.test.ts": 8.2,
+    "convex/pos.test.ts": 3.6,
+    "convex/pos/cashCounts.test.ts": 4.5,
+    "convex/pos/packages.test.ts": 4,
+    "convex/pos/packagesProfit.test.ts": 3.3,
+    "convex/pos/packagesRandom.test.ts": 14,
+    "convex/pos/papersRandom.test.ts": 24,
+    "convex/pos/returnRowTotals.test.ts": 4.8,
+    "convex/pos/stockModeInvariants.test.ts": 22.9,
+    "convex/pos/vouchers.test.ts": 3.3,
+    "convex/pos/vouchersRandom.test.ts": 4.4,
+    "convex/posRefunds.test.ts": 3.2,
+    "convex/profitHistory1.test.ts": 33.5,
+    "convex/profitHistory2.test.ts": 32.5,
+    "convex/profitHistory3.test.ts": 27.4,
+    "convex/profitRows.test.ts": 4.5,
+    "convex/queryScale.test.ts": 3,
+    "convex/reportHistory1.test.ts": 26.5,
+    "convex/reportHistory2.test.ts": 30.7,
+    "convex/reportHistory3.test.ts": 25.2,
+    "convex/reportLedger1.test.ts": 147.5,
+    "convex/reportLedger2.test.ts": 123.7,
+    "convex/reportLedger3.test.ts": 140.7,
+    "convex/reportRows.test.ts": 5.3,
+    "convex/roster.test.ts": 7.2,
+    "convex/services/hardDays.random.test.ts": 21.8,
+    "convex/services/openPlaces.test.ts": 3.8,
+    "convex/services/places.test.ts": 3.2,
+    "convex/services/together.test.ts": 6.1,
+    "convex/shared/places.test.ts": 4.2,
+    "convex/sharedBillErase.test.ts": 3,
+    "convex/siteStaysSimulation.test.ts": 42.7,
+    "convex/staffAssistant.test.ts": 3.9,
+    "convex/staffTasks.test.ts": 5.1,
+    "convex/stayExtrasBills.test.ts": 3.5,
+    "convex/stayExtrasDesk.test.ts": 11.7,
+    "convex/stayExtrasLinked.test.ts": 10.2,
+    "convex/stayPlaces.test.ts": 5.8,
+    "convex/visits/erased.test.ts": 3.6,
+    "convex/visits/erasure.test.ts": 11.4,
+    "convex/visits/erasureCases.test.ts": 16.4,
+    "convex/visits/erasureOthers.test.ts": 11.3,
+    "convex/visits/erasureShops.test.ts": 30,
+    "convex/visits/erasureThird.test.ts": 33.4,
+    "convex/visits/safety.test.ts": 5.9,
+    "convex/visits/stubs.test.ts": 4.4,
+    "tests/unit/admin-branch-shell.test.ts": 5,
+    "tests/unit/admin-coupon-booking.test.ts": 3.2,
+    "tests/unit/admin-customers-ui.test.ts": 7.1,
+    "tests/unit/admin-navigation-feedback.test.ts": 5.3,
+    "tests/unit/admin-packages-ui.test.ts": 3.2,
+    "tests/unit/admin-shell-router.test.ts": 4.7,
+    "tests/unit/admin-signed-out.test.ts": 6.5,
+    "tests/unit/admin-vouchers-ui.test.ts": 4.1,
+    "tests/unit/ai-adapters.test.ts": 13.5,
+    "tests/unit/appointment-status-writes.test.ts": 21.4,
+    "tests/unit/architecture-guards.test.ts": 16.3,
+    "tests/unit/booking-financial-corrections.test.ts": 5.8,
+    "tests/unit/claude-adapter.test.ts": 9,
+    "tests/unit/commerce-reader-screens.test.ts": 4.3,
+    "tests/unit/customer-leaks.test.ts": 134.5,
+    "tests/unit/customer-money-rows.test.ts": 9.1,
+    "tests/unit/customer-permissions.test.ts": 31.8,
+    "tests/unit/customer-visit-page.test.ts": 5.7,
+    "tests/unit/customer-visit-read-budget.test.ts": 10.6,
+    "tests/unit/family-bookings.test.ts": 3.3,
+    "tests/unit/guide-changed.test.ts": 3.4,
+    "tests/unit/leave-questions.test.ts": 6.9,
+    "tests/unit/locale-payloads.test.ts": 8.7,
+    "tests/unit/marketing-admin-ui.test.ts": 3.2,
+    "tests/unit/marketing-analytics-sdk.test.ts": 4.3,
+    "tests/unit/marketing-dashboard-view.test.ts": 11.5,
+    "tests/unit/marketing-quick-tasks-ui.test.ts": 3.4,
+    "tests/unit/model-exports.test.ts": 3.3,
+    "tests/unit/new-appointment-dialog.test.ts": 3,
+    "tests/unit/new-appointment-stay-link.test.ts": 4.4,
+    "tests/unit/papers-parity.test.ts": 3.1,
+    "tests/unit/pos-checkout-error-recovery.test.ts": 3.1,
+    "tests/unit/pos-checkout-pending-payer.test.ts": 7.3,
+    "tests/unit/pos-checkout-sidebar.test.ts": 4,
+    "tests/unit/pos-checkout-visual.test.ts": 6,
+    "tests/unit/pos-coupon-scan.test.ts": 3,
+    "tests/unit/pos-coupon-ui.test.ts": 5.6,
+    "tests/unit/pos-customer-corrections.test.ts": 6.3,
+    "tests/unit/pos-order-hierarchy.test.ts": 4,
+    "tests/unit/pos-order-lifecycle-ui.test.ts": 3.3,
+    "tests/unit/pos-order-recovery.test.ts": 3.7,
+    "tests/unit/pos-order-writes.test.ts": 6.8,
+    "tests/unit/pos-packages-ui.test.ts": 5.6,
+    "tests/unit/pos-pay-desk.test.ts": 8.3,
+    "tests/unit/pos-payment-corrections.test.ts": 3.7,
+    "tests/unit/pos-receipt-record.test.ts": 3.9,
+    "tests/unit/pos-seller-lines.test.ts": 3.1,
+    "tests/unit/pos-service-row-dates.test.ts": 4,
+    "tests/unit/pos-vouchers-ui.test.ts": 6.1,
+    "tests/unit/purchasing-quick-tasks-ui.test.ts": 3.1,
+    "tests/unit/resort-date.test.ts": 3.1,
+    "tests/unit/returning-guest-take-back.test.ts": 23,
+    "tests/unit/returning-guest.test.ts": 3.6,
+    "tests/unit/staff-rights.test.ts": 64.9,
+    "tests/unit/staff-time-off-dialogs.test.ts": 3.3,
+    "tests/unit/start-admin-routes.test.ts": 3.2,
+    "tests/unit/start-guest-routes.test.ts": 13.5,
+    "tests/unit/stay-hand-work.test.ts": 4.6,
+    "tests/unit/stock-activity-paging.test.ts": 8.8,
+    "tests/unit/stock-activity-products-ui.test.ts": 5.8,
+    "tests/unit/stock-balances-ui.test.ts": 5.6,
+    "tests/unit/stock-count-ui.test.ts": 8.8,
+    "tests/unit/stock-mode-ui.test.ts": 3.3,
+    "tests/unit/stock-page-reads.test.ts": 9.4,
+    "tests/unit/stock-read-budget.test.ts": 17.6,
+    "tests/unit/stock-receive-boxes.test.ts": 4.8,
+    "tests/unit/stock-receive-review-unanswered.test.ts": 6.7,
+    "tests/unit/stock-scan-matrix.test.ts": 12.9,
+    "tests/unit/stock-valuation-ui.test.ts": 5,
+    "tests/unit/stock-workflows-ui.test.ts": 5.1,
+    "tests/unit/team-invite-actions.test.ts": 3.2,
+    "tests/unit/tour-pannellum-canvas.test.ts": 3.3,
+    "tests/unit/two-people-forms.test.ts": 16.9
+  },
+  "components": {
+    "admin-shell.spec.ts": {
+      "case": 2.8
+    },
+    "ask-ai.spec.ts": {
+      "case": 1.8,
+      "slow": {
+        "a frame that never comes leaves the steps as text, and code that can't load says so and a reload brings it": 13.3
+      }
+    },
+    "ask-early.spec.ts": {
+      "case": 13.7,
+      "slow": {
+        "a calendar left on another day is asked for that day, once": 21.6,
+        "manager: asks what the page asks, once, and nothing they may not see": 27.5,
+        "owner: asks what the page asks, once, and nothing they may not see": 36.9,
+        "stock owner: asks what the page asks, once, and nothing they may not see": 24.7
+      }
+    },
+    "booking-desk.spec.ts": {
+      "case": 2.3
+    },
+    "booking.spec.ts": {
+      "case": 2.3,
+      "slow": {
+        "public calendar returns keyboard focus to the trigger that opened it": 15.9
+      }
+    },
+    "calendar-customise.spec.ts": {
+      "case": 2.5
+    },
+    "calendar-keys.spec.ts": {
+      "case": 2.4
+    },
+    "cancel-refund.spec.ts": {
+      "case": 3.1
+    },
+    "cash-count.spec.ts": {
+      "case": 1.3
+    },
+    "cash-payment-journey.spec.ts": {
+      "case": 4.4
+    },
+    "chat-composer.spec.ts": {
+      "case": 1
+    },
+    "chat-free-times.spec.ts": {
+      "case": 2.1,
+      "slow": {
+        "over a slow line: two times changed one after the other are both changed, and Book goes to the one chosen": 9,
+        "the words fit the reply box of a phone in every language": 17.9
+      }
+    },
+    "chats-tools.spec.ts": {
+      "case": 1.7
+    },
+    "checkout-coupon.spec.ts": {
+      "case": 4.9,
+      "slow": {
+        "coupon states fit at 390px (dark)": 10.5
+      }
+    },
+    "checkout-layout.spec.ts": {
+      "case": 3.1
+    },
+    "checkout-rules.spec.ts": {
+      "case": 2.1
+    },
+    "checkout-workflow.spec.ts": {
+      "case": 2.9
+    },
+    "commerce-screens.spec.ts": {
+      "case": 1.9
+    },
+    "connection-strip.spec.ts": {
+      "case": 8.3,
+      "slow": {
+        "computer: one line on every page, on no button, and the page moves by no more than its height": 91.5,
+        "phone: one line on every page, on no button, and the page moves by no more than its height": 88.6,
+        "tablet: one line on every page, on no button, and the page moves by no more than its height": 90.1
+      }
+    },
+    "customer-compare.spec.ts": {
+      "case": 9.2
+    },
+    "customer-files-camera.spec.ts": {
+      "case": 8.7
+    },
+    "customer-files.spec.ts": {
+      "case": 8,
+      "slow": {
+        "a deleted photo doesn't come back while the list is on its way": 20
+      }
+    },
+    "customer-merge.spec.ts": {
+      "case": 5.7
+    },
+    "customer-profile.spec.ts": {
+      "case": 2.6
+    },
+    "customer-visit-ahead.spec.ts": {
+      "case": 7.7,
+      "slow": {
+        "doctor: what a tap asks for is what the page asks for, once": 14.9,
+        "nurse: what a tap asks for is what the page asks for, once": 14.1,
+        "owner: what a tap asks for is what the page asks for, once": 13.3,
+        "therapist: what a tap asks for is what the page asks for, once": 14.8
+      }
+    },
+    "customer-visit-around.spec.ts": {
+      "case": 19.1
+    },
+    "customer-visit-day.spec.ts": {
+      "case": 8.7,
+      "slow": {
+        "a form handed to the customer stays locked until the staff code": 18.9
+      }
+    },
+    "customer-visit-flows.spec.ts": {
+      "case": 7.2,
+      "slow": {
+        "a first massage, every step, then the same guest again in three taps at 1280 px": 14.4
+      }
+    },
+    "customer-visit-joined.spec.ts": {
+      "case": 8.3,
+      "slow": {
+        "To chase is worked out, and names what To pay is for": 32,
+        "every tab says whose it is, and Profile owes what Money says, at 1280 px": 21.6,
+        "every tab says whose it is, and Profile owes what Money says, at 390 px": 22
+      }
+    },
+    "customer-visit-late-parts.spec.ts": {
+      "case": 7.1
+    },
+    "customer-visit-list.spec.ts": {
+      "case": 5.9,
+      "slow": {
+        "the list and a booking work from the keyboard": 10.7
+      }
+    },
+    "customer-visit-lost.spec.ts": {
+      "case": 8.1
+    },
+    "customer-visit-massage.spec.ts": {
+      "case": 8.1
+    },
+    "customer-visit-money.spec.ts": {
+      "case": 7.6,
+      "slow": {
+        "old addresses land on the Money tab, on the right part": 13.3
+      }
+    },
+    "customer-visit-page.spec.ts": {
+      "case": 6.1
+    },
+    "customer-visit-papers.spec.ts": {
+      "case": 8
+    },
+    "customer-visit-permissions.spec.ts": {
+      "case": 6,
+      "slow": {
+        "the table shows as many people as fit, and the rest behind Next": 15.2
+      }
+    },
+    "customer-visit-phone-steps.spec.ts": {
+      "case": 5.5
+    },
+    "customer-visit-profiles.spec.ts": {
+      "case": 8.9
+    },
+    "customer-visit-settings.spec.ts": {
+      "case": 5.5
+    },
+    "customer-visit-slow.spec.ts": {
+      "case": 6.7
+    },
+    "customer-visit-start.spec.ts": {
+      "case": 7.2
+    },
+    "customer-visit-stay.spec.ts": {
+      "case": 15.4
+    },
+    "customer-visit-two-tabs.spec.ts": {
+      "case": 7.7
+    },
+    "customer-visit.spec.ts": {
+      "case": 7
+    },
+    "deposits.spec.ts": {
+      "case": 4.6,
+      "slow": {
+        "booked, 30% paid now, what is left shown first, then confirmed in one more tap": 9.8
+      }
+    },
+    "desk-calendar-lanes.spec.ts": {
+      "case": 0.7
+    },
+    "desk-heard-from.spec.ts": {
+      "case": 2.9
+    },
+    "facts-chats.spec.ts": {
+      "case": 1.3
+    },
+    "fixture-assets.spec.ts": {
+      "case": 0.8
+    },
+    "guest-booking.spec.ts": {
+      "case": 1.7
+    },
+    "guest-transfers.spec.ts": {
+      "case": 1.4
+    },
+    "guest-villa.spec.ts": {
+      "case": 4.2
+    },
+    "health-cards.spec.ts": {
+      "case": 10.8
+    },
+    "in-hand-cover.spec.ts": {
+      "case": 3.7
+    },
+    "in-hand-fits.spec.ts": {
+      "case": 3.6
+    },
+    "in-hand-from.spec.ts": {
+      "case": 2.7
+    },
+    "in-hand-full.spec.ts": {
+      "case": 2.6
+    },
+    "in-hand-late.spec.ts": {
+      "case": 4.1
+    },
+    "in-hand-open.spec.ts": {
+      "case": 2.6,
+      "slow": {
+        "a cancelled one that can't go back on its bill says so, and stays until it is read": 12.2
+      }
+    },
+    "in-hand-random.spec.ts": {
+      "case": 35.7
+    },
+    "in-hand-waiting.spec.ts": {
+      "case": 2.9
+    },
+    "in-hand-week.spec.ts": {
+      "case": 2.2
+    },
+    "in-hand.spec.ts": {
+      "case": 2.9,
+      "slow": {
+        "a doctor's rule for this guest waits on screen until it is read": 9.1
+      }
+    },
+    "inbox-layout.spec.ts": {
+      "case": 1.3
+    },
+    "large-text.spec.ts": {
+      "case": 2.4
+    },
+    "layout/layout.spec.ts": {
+      "case": 1.6
+    },
+    "leave-guard.spec.ts": {
+      "case": 1.8
+    },
+    "line-updates.spec.ts": {
+      "case": 0.7
+    },
+    "marketing-affiliates-scenarios.spec.ts": {
+      "case": 1.3
+    },
+    "marketing-affiliates.spec.ts": {
+      "case": 2.4
+    },
+    "marketing-capture.spec.ts": {
+      "case": 1.6
+    },
+    "marketing-coupon.spec.ts": {
+      "case": 2
+    },
+    "marketing-coupons.spec.ts": {
+      "case": 1.3
+    },
+    "marketing-dashboard.spec.ts": {
+      "case": 2.9
+    },
+    "marketing-quick-links.spec.ts": {
+      "case": 2.1
+    },
+    "marketing-spend.spec.ts": {
+      "case": 3.9
+    },
+    "marketing-touchpoints.spec.ts": {
+      "case": 1.5
+    },
+    "my-pay.spec.ts": {
+      "case": 1.2
+    },
+    "notifications-staff.spec.ts": {
+      "case": 1.9
+    },
+    "notifications-whatsapp.spec.ts": {
+      "case": 2.2
+    },
+    "notifications.spec.ts": {
+      "case": 1.6
+    },
+    "one-answer.spec.ts": {
+      "case": 4.6
+    },
+    "outside-bookings.spec.ts": {
+      "case": 2.8
+    },
+    "packages-vouchers.spec.ts": {
+      "case": 0.9
+    },
+    "panel-back.spec.ts": {
+      "case": 2.1
+    },
+    "panorama-pixels.spec.ts": {
+      "case": 0.2
+    },
+    "papers.spec.ts": {
+      "case": 6.7
+    },
+    "pay-desk.spec.ts": {
+      "case": 4.5,
+      "slow": {
+        "a barcode scanned into Cash received never becomes the amount, at desktop": 11.7,
+        "a barcode scanned into Cash received never becomes the amount, at phone": 13.3,
+        "nothing closes it while a payment is confirmed and saved, one step at a time": 10.5
+      }
+    },
+    "pay-month.spec.ts": {
+      "case": 2.6
+    },
+    "pay-waits.spec.ts": {
+      "case": 2.9
+    },
+    "phone-popup-taps.spec.ts": {
+      "case": 1.8
+    },
+    "pos-refunds.spec.ts": {
+      "case": 4
+    },
+    "profitability.spec.ts": {
+      "case": 2.5
+    },
+    "property-editor-typing.spec.ts": {
+      "case": 1.4
+    },
+    "qr-card.spec.ts": {
+      "case": 0.3
+    },
+    "returns-desk.spec.ts": {
+      "case": 3.5
+    },
+    "room-tour-back.spec.ts": {
+      "case": 0.9
+    },
+    "segmented-tabs.spec.ts": {
+      "case": 1
+    },
+    "settings-team.spec.ts": {
+      "case": 1.9
+    },
+    "shared-time.spec.ts": {
+      "case": 1.8
+    },
+    "sheet-close.spec.ts": {
+      "case": 1.7
+    },
+    "signed-out.spec.ts": {
+      "case": 2
+    },
+    "site-calendars.spec.ts": {
+      "case": 2.5
+    },
+    "staff-pay.spec.ts": {
+      "case": 1.5
+    },
+    "staff-roles.spec.ts": {
+      "case": 2.9
+    },
+    "staff-roster.spec.ts": {
+      "case": 1.8
+    },
+    "stay-edit.spec.ts": {
+      "case": 2.1
+    },
+    "stay-hand-change.spec.ts": {
+      "case": 3.1
+    },
+    "stay-hand.spec.ts": {
+      "case": 3.2
+    },
+    "stock-activity-products.spec.ts": {
+      "case": 4.4
+    },
+    "stock-balances.spec.ts": {
+      "case": 4.8
+    },
+    "stock-barcode.spec.ts": {
+      "case": 5.3,
+      "slow": {
+        "Receive: opening from an order leaves the cursor out of the scan box, and no scan posts, however it stalls": 12.3,
+        "count sheet: a scan moves to the item's box and never becomes a count, loaded or not": 14.1
+      }
+    },
+    "stock-compare.spec.ts": {
+      "case": 1
+    },
+    "stock-count-focus.spec.ts": {
+      "case": 5.8,
+      "slow": {
+        "a line held by a blind round never shows its number, whenever the lookup answers": 13.6,
+        "the count sheet's post button reads in full at 390 px in every language": 26.6
+      }
+    },
+    "stock-count-review.spec.ts": {
+      "case": 1.9,
+      "slow": {
+        "a line stays put once it has a reason, the next one is a tap away, and the bars clear the tab bar": 17.8
+      }
+    },
+    "stock-count-sheet.spec.ts": {
+      "case": 2.6,
+      "slow": {
+        "Next and Enter past the last loaded item never put a digit on the item left behind": 9.3,
+        "a whole stocktake: 100 counts typed with Enter, no Load more, one reason, approved by the owner": 22.3,
+        "once the focus has moved on, every way back to the box takes a digit": 11
+      }
+    },
+    "stock-expired.spec.ts": {
+      "case": 3.8
+    },
+    "stock-job-urls.spec.ts": {
+      "case": 3.2
+    },
+    "stock-late-sheets.spec.ts": {
+      "case": 4.2
+    },
+    "stock-purchasing.spec.ts": {
+      "case": 4.7,
+      "slow": {
+        "held extra: units beyond an open order are added to it and accepted in one tap": 9.9
+      }
+    },
+    "stock-shorter.spec.ts": {
+      "case": 4,
+      "slow": {
+        "nothing in the new jobs scrolls sideways at 320 px, also with text twice as large": 9.6,
+        "nothing in the new jobs scrolls sideways at 390 px, also with text twice as large": 10
+      }
+    },
+    "stock-transfers-lots.spec.ts": {
+      "case": 4.2
+    },
+    "stock-valuation-reports.spec.ts": {
+      "case": 0.9
+    },
+    "stock-where-staff-are.spec.ts": {
+      "case": 3.3
+    },
+    "stock.spec.ts": {
+      "case": 3.7,
+      "slow": {
+        "Transfers & Lots: the requester drafts a transfer and the buyer sends it": 8.5
+      }
+    },
+    "today-extras.spec.ts": {
+      "case": 1
+    },
+    "today.spec.ts": {
+      "case": 1.3
+    },
+    "ux-checkout-desk.spec.ts": {
+      "case": 4
+    },
+    "villa-nights.spec.ts": {
+      "case": 1.5
+    },
+    "villa-strip.spec.ts": {
+      "case": 0.5
+    },
+    "website-stay.spec.ts": {
+      "case": 1.6
+    }
+  }
+}

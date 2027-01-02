@@ -2,10 +2,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
+import { testSeconds } from "./.github/scripts/refresh-test-seconds.mjs";
 import { testProjects } from "./scripts/vitest-projects.mjs";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const maxWorkers = Math.min(availableParallelism(), Number(process.env.VITEST_MAX_WORKERS || (process.env.CI ? 4 : 2)));
+
+const measured = testSeconds().unit;
+/** The slowest files start first. By default they go project by project, and one of two minutes ran alone at the end. */
+class SlowestFirst extends BaseSequencer {
+  override async sort(files: TestSpecification[]) {
+    const seconds = (file: TestSpecification) => measured[path.relative(dirname, file.moduleId)] ?? 0;
+    return (await super.sort(files)).sort((a, b) => seconds(b) - seconds(a));
+  }
+}
 
 export default defineConfig({
   plugins: [{
@@ -19,6 +30,7 @@ export default defineConfig({
   test: {
     // Treat the requested value as a ceiling, including on smaller CI runners.
     maxWorkers,
+    sequence: { sequencer: SlowestFirst },
     // Start's server packages load their router and Start entries from virtual modules. Running them
     // through Vite lets a test supply those (tests/unit/secret-guest-routes.test.ts drives the real
     // request pipeline), and keeps one copy of Start's request scope across the chain.

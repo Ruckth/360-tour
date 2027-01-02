@@ -3,43 +3,17 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testProjects } from "../../scripts/vitest-projects.mjs";
+import { testSeconds } from "./refresh-test-seconds.mjs";
 
-// Seconds each slow file took on a CI runner (2026-12-26). About 3% of the files hold most of the time and
-// their size doesn't show it, so guessing from size left one shard twice as long as another. When shards drift
-// apart, read the "(n tests) …ms" lines in the unit logs and update this list; a missing file only costs balance.
-/** @type {Record<string, number>} */
-const SLOW_SECONDS = {
-  "convex/customers.transactions.test.ts": 117,
-  "tests/unit/customer-leaks.test.ts": 105,
-  "convex/commerce/stockValuationLimits.test.ts": 84,
-  "convex/visits/erasureThird.test.ts": 42,
-  "convex/visits/erasureShops.test.ts": 37,
-  "convex/pos/stockModeInvariants.test.ts": 36,
-  "convex/commerce/stockValuationOracle.test.ts": 28,
-  "convex/pos/papersRandom.test.ts": 28,
-  "tests/unit/customer-permissions.test.ts": 27,
-  "tests/unit/stock-read-budget.test.ts": 25,
-  "convex/visits/erasureCases.test.ts": 23,
-  "convex/customers.toPayShops.test.ts": 22,
-  "tests/unit/architecture-guards.test.ts": 21,
-  "tests/unit/stock-scan-matrix.test.ts": 21,
-  "convex/commerce/stockValuation.test.ts": 20,
-  "tests/unit/appointment-status-writes.test.ts": 18,
-  "tests/unit/stock-count-ui.test.ts": 16,
-  "tests/unit/start-guest-routes.test.ts": 14,
-  "tests/unit/stock-page-reads.test.ts": 14,
-  "tests/unit/marketing-dashboard-view.test.ts": 13,
-  "convex/paymentAttempts.test.ts": 13,
-  "tests/unit/stock-activity-paging.test.ts": 13,
-  "convex/roster.test.ts": 13,
-  "convex/visits/safety.test.ts": 11,
-};
+// Measured seconds of the slow files (./test-seconds.json; refresh-test-seconds.mjs rewrites it). A few files hold most
+// of the time and their size doesn't show it. A missing file only costs balance.
+const { unit: SECONDS } = testSeconds();
 // Every other file: its import and environment setup, plus a rate per kilobyte.
 const SECONDS_PER_FILE = 2.1;
 const SECONDS_PER_KB = 0.072;
 
 /** Estimated CI seconds; check:fast picks its tests with it too. @param {string} file @param {number} size in bytes */
-export const secondsOf = (file, size) => SECONDS_PER_FILE + (SLOW_SECONDS[file] ?? (size / 1000) * SECONDS_PER_KB);
+export const secondsOf = (file, size) => SECONDS_PER_FILE + (SECONDS[file] ?? (size / 1000) * SECONDS_PER_KB);
 
 /**
  * Partition discovered Vitest files into balanced shards, longest first onto the least-loaded shard.
@@ -80,8 +54,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const files = plan[shard - 1];
   if (!files.length) throw new Error(`Unit shard ${shard} is empty`);
   console.error(`Unit shard ${shard}/${total}: ${files.length} files`);
-  const result = spawnSync("bun", ["run", "test:unit", ...files, ...process.argv.slice(4)], {
+  const reporters = ["default", ".github/scripts/unit-seconds-reporter.mjs", ...(process.env.GITHUB_ACTIONS ? ["github-actions"] : [])].map((name) => `--reporter=${name}`);
+  const result = spawnSync("bun", ["run", "test:unit", ...files, ...reporters, ...process.argv.slice(4)], {
     stdio: "inherit",
+    env: { ...process.env, UNIT_SHARD: String(shard) },
   });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
