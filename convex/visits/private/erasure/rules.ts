@@ -53,7 +53,7 @@ const invites = [...invite('promotion.invite'), ...invite('affiliateSnapshot.inv
 /** Chat routing and words, on a conversation's last delivery and on each channel event alike. */
 const EVENT_WORDS = [
   'messageText', 'postbackData', 'recipient', 'recipientPhone', 'profileName', 'replyToken', 'claimToken', 'responseText', 'responseCardJson',
-  'toolResults[].resultJson', 'staffDraft.text', 'draft.json', 'lineUserId', 'facebookUserId', 'instagramUserId', 'whatsappUserId', 'previousRecipient',
+  'toolResults[].resultJson', 'staffDraft.text', 'draft.json', 'lineUserId', 'previousRecipient',
   'attachments[].url', 'attachments[].mediaId', 'attachments[].title', 'serviceAttendee.email', 'error',
 ];
 const QUOTE_WORDS = ['intakeAnswers'];

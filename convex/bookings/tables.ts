@@ -485,10 +485,6 @@ export const bookingsTables = {
 		icalUrl: v.string(),
 		lastSyncedAt: v.optional(v.number()),
 		lastSyncError: v.optional(v.string()),
-		// Set when an admin removes the feed; its nights are deleted in batches, then the row itself.
-		deletingAt: v.optional(v.number()),
-		// Bumped by each applied sync and URL change, so a stale background prune stops.
-		syncGeneration: v.optional(v.number()),
 		// Bumped when a sync starts (before its fetch), on URL change and on removal. Only the sync
 		// holding the current ticket may apply its result or record its error.
 		syncTicket: v.optional(v.number()),

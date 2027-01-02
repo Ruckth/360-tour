@@ -35,8 +35,8 @@ export const addSource = adminMutation({
     if (!await ctx.db.get(args.propertyId)) refuse('not_found', 'Property not found');
     const icalUrl = assertSafeIcalUrl(args.icalUrl), sources = await sourcesOf(ctx, args.propertyId);
     if (sources.length >= MAX_SOURCES) refuse('refused', `A villa can have at most ${MAX_SOURCES} calendars`);
-    if (sources.some(source => !source.removedAt && !source.deletingAt && source.icalUrl === icalUrl)) refuse('refused', 'This calendar is already connected.');
-    const removed = sources.filter(source => source.removedAt && !source.deletingAt && source.platform === args.platform);
+    if (sources.some(source => !source.removedAt && source.icalUrl === icalUrl)) refuse('refused', 'This calendar is already connected.');
+    const removed = sources.filter(source => source.removedAt && source.platform === args.platform);
     const back = removed.find(source => source.linkKey === linkKey) ?? removed[0];
     if (back) {
       await ctx.db.patch(back._id, { icalUrl, removedAt: undefined, ...unread(back) });
@@ -54,7 +54,7 @@ const unread = (source: Doc<'icalSources'>) => ({ lastSyncedAt: undefined, lastS
 export const listSources = adminQuery({
   args: { propertyId: v.id('properties') },
   handler: async (ctx, args) => {
-    const sources = (await sourcesOf(ctx, args.propertyId)).filter(source => !source.deletingAt);
+    const sources = await sourcesOf(ctx, args.propertyId);
     return await Promise.all(sources.map(async source => source.removedAt ? { ...source, closedNights: (await comingNights(ctx, source._id)).length } : source));
   },
 });
@@ -68,7 +68,7 @@ export const linkReads = adminQuery({
 
 async function liveSource(ctx: MutationCtx, sourceId: Id<'icalSources'>) {
   const source = await ctx.db.get(sourceId);
-  return source && !source.deletingAt && !source.removedAt ? source : null;
+  return source && !source.removedAt ? source : null;
 }
 
 /** Relabels one page of a feed's nights; schedules the next page until done. */
@@ -100,16 +100,6 @@ export const updateSource = adminMutation({
       for (const stay of await liveStays(ctx, args.sourceId, resortTodayIso())) await ctx.db.patch(stay._id, { site: args.platform });
       await relabelSourceRows(ctx, args.sourceId, args.platform, null);
     }
-  },
-});
-
-/** Finishes a removal that had begun before nights were kept. */
-export const continueRemoveSource = internalMutation({
-  args: { sourceId: v.id('icalSources') },
-  handler: async (ctx, args) => {
-    const source = await ctx.db.get(args.sourceId);
-    if (source?.deletingAt) await dropSource(ctx, args.sourceId);
-    return null;
   },
 });
 
@@ -325,7 +315,7 @@ export const syncAll = internalAction({
     let cursor: string | null = null;
     do {
       const page: { page: Doc<'icalSources'>[]; isDone: boolean; continueCursor: string } = await ctx.runQuery(internal.bookings.calendar.ical.pageSources, { paginationOpts: { numItems: 20, cursor } });
-      for (const source of page.page) if (!source.deletingAt && !source.removedAt) await syncSourceFeed(ctx, source._id, false);
+      for (const source of page.page) if (!source.removedAt) await syncSourceFeed(ctx, source._id, false);
       cursor = page.isDone ? null : page.continueCursor;
     } while (cursor);
   },
