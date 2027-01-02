@@ -186,7 +186,7 @@ describe('customer spend', () => {
 		});
 		// The 21st refund row isn't read, so the total is marked partial rather than throwing.
 		expect(await value(refunded)).toMatchObject({ spend: 98000, partial: true });
-		expect(await value(traveller)).toMatchObject({ spend: 0 });
+		expect(await value(traveller)).toMatchObject({ spend: 0, otherCurrency: true });
 	});
 });
 

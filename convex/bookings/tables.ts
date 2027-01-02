@@ -274,7 +274,7 @@ export const bookingsTables = {
 		 * other payment, edit or cancellation may touch the stay until staff confirm or close the check.
 		 */
 		activeTransferCheckId: v.optional(v.id('guestTransferChecks')),
-		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
+		/** Bumped on every staff/system write that goes through shared/bookingMoney.ts; absent = 0. */
 		revision: v.optional(v.number()),
 		/** `from` and `prior`: what the last check-in or check-out found, for its short Undo. */
 		stayStatusTransition: v.optional(v.object({

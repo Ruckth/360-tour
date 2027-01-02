@@ -65,7 +65,7 @@ export type StayPaymentInput = {
 	note?: string;
 	/** How the guest paid on the gateway's page. */
 	tender?: Doc<'bookingPayments'>['tender'];
-	/** Undefined: default (online always; staff paths per lib/bookingMoney resolveNotify). */
+	/** Undefined: default (online always; staff paths per shared/bookingMoney.ts resolveNotify). */
 	notifyGuest?: boolean;
 	/** The amount staff reviewed; refused if the stay now owes something else. */
 	expectedAmount?: number;
