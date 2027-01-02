@@ -9,7 +9,7 @@ import { markChaseStale } from './customerChaseQueue';
  * computation, which reads services' finance helpers, so every hook can import this without a cycle.
  */
 
-/** Stay payment rows read to find a receipt's stays (one more than orderNetPaid reads). */
+/** Stay payment rows read to find a receipt's stays (one more than classifyReceipt reads). */
 const STAY_ROWS = 21;
 
 type Row = Doc<'customerMetrics'>;

@@ -7,7 +7,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
-import { orderNetPaid } from './pos/private/orderNet';
+import { classifyReceipt } from './pos/private/orderNet';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { resortTodayIso } from './shared/time';
 import { DEFAULT_CASHIER_RULES } from './shared/staffTypes';
@@ -141,7 +141,7 @@ describe('prepaid credit at Checkout, switch on', () => {
     expect(await s.t.run(ctx => ctx.db.query('voucherEntries').withIndex('by_sourceKey', q => q.eq('sourceKey', `topup:${topUpLine}`)).unique()))
       .toMatchObject({ kind: 'issue', before: { paid: 0, goodwill: 0 }, after: { paid: 100000, goodwill: 0 } });
     // Customer value (3a): the top-up is spend when paid.
-    expect(await s.t.run(async ctx => (await orderNetPaid(ctx, (await ctx.db.get(first))!)).amount)).toBe(160000);
+    expect(await s.t.run(async ctx => (await classifyReceipt(ctx, (await ctx.db.get(first))!)).nonRoom)).toEqual({ gross: 160000, net: 160000 });
 
     // 2. Spend: two ฿200 oils, ฿400 of credit and nothing else.
     const second = await s.order(mia, 20000, 2);
@@ -154,7 +154,7 @@ describe('prepaid credit at Checkout, switch on', () => {
     // No account id anywhere on the receipt (payments, rows' frozen tender cells, payment record).
     expect(JSON.stringify(receipt)).not.toContain(account._id);
     // Credit isn't cash: it adds nothing to spend (3a) and no payment method row.
-    expect(await s.t.run(async ctx => (await orderNetPaid(ctx, (await ctx.db.get(second))!)).amount)).toBe(0);
+    expect(await s.t.run(async ctx => (await classifyReceipt(ctx, (await ctx.db.get(second))!)).nonRoom)).toEqual({ gross: 0, net: 0 });
     expect(receipt.payments).toEqual([]);
 
     // 3. A partial return of the credit-paid bill: one oil goes back to the same credit.

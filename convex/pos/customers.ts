@@ -8,7 +8,6 @@ import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../audit/model';
 import { customerCard, maskedCustomerCard, customerInput, expectRevision, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
-import { orderNetPaid } from './private/orderNet';
 import { createCustomerRecord, updateCustomerRecord } from './private/customerWrites';
 import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
@@ -28,12 +27,7 @@ import { refuse } from '../shared/refuse';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder } from './private/checkoutAccess';
 import { quickViewValidator, readQuickView } from './private/customerQuickView';
 
-/**
- * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
- * payment-time index isn't worth adding for this); older ones make the total partial.
- */
-const MONEY_ORDER_LIMIT = 100;
-/** Open bills counted on the Money card ("20+" beyond) and listed per chooser page. */
+/** Open bills listed per chooser page. */
 const OPEN_BILLS_LIMIT = 20;
 /** The largest orders page (pageSize allows 1–50); an end cursor spanning more rows is split. */
 const ORDERS_PAGE_MAX = 50;
@@ -106,58 +100,6 @@ export const listCustomers = deskCustomerQuery({
 		const read = new Map(result.page.map(customer => [customer._id, customer]));
 		const page = await directoryRows(ctx, [...read.keys()], today, lens, { vip: false, read: { customer: async id => read.get(id) ?? null, metrics: id => valueRow(ctx, id) } });
 		return { ...result, page };
-	}
-});
-
-/**
- * Money on a profile: POS spend (receipts net of refunds, by the report's rule) and how many open
- * bills there are. What the bills owe, priced as Checkout does, is customerHistory.customerUnpaid.
- *
- * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents,
- * 16 MiB): 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each
- * of at most 100 receipts ≤ 5 ranges of ≤ 21 rows. Stay payment rows and older stay refunds are
- * mutually exclusive (refunds are read only when an order has no stay payments), so at most 4 row
- * types return rows: ≤ 504 ranges and ≈ 8,624 business documents, plus the auth reads.
- * `partial` says when a cap hid anything.
- */
-export const customerMoney = deskCustomerQuery({
-	capability: 'customers',
-	permission: 'money',
-	args: { customerId: v.id('customers') },
-	handler: async (ctx, { customerId }) => {
-		await openCustomer(ctx, ctx.staff, 'money', customerId);
-		const orders = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
-			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
-		// A person's list never opens another branch's sales. Owners, who had this page before, work at every branch.
-		const ofMyBranches = (rows: Doc<'orders'>[]) => rows.filter(order => canAccessCheckoutOrderBranch(ctx.staff, order));
-		const [paid, voided, open, merging] = await Promise.all([
-			orders('paid', MONEY_ORDER_LIMIT).then(ofMyBranches),
-			orders('void', MONEY_ORDER_LIMIT).then(ofMyBranches),
-			orders('draft', OPEN_BILLS_LIMIT).then(ofMyBranches),
-			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
-		]);
-		// As the marketing report: a voided receipt still counts unless the void said no money was received.
-		const receipts = [...paid, ...voided.filter(order => !order.voidUnreceived)].sort((a, b) => b._creationTime - a._creationTime);
-		const counted = receipts.slice(0, MONEY_ORDER_LIMIT);
-		const thb = counted.filter(order => order.currency === 'THB');
-		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
-		// "N paid orders · last <date>": both from paid orders, so the date is always one of the N.
-		const paidTimes = counted.filter(order => order.status === 'paid').map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
-		return {
-			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
-			paidOrders: counted.filter(order => order.status === 'paid').length,
-			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
-			receiptsCounted: counted.length,
-			openBills: Math.min(open.length, OPEN_BILLS_LIMIT),
-			moreOpenBills: open.length > OPEN_BILLS_LIMIT,
-			partial: {
-				// Either read hitting its cap can hide older receipts, even when the voids it read don't count.
-				olderOrders: receipts.length > MONEY_ORDER_LIMIT || paid.length > MONEY_ORDER_LIMIT || voided.length > MONEY_ORDER_LIMIT,
-				refundRecords: nets.some(net => !net.complete),
-				otherCurrency: thb.length < counted.length,
-				merging: merging !== null
-			}
-		};
 	}
 });
 

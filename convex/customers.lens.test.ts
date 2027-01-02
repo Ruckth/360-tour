@@ -64,7 +64,6 @@ type Endpoint = [string, (client: Client, ids: Ids) => Promise<unknown>];
 const ENDPOINTS: Endpoint[] = [
 	// pos/customers
 	['pos/customers:listCustomers', c => c.query(api.pos.customers.listCustomers, { query: '', archived: false, paginationOpts: page })],
-	['pos/customers:customerMoney', (c, { customerId }) => c.query(api.pos.customers.customerMoney, { customerId })],
 	['pos/customers:customerOpenBills', (c, { customerId }) => c.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page })],
 	['pos/customers:contactMatches', c => c.query(api.pos.customers.contactMatches, { phone: '0812344821', email: '' })],
 	// pos/customerSearch (Customers redesign PR 3): the directory's suggestions, behind the same access as listCustomers.

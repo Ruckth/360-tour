@@ -126,7 +126,6 @@ const ROWS = table(`
   pos/customers:browseCustomers                             NC    -     -     -
   pos/customers:contactMatches                              NE    NE    -     -
   pos/customers:customerHistory                             NCW   NCW   -     -
-  pos/customers:customerMoney                               $     -     -     -
   pos/customers:customerOpenBills                           $     -     -     -
   pos/customers:customerQuickView                           NCE   -     -     -
   pos/customers:getCustomer                                 NCW   NCW   -     -
@@ -252,7 +251,6 @@ const HERE_ROWS = `
   pos/customers:browseCustomers                             NCE   NC    NE    NE    NE    NE
   pos/customers:contactMatches                              NE    NE    -     -     -     -
   pos/customers:customerHistory                             NCW   NCW   -     -     -     -
-  pos/customers:customerMoney                               $     $     $     $     $     $
   pos/customers:customerOpenBills                           $     $     $     $     $     $
   pos/customers:customerQuickView                           NCE   NCE   NE    NE    NE    NE
   pos/customers:getCustomer                                 NCW   NCW   NEW   NE    NE    NE
