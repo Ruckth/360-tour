@@ -496,7 +496,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/stockValuation:changeMethod": "Operator command: records a cost method change the Revenue Department approved (no button by design).",
   "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",
-  "bookings/calendar/ical:continueRemoveSource": "Compatibility for a calendar removal the prior version scheduled and had not finished at deploy. Remove it in the next release.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };
 

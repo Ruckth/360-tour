@@ -95,7 +95,6 @@ export const conciergeTables = {
 		// One pending card per thread (threadId undefined: the person's cards from outside any thread).
 		.index('by_requesterTokenIdentifier_and_threadId_and_status', ['requesterTokenIdentifier', 'threadId', 'status'])
 		.index('by_threadId_and_createdAt', ['threadId', 'createdAt'])
-		.index('by_undoOf', ['undoOf'])
 		// Changes whose own undo limit reaches past the 30-day list (a cost method change until it starts): those in place
 		// (undoPutsBack missing) apart from open redos (true).
 		.index('by_undoPutsBack_and_undoUntil', ['undoPutsBack', 'undoUntil'])

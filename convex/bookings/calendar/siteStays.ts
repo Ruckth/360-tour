@@ -79,7 +79,7 @@ export const today = adminQuery({
 			keeps: await removed(stay.sourceId) ? 'all' as const : onlyTonight(stay.site, stay, day, now) ? 'tonight' as const : 'waits' as const
 		})));
 		const silent = await Promise.all((await ctx.db.query('icalSources').take(200))
-			.filter(source => !source.deletingAt && !source.removedAt && source.lastSyncError && (source.lastSyncedAt ?? source._creationTime) < now - SILENT_MS)
+			.filter(source => !source.removedAt && source.lastSyncError && (source.lastSyncedAt ?? source._creationTime) < now - SILENT_MS)
 			.map(async source => ({ id: source._id, site: source.platform, propertyId: source.propertyId, villa: await villa(source.propertyId), since: source.lastSyncedAt ?? null })));
 		const news = await Promise.all((await ctx.db.query('icalStays').withIndex('by_newsAt', q => q.gt('newsAt', now - NEWS_MS)).order('desc').take(TODAY_ROWS))
 			.filter(stay => stay.end > day)

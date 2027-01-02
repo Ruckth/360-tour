@@ -335,7 +335,7 @@ export const channelHealth = adminQuery({
 				...(await channelStats(ctx, channel, now))
 			}))
 		);
-		const sources = (await ctx.db.query('icalSources').take(100)).filter((source) => !source.deletingAt);
+		const sources = await ctx.db.query('icalSources').take(100);
 		const ical = await Promise.all(
 			sources.map(async (source) => ({
 				_id: source._id,
@@ -430,7 +430,7 @@ export const setupChecklist = adminQuery({
 			.query('properties')
 			.withIndex('by_status', (q) => q.eq('status', 'active'))
 			.take(100);
-		const sources = (await ctx.db.query('icalSources').take(100)).filter((source) => !source.deletingAt);
+		const sources = await ctx.db.query('icalSources').take(100);
 		const replied = async (channel: ChannelKey) =>
 			(await ctx.db
 				.query('channelEvents')

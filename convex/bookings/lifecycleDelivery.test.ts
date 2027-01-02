@@ -193,7 +193,7 @@ it('shows staff failed sends with a fixed reason, never provider text, and asks 
 
 it('never confirms a recipient twice, and the booking sheet reads the outbox', async () => {
 	stubMail();
-	const { t, admin, bookingId, wait, confirm, jobs } = await setup();
+	const { admin, bookingId, wait, confirm, jobs } = await setup();
 	await confirm();
 	await wait();
 	await confirm();
@@ -208,7 +208,6 @@ it('never confirms a recipient twice, and the booking sheet reads the outbox', a
 		bookingId, recipient: 'guest', expectedGeneration: guest.generation, expectedAttempt: guest.attempt,
 	});
 	expect((await jobs()).find((row) => row.kind === 'stay_confirmed')!.audit.slice(-1)[0]).toMatchObject({ action: 'resend', by: 'desk@example.com' });
-	expect(await t.run((ctx) => ctx.db.query('bookingConfirmationDeliveries').collect())).toEqual([]);
 });
 
 it('sends lifecycle emails through the outbox once per event, in the stay\'s language, and not to a stay that no longer needs them', async () => {

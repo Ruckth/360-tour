@@ -1,4 +1,3 @@
-import { confirmationDetails, confirmationRecipient } from './validators';
 import { intakePreferencesValidator } from '../shared/intakeCatalog';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
@@ -31,18 +30,6 @@ export const bookingsTables = {
   ...tripTables,
   ...lifecycleEmailTables,
   ...transferTables,
-  // The old English-only confirmation path; nothing reads or writes it now. Drop it with the next data wipe.
-  bookingConfirmationDeliveries: defineTable({
-    bookingId: v.id('bookings'), recipient: confirmationRecipient,
-    generation: v.string(), attempt: v.number(),
-    status: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('failed'), v.literal('review')),
-    details: v.object(confirmationDetails),
-    guestPhone: v.optional(v.string()),
-    envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
-    firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
-    queuedAt: v.optional(v.number()),
-  }),
-
   stayingGuests: defineTable({
     bookingId: v.id('bookings'),
     propertyId: v.id('properties'),
@@ -376,9 +363,6 @@ export const bookingsTables = {
 		.index('by_status', ['status'])
 		.index('by_status_createdAt', ['status', 'createdAt'])
 		.index('by_createdAt', ['createdAt'])
-		.index('by_marketingAttribution_session_startedAt_and_sessionId', ['marketingAttribution.session.startedAt', 'marketingAttribution.sessionId'])
-		.index('by_paidAt', ['paidAt'])
-		.index('by_refundedAt', ['refundedAt'])
 		.index('by_status_checkIn', ['status', 'checkIn'])
 		.index('by_status_checkOut', ['status', 'checkOut'])
 		.index('by_stripePaymentIntentId', ['stripePaymentIntentId'])
@@ -501,10 +485,6 @@ export const bookingsTables = {
 		icalUrl: v.string(),
 		lastSyncedAt: v.optional(v.number()),
 		lastSyncError: v.optional(v.string()),
-		// Set when an admin removes the feed; its nights are deleted in batches, then the row itself.
-		deletingAt: v.optional(v.number()),
-		// Bumped by each applied sync and URL change, so a stale background prune stops.
-		syncGeneration: v.optional(v.number()),
 		// Bumped when a sync starts (before its fetch), on URL change and on removal. Only the sync
 		// holding the current ticket may apply its result or record its error.
 		syncTicket: v.optional(v.number()),

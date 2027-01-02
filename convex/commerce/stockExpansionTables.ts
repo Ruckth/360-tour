@@ -86,7 +86,6 @@ export const stockExpansionTables = {
     protectUntil: v.optional(v.number()),
   }).index('by_sourceKey', ['sourceKey'])
     .index('by_orderId_and_state_and_expiresAt', ['orderId', 'state', 'expiresAt'])
-    .index('by_orderId_and_branchId_and_variantId', ['orderId', 'branchId', 'variantId'])
     .index('by_branchId_and_state_and_expiresAt', ['branchId', 'state', 'expiresAt'])
     .index('by_branchId_and_variantId_and_state_and_expiresAt', ['branchId', 'variantId', 'state', 'expiresAt']),
 

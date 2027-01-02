@@ -405,8 +405,8 @@ export async function readMarketingReport(
 				if (row.orderId && !row.paymentId) await order(row.orderId);
 			}
 			// Older money has no payment/refund row. Its business dates are on the stay.
-			for await (const row of scan(ctx.db.query('bookings').withIndex('by_paidAt', q => q.gte('paidAt', start).lt('paidAt', end)))) { cache.set(row._id, row); await stay(row._id); }
-			for await (const row of scan(ctx.db.query('bookings').withIndex('by_refundedAt', q => q.gte('refundedAt', start).lt('refundedAt', end)))) { cache.set(row._id, row); await stay(row._id); }
+			for await (const row of scan(ctx.db.query('bookings').filter(q => q.and(q.gte(q.field('paidAt'), start), q.lt(q.field('paidAt'), end))))) { cache.set(row._id, row); await stay(row._id); }
+			for await (const row of scan(ctx.db.query('bookings').filter(q => q.and(q.gte(q.field('refundedAt'), start), q.lt(q.field('refundedAt'), end))))) { cache.set(row._id, row); await stay(row._id); }
 		}
 		for (const status of ['paid', 'void'] as const) {
 			for await (const row of scan(ctx.db.query('orders').withIndex('by_status_and_paidAt', q => q.eq('status', status).gte('paidAt', start).lt('paidAt', end)))) { cache.set(row._id, row); await order(row._id); }
@@ -428,12 +428,12 @@ export async function readMarketingReport(
 	}
 
 	async function readConversions() {
-		for await (const booking of scan(ctx.db.query('bookings').withIndex('by_marketingAttribution_session_startedAt_and_sessionId', q => q.gte('marketingAttribution.session.startedAt', start).lt('marketingAttribution.session.startedAt', end)))) {
+		for await (const booking of scan(ctx.db.query('bookings').filter(q => q.and(q.gte(q.field('marketingAttribution.session.startedAt'), start), q.lt(q.field('marketingAttribution.session.startedAt'), end))))) {
 			cache.set(booking._id, booking);
 			await stay(booking._id);
 		}
 
-		for await (const booking of scan(ctx.db.query('bookings').withIndex('by_marketingAttribution_session_startedAt_and_sessionId', q => q.eq('marketingAttribution.session.startedAt', undefined).gt('marketingAttribution.sessionId', undefined)))) {
+		for await (const booking of scan(ctx.db.query('bookings').filter(q => q.and(q.eq(q.field('marketingAttribution.session.startedAt'), undefined), q.neq(q.field('marketingAttribution.sessionId'), undefined))))) {
 			const sessionId = booking.marketingAttribution?.sessionId;
 			if (!sessionId || convertedIds.has(sessionId)) continue;
 			const session = await get(sessionId);

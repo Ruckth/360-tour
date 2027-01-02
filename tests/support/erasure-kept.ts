@@ -40,7 +40,6 @@ export const KEPT: Record<string, string> = {
   whatsappTexts: 'account name code wording',
   guestTransferChecks: 'attemptKey reference currency account.bankName account.accountName account.accountNumber account.promptPayId accountKey subjectHash closedBy creditKey credit.recordedBy',
   guestTransferCredits: 'accountKey creditKey recordedBy resolution.by',
-  bookingConfirmationDeliveries: 'generation details.propertyName details.checkIn details.checkOut details.currency envelope.from providerId',
   stayingGuests: 'addRequestId',
   occupantRegistrationEvents: 'requestId',
   stripeCheckoutAttempts: 'sessionId currency checkIn checkOut rangeOfferVersion',
