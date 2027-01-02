@@ -1,5 +1,4 @@
 import disabledProviderKeys from "../src/lib/server/disabled-provider-keys.json" with { type: "json" };
-export { disabledProviderKeys };
 
 /** Never let a dotenv loader restore external-provider or deployment credentials. */
 export const disabledServiceKeys = [

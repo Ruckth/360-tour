@@ -11,7 +11,7 @@ export function assertPreviewProvidersDisabled(listing) {
   if (forbidden.length) throw new Error(`Disable Preview provider variables before pushing: ${forbidden.join(', ')}`);
 }
 
-export const productionSiteDomain = 'helpgueststay.com';
+const productionSiteDomain = 'helpgueststay.com';
 /** A seeded Preview may carry push invalidation only toward its own Vercel Preview host:
  * this deployment (`VERCEL_URL`) or its branch alias (`VERCEL_BRANCH_URL`, stable across
  * redeploys). Production (the site domain, its subdomains and Vercel's production URL) and

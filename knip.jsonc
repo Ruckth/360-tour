@@ -55,8 +55,6 @@
     "src/start-app/routeTree.gen.ts": ["exports", "types"],
     // Route modules: the router plugin and the Start compiler own what they export.
     "src/start-app/routes/**": ["exports", "types"],
-    // Repository scripts: their exports are cleaned up with the CI tooling work.
-    "scripts/**": ["exports", "types"],
     // Mirrors both names of the navigation module it replaces.
     "tests/browser/navigation-mock.ts": ["duplicates"],
     "src/guides/stage/nav-shim.ts": ["duplicates"]

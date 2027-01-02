@@ -10,7 +10,7 @@ const quietWindow = 500;
  * Staff routes require seeded data to render (the editor tabs and checkout catalog only appear
  * after authenticated Convex queries return), so a sign-in page or loading shell cannot pass.
  */
-export const READY = {
+const READY = {
   home: { label: "section#villas", wait: page => page.locator("section#villas").waitFor({ state: "visible" }) },
   room: {
     label: "room_hydrated mark",
