@@ -1,4 +1,3 @@
-import { confirmationDetails, confirmationRecipient } from './validators';
 import { intakePreferencesValidator } from '../shared/intakeCatalog';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
@@ -31,18 +30,6 @@ export const bookingsTables = {
   ...tripTables,
   ...lifecycleEmailTables,
   ...transferTables,
-  // The old English-only confirmation path; nothing reads or writes it now. Drop it with the next data wipe.
-  bookingConfirmationDeliveries: defineTable({
-    bookingId: v.id('bookings'), recipient: confirmationRecipient,
-    generation: v.string(), attempt: v.number(),
-    status: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('failed'), v.literal('review')),
-    details: v.object(confirmationDetails),
-    guestPhone: v.optional(v.string()),
-    envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
-    firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
-    queuedAt: v.optional(v.number()),
-  }),
-
   stayingGuests: defineTable({
     bookingId: v.id('bookings'),
     propertyId: v.id('properties'),

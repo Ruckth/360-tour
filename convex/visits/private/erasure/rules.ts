@@ -234,9 +234,6 @@ export const ERASURE_RULES = {
   bookingRefunds: { ...byBooking, spent: ['requestFingerprint'], erase: ['reason'] },
   guestTransferChecks: { parents: [['bookingId', 'bookings'], ['orderId', 'orders']], text: ['credit.reference'], erase: ['credit.note', 'phoneHash'] },
   guestTransferCredits: { text: ['reference'], parents: [['bookingId', 'bookings'], ['checkId', 'guestTransferChecks']], erase: ['note', 'resolution.note'] },
-  bookingConfirmationDeliveries: {
-    ...byBooking, contacts: [{ name: 'details.guestName', phone: ['guestPhone'], email: ['details.guestEmail'] }], erase: ['envelope.to', 'envelope.subject', 'envelope.html', 'issue'],
-  },
 
   appointments: {
     by: ['createdBy', 'cancelledBy', 'statusStep.actor', 'whatsappUpdates.by', 'whatsappRefused.by'], link: 'attendeeId', second: ['reportCustomerId'], parents: [['bookingId', 'bookings']], contacts: [guest], text: ['statusStep.bill.rows[].priceOverride.note'],

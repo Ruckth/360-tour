@@ -172,9 +172,6 @@ async function seed(ctx: MutationCtx, person: Person, customerId: Id<'customers'
   await add('stayRefundRequests', { paymentId: rows.find(row => row.table === 'bookingPayments')!.id });
   await add('guestTransferChecks', { bookingId, 'credit.note': person.words });
   await add('guestTransferCredits', { bookingId, note: person.words });
-  await add('bookingConfirmationDeliveries', {
-    bookingId, 'details.guestName': person.name, 'details.guestEmail': person.email, guestPhone: person.phone, 'envelope.to': person.email, 'envelope.html': said(person),
-  });
   await add('staffChannelRefs', { sessionId, refKey: person.email });
   // Every other table with free text, linked to nobody: the name stands beside the number.
   const seeded = new Set<string>(rows.map(row => row.table));
