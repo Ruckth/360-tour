@@ -153,6 +153,7 @@ async function type(element: Element, value: string) {
 }
 
 it("Overview shows the month in numbers, sends the decision row to Review and opens a top partner in place", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T09:00:00+07:00") });
   const overrides = [{ affiliateId: anna, category: "stays" as const, rate: { kind: "percent" as const, bps: 1200 } }];
   screenData({ current: current({ settings: { ...PROGRAMME_DEFAULTS, partners: { ...PROGRAMME_DEFAULTS.partners, overrides } } }) });
   await show();
@@ -162,7 +163,7 @@ it("Overview shows the month in numbers, sends the decision row to Review and op
   expect(strip.textContent).toContain("฿60,380");
   expect(strip.textContent).toContain("Owed to partners");
   expect(strip.textContent).toContain("฿4,500");
-  expect(strip.textContent).toMatch(/Paid \d{1,2} (Dec|Jan)/);
+  expect(strip.textContent).toContain("Paid 5 Jan");
   expect(strip.textContent).toContain("13 invites stayed");
   // Today's partner list stays below.
   expect(text()).toContain("Referral partners");
