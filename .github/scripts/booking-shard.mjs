@@ -82,7 +82,9 @@ function reportRun(report, shard) {
     const seconds = {};
     for (const { file, title = "", tests = [] } of done) {
       // The first try: a second one would count a flaky case twice.
-      (seconds[file] ??= {})[title] = tests.reduce((sum, test) => sum + (test.results[0]?.duration ?? 0), 0) / 1000;
+      // Cases with the same title share one entry, the slowest.
+      const first = tests.reduce((sum, test) => sum + (test.results[0]?.duration ?? 0), 0) / 1000;
+      (seconds[file] ??= {})[title] = Math.max(seconds[file]?.[title] ?? 0, first);
       const row = files.get(file) ?? { cases: 0, ms: 0 };
       row.cases += tests.length;
       row.ms += tests.flatMap(test => test.results).reduce((sum, run) => sum + run.duration, 0);

@@ -8,6 +8,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   // Independent component cases can run concurrently within each CI shard.
   fullyParallel: true,
+  // A leftover test.only would skip every other test and still pass.
+  forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 4 : 2,
   // One retry in CI, like the E2E suite: a test that needed it is listed as a warning on the run (booking-shard.mjs).
   retries: process.env.CI ? 1 : 0,

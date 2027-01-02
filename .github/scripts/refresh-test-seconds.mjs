@@ -73,10 +73,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!runs.length) throw new Error("No run to read");
   /** @type {Measured[]} */
   const measured = [];
+  /** @type {string[]} */
+  const used = [];
   for (const run of runs) {
     const folder = mkdtempSync(path.join(tmpdir(), "test-seconds-"));
     try {
-      gh(["run", "download", run, "--pattern", "seconds-*", "--dir", folder]);
+      try { gh(["run", "download", run, "--pattern", "seconds-*", "--dir", folder]); } catch {
+        console.error(`Run ${run} has no seconds to read, skipped`);
+        continue;
+      }
+      used.push(run);
       for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
         if (file.endsWith(".json")) measured.push(JSON.parse(readFileSync(path.join(folder, file), "utf8")));
       }
@@ -85,5 +91,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const table = summarize(measured);
   if (!Object.keys(table.unit).length || !Object.keys(table.components).length) throw new Error(`Runs ${runs.join(", ")} hold no complete set of seconds`);
   writeFileSync(FILE, `${JSON.stringify(table, null, 2)}\n`);
-  console.log(`${fileURLToPath(FILE)}: ${Object.keys(table.unit).length} unit files and ${Object.keys(table.components).length} component specs from run ${runs.join(", ")}`);
+  console.log(`${fileURLToPath(FILE)}: ${Object.keys(table.unit).length} unit files and ${Object.keys(table.components).length} component specs from run ${used.join(", ")}`);
 }
