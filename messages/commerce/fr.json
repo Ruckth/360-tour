@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "Excédent d’acompte sur le reçu {receipt}",
       "depositSurplusOriginal": "Excédent d’acompte sur le reçu d’origine de l’acompte",
       "advanceApplied": "{amount} déduits de l’acompte",
-      "priceRange": "Fourchette de prix",
       "packageReference": "Les forfaits qui incluent cet article nécessitent un prix unitaire de référence fixe.",
       "depositAmount": "Acompte par unité {amount}",
       "mode": "Mode de tarification",
@@ -553,7 +552,6 @@
       "takeBack": "Reprendre",
       "backSellable": "Revenu vendable",
       "backDamaged": "Revenu endommagé (non facturé)",
-      "staysOnBill": "Reste sur la note",
       "withGuest": "Chez le client",
       "noRoomCharges": "Pas d’imputation en chambre",
       "payTheRoomFirst": "Réglez d’abord la chambre"
@@ -1979,11 +1977,9 @@
           "items": "Articles en stock",
           "inTransit": "En transit",
           "needsCost": "Articles à coûter",
-          "needsCostInfo": "Articles dont certaines unités ont un coût estimé ou manquant.",
           "belowZero": "Articles sous zéro",
           "belowZeroInfo": "Articles dont plus d'unités ont été vendues ou utilisées que le stock n'en enregistre. Ils prennent leur coût à la prochaine livraison.",
           "aboutValue": "À propos de la valeur du stock",
-          "aboutNeedsCost": "À propos des articles à coûter",
           "aboutBelowZero": "À propos des articles sous zéro",
           "valueSoFar": "Valeur du stock à ce stade"
         },

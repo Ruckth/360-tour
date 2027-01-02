@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "영수증 {receipt}의 선결제 잔액",
       "depositSurplusOriginal": "원래 선결제 영수증의 잔액",
       "advanceApplied": "선결제 금액 중 {amount} 적용",
-      "priceRange": "가격 범위",
       "packageReference": "이 항목이 포함된 패키지에는 고정 기준 단가가 필요합니다.",
       "depositAmount": "개당 예약금 {amount}",
       "mode": "가격 방식",
@@ -553,7 +552,6 @@
       "takeBack": "회수",
       "backSellable": "판매 가능한 상태로 반환",
       "backDamaged": "파손되어 반환 (청구 없음)",
-      "staysOnBill": "청구서에 유지",
       "withGuest": "고객이 보유 중",
       "noRoomCharges": "객실 청구 불가",
       "payTheRoomFirst": "객실 요금 먼저 결제"
@@ -1979,11 +1977,9 @@
           "items": "재고 있는 품목",
           "inTransit": "이동 중",
           "needsCost": "원가가 필요한 품목",
-          "needsCostInfo": "원가가 추정이거나 없는 재고가 있는 품목입니다.",
           "belowZero": "마이너스 재고 품목",
           "belowZeroInfo": "기록된 재고보다 더 많이 판매되거나 사용된 품목입니다. 다음 입고에서 원가를 가져옵니다.",
           "aboutValue": "재고 가치에 대해",
-          "aboutNeedsCost": "원가가 필요한 품목에 대해",
           "aboutBelowZero": "마이너스 재고 품목에 대해",
           "valueSoFar": "현재까지의 재고 가치"
         },

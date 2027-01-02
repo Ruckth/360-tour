@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "Eccedenza dell’acconto sulla ricevuta {receipt}",
       "depositSurplusOriginal": "Eccedenza dell’acconto sulla ricevuta originale dell’acconto",
       "advanceApplied": "{amount} scalati dall’acconto",
-      "priceRange": "Fascia di prezzo",
       "packageReference": "I pacchetti che includono questo articolo richiedono un prezzo di riferimento fisso per unità.",
       "depositAmount": "Acconto per unità {amount}",
       "mode": "Modalità di prezzo",
@@ -553,7 +552,6 @@
       "takeBack": "Ritira",
       "backSellable": "Rientrato rivendibile",
       "backDamaged": "Rientrato danneggiato (senza addebito)",
-      "staysOnBill": "Resta sul conto",
       "withGuest": "Presso l’ospite",
       "noRoomCharges": "Nessun addebito in camera",
       "payTheRoomFirst": "Salda prima la camera"
@@ -1979,11 +1977,9 @@
           "items": "Articoli in magazzino",
           "inTransit": "In transito",
           "needsCost": "Articoli che richiedono un costo",
-          "needsCostInfo": "Articoli con unità il cui costo è stimato o mancante.",
           "belowZero": "Articoli sotto zero",
           "belowZeroInfo": "Articoli con più unità vendute o usate di quelle registrate in magazzino. Prendono il costo dalla prossima consegna.",
           "aboutValue": "Informazioni sul valore del magazzino",
-          "aboutNeedsCost": "Informazioni sugli articoli che richiedono un costo",
           "aboutBelowZero": "Informazioni sugli articoli sotto zero",
           "valueSoFar": "Valore del magazzino finora"
         },
