@@ -16,10 +16,6 @@ export function serviceOptions(service: Service): ServiceOption[] {
 		}];
 }
 
-export function isRangedServiceOption(option: Pick<ServiceOption, 'rangedPrice'>): boolean {
-	return Boolean(option.rangedPrice);
-}
-
 export function serviceOptionBounds(option: Pick<ServiceOption, 'price' | 'rangedPrice'>) {
 	return option.rangedPrice
 		? { minimum: option.rangedPrice.minimum, maximum: option.rangedPrice.maximum }

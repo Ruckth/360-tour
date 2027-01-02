@@ -39,7 +39,6 @@ export type AssistantNotice = Infer<typeof assistantNotice>;
 
 /** The staff message a scheduled turn is answering, and when it started. */
 export const pendingTurn = v.object({ messageId: v.id('staffAssistantMessages'), startedAt: v.number() });
-export type PendingTurn = Infer<typeof pendingTurn>;
 
 export function turnPending(pending: { startedAt: number } | null | undefined, now: number): boolean {
   return pending !== null && pending !== undefined && now - pending.startedAt < TURN_STALE_MS;

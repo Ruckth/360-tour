@@ -29,7 +29,6 @@ const ineligibleReason = v.union(
 	/** This sign-in already has a binding that no longer matches: recover it from the account page. */
 	v.literal('already_bound'),
 );
-export type IneligibleReason = Infer<typeof ineligibleReason>;
 
 const eligibilityResult = v.union(
 	v.object({ status: v.literal('linked') }),

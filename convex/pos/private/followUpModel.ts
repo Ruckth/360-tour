@@ -12,7 +12,6 @@ import { appendRecordHistory } from '../../audit/model';
 export const MAX_FOLLOW_UPS = 50;
 
 type Task = Doc<'followUps'>;
-export type TaskKind = Task['kind'];
 export type OutreachItem = NonNullable<Doc<'customerChase'>['outreachItems']>[number];
 type Facts = Pick<Doc<'customerChase'>, 'balanceFrom' | 'expiringFrom'>;
 

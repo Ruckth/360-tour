@@ -16,7 +16,6 @@ export const adjustmentTargets = [
   v.object({ targetType: v.literal('settings'), targetId: v.id('commerceSettings') }),
 ] as const;
 export const adjustmentTarget = v.union(...adjustmentTargets);
-export const adjustmentTargetType = v.union(...adjustmentTargets.map(target => target.fields.targetType));
 export const adjustmentKind = v.union(
   v.literal('publish'), v.literal('editCatalogue'), v.literal('extend'), v.literal('pause'), v.literal('resume'),
   v.literal('addGoodwill'), v.literal('removeGoodwill'), v.literal('rename'), v.literal('reissue'),

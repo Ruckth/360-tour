@@ -1,14 +1,7 @@
-import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { refuse } from '../shared/refuse';
-
-export const replyOutcomeValidator = v.union(
-  v.literal("answered"),
-  v.literal("awaiting_guest"),
-  v.literal("needs_staff"),
-);
 
 export type ReplyOutcome = "answered" | "awaiting_guest" | "needs_staff";
 

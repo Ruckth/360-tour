@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bulkGroup, reviewGroup, reviewGroups } from './referralReview';
+import { bulkGroup, reviewGroups } from './referralReview';
 
 const one = [{ eligible: true }];
 const two = [{ eligible: true }, { eligible: true }];
@@ -20,11 +20,6 @@ describe('reviewGroups', () => {
 		expect(reviewGroups({ flags: ['something_new'], candidates: [], invite: null })).toEqual(['over_limit']);
 		expect(reviewGroups({ flags: [], candidates: one, moneyMoved: true })).toEqual(['money_moved']);
 		expect(reviewGroups({ flags: ['device_limit'], candidates: one, moneyMoved: true })).toEqual(['device_limit', 'money_moved']);
-	});
-
-	it('leads with the first reason', () => {
-		expect(reviewGroup({ flags: ['device_limit', 'self_referral'], candidates: two })).toBe('self_referral');
-		expect(reviewGroup({ flags: [], candidates: one, moneyMoved: true })).toBe('money_moved');
 	});
 });
 

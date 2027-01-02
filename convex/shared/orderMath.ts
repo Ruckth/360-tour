@@ -6,7 +6,6 @@ import { ConvexError } from 'convex/values';
  * shows the VAT portion); there is no service charge. Amounts are in the order currency.
  */
 
-export const VAT_RATE = 700;
 export const MAX_TENDERS = 3;
 /** Bound receipt refund reads; never truncate a money balance. */
 export const MAX_ORDER_REFUNDS = 1000;
@@ -288,11 +287,6 @@ export function bookingBalance(booking: BookingMoney) {
 /** Chargeable stay terms after a provider return, without treating waived money as a deposit. */
 export function bookingChargeTotal(booking: Pick<BookingMoney, 'total' | 'providerRefundWaived'>) {
 	return Math.max(0, roundMoney(booking.total - (booking.providerRefundWaived ?? 0)));
-}
-
-/** A live booking with money still owed, which checkout can collect (e.g. a paid stay that was extended). */
-export function bookingPayable(booking: BookingMoney) {
-	return booking.status !== 'cancelled' && booking.paymentStatus !== 'refunded' && booking.paymentStatus !== 'failed' && bookingBalance(booking).owed > 0;
 }
 
 export function formatReceiptNumber(n: number) {

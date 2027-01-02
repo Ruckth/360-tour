@@ -60,11 +60,6 @@ export function reviewGroups(credit: ReviewGroupInput): ReviewGroup[] {
 	return ORDER.filter(group => found.has(group));
 }
 
-/** The reason a row leads with (its badge colour and preset reasons). */
-export function reviewGroup(credit: ReviewGroupInput): ReviewGroup {
-	return reviewGroups(credit)[0]!;
-}
-
 /** The batch a row may join: only a row with one reason, never one with money moved on it. */
 export function bulkGroup(credit: ReviewGroupInput): BulkGroup | null {
 	const groups = reviewGroups(credit);

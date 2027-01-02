@@ -195,8 +195,6 @@ export function ledgerList(rows: readonly LedgerRow[], canOpen: boolean) {
 	}));
 }
 
-export type LedgerItem = ReturnType<typeof ledgerList>[number];
-
 /** The Money card's Balances line: what can be spent now (vouchers, credit and package sessions), and how many end within 30 days. */
 export function ledgerSummary(items: readonly LedgerRow[]) {
 	const open = items.filter(item => item.state === 'active');

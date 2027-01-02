@@ -9,7 +9,6 @@ export { cardRow, cardValue, staffTaskOp, staffTaskStatus, undoLine } from '../.
  * stored form is a flat record of plain values: a task never stores nested objects, documents or secrets.
  */
 export const taskFieldValue = v.union(v.null(), v.boolean(), v.number(), v.string(), v.array(v.union(v.string(), v.number())));
-export type TaskFieldValue = Infer<typeof taskFieldValue>;
 export const taskArgs = v.record(v.string(), taskFieldValue);
 export type TaskArgs = Infer<typeof taskArgs>;
 /** What the preview saw (revisions, expected values). Confirm re-runs the preview and refuses if it differs. */
@@ -73,7 +72,6 @@ export const changeProgress = v.object({
   step: v.number(), updatedAt: v.number(), rows: v.array(cardRow),
   state: v.record(v.string(), taskFieldValue),
 });
-export type ChangeProgress = Infer<typeof changeProgress>;
 
 /** What happened to a card, for the next AI turn (outcomeNote) and the card's receipt. `reason` is a key. */
 export const outcomeKind = v.union(
@@ -82,7 +80,6 @@ export const outcomeKind = v.union(
 );
 export type OutcomeKind = Infer<typeof outcomeKind>;
 export const changeOutcome = v.object({ kind: outcomeKind, reason: v.optional(v.string()), at: v.number() });
-export type ChangeOutcome = Infer<typeof changeOutcome>;
 
 export const changeSource = v.union(v.literal('menu'), v.literal('assistant'));
 

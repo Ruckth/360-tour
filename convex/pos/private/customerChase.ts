@@ -378,4 +378,3 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 	const rank = { balance: 0, manual: 1, expiring: 2, outreach: 3 };
 	return items.sort((a, b) => a.due.localeCompare(b.due) || rank[a.kind] - rank[b.kind]);
 }
-export type ChaseItem = ReturnType<typeof chaseItems>[number];

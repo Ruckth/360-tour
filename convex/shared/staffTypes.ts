@@ -16,7 +16,6 @@ export const cashierRulesFields = {
   sessionWaive: v.optional(actionPermission),
   benefitEdit: v.optional(actionPermission),
 };
-export const cashierRulesValidator = v.object(cashierRulesFields);
 export const resolvedCashierRulesValidator = v.object({
   ...cashierRulesFields,
   refund: actionPermission,

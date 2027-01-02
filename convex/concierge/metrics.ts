@@ -84,20 +84,6 @@ export function recordStage(metrics: TurnMetrics, stage: TurnStageName, ms: numb
   metrics.stages[stage] = current + Math.max(0, Math.round(ms));
 }
 
-/** Time an async step, record its duration under `stage`, and return its result. */
-export async function timeStage<T>(
-  metrics: TurnMetrics,
-  stage: TurnStageName,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const started = Date.now();
-  try {
-    return await fn();
-  } finally {
-    recordStage(metrics, stage, Date.now() - started);
-  }
-}
-
 /** Record one model request (count + its latency in ms). */
 export function recordModelRequest(metrics: TurnMetrics, ms: number): void {
   metrics.modelRequests += 1;

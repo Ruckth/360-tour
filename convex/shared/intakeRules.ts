@@ -27,7 +27,6 @@ export const intakeSnapshotValidator = v.object({
 });
 
 export const intakeDocumentTypeValidator = v.union(v.literal("thaiId"), v.literal("passport"));
-export type IntakeDocumentType = Infer<typeof intakeDocumentTypeValidator>;
 export type IntakeField = Infer<typeof intakeFieldValidator>;
 export type IntakeAnswers = Infer<typeof intakeAnswersValidator>;
 export type IntakeStage = Infer<typeof stageValidator>;

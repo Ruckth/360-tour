@@ -59,13 +59,3 @@ export async function fetchChannelProfile(
   }
 }
 
-/** Backwards-compatible wrapper returning only the display name. */
-export async function profileName(
-  channel: SocialChannel,
-  recipient: string,
-  accountIdOrTransport?: string | typeof fetch,
-  transportArg?: typeof fetch,
-): Promise<string | undefined> {
-  const result = await fetchChannelProfile(channel, recipient, accountIdOrTransport, transportArg);
-  return result.name;
-}

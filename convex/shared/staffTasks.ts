@@ -54,7 +54,6 @@ export const undoLine = v.union(
   v.object({ type: v.literal('until'), at: v.number() }),
   v.object({ type: v.literal('irreversible') }),
 );
-export type UndoLine = Infer<typeof undoLine>;
 
 /** Written to a domain's history when Ask AI made the change, so history can link back to the card. */
 export const recordOrigin = v.object({ via: v.literal('askAi'), changeId: v.id('staffTaskChanges') });

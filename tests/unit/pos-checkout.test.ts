@@ -8,7 +8,6 @@ import {
   assertPriceOverride,
   assertTenders,
   orderTotals,
-  bookingPayable,
   changeDue,
   formatOrderNumber,
   formatReceiptNumber,
@@ -169,16 +168,6 @@ describe("order math", () => {
     expect(() => assertOrderSize(orderTotals([{ unitPrice: MAX_PRICE, qty: MAX_QTY }]))).toThrow("An order is at most 10,000,000");
     expect(() => assertOrderSize(orderTotals([{ unitPrice: MAX_PRICE, qty: 10 }]))).not.toThrow();
     expect(() => assertTenders([{ method: "cash", amount: MAX_ORDER, received: MAX_ORDER + 100 }], MAX_ORDER)).toThrow("at most 10,000,000");
-  });
-
-  it("counts what an extended paid stay still owes, like checkout does (C6-01)", () => {
-    const stay = { status: "confirmed", paymentStatus: "paid", total: 2000000, amountPaid: 1000000 };
-    expect(bookingPayable(stay)).toBe(true);
-    expect(bookingPayable({ ...stay, amountPaid: 2000000 })).toBe(false);
-    expect(bookingPayable({ ...stay, amountPaid: 2000000 })).toBe(false);
-    expect(bookingPayable({ ...stay, paymentStatus: "pending", amountPaid: 0 })).toBe(true);
-    expect(bookingPayable({ ...stay, status: "cancelled" })).toBe(false);
-    expect(bookingPayable({ ...stay, paymentStatus: "refunded" })).toBe(false);
   });
 
   it("requires a note for a price override", () => {

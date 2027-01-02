@@ -59,13 +59,6 @@ export async function writeMemberShares(ctx: MutationCtx, lines: Line[], shares:
   }
 }
 
-/** Refreshes an unpaid order's member prices (refreshOrder, before the coupon reads its base). */
-export async function refreshMemberShares(ctx: MutationCtx, order: Pick<Doc<'orders'>, 'customerId'>, lines: Line[]) {
-  // Nothing to read or write for an order that never had member prices and can't get any.
-  if (!order.customerId && !lines.some(line => line.memberDiscount)) return;
-  await writeMemberShares(ctx, lines, await quoteMemberShares(ctx, order, lines));
-}
-
 /** Whether an unpaid order's member prices differ from what its payer's memberships give now (after a payer change). */
 export async function memberPricesStale(ctx: ReadCtx, orderId: Id<'orders'>) {
   const order = await ctx.db.get(orderId);

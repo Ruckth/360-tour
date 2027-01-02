@@ -196,7 +196,6 @@ export const GUEST_SWITCH_DEFAULTS: GuestSwitches = { siteMode: 'demo', allInRat
  * - `guestPolicyPanels`: displays the "Good to know" policy panel on guest surfaces.
  */
 export type GuestInfoSwitches = { guestFaq: boolean; guestPolicyPanels: boolean };
-export const GUEST_INFO_SWITCH_DEFAULTS: GuestInfoSwitches = { guestFaq: false, guestPolicyPanels: false };
 
 /** Live mode holds guests to the cancellation policy, so it must be the owner's own: not blank, not the demo text. */
 export function hasOwnCancellationPolicy(policy: string): boolean {

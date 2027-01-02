@@ -12,8 +12,6 @@ export { type FriendOffer } from './referralProgram';
 export const INVITE_CATEGORIES = CATEGORIES;
 export type InviteCategory = Category;
 export const inviteCategory = categoryValidator;
-export type FriendOfferBenefit = FriendOffer['benefit'];
-export type FriendOfferMinimum = FriendOffer['minimum'];
 
 /** Default friend offers before the owner first saves the programme (`invites.offers`). */
 export const INVITE_DEFAULT_OFFERS: readonly FriendOffer[] = PROGRAMME_DEFAULTS.invites.offers;
@@ -91,8 +89,6 @@ export const friendOfferView = v.object({
 /** Uppercase letters and digits 2–9 (no 0 or 1, which read as O and I). */
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
 export const INVITE_FALLBACK_PREFIX = 'GUEST';
-/** What a generated code looks like: 1–6 letters then 2–3 random characters, or GUEST + 4. */
-export const INVITE_CODE_PATTERN = /^[A-Z]{1,6}[A-Z2-9]{2,3}$|^GUEST[A-Z2-9]{4}$/;
 
 /** The inviter's first name as shown to a friend: the first word of the name, nothing else. */
 export function inviteFirstName(name: string): string {
