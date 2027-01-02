@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   extractChatBookingContext,
-  getBookingPromptKey,
-  getMissingChatBookingFields,
-  hasChatBookingIntent,
   inferChatGuestCount,
   inferChatPropertySlug,
   parseChatDateRange,
@@ -13,10 +10,10 @@ const now = new Date(2026, 4, 21);
 
 describe("chat booking intent helpers", () => {
   it("detects booking intent in English and Thai text", () => {
-    expect(hasChatBookingIntent("Can I book these dates?")).toBe(true);
-    expect(hasChatBookingIntent("Tideglass Pool Residence ยังว่างไหม")).toBe(true);
-    expect(hasChatBookingIntent("Which villa has the nicest view?")).toBe(false);
-    expect(hasChatBookingIntent("How many guests can stay comfortably?")).toBe(false);
+    expect(extractChatBookingContext({ latestUserMessage: "Can I book these dates?", now }).hasBookingIntent).toBe(true);
+    expect(extractChatBookingContext({ latestUserMessage: "Tideglass Pool Residence ยังว่างไหม", now }).hasBookingIntent).toBe(true);
+    expect(extractChatBookingContext({ latestUserMessage: "Which villa has the nicest view?", now }).hasBookingIntent).toBe(false);
+    expect(extractChatBookingContext({ latestUserMessage: "How many guests can stay comfortably?", now }).hasBookingIntent).toBe(false);
   });
 
   it("parses ISO date ranges", () => {
@@ -114,47 +111,6 @@ describe("chat booking intent helpers", () => {
         now,
       }),
     ).toMatchObject({ hasBookingIntent: false, checkIn: "", checkOut: "" });
-  });
-
-  it("reports only missing booking fields", () => {
-    expect(
-      getMissingChatBookingFields({
-        propertySlug: "pool-villa",
-        checkIn: "2026-10-30",
-        checkOut: "2026-11-03",
-      }),
-    ).toEqual([]);
-    expect(
-      getMissingChatBookingFields({
-        propertySlug: undefined,
-        checkIn: "2026-10-30",
-        checkOut: "",
-      }),
-    ).toEqual(["villa", "checkOut"]);
-  });
-
-  it("chooses localized prompt keys from missing fields", () => {
-    expect(
-      getBookingPromptKey({
-        propertySlug: undefined,
-        checkIn: "",
-        checkOut: "",
-      }),
-    ).toBe("bookingPromptMissingVillaAndDates");
-    expect(
-      getBookingPromptKey({
-        propertySlug: "pool-villa",
-        checkIn: "2026-10-30",
-        checkOut: "",
-      }),
-    ).toBe("bookingPromptMissingCheckOut");
-    expect(
-      getBookingPromptKey({
-        propertySlug: "pool-villa",
-        checkIn: "2026-10-30",
-        checkOut: "2026-11-03",
-      }),
-    ).toBe("bookingPromptReady");
   });
 });
 

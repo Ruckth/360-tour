@@ -101,7 +101,7 @@ export function detectReplyLocale(text?: string) {
  * shared concierge (convex/concierge/runTurn.ts). A tapped menu question may be answered from current
  * villa records and Settings without the AI (./quickAnswers); every other postback is a concierge turn. What remains
  * here is policy-free presentation copy: the quick-reply menu, the follow greeting, and the
- * timeout/unknown fallbacks. Nothing here may state prices, discounts, cancellation, pickup or
+ * unknown fallback. Nothing here may state prices, discounts, cancellation, pickup or
  * other business policies; those come from current records through the concierge's tools.
  */
 
@@ -135,7 +135,6 @@ type QuickReplyIntent = "availability" | "pricing" | "tour" | "contact";
 type LocalizedCopy = {
   quickReplyLabels: Record<QuickReplyIntent, string>;
   welcome: string;
-  timeout: string;
   unknown: string;
 };
 
@@ -156,8 +155,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Thanks for adding Auralis Cove Retreat. I can help with availability, prices, 360 tours, and direct booking. Tap a quick option or send your question here.",
-    timeout:
-      "I'm checking that for you, but the concierge is taking longer than usual. Please send your villa, dates, and guest count here and the host can help confirm.",
     unknown:
       "I'm not fully sure about that yet. I'll ask the team and get back to you shortly.",
   },
@@ -170,8 +167,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "ขอบคุณที่เพิ่ม Auralis Cove Retreat ครับ ผมช่วยดูห้องว่าง ราคา ทัวร์ 360 และการจองตรงได้เลย ส่งคำถามมาได้ครับ",
-    timeout:
-      "ผมกำลังเช็คให้อยู่ครับ แต่ระบบใช้เวลานานกว่าปกติ ส่งชื่อวิลล่า วันที่เข้าพัก และจำนวนผู้เข้าพักมาได้เลย เดี๋ยวโฮสต์ช่วยยืนยันให้ครับ",
     unknown:
       "ผมยังไม่มั่นใจคำตอบนี้ครับ เดี๋ยวผมถามทีมงานให้แล้วจะติดต่อกลับไปโดยเร็ว",
   },
@@ -184,8 +179,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "感谢添加 Auralis Cove Retreat。我可以帮您查询空房、价格、360 导览和直接预订。请选择快捷选项或直接发送问题。",
-    timeout:
-      "我正在为您查询，但礼宾系统响应比平时慢。请把别墅、日期和入住人数发来，房东会帮您确认。",
     unknown:
       "我暂时还不能确定答案。我会询问团队，并尽快回复您。",
   },
@@ -198,8 +191,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Auralis Cove Retreat を追加していただきありがとうございます。空室、料金、360ツアー、直接予約についてお手伝いできます。クイック項目を選ぶか、そのまま質問を送ってください。",
-    timeout:
-      "確認中ですが、コンシェルジュの応答に通常より時間がかかっています。ヴィラ名、日程、人数を送っていただければ、ホストが確認します。",
     unknown:
       "この回答はまだ確実ではありません。チームに確認して、できるだけ早く返信します。",
   },
@@ -212,8 +203,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Auralis Cove Retreat를 추가해 주셔서 감사합니다. 예약 가능 여부, 가격, 360 투어, 직접 예약을 도와드릴 수 있습니다. 빠른 옵션을 누르거나 질문을 보내주세요.",
-    timeout:
-      "확인 중이지만 컨시어지 응답이 평소보다 오래 걸리고 있습니다. 빌라, 날짜, 인원수를 보내주시면 호스트가 확인해 드립니다.",
     unknown:
       "아직 정확한 답변을 확신하기 어렵습니다. 팀에 확인한 뒤 곧 다시 안내드리겠습니다.",
   },
@@ -226,8 +215,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Merci d'avoir ajoute Auralis Cove Retreat. Je peux vous aider avec les disponibilites, les prix, les visites 360 et la reservation directe. Choisissez une option rapide ou envoyez votre question ici.",
-    timeout:
-      "Je verifie pour vous, mais le concierge prend plus de temps que d'habitude. Envoyez la villa, les dates et le nombre de voyageurs, et l'hote pourra confirmer.",
     unknown:
       "Je ne suis pas encore totalement certain de la reponse. Je vais demander a l'equipe et revenir vers vous rapidement.",
   },
@@ -240,8 +227,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Danke, dass Sie Auralis Cove Retreat hinzugefuegt haben. Ich helfe bei Verfuegbarkeit, Preisen, 360-Touren und Direktbuchung. Waehlen Sie eine Schnelloption oder senden Sie Ihre Frage.",
-    timeout:
-      "Ich pruefe das gerade, aber der Concierge braucht laenger als sonst. Senden Sie bitte Villa, Daten und Gaestezahl, dann kann der Host bestaetigen.",
     unknown:
       "Ich bin mir bei dieser Antwort noch nicht ganz sicher. Ich frage das Team und melde mich schnell wieder.",
   },
@@ -254,8 +239,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Gracias por agregar Auralis Cove Retreat. Puedo ayudar con disponibilidad, precios, tours 360 y reserva directa. Toque una opcion rapida o envie su pregunta aqui.",
-    timeout:
-      "Estoy revisandolo, pero el concierge tarda mas de lo habitual. Envie la villa, fechas y numero de huespedes para que el anfitrion confirme.",
     unknown:
       "Todavia no estoy completamente seguro de esa respuesta. Consultare al equipo y le respondere pronto.",
   },
@@ -268,8 +251,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Спасибо, что добавили Auralis Cove Retreat. Я помогу с доступностью, ценами, 360-турами и прямым бронированием. Выберите быстрый вариант или отправьте вопрос.",
-    timeout:
-      "Я проверяю информацию, но консьерж отвечает дольше обычного. Отправьте виллу, даты и число гостей, и хост поможет подтвердить.",
     unknown:
       "Я пока не полностью уверен в ответе. Я уточню у команды и скоро вернусь с ответом.",
   },
@@ -282,8 +263,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Grazie per aver aggiunto Auralis Cove Retreat. Posso aiutarti con disponibilita, prezzi, tour 360 e prenotazione diretta. Tocca un'opzione rapida o invia la tua domanda qui.",
-    timeout:
-      "Sto controllando, ma il concierge sta impiegando piu tempo del solito. Invia villa, date e numero di ospiti e l'host potra confermare.",
     unknown:
       "Non sono ancora completamente sicuro della risposta. Chiedero al team e ti rispondero a breve.",
   },
@@ -296,8 +275,6 @@ const localeCopy: Record<QuickAnswerLocale, LocalizedCopy> = {
     },
     welcome:
       "Auralis Cove Retreat जोड़ने के लिए धन्यवाद। मैं उपलब्धता, कीमत, 360 टूर और सीधी बुकिंग में मदद कर सकता हूं। कोई quick option चुनें या अपना सवाल भेजें।",
-    timeout:
-      "मैं आपके लिए जांच रहा हूं, लेकिन concierge सामान्य से ज्यादा समय ले रहा है। कृपया विला, तारीखें और मेहमानों की संख्या भेजें, होस्ट पुष्टि कर देगा।",
     unknown:
       "मैं अभी इस जवाब को लेकर पूरी तरह निश्चित नहीं हूं। मैं टीम से पूछकर जल्द आपको बताऊंगा।",
   },
@@ -307,12 +284,6 @@ export function normalizeQuickAnswerLocale(locale?: string | null): QuickAnswerL
   return locale && isLocale(locale) ? locale : defaultLocale;
 }
 
-export function detectQuickAnswerLocale(text?: string): QuickAnswerLocale | undefined {
- const clean = text?.trim();
- if (!clean) return undefined;
- return detectReplyLocale(clean);
-}
-
 export function parseLineLocaleFromPostback(data?: string) {
   if (!data?.trim()) return undefined;
   const params = new URLSearchParams(data);
@@ -320,22 +291,10 @@ export function parseLineLocaleFromPostback(data?: string) {
   return locale && isLocale(locale) ? locale : undefined;
 }
 
-export function localizedTimeoutFallbackReply(locale?: string | null) {
-  return localeCopy[normalizeQuickAnswerLocale(locale)].timeout;
-}
-
 export function localizedUnknownFallbackReply(locale?: string | null) { return unknownReply(normalizeQuickAnswerLocale(locale)); }
 
 export function localizedGreetingReply(locale?: string | null) {
   return localeCopy[normalizeQuickAnswerLocale(locale)].welcome;
-}
-
-export function normalizeLineQuestion(text: string) {
-  return text
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/[?.!。！？¿¡؟।]+$/u, "")
-    .toLocaleLowerCase();
 }
 
 export function buildLineQuickReplyItems(locale?: string | null): LineQuickReplyItem[] {
@@ -531,10 +490,6 @@ import { realityQuestionLocale, type RealityLocale } from './guestIntent';
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
  return locale === 'th' || locale === 'ko' ? locale : 'en';
-}
-
-export function requiresLiveFacts(message: string) {
-	return /\b(price|pricing|cost|rates?|nightly|discount|guests?|cancellation|refund|policy|availability|available|book|booking|reservation|cancel|check[ -]?in|check[ -]?out|services?|spa|massage|duration|capacity|bedrooms?|bathrooms?)\b|฿|THB|ราคา|ส่วนลด|ว่าง|จอง|ยกเลิก|บริการ|นวด|จำนวนห้อง|เช(?:็|้)ก(?:อิน|เอา(?:ต์|ท์))|요금|가격|예약|취소|서비스|마사지|체크인|체크아웃/iu.test(message);
 }
 
 export function isCheckTimeQuestion(message: string) {

@@ -1,33 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLineQuickReplyItems,
-  normalizeLineQuestion,
   parseLineIntentFromPostback,
   parseLineLocaleFromPostback,
   questionFromLinePostback,
 } from "convex/shared/conciergeCopy";
-import { createLineSignature, verifyLineSignature } from "@/lib/line/signature";
 
 describe("LINE webhook helpers", () => {
-  it("verifies LINE HMAC signatures using the raw body", () => {
-    const body = JSON.stringify({ events: [] });
-    const channelSecret = "test-secret";
-    const signature = createLineSignature(body, channelSecret);
-
-    expect(verifyLineSignature({ body, channelSecret, signature })).toBe(true);
-    expect(
-      verifyLineSignature({
-        body: `${body}\n`,
-        channelSecret,
-        signature,
-      }),
-    ).toBe(false);
-  });
-
-  it("normalizes question text for locale hints", () => {
-    expect(normalizeLineQuestion("  SEE   PRICES? ")).toBe("see prices");
-  });
-
   it("turns LINE postbacks into the question the guest saw, never a fixed answer", () => {
     expect(parseLineIntentFromPostback("intent=tour")).toBe("tour");
     expect(parseLineLocaleFromPostback("intent=tour&locale=fr")).toBe("fr");
