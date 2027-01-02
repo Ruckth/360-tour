@@ -18,8 +18,6 @@ export const recountHref = () => link(BALANCES, { view: "recount", job: "count" 
 export const findItemHref = (search: string) => link(BALANCES, { q: search });
 export const lowStockHref = () => link(BALANCES, { view: LOW_STOCK_VIEW });
 export const countItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { countVariantId: variantId });
-export const receiveItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { receiveVariantId: variantId });
-export const writeOffItemHref = (variantId: Id<"productVariants">) => link(BALANCES, { writeOffVariantId: variantId });
 /** Opens the expired lots review. */
 export const expiredLotsHref = () => link(BALANCES, { job: "expired" });
 

@@ -243,7 +243,7 @@ describe('changing a list', () => {
   it('works at once, writes who changed what, and refuses an older page', async () => {
     const world = await visitWorld(modules);
     await world.appointment({ customerId: world.customerId });
-    const desk = await world.person('desk', ['book', 'money']), open = () => desk.query(api.pos.customers.customerMoney, { customerId: world.customerId });
+    const desk = await world.person('desk', ['book', 'money']), open = () => desk.query(api.pos.customers.customerOpenBills, { customerId: world.customerId, paginationOpts: { numItems: 5, cursor: null } });
     await open();
     const { grantId, revision } = await row(world, 'desk@example.com');
     expect(await save(world, 'desk@example.com', ['book'])).toEqual({ revision: revision + 1 });

@@ -9,7 +9,6 @@ import {
   recordTool,
   serializeConciergeTurnLog,
   startTurnMetrics,
-  timeStage,
 } from "convex/concierge/metrics";
 
 describe("turnMetrics", () => {
@@ -52,13 +51,6 @@ describe("turnMetrics", () => {
       { name: "calculate_price", ms: 40, ok: false },
     ]);
     expect(m.promptChars).toBe(1234);
-  });
-
-  it("times an async stage", async () => {
-    const m = startTurnMetrics("turn_b");
-    const value = await timeStage(m, "delivery", async () => 42);
-    expect(value).toBe(42);
-    expect(m.stages.delivery).toBeGreaterThanOrEqual(0);
   });
 
   it("the serialized log carries counts and names but NEVER guest text / PII", () => {

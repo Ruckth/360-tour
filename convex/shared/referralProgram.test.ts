@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Id } from '../_generated/dataModel';
 import {
   FREEZE, PATH_KIND, PROGRAMME_DEFAULTS, SETTING_KEYS, bahtText, commissionFor, diffProgramme, freezeGroup, getPath,
-  offerFor, pathKind, programmeProblems, rateFor, rewardFor, setPath, settingKeyOf, validThaiTaxId,
+  pathKind, programmeProblems, rateFor, rewardFor, setPath, settingKeyOf, validThaiTaxId,
   type ProgrammeSettings,
 } from './referralProgram';
 
@@ -161,7 +161,5 @@ describe('commission and rewards', () => {
     expect(rewardFor(PROGRAMME_DEFAULTS, 900_000)).toBe(50_000);
     expect(rewardFor(edit(s => { s.invites.reward = { kind: 'percent', bps: 1000 }; }), 900_000)).toBe(90_000);
     expect(rewardFor(PROGRAMME_DEFAULTS, 0)).toBe(0);
-    expect(offerFor(PROGRAMME_DEFAULTS, 'spa')?.benefit).toEqual({ kind: 'percent', bps: 1500 });
-    expect(offerFor(PROGRAMME_DEFAULTS, 'dining')).toBeUndefined();
   });
 });

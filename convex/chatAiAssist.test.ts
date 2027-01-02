@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { asAdmin, createHarness, guestSession, aiAnswersChatApps } from './testing/harness';
+import { finishTestReply } from './testing/messages.test-support';
 import { acceptTestEvent } from './testing/turn.test-support';
 import { staffDraftFor } from './concierge/staffDraft';
 
@@ -59,7 +60,7 @@ describe('B5 evidence for automatic replies', () => {
     const requestId = '5ba4ca21-f800-4c65-8613-b209f0df0bad';
     const content = 'Your late check-out is confirmed.';
     await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId, content });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId });
+    await finishTestReply(admin, requestId);
     const [publicMessages, deskMessages] = await Promise.all([
       t.query(api.messaging.chat.getMessages, guest),
       admin.query(api.messaging.adminChat.listTranscriptMessages, { sessionId, paginationOpts: { numItems: 10, cursor: null } }),

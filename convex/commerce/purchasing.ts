@@ -57,7 +57,6 @@ export const orderListRowValidator = v.object({
 });
 export const receiptRowValidator = v.object({ ...system('supplierReceipts'), ...receiptPublic });
 export const receiptLineRowValidator = v.object({ ...system('supplierReceiptLines'), ...receiptLineFields, eligible: v.number() });
-export const adjustmentRowValidator = v.object({ ...system('supplierReceiptAdjustments'), ...adjustmentPublic });
 export const holdRowValidator = v.object({ ...system('purchaseHolds'), ...holdPublic });
 export const supplierRowValidator = v.object({
   ...system('suppliers'), ...omit(supplierFields, ['emailKey', 'phoneKey']),

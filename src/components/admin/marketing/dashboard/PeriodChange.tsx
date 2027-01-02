@@ -17,7 +17,7 @@ const TONE = {
  * relies on colour; the sentence is read out. A new value fades in, still under reduced motion.
  * Render inside `MotionFeatures`.
  */
-export function PeriodChange({ change, className }: { change: FigureChange | null | undefined; className?: string }) {
+export function PeriodChange({ change }: { change: FigureChange | null | undefined }) {
   const reduce = useReducedMotion();
   const ready = useMotionReady();
   if (!change) return null;
@@ -30,7 +30,7 @@ export function PeriodChange({ change, className }: { change: FigureChange | nul
       initial={ready ? (reduce ? { opacity: 0 } : { opacity: 0, y: 3 }) : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
-      className={cn("inline-flex w-fit shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 align-middle font-sans text-xs font-semibold leading-4 tracking-normal tabular-nums", TONE[change.tone], className)}
+      className={cn("inline-flex w-fit shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 align-middle font-sans text-xs font-semibold leading-4 tracking-normal tabular-nums", TONE[change.tone])}
     >
       <Icon aria-hidden className="size-3.5" />
       <span aria-hidden>{change.text}</span>

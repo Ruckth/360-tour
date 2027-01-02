@@ -16,7 +16,6 @@ const state = vi.hoisted(() => ({
   matches: new Map<string, unknown[]>(),
   matchArgs: [] as { phone: string; email: string }[],
   candidates: [] as unknown[],
-  money: undefined as unknown,
   bills: undefined as unknown,
   billsError: false,
   orders: [] as unknown[],
@@ -75,7 +74,6 @@ vi.mock("convex/react", () => ({
       state.matchArgs.push({ phone, email });
       return [...(state.matches.get(phone) ?? []), ...(state.matches.get(email) ?? [])];
     }
-    if (name === "pos/customers:customerMoney") return state.money;
     if (name === "pos/customerHistory:customerUnpaid") return state.unpaid;
     if (name === "pos/customerHistory:customerBalances") return state.balances;
     if (name === "pos/customerHistory:customerTimeline") return state.timeline;

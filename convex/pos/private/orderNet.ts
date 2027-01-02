@@ -3,7 +3,6 @@ import type { QueryCtx } from '../../_generated/server';
 import { readBudget } from '../../lib/readBudget';
 import { roundMoney } from '../../shared/money';
 import { lineNet } from '../../shared/orderMath';
-import { projectTender } from '../../shared/tenderProjection';
 import { MAX_LINES } from './orderLines';
 import { stayStarted } from '../../shared/customerValue';
 import { resortTodayIso } from '../../shared/time';
@@ -14,7 +13,7 @@ const NET_ROWS = 20;
 const ROOM_KINDS = ['room', 'booking'] as const;
 
 /** The records one receipt's money is read from, each capped; `complete` is false when a cap was hit. Reads count against the read budget. */
-async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withRooms: boolean) {
+async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>) {
 	let complete = true;
 	const budget = readBudget(ctx);
 	const capped = async <T>(rows: Promise<T[]>, cap = NET_ROWS) => {
@@ -30,7 +29,7 @@ async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withRooms: boole
 		capped(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
 		capped(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
 		// Room lines only, each kind its own range: an order holds at most MAX_LINES rows, so nothing is cut off.
-		...(withRooms ? ROOM_KINDS : []).map(kind => capped(ctx.db.query('orderLines').withIndex('by_orderId_and_kind', q => q.eq('orderId', order._id).eq('kind', kind)).take(MAX_LINES), MAX_LINES)),
+		...ROOM_KINDS.map(kind => capped(ctx.db.query('orderLines').withIndex('by_orderId_and_kind', q => q.eq('orderId', order._id).eq('kind', kind)).take(MAX_LINES), MAX_LINES)),
 	]);
 	// An old order that kept its stay money (no stay payment row) also takes the refunds of that money.
 	const stayRefunds = stayRows.length ? [] : (await capped(ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1))).filter(row => !row.paymentId);
@@ -40,29 +39,13 @@ async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withRooms: boole
 }
 
 /**
- * One paid order's money in, minus money out, by the marketing report's rule for orders
- * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
- * booking ledger owns are not counted, and mirrored refund rows count once. The Money card's figure.
- */
-export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
-	const rows = await receiptRows(ctx, order, false);
-	const { collected, refunded } = projectTender({
-		payments: rows.payments,
-		stayPayments: rows.stays.map(payment => ({ ...payment, date: 0 })),
-		refunds: [...rows.receiptRefunds, ...rows.stayRefunds, ...rows.posRefunds].map(refund => ({ ...refund, date: 0 })),
-		recordedPayoutTotal: order.returnedTotal,
-	});
-	return { amount: roundMoney(collected - refunded), complete: rows.complete };
-}
-
-/**
  * `cancelled`: a stay share for a cancelled booking (its tier basis is its net). `startsOn`: a stay
  * share for a stay that hasn't started, with its check-in (it adds nothing to the tier basis until then).
  */
 export type Bucket = { gross: number; net: number; cancelled?: boolean; startsOn?: string };
 
 /**
- * A receipt's money, classified once at line level (the same rules as orderNetPaid, split up):
+ * A receipt's money, classified once at line level by the marketing report's rule for orders (marketing/reportRead.ts `order`, shared projectTender), split up:
  * - `stays`: each booking's linked stay payments (recorded POS stay payment rows), net of their refunds;
  * - `unlinkedRoom`: room lines' money no stay payment covers (a villa sold from the catalog and not
  *   yet linked, or a stay paid before payments were itemised), net of refunds on room lines;
@@ -71,7 +54,7 @@ export type Bucket = { gross: number; net: number; cancelled?: boolean; startsOn
  * so a refund may be missing.
  */
 export async function classifyReceipt(ctx: QueryCtx, order: Doc<'orders'>) {
-	const rows = await receiptRows(ctx, order, true);
+	const rows = await receiptRows(ctx, order);
 	const collected = rows.payments.reduce((sum, payment) => sum + (payment.method === 'voucher' ? 0 : payment.amount), 0);
 	const stays = new Map<Id<'bookings'>, Bucket>();
 	for (const payment of rows.stays) {

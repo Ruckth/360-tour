@@ -124,14 +124,6 @@ export function isFactCompatibleWithProperty(
   return factPropertyId === reportPropertyId;
 }
 
-/** The approved facts that may resolve a report, keeping only property-compatible ones. */
-export function compatibleFacts<T extends { propertyId?: Id<"properties"> }>(
-  facts: readonly T[],
-  reportPropertyId: Id<"properties"> | undefined,
-): T[] {
-  return facts.filter((fact) => isFactCompatibleWithProperty(fact.propertyId, reportPropertyId));
-}
-
 /**
  * How many of a group's new reports a fact would resolve. The server resolves a property-scoped
  * fact only against reports for that property, so a mixed-property group can be covered partly.

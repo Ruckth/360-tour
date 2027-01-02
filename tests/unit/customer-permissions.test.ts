@@ -51,7 +51,7 @@ const OPENS: Record<'any' | CustomerPermission, string[]> = {
   ],
   // The till itself is measured against a cashier's below.
   money: [
-    'pos/customers:createCustomer', 'pos/customers:customerMoney', 'pos/customers:customerOpenBills', 'pos/customers:listCustomerOrders', 'pos/customerHistory:customerBalances',
+    'pos/customers:createCustomer', 'pos/customers:customerOpenBills', 'pos/customers:listCustomerOrders', 'pos/customerHistory:customerBalances',
     'pos/customerHistory:customerTransactionPayments', 'pos/customerHistory:customerTransactions', 'pos/customerHistory:customerUnpaid', 'pos/customerValue:customerValue', 'pos/memberships:customerMembership',
     'visits/stay:balance', 'pos/customerCompanies:list', 'pos/customerMoney:balances', 'pos/customerMoney:payments', 'pos/customerMoney:transactions', 'pos/customerMoney:unpaid', 'pos/customerCompanies:save', 'pos/taxDocuments:get', 'pos/taxDocuments:stopLink', 'pos/taxDocuments:list', 'pos/taxDocuments:issue', 'pos/taxDocuments:printed', 'pos/taxDocuments:sendLink',
   ],

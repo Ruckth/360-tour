@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import { locales, type Locale } from "@/i18n/routing";
 import {
   buildLineQuickReplyItems,
-  detectQuickAnswerLocale,
+  detectReplyLocale,
   localizedGreetingReply,
-  localizedTimeoutFallbackReply,
   localizedUnknownFallbackReply,
 } from "convex/shared/conciergeCopy";
 
@@ -12,11 +11,10 @@ import {
 const RETIRED_POLICY_PATTERNS = [/48/, /฿/, /\d+\s*%/, /cancel|annul|storn|cancela|отмен|キャンセル|취소|取消|ยกเลิก|रद्द/iu];
 
 describe("LINE presentation copy after Q&A retirement", () => {
-  it("keeps greeting, menu, timeout and unknown copy free of policy claims in every locale", () => {
+  it("keeps greeting, menu and unknown copy free of policy claims in every locale", () => {
     for (const locale of locales) {
       const copy = [
         localizedGreetingReply(locale),
-        localizedTimeoutFallbackReply(locale),
         localizedUnknownFallbackReply(locale),
         ...buildLineQuickReplyItems(locale).map((item) => item.action.label),
       ];
@@ -43,17 +41,16 @@ describe("LINE presentation copy after Q&A retirement", () => {
     ] satisfies Array<{ locale: Locale; question: string }>;
     expect(scenarios.map((scenario) => scenario.locale).sort()).toEqual([...locales].sort());
     for (const scenario of scenarios) {
-      expect(detectQuickAnswerLocale(scenario.question), scenario.locale).toBe(scenario.locale);
+      expect(detectReplyLocale(scenario.question), scenario.locale).toBe(scenario.locale);
     }
   });
 
-  it("localizes timeout and unknown fallbacks", () => {
+  it("localizes the unknown fallback", () => {
     expect(localizedUnknownFallbackReply("fr")).toContain("information vérifiée");
-    expect(localizedTimeoutFallbackReply("ja")).toContain("確認中");
     expect(localizedUnknownFallbackReply("not-supported")).toContain("I do not have verified information");
   });
 });
 
 it.each([['Voir la visite 360','fr'],['visite 360','fr'],['360-Tour ansehen','de'],['kontakt','de'],['Vedi tour 360','it']])('preserves language-only hints for %s', (text,locale) => {
- expect(detectQuickAnswerLocale(text)).toBe(locale);
+ expect(detectReplyLocale(text)).toBe(locale);
 });

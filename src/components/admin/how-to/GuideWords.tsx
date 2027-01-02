@@ -7,7 +7,6 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { ButtonLink } from "@/components/ui/button";
 import { pathOf, whereIs } from "@/guides/where";
 import { parts, wordsFrom, type Words } from "@/guides/words";
-import { cn } from "@/lib/utils";
 import type { Href } from "@/platform/href";
 import { GUIDE_TEXT } from "./guide-text";
 
@@ -25,10 +24,10 @@ export function Sentence({ say, step, words, language, quiet }: { say: Say; step
 }
 
 /** "Stock › Counts", as the menu says it. */
-export function Crumbs({ href, screen = "computer", keys, className }: { href: string; screen?: GuideScreen; /** As buttons to press. */ keys?: true; className?: string }) {
+export function Crumbs({ href, screen = "computer", keys }: { href: string; screen?: GuideScreen; /** As buttons to press. */ keys?: true }) {
   const { icon: Icon } = whereIs(href);
   return (
-    <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1.5", className)}>
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1.5">
       {keys ? null : <Icon aria-hidden className="mr-1 size-4 shrink-0" />}
       {pathOf(href, screen).map((name, i) => (
         <Fragment key={name}>{i ? <ChevronRight aria-hidden className="size-3.5 shrink-0 opacity-60" /> : null}<span className={keys && KEYCAP}>{name}</span></Fragment>

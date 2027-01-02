@@ -36,7 +36,7 @@ const MODES = [
   { value: "computer", label: "This computer" },
 ] as const;
 
-/** Pairing codes as convex/displays.ts reads them: letters and digits, upper case. */
+/** Pairing codes as convex/pos/displays.ts reads them: letters and digits, upper case. */
 const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 /** What pairing another display does to the one paired now, shown where staff commit to it. */

@@ -3,7 +3,6 @@ import type { Id } from "convex/_generated/dataModel";
 import {
   EMPTY_FACT_FORM,
   FACT_LIMITS,
-  compatibleFacts,
   factSavePayload,
   factScopeLabel,
   isFactCompatibleWithProperty,
@@ -71,22 +70,6 @@ describe("isFactCompatibleWithProperty", () => {
     expect(isFactCompatibleWithProperty(villa, villa)).toBe(true);
     expect(isFactCompatibleWithProperty(villa, other)).toBe(false);
     expect(isFactCompatibleWithProperty(villa, undefined)).toBe(false);
-  });
-});
-
-describe("compatibleFacts", () => {
-  const facts = [
-    { propertyId: undefined, name: "global" },
-    { propertyId: villa, name: "villa1" },
-    { propertyId: other, name: "villa2" },
-  ];
-
-  it("keeps global facts plus facts for the reported property", () => {
-    expect(compatibleFacts(facts, villa).map((fact) => fact.name)).toEqual(["global", "villa1"]);
-  });
-
-  it("keeps only global facts for a report with no property", () => {
-    expect(compatibleFacts(facts, undefined).map((fact) => fact.name)).toEqual(["global"]);
   });
 });
 

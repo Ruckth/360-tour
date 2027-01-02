@@ -4,6 +4,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { releaseBookingDates } from './bookings/private/availabilityWrites';
+import { finishTestReply } from './testing/messages.test-support';
 import { acceptTestEvent } from './testing/turn.test-support';
 import { inboxProjection } from './messaging/inboxProjection';
 import { insertFixture } from './testing/completeFixture.test-support';
@@ -64,7 +65,7 @@ it('keeps inbox snapshots exact through durable retries, failure, profile change
   await check();
   await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: '12532084-65b1-4fa8-86f9-82d8a9e73eef', content: 'We can help' });
   await check();
-  await admin.mutation(api.messaging.adminReply.complete, { requestId: '12532084-65b1-4fa8-86f9-82d8a9e73eef' });
+  await finishTestReply(admin, '12532084-65b1-4fa8-86f9-82d8a9e73eef');
   await check();
   const listed = await admin.query(api.messaging.adminChat.listSessions, { status: 'all', empty: 'non_empty' });
   expect(listed.sessions[0].latestMessage?.content).toBe('We can help');

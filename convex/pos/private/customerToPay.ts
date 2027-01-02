@@ -64,7 +64,6 @@ export type ToPayItem = Infer<typeof toPayItem>;
  * otherwise); opening one that is theirs alone puts them on it.
  */
 export const toPayBill = v.object({ _id: v.id('orders'), title: v.string(), due: v.number(), whole: v.number(), currency: v.string(), state: v.string(), shared: v.boolean() });
-export const toPayTotal = v.object({ currency: v.string(), amount: v.number() });
 
 /** `from`: the day it is owed from (readUnbilled); null while it isn't yet. */
 type Found = { source: OrderSource; item: ToPayItem; from: string | null; booking?: Doc<'bookings'>; visit?: Doc<'appointments'> };

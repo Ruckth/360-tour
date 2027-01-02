@@ -1,6 +1,6 @@
 import { v, type Infer } from 'convex/values';
 import type { Stage } from './referralLedger';
-import { CATEGORIES, rateFor, type Category, type ProgrammeSettings } from './referralProgram';
+import { CATEGORIES, rateFor, type ProgrammeSettings } from './referralProgram';
 import { serviceRangeFingerprint as fingerprint } from './serviceRange';
 
 /**
@@ -118,9 +118,6 @@ export function portalLinkSlug(partnerSlug: string, destination: PortalDestinati
   const head = partnerSlug.slice(0, room).replace(/-+$/, '');
   return `r/${head}${tail}`;
 }
-
-/** Destinations shown as a commission category (home has none). */
-export const destinationCategory = (destination: PortalDestination): Category | null => (destination === 'home' ? null : destination);
 
 /* ---------- Terms a partner accepts ---------- */
 

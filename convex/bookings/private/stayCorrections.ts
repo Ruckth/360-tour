@@ -17,7 +17,7 @@ import { queueCancellationEmail } from './stays';
 import { refuse } from '../../shared/refuse';
 
 /**
- * Refunds, cancellations and mistaken-entry corrections on a stay (see lib/bookingMoney.ts for the
+ * Refunds, cancellations and mistaken-entry corrections on a stay (see shared/bookingMoney.ts for the
  * shared rules). Recording a refund moves no money: staff return it themselves (in Stripe for
  * online payments) and record what they did. A refund never reopens a balance on a live stay.
  */

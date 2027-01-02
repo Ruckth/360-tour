@@ -59,7 +59,6 @@ export function PurchaseEventHistory({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
-  emptyText = "No history recorded yet.",
   onPrintRevision,
 }: {
   events: readonly StockPurchaseEvent[];
@@ -67,7 +66,6 @@ export function PurchaseEventHistory({
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
-  emptyText?: string;
   /** Print an issued revision; issued and amended events show the revision and this action in their own row. */
   onPrintRevision?: (revision: number) => void;
 }) {
@@ -80,7 +78,7 @@ export function PurchaseEventHistory({
   }
 
   if (events.length === 0) {
-    return <p className="py-6 text-sm text-muted-foreground">{emptyText}</p>;
+    return <p className="py-6 text-sm text-muted-foreground">No history recorded yet.</p>;
   }
 
   return (

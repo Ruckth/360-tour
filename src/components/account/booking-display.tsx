@@ -23,13 +23,12 @@ function CalendarChip({ iso, locale }: { iso: string; locale: string }) {
   );
 }
 
-export function BookingRowItem({ row, from, testId }: { row: BookingRow; from?: string; testId?: string }) {
+export function BookingRowItem({ row, from }: { row: BookingRow; from?: string }) {
   const t = useTranslations("Account");
   const locale = useLocale();
   const party = row.guests ? t("guestsCount", { count: row.guests }) : null;
   return (
     <ItemRow
-      testId={testId}
       href={accountBookingHref(row.key, locale, from)}
       media={<CalendarChip iso={row.from} locale={locale} />}
       title={row.title}

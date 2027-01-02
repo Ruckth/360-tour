@@ -6,7 +6,7 @@ import { recordOrigin } from '../shared/staffTasks';
 
 export {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTarget, adjustmentTargets,
-  adjustmentTargetType, commerceTerms, commerceTermsFields, vatProfile,
+  commerceTerms, commerceTermsFields, vatProfile,
 } from '../shared/commerce/validators';
 
 export const catalogueStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('archived'));

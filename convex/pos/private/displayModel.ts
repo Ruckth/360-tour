@@ -17,7 +17,7 @@ import { randomSecret, sha256 } from '../../shared/displayTokens';
  *
  * An open order stays on screen only under the publishing checkout's lease (`till.leaseId`, one
  * per mount of the checkout page): the checkout renews it while open and releases it when it
- * leaves, and a crashed, closed or signed-out tab lets it run out (lib/displayLease.ts), when the
+ * leaves, and a crashed, closed or signed-out tab lets it run out (shared/displayLease.ts), when the
  * server clears the order itself. Renewing is not customer activity, so the display's idle timer
  * still counts from the last change or publish. A paid order's thank-you outlives the lease.
  *

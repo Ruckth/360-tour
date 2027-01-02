@@ -7,7 +7,6 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
 import { useResortBusinessDate, staffDate } from "@/shared/format/dates";
-import { cn } from "@/lib/utils";
 
 const day = (iso: string) => staffDate(resortMidnight(iso));
 const STATE: Record<"active" | "expired" | "ended" | "upcoming", { label: string; tone: Tone }> = {
@@ -22,13 +21,13 @@ const STATE: Record<"active" | "expired" | "ended" | "upcoming", { label: string
  * and earlier ones. Bought at Checkout, never renewed automatically, and separate from the earned
  * value tier shown on the Value card.
  */
-export function MembershipCard({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
+export function MembershipCard({ customerId }: { customerId: Id<"customers"> }) {
   const resortDate = useResortBusinessDate();
   const data = useQuery(api.pos.memberships.customerMembership, { customerId, resortDate });
   const headingId = useId();
   const past = data?.history.filter((row) => row.state !== "active") ?? [];
   return (
-    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)} data-testid="membership-card">
+    <section aria-labelledby={headingId} className="grid content-start gap-3" data-testid="membership-card">
       <div className="grid gap-0.5">
         <h3 id={headingId} className="text-lg font-semibold">Membership</h3>
         <p className="text-xs text-muted-foreground">Paid plan, separate from the earned tier.</p>

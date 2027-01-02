@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import { asAdmin, createHarness, guestSession } from './testing/harness';
+import { finishTestReply } from './testing/messages.test-support';
 import { acceptTestEvent } from './testing/turn.test-support';
 import {
   deliverFollowUp,
@@ -349,7 +350,7 @@ it('rejects oversized Instagram follow-ups before claiming, uses human-friendly 
       replyToMessageId,
     });
     expect(firstClaim).toMatchObject({ state: 'new', channel: 'instagram', accountId: 'ig-acct-1' });
-    await owner.mutation(api.messaging.adminReply.complete, { requestId: 'f93555ba-0381-4bbc-8eea-c6454d34200e' });
+    await finishTestReply(owner, 'f93555ba-0381-4bbc-8eea-c6454d34200e');
     const replayClaim = await owner.mutation(api.messaging.adminReply.claim, {
       sessionId,
       requestId: 'f93555ba-0381-4bbc-8eea-c6454d34200e',

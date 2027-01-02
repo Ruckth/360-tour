@@ -31,13 +31,12 @@ export function PageTitle({ children, sub }: { children: ReactNode; sub?: ReactN
 const rowBase = "flex min-h-14 w-full items-center gap-3 py-2.5 text-left";
 
 /** One scannable row: title and detail on the left, a value on the right; a link when `href` is set. */
-export function ItemRow({ href, title, detail, value, media, current, className, testId }: {
+export function ItemRow({ href, title, detail, value, media, className, testId }: {
   href?: Href;
   title: ReactNode;
   detail?: ReactNode;
   value?: ReactNode;
   media?: ReactNode;
-  current?: boolean;
   className?: string;
   testId?: string;
 }) {
@@ -55,7 +54,7 @@ export function ItemRow({ href, title, detail, value, media, current, className,
   return (
     <li className={cn("border-t border-border first:border-t-0", className)} data-testid={testId}>
       {href ? (
-        <Link href={href} aria-current={current ? "true" : undefined} className={cn(rowBase, "group rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}>
+        <Link href={href} className={cn(rowBase, "group rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}>
           {body}
         </Link>
       ) : (

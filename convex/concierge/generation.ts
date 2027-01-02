@@ -344,6 +344,3 @@ export async function generateConciergeReply(
   };
 }
 
-export async function getGuardrailReply(ctx: Pick<ActionCtx, 'runQuery'>, args: { userMessage: string; siteUrl?: string; locale?: string }): Promise<string | null> {
-  return await policyReply(ctx, args.userMessage, args.siteUrl, args.locale);
-}

@@ -47,8 +47,6 @@ export const orderStatus = v.union(
 export const orderPhase = v.union(v.literal('draft'), v.literal('open'), v.literal('closed'), v.literal('deleted'));
 export const supplierStatus = v.union(v.literal('active'), v.literal('inactive'));
 export const receiptKind = v.union(v.literal('order'), v.literal('direct'), v.literal('rejected'));
-/** Fixed rejection reasons at the door, so supplier quality can be counted (free text stays beside the code). */
-export const REJECT_REASON_CODES = ['damaged', 'expired', 'wrong_item', 'not_ordered', 'quality'] as const;
 export const rejectReasonCode = v.union(
   v.literal('damaged'), v.literal('expired'), v.literal('wrong_item'), v.literal('not_ordered'), v.literal('quality'),
 );

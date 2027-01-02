@@ -472,19 +472,6 @@ export async function readMarketingReport(
 	return data;
 }
 
-/**
- * Cohort sales only (no names, spend, sessions, vouchers, goodwill, conversions or reserve pass),
- * so list aggregates stay well inside the read budget and can't mistake empty name arrays for data.
- */
-export async function readReportSales(
-	ctx: QueryCtx,
-	args: { from: string; to: string },
-	budget = new ReadBudget()
-): Promise<Pick<ReportData, 'from' | 'to' | 'truncated' | 'sales'> & { basis: 'cohort' }> {
-	const report = await readMarketingReport(ctx, { ...args, basis: 'cohort' }, budget, undefined, 'sales');
-	return { from: report.from, to: report.to, basis: 'cohort', truncated: report.truncated, sales: report.sales };
-}
-
 function reportEvents(saleId: string, { moneyIn, moneyOut }: ReturnType<typeof projectTender>): ReportMoneyEvent[] {
 	return [...moneyIn, ...moneyOut].map(({ kind, day, amount }) => ({ saleId, kind, day, amount }));
 }

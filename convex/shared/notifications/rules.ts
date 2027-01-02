@@ -108,16 +108,6 @@ function nearestDay(t: number, ev: Happening, rules: TimingRules, tz: Zone, firs
 	return null;
 }
 
-/** One person's appointments on one resort day are one event, so they get one reminder that lists them all. */
-export function groupByDay<T extends { who: string; start: number; end: number }>(list: readonly T[]): (T & { list?: T[] })[] {
-	const days = new Map<string, T[]>();
-	for (const a of [...list].sort((x, y) => x.start - y.start)) {
-		const key = `${a.who}:${dayStart(a.start)}`;
-		days.set(key, [...(days.get(key) ?? []), a]);
-	}
-	return [...days.values()].map(l => l.length === 1 ? l[0] : { ...l[0], end: Math.max(...l.map(a => a.end)), list: l });
-}
-
 const baseOf = (m: MessageRule, ev: Happening) => m.anchor === 'end' || m.kind !== 'before' ? ev.end : ev.start;
 
 /** A time as it is set, before anything moves it. */
@@ -221,12 +211,6 @@ export function schedule<Id extends string>(msgs: readonly MessageRule<Id>[], ev
 		else kept.unshift(r);
 	}
 	return rows;
-}
-
-/** When a staff message about something that happens at `now` goes; the daily lists have a time of their own. */
-export function staffTime(m: { night: 'move' | 'send'; at?: string }, now: number, quiet: Quiet): number {
-	if (m.at !== undefined) return dayStart(now) + mins(m.at) * MIN;
-	return m.night === 'move' && isQuiet(now, quiet) ? morningAfter(now, quiet) : now;
 }
 
 export type Use = 'every' | 'turn' | 'never';

@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { describe, expect, it } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
@@ -28,8 +28,12 @@ async function setup() {
 	const create = (name: string, contact: { phone?: string; email?: string } = {}) => owner.mutation(api.pos.customers.createCustomer, { name, ...contact });
 	const archive = (customerId: Id<'customers'>) => owner.mutation(api.pos.customers.setCustomerArchived, { customerId, archived: true, expectedRevision: 0 });
 	const list = (query: string, archived = false, opts = page()) => owner.query(api.pos.customers.listCustomers, { query, archived, paginationOpts: opts });
-	const money = (customerId: Id<'customers'>) => owner.query(api.pos.customers.customerMoney, { customerId });
-	return { t, owner, manager, cashier, create, archive, list, money };
+	/** Recomputes what a customer is worth, as the queue does, and reads the stored row. */
+	const value = async (customerId: Id<'customers'>) => {
+		await t.mutation(internal.pos.customerValue.refreshOne, { customerId });
+		return t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique());
+	};
+	return { t, owner, manager, cashier, create, archive, list, value };
 }
 
 async function allPages(fetch: (cursor: string | null) => Promise<{ page: { _id: Id<'customers'> }[]; isDone: boolean; continueCursor: string }>) {
@@ -51,18 +55,15 @@ const payment = (ctx: MutationCtx, orderId: Id<'orders'>, method: 'cash' | 'card
 
 describe('Customers directory access', () => {
 	it('is for company-wide staff only; branch managers, cashiers and signed-out callers are refused', async () => {
-		const { t, manager, cashier, create, list, money } = await setup();
-		const customerId = await create('Nicha Sutham', { phone: '081 234 4821', email: 'nicha@example.com' });
+		const { t, manager, cashier, create, list } = await setup();
+		await create('Nicha Sutham', { phone: '081 234 4821', email: 'nicha@example.com' });
 		const { page: rows } = await list('');
 		expect(rows).toEqual([expect.objectContaining({ name: 'Nicha Sutham', contact: { kind: 'phone', last4: '4821' }, archived: false, mergedInto: null, value: expect.objectContaining({ tier: 'none', updating: true, vip: null }) })]);
 		expect(JSON.stringify(rows)).not.toContain('nicha@example.com');
 		expect(JSON.stringify(rows)).not.toContain('081');
-		expect(await money(customerId)).toMatchObject({ posSpend: 0 });
 		const args = { query: '', archived: false, paginationOpts: page() };
 		await expect(manager.query(api.pos.customers.listCustomers, args)).rejects.toThrow('company-wide');
-		await expect(manager.query(api.pos.customers.customerMoney, { customerId })).rejects.toThrow('company-wide');
 		await expect(cashier.query(api.pos.customers.listCustomers, args)).rejects.toThrow('Not authorized');
-		await expect(cashier.query(api.pos.customers.customerMoney, { customerId })).rejects.toThrow('Not authorized');
 		await expect(t.query(api.pos.customers.listCustomers, args)).rejects.toThrow('Not authenticated');
 	});
 
@@ -124,9 +125,9 @@ describe('Customers directory search', () => {
 	});
 });
 
-describe('customer money', () => {
+describe('customer spend', () => {
 	it('counts money paid net of every refund record once, without voucher tenders or the stay share', async () => {
-		const { t, create, money } = await setup();
+		const { t, create, value } = await setup();
 		const customerId = await create('Spender');
 		const other = await create('Someone else');
 		await t.run(async ctx => {
@@ -156,17 +157,15 @@ describe('customer money', () => {
 			await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0, due: 0 });
 			await payment(ctx, await paidOrder(ctx, other), 'cash', 500000);
 		});
-		const result = await money(customerId);
 		// (1,000 − 250) + (500 − 100) + (300 − 30) + 70 from the voided receipt
-		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), receiptsCounted: 4, openBills: 1, moreOpenBills: false,
-			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false } });
+		expect(await value(customerId)).toMatchObject({ spend: 149000, partial: false });
 	});
 
-	it('says why a total is partial: older orders, capped refunds, other currencies and a running merge', async () => {
-		const { t, owner, create, money } = await setup();
+	it('marks a total partial when older orders or refund records were not read, and never adds another currency', async () => {
+		const { t, create, value } = await setup();
 		const regular = await create('Regular');
 		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, regular, { paidAt: i }); });
-		expect(await money(regular)).toMatchObject({ paidOrders: 100, partial: { olderOrders: true, refundRecords: false } });
+		expect(await value(regular)).toMatchObject({ partial: true });
 
 		// 101 newer voids where no money came in hide an older void that kept its payment.
 		const voided = await create('Voided');
@@ -174,7 +173,7 @@ describe('customer money', () => {
 			await payment(ctx, await paidOrder(ctx, voided, { status: 'void' }), 'cash', 5000);
 			for (let i = 0; i < 101; i++) await paidOrder(ctx, voided, { status: 'void', voidUnreceived: true });
 		});
-		expect(await money(voided)).toMatchObject({ posSpend: 0, partial: { olderOrders: true } });
+		expect(await value(voided)).toMatchObject({ spend: 0, partial: true });
 
 		const refunded = await create('Refunded');
 		const traveller = await create('Traveller');
@@ -186,35 +185,23 @@ describe('customer money', () => {
 			await paidOrder(ctx, traveller, { currency: 'SGD' });
 		});
 		// The 21st refund row isn't read, so the total is marked partial rather than throwing.
-		expect(await money(refunded)).toMatchObject({ posSpend: 98000, partial: { refundRecords: true } });
-		expect(await money(traveller)).toMatchObject({ posSpend: 0, paidOrders: 1, partial: { otherCurrency: true } });
-
-		const kept = await create('Kept');
-		const source = await create('Source');
-		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, source, { status: 'void' }); });
-		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-03' });
-		expect(await money(kept)).toMatchObject({ partial: { merging: true } });
+		expect(await value(refunded)).toMatchObject({ spend: 98000, partial: true });
+		expect(await value(traveller)).toMatchObject({ spend: 0, otherCurrency: true });
 	});
 });
 
 describe('profile reads', () => {
-	it("dates the last payment from paid orders only, and treats another table's id as not found", async () => {
-		const { t, owner, create, money } = await setup();
+	it("treats another table's id as not found", async () => {
+		const { t, owner, create } = await setup();
 		const customerId = await create('Guest');
-		const orderId = await t.run(async ctx => {
-			await payment(ctx, await paidOrder(ctx, customerId, { paidAt: 100 }), 'cash', 1000);
-			// A later void that kept its money counts in spend, but isn't one of the "paid orders".
-			await payment(ctx, await paidOrder(ctx, customerId, { status: 'void', paidAt: 200 }), 'cash', 500);
-			return await paidOrder(ctx, customerId, { status: 'draft' });
-		});
-		expect(await money(customerId)).toMatchObject({ posSpend: 1500, paidOrders: 1, lastPaidAt: 100 });
+		const orderId = await t.run(ctx => paidOrder(ctx, customerId, { status: 'draft' }));
 		expect(await owner.query(api.pos.customers.getCustomer, { customerId: orderId })).toBeNull();
 		expect(await owner.query(api.pos.customers.getCustomer, { customerId: 'not-an-id' })).toBeNull();
 	});
 });
 
 describe('open bills', () => {
-	it("lists open bills with Checkout's bill total, finds one behind more than 50 empty orders, and counts 20+", async () => {
+	it("lists open bills with Checkout's bill total and finds one behind more than 50 empty orders", async () => {
 		const { t, owner, create } = await setup();
 		const customerId = await create('Guest');
 		const first = await t.run(async ctx => {
@@ -225,9 +212,6 @@ describe('open bills', () => {
 		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(2) });
 		expect(bills).toMatchObject({ isDone: true, page: [{ _id: first, total: 4500, currency: 'THB' }] });
 		expect(bills.page[0]).not.toHaveProperty('due');
-		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ openBills: 1, moreOpenBills: false });
-		await t.run(async ctx => { for (let i = 0; i < 20; i++) await paidOrder(ctx, customerId, { status: 'draft' }); });
-		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ openBills: 20, moreOpenBills: true });
 	});
 
 	it('keeps reactive end cursors but caps rows read, splitting a page that spans more than the cap', async () => {
@@ -279,7 +263,7 @@ describe('open bills', () => {
 	});
 });
 
-describe('customer money within transaction limits (heavy receipts)', { timeout: 120_000 }, () => {
+describe('customer spend within transaction limits (heavy receipts)', { timeout: 120_000 }, () => {
 	it('stays under Convex limits with heavy receipts (three record types at their caps) and marks them partial', async () => {
 		// Default Convex per-transaction limits enforced.
 		const t = convexTest({ schema, modules, transactionLimits: true });
@@ -308,8 +292,8 @@ describe('customer money within transaction limits (heavy receipts)', { timeout:
 				}
 			});
 		}
-		const result = await owner.query(api.pos.customers.customerMoney, { customerId });
-		expect(result).toMatchObject({ receiptsCounted: 100, partial: { olderOrders: true, refundRecords: true } });
+		await t.mutation(internal.pos.customerValue.refreshOne, { customerId });
+		expect(await t.run(ctx => ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique())).toMatchObject({ partial: true, stale: false });
 	});
 });
 

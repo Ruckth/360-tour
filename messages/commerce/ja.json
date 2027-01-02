@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "領収書 {receipt} の前払金の余剰",
       "depositSurplusOriginal": "前払金の元の領収書に残る余剰",
       "advanceApplied": "前払金から {amount} を充当",
-      "priceRange": "価格帯",
       "packageReference": "この項目を含むパッケージには、固定の基準単価が必要です。",
       "depositAmount": "1点あたりの予約金 {amount}",
       "mode": "料金設定",
@@ -553,7 +552,6 @@
       "takeBack": "回収",
       "backSellable": "販売可能な状態で返却",
       "backDamaged": "破損して返却（請求なし）",
-      "staysOnBill": "請求に残す",
       "withGuest": "お客様が所持",
       "noRoomCharges": "ルームチャージ不可",
       "payTheRoomFirst": "先に客室料金を精算"
@@ -1979,11 +1977,9 @@
           "items": "在庫のある品目",
           "inTransit": "輸送中",
           "needsCost": "原価が必要な品目",
-          "needsCostInfo": "原価が見積りまたは未入力の在庫がある品目です。",
           "belowZero": "マイナス在庫の品目",
           "belowZeroInfo": "記録上の在庫より多く販売または使用された品目です。次の入荷から原価を引き継ぎます。",
           "aboutValue": "在庫評価額について",
-          "aboutNeedsCost": "原価が必要な品目について",
           "aboutBelowZero": "マイナス在庫の品目について",
           "valueSoFar": "現時点の在庫評価額"
         },

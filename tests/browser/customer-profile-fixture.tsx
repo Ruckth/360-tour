@@ -137,7 +137,6 @@ registerFixtureFunctions({
     "pos/customerCredit:creditOptions": () => creditOptions,
     "pos/customers:getCustomer": () => profile,
     "pos/customers:customerLens": () => lens,
-    "pos/customers:customerMoney": () => ({ posSpend: 8_640_000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: at(-12), openBills: 1, moreOpenBills: false, partial: { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false } }),
     "pos/customers:customerOpenBills": (args) => ((args as { paginationOpts?: unknown }).paginationOpts ? { page: [{ _id: bill._id, title: bill.title, total: bill.due, currency: "THB", updatedAt: bill.updatedAt }], isDone: true, continueCursor: "" } : [{ _id: bill._id, title: bill.title, total: bill.due, currency: "THB", updatedAt: bill.updatedAt }]),
     "pos/customerValue:customerValue": () => value,
     "pos/customerHistory:customerUnpaid": () => unpaid,

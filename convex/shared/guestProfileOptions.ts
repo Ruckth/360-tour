@@ -52,11 +52,6 @@ export function preferenceText(value: string | null, max: number): { value: stri
 	return { value: text };
 }
 
-/** Whether a guest has said anything at all. */
-export function hasPreferences(preferences: Pick<StayPreferences, 'dietary' | 'pillow' | 'occasion' | 'messageLanguage'>) {
-	return preferences.dietary !== null || preferences.pillow !== null || preferences.occasion !== null || preferences.messageLanguage !== null;
-}
-
 /**
  * The guest agrees that the resort creates a guest record from their verified sign-in, to hold
  * their bookings, preferences and message choices. A new version gets a new constant.

@@ -34,8 +34,6 @@ type BookingRangePickerProps = {
   markPastUnavailable?: boolean;
   /** Offer the ✕ that clears the active date; off where both dates are required (staff booking forms). */
   clearable?: boolean;
-  className?: string;
-  contentClassName?: string;
   pickerRef?: RefObject<BookingRangePickerHandle | null>;
   onReady?: () => void;
   onRangeChange?: () => void;
@@ -68,8 +66,6 @@ export function BookingRangePicker({
   joined = false,
   markPastUnavailable = false,
   clearable = true,
-  className,
-  contentClassName,
   pickerRef,
   onReady,
   onRangeChange,
@@ -109,7 +105,6 @@ export function BookingRangePicker({
   const calendarPopoverClassName = cn(
     "w-[min(22rem,calc(100vw-2rem))] rounded-2xl p-2.5 shadow-xl shadow-black/15 sm:p-3",
     compact && "z-[80] w-[min(21rem,calc(100vw-2rem))]",
-    contentClassName,
   );
   const unavailableDayClassName =
     "rounded-md bg-destructive/10 text-destructive !opacity-100 after:absolute after:left-1/2 after:top-1/2 after:h-px after:w-5 after:-translate-x-1/2 after:-translate-y-1/2 after:-rotate-45 after:bg-destructive/75 [&>button]:!text-destructive [&>button]:!opacity-100";
@@ -301,7 +296,7 @@ export function BookingRangePicker({
   );
 
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className="space-y-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
           <div ref={triggerGroup} className={cn(

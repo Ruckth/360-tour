@@ -2,7 +2,7 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { insertFixture } from "./testing/completeFixture.test-support";
 import { resortDateTime } from "./shared/time";
 
-import { recordTestGuest, commitTestAssistant } from './testing/messages.test-support';
+import { recordTestGuest, commitTestAssistant, finishTestReply } from './testing/messages.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from "convex-test";
@@ -123,7 +123,7 @@ describe("automatic responder lifecycle", () => {
       sessionId: s.sessionId,
       content: "Can you arrange a transfer?",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "8b04d5e3-775d-498e-8845-5efc5ca404d5" });
+    await finishTestReply(s.admin, "8b04d5e3-775d-498e-8845-5efc5ca404d5");
     expect(await s.detail()).toMatchObject({
       inboxState: "needs_staff",
       latestGuestMessageId: newer,
@@ -135,8 +135,8 @@ describe("automatic responder lifecycle", () => {
       content: "Yes, send your flight details.",
       replyToMessageId: newer,
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "a9f0e61a-137d-46aa-8db5-3465e0801612" });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "a9f0e61a-137d-46aa-8db5-3465e0801612" });
+    await finishTestReply(s.admin, "a9f0e61a-137d-46aa-8db5-3465e0801612");
+    await finishTestReply(s.admin, "a9f0e61a-137d-46aa-8db5-3465e0801612");
     expect(await s.detail()).toMatchObject({
       adminStatus: "resolved",
       inboxState: "done",
@@ -197,7 +197,7 @@ describe("automatic responder lifecycle", () => {
       inboxState: "processing",
       inboxReason: "sending",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "165e6d21-e0a2-4c9e-8b32-ca05f90e0fa7" });
+    await finishTestReply(s.admin, "165e6d21-e0a2-4c9e-8b32-ca05f90e0fa7");
     expect(await s.detail()).toMatchObject({ inboxState: "done" });
     expect((await s.detail()).inboxSendError).toBeUndefined();
   });
@@ -212,9 +212,7 @@ describe("automatic responder lifecycle", () => {
       requestId: "0762bd50-3443-419c-8647-3b6b910fe77d",
       content: "We found your charger.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, {
-      requestId: "0762bd50-3443-419c-8647-3b6b910fe77d",
-    });
+    await finishTestReply(s.admin, "0762bd50-3443-419c-8647-3b6b910fe77d");
     expect(await s.detail()).toMatchObject({
       inboxState: "processing",
       staffTask: "Check with housekeeping",
@@ -254,7 +252,7 @@ describe("automatic responder lifecycle", () => {
       requestId: "8a4f12ef-77f9-4304-83ca-bd15cf16c913",
       content: "Yes.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "8a4f12ef-77f9-4304-83ca-bd15cf16c913" });
+    await finishTestReply(s.admin, "8a4f12ef-77f9-4304-83ca-bd15cf16c913");
     expect(await s.detail()).toMatchObject({
       inboxState: "done",
       aiPaused: true,
@@ -301,7 +299,7 @@ describe("automatic responder lifecycle", () => {
       requestId: "6ccf9299-3469-4710-835f-3f0df7cc43c5",
       content: "Yes.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "6ccf9299-3469-4710-835f-3f0df7cc43c5" });
+    await finishTestReply(s.admin, "6ccf9299-3469-4710-835f-3f0df7cc43c5");
     await s.t.mutation(internal.messaging.inboxLifecycle.expireAnswer, {
       sessionId: s.sessionId,
       messageId: s.guestId,
@@ -338,7 +336,7 @@ describe("automatic responder lifecycle", () => {
       requestId: "bef43a30-845a-41a8-87dd-32f6f7a9de3b",
       content: "Wi-Fi is included.",
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "bef43a30-845a-41a8-87dd-32f6f7a9de3b" });
+    await finishTestReply(s.admin, "bef43a30-845a-41a8-87dd-32f6f7a9de3b");
     await s.t.run(async (ctx) => {
       expect(await staffNeeded(ctx, s.sessionId, s.guestId)).toBe(false);
       await sendFailed(ctx, s.sessionId, s.guestId, "Old AI request failed");
@@ -373,6 +371,7 @@ describe("automatic responder lifecycle", () => {
         requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5",
         content: "Yes.",
       });
+      await s.admin.mutation(internal.messaging.adminReply.beginChannelDelivery, { requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5" });
       await s.admin.mutation(api.messaging.adminChat.setSessionStatus, {
         sessionId: s.sessionId,
         status,
@@ -380,7 +379,7 @@ describe("automatic responder lifecycle", () => {
       await s.t.run((ctx) =>
         sendFailed(ctx, s.sessionId, s.guestId, "Late failure", "manual"),
       );
-      await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5" });
+      await s.admin.mutation(internal.messaging.adminReply.finishProviderSend, { requestId: "3c78b355-02b2-493f-8fdf-c51cba3a53a5" });
       expect(await s.detail()).toMatchObject({
         adminStatus: status,
         inboxState: "done",
@@ -417,7 +416,7 @@ describe("automatic responder lifecycle", () => {
         paused: false,
       }),
     ).rejects.toThrow("Complete the follow-up");
-    await s.admin.mutation(api.messaging.adminReply.complete, { requestId: "7c6c2e5d-48ab-47a0-87cb-f70d3ea25fa4" });
+    await finishTestReply(s.admin, "7c6c2e5d-48ab-47a0-87cb-f70d3ea25fa4");
     await s.admin.mutation(api.messaging.adminChat.setStaffTask, {
       sessionId: s.sessionId,
       task: "Check transfer",
@@ -453,9 +452,7 @@ describe("automatic responder lifecycle", () => {
           requestId: "34d81477-7481-40d0-8482-4105fd5dc695",
           content: "Yes.",
         });
-        await s.admin.mutation(api.messaging.adminReply.complete, {
-          requestId: "34d81477-7481-40d0-8482-4105fd5dc695",
-        });
+        await finishTestReply(s.admin, "34d81477-7481-40d0-8482-4105fd5dc695");
       }
       await commitTestAssistant(s.t, {
         sessionId: s.sessionId,
@@ -493,9 +490,7 @@ describe("automatic responder lifecycle", () => {
       inboxReason: "sending",
       aiPaused: true,
     });
-    await s.admin.mutation(api.messaging.adminReply.complete, {
-      requestId: "20d118f0-4a6b-48eb-8899-01634600147c",
-    });
+    await finishTestReply(s.admin, "20d118f0-4a6b-48eb-8899-01634600147c");
     expect(await s.detail()).toMatchObject({ inboxState: "done" });
   });
   it("does not hide a failed extra reply when its follow-up is completed", async () => {

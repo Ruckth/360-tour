@@ -120,24 +120,6 @@ export function ledgerText(item: LedgerItem, creditUsable = false) {
   return { left, ends, used, state };
 }
 
-/** The Balances tile's hint: what can be used now, without suggesting vouchers or sessions can't when only credit is waiting. */
-export function balancesHint(summary: Balances["summary"]) {
-  const others = summary.voucherBalance > 0 || summary.sessions > 0;
-  if (!summary.creditBalance) return others ? "Vouchers and package sessions that can be used now" : "No packages, vouchers or credit that can be used now";
-  if (summary.creditUsable) return "Vouchers, credit and package sessions that can be used now";
-  return others ? "Vouchers and package sessions can be used now. Credit can't be used at Checkout yet." : "Recorded credit. It can't be used at Checkout yet.";
-}
-
-/** The Money card's Balances line: "฿1,700 in vouchers · ฿500 credit · 6 sessions", or null when nothing is usable. */
-export function balancesText(summary: Balances["summary"]) {
-  const parts = [
-    summary.voucherBalance ? `${formatMoney(summary.voucherBalance)} in vouchers` : "",
-    summary.creditBalance ? `${formatMoney(summary.creditBalance)} credit` : "",
-    summary.sessions ? sessions(summary.sessions) : "",
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
-}
-
 const notAdded = (count: number) => (count === 1 ? "it isn't" : "they aren't");
 
 /** Why the Unpaid amount may not be the whole story, in plain words. */

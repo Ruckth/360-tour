@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 
 import { asTestOwner } from './testing/staff.test-support';
+import { finishTestReply } from './testing/messages.test-support';
 import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -71,8 +72,8 @@ describe("admin replies", () => {
     });
     expect(claim).toMatchObject({ state: "new", channel: "web" });
 
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "41c2e2ac-c381-46e4-876e-7ead82018343" });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: "41c2e2ac-c381-46e4-876e-7ead82018343" });
+    await finishTestReply(admin, "41c2e2ac-c381-46e4-876e-7ead82018343");
+    await finishTestReply(admin, "41c2e2ac-c381-46e4-876e-7ead82018343");
 
     const messages = await admin.query(api.messaging.adminChat.listTranscriptMessages, {
       sessionId,
@@ -114,7 +115,7 @@ describe("admin replies", () => {
       await t.run((ctx) => ctx.db.insert("messages", { sessionId, role: "user", content: "Hi", timestamp: Date.now() - 60_000 }));
     }
     await admin.mutation(api.messaging.adminReply.claim, { sessionId: sent, requestId: "bfa8a545-63c7-4749-886c-3cc03ecf42f5", content: "Hello" });
-    const messageId = await admin.mutation(api.messaging.adminReply.complete, { requestId: "bfa8a545-63c7-4749-886c-3cc03ecf42f5", providerMessageIds: ["mid.staff"] });
+    const messageId = await finishTestReply(admin, "bfa8a545-63c7-4749-886c-3cc03ecf42f5", ["mid.staff"]);
     await admin.mutation(api.messaging.adminReply.claim, { sessionId: partial, requestId: "6fa4ecdd-2e85-4a13-81e0-674cbf1d6e92", content: "Long" });
     await admin.mutation(api.messaging.adminReply.fail, { requestId: "6fa4ecdd-2e85-4a13-81e0-674cbf1d6e92", error: "Instagram accepted 1 of 2 parts", providerMessageIds: ["mid.part"] });
     const rows = await t.run((ctx) => ctx.db.query("providerMessages").collect());
@@ -323,9 +324,8 @@ describe("staff channel replies delivered from Convex", () => {
     await expect(deliver(admin, "not-a-uuid")).rejects.toThrow(/Invalid reply request/);
     expect(send).not.toHaveBeenCalled();
 
-    // A started Convex send can only be closed by Convex: the old desk path is refused.
+    // A started Convex send can only be closed by Convex: the desk's own close is refused.
     await admin.mutation(internal.messaging.adminReply.beginChannelDelivery, { requestId: rid(11) });
-    await expect(admin.mutation(api.messaging.adminReply.complete, { requestId: rid(11) })).rejects.toThrow(/another sender/);
     await expect(admin.mutation(api.messaging.adminReply.fail, { requestId: rid(11), error: "x" })).rejects.toThrow(/another sender/);
     await expect(deliver(admin, rid(11))).rejects.toThrow(/already attempted/);
     expect(send).not.toHaveBeenCalled();

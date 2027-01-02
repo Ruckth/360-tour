@@ -20,8 +20,8 @@ const ACTION = cn("h-auto min-h-0 p-0 font-semibold", TOUCH);
  * follow-up due today or overdue (Open goes to the Activity tab, where To chase has its actions).
  * Both need the lens's `due`; a viewer without it sees neither, and nothing when there is nothing due.
  */
-export function ProfileAlerts({ lens, data, onCollect, onOpenFollowUp, className }: {
-  lens: CustomerLens; data: ProfileData; onCollect: () => void; onOpenFollowUp: () => void; className?: string;
+export function ProfileAlerts({ lens, data, onCollect, onOpenFollowUp }: {
+  lens: CustomerLens; data: ProfileData; onCollect: () => void; onOpenFollowUp: () => void;
 }) {
   const debtHref = useDebtHref();
   if (!lens.due) return null;
@@ -34,7 +34,7 @@ export function ProfileAlerts({ lens, data, onCollect, onOpenFollowUp, className
   // What is on no bill is paid from the stay or visit itself; the bill chooser has nothing for it.
   const first = unpaid?.unbilled[0], firstHref = first && debtHref(first);
   return (
-    <div role="group" aria-label="Needs attention" className={cn("grid max-w-3xl divide-y divide-border overflow-hidden rounded-lg border border-border", className)}>
+    <div role="group" aria-label="Needs attention" className="grid max-w-3xl divide-y divide-border overflow-hidden rounded-lg border border-border">
       {headline ? (
         <div className={cn(LINE, "bg-destructive/5")}>
           <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />

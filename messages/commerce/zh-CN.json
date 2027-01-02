@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "收据 {receipt} 上的剩余预付款",
       "depositSurplusOriginal": "原预付款收据上的剩余预付款",
       "advanceApplied": "已抵扣预付款 {amount}",
-      "priceRange": "价格区间",
       "packageReference": "包含此项目的套餐需要设置固定的参考单价。",
       "depositAmount": "每件订金 {amount}",
       "mode": "定价方式",
@@ -553,7 +552,6 @@
       "takeBack": "收回",
       "backSellable": "退回可再售",
       "backDamaged": "退回已损坏（不收费）",
-      "staysOnBill": "保留在账单上",
       "withGuest": "在客人处",
       "noRoomCharges": "不可挂房账",
       "payTheRoomFirst": "先结清房费"
@@ -1979,11 +1977,9 @@
           "items": "有库存的商品",
           "inTransit": "在途",
           "needsCost": "需要成本的商品",
-          "needsCostInfo": "有库存单位的成本为估算或缺失的商品。",
           "belowZero": "库存为负的商品",
           "belowZeroInfo": "已售出或使用的数量超过库存记录的商品。其成本将取自下一次到货。",
           "aboutValue": "关于库存价值",
-          "aboutNeedsCost": "关于需要成本的商品",
           "aboutBelowZero": "关于库存为负的商品",
           "valueSoFar": "目前已计算的库存价值"
         },

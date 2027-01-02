@@ -19,7 +19,7 @@ const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-of
  * the customer's tags, and the actions the page or panel passes in (checkout, the ⋯ menu). The same
  * header serves the full page and the quick view.
  */
-export function ProfileHeader({ profile, lens, data, compact, merged, archived, contact, headingRef, headingId, headingLevel = "h2", toast, actions, busy }: {
+export function ProfileHeader({ profile, lens, data, compact, merged, archived, contact, headingRef, headingId, toast, actions, busy }: {
   profile: CustomerDetail;
   lens: CustomerLens | null;
   data: ProfileData;
@@ -30,19 +30,17 @@ export function ProfileHeader({ profile, lens, data, compact, merged, archived, 
   contact: { id: string; revealed: boolean; toggle: () => void };
   headingRef?: Ref<HTMLHeadingElement>;
   headingId?: string;
-  headingLevel?: "h1" | "h2";
   toast: ReturnType<typeof useToast>;
   actions: ReactNode;
   busy: boolean;
 }) {
-  const Heading = headingLevel;
   const hasContact = Boolean(profile.phone || profile.email);
   const revealed = Boolean(lens?.contact) && contact.revealed;
   const vip = Boolean(lens?.finance) && data.value?.finance?.vip;
   // The customer visit page already names them above its tabs: here the name is for a screen reader and focus.
   const named = useContext(ProfileTabsOnly) !== null && !compact;
   // There it is no second heading either, only the place focus returns to.
-  const Name = named ? "p" : Heading;
+  const Name = named ? "p" : "h2";
   return (
     <header aria-busy={busy} className={cn("grid items-start gap-x-4 gap-y-3", named ? "grid-cols-[minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]", !named && !compact && !!actions && "max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-2 lg:grid-cols-[auto_minmax(0,1fr)_auto]")}>
       {named ? null : <span aria-hidden className={cn("grid place-items-center rounded-full bg-muted font-semibold", compact ? "size-12 text-base" : "size-14 text-lg sm:size-16 sm:text-xl")}>{initials(profile.name)}</span>}

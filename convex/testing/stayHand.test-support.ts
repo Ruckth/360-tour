@@ -14,7 +14,6 @@ export const TODAY = '2030-01-05';
 export const day = (n: number) => addDays(TODAY, n);
 export const random = (seed: number) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const { createBooking } = api.bookings.commands.createBooking, { editBooking } = api.bookings.commands.editBooking, { cancelStay } = api.bookings.commands.cancelStay;
-export type Client = Awaited<ReturnType<typeof hotel>>['admin'];
 
 /** A hotel of some villas, `sleeps` guests each, at ฿10,000 a night and ฿1,000 more for each next one. The calls are the calendar's own. */
 export async function hotel(sleeps: readonly number[] = [2, 2, 4]) {

@@ -434,13 +434,6 @@ export const findStays = adminQuery({
 	handler: async (ctx, { query }) => await staysFound(ctx, query)
 });
 
-/** The same for a page opened before `findStays`, which draws the list itself. Remove it in the next release. */
-export const searchBookings = adminQuery({
-	right: 'bookings',
-	args: { query: v.string(), ...seenOnArg },
-	handler: async (ctx, { query }) => (await staysFound(ctx, query)).stays
-});
-
 /** Search a bounded date-indexed range for stays that can receive a Spa appointment. */
 export const searchAttachableStays = adminQuery({
 	args: { query: v.string(), date: v.string(), ...seenOnArg },

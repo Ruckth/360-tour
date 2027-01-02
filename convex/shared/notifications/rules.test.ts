@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactAt, goTime, groupByDay, isDay, isQuiet, nextMove, outcome, schedule, staffTime, turnTime, type Happening, type MessageRule, type MessageTime, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
+import { contactAt, goTime, isDay, isQuiet, nextMove, outcome, schedule, turnTime, type Happening, type MessageRule, type MessageTime, type Plan, type RouteOptions, type TimingRules, type Try } from './rules';
 import { zoneOffset } from './zones';
 
 /** The timing and app-order rules, with every case of the plan's working sample. Times are on the resort's clock. */
@@ -212,26 +212,11 @@ describe('when a message goes', () => {
 		expect(go([remind], { ...first, start: at(2027, 1, 9, 16), end: at(2027, 1, 9, 17) }, rules(), -7)).toEqual([at(2027, 1, 8, 10), at(2027, 1, 9, 14)]);
 	});
 
-	it('makes one event of a person’s appointments on one day', () => {
-		const ap = (h: number, d = 2, who = 'emma') => ({ ...spa, who, start: at(2027, 1, d, h), end: at(2027, 1, d, h + 1) });
-		const days = groupByDay([ap(15), ap(10), ap(13), ap(11, 3), ap(10, 2, 'jack')]);
-		expect(days.map((e) => [e.who, new Date(e.start).getUTCDate(), e.list?.length ?? 1])).toEqual([['emma', 2, 3], ['jack', 2, 1], ['emma', 3, 1]]);
-		expect(go([remind], days[0])).toEqual([at(2027, 1, 1, 10), at(2027, 1, 2, 8)]);
-	});
-
 	it('sends nothing from before the switch', () => {
 		const old = { ...villa, booked: at(2026, 12, 1, 10), since: at(2027, 1, 6, 10) };
 		const rows = schedule([now, before, arrive, after], old, rules());
 		expect(rows.map((x) => x.due)).toEqual([null, null, at(2027, 1, 8, 9), at(2027, 1, 12, 9)]);
 		expect(rows[1]).toMatchObject({ note: 'before_start', planned: at(2027, 1, 5, 9) });
-	});
-
-	it('holds a staff message until morning unless it can’t wait', () => {
-		const { quiet } = rules(), day = (h: number, mi: number) => at(2027, 1, 1, h, mi);
-		expect(staffTime({ night: 'move' }, day(2, 15), quiet)).toBe(day(8, 0));
-		expect(staffTime({ night: 'send' }, day(2, 15), quiet)).toBe(day(2, 15));
-		expect(staffTime({ night: 'move' }, day(14, 10), quiet)).toBe(day(14, 10));
-		expect(staffTime({ night: 'move', at: '18:00' }, day(14, 10), quiet)).toBe(day(18, 0));
 	});
 });
 

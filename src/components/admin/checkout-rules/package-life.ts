@@ -1,4 +1,4 @@
-import { nextSessionUnit, quoteSessionReturn, sessionShare } from "convex/shared/commerce/returns";
+import { quoteSessionReturn } from "convex/shared/commerce/returns";
 import { benefitExpiresAt, benefitState, isProtectedUnusedRefund } from "convex/shared/commerce/settings";
 import { addDays } from "convex/shared/dates";
 import { resortDateTime } from "convex/shared/time";
@@ -28,9 +28,3 @@ export function packageLife(terms: Pick<Terms, "preserveExpiredPackageValue" | "
   return [...points, { id: "used", day: days, back: unusedShare, sessions: sessions(used, "left") }, { id: "ended", day: days, back: kept ? unusedShare : 0, sessions: sessions(used, kept ? "left" : "lost") }];
 }
 
-/** What the used sessions were worth, each by its own share: with the money back it makes the price. */
-export function usedWorth() {
-  const used: number[] = [];
-  while (used.length < EXAMPLE.used) used.push(nextSessionUnit({ total: EXAMPLE.sessions, returnedUnits: 0, usedUnits: used }));
-  return used.reduce((sum, unit) => sum + sessionShare(EXAMPLE.price, EXAMPLE.sessions, unit), 0);
-}

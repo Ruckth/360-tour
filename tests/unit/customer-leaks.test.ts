@@ -38,7 +38,6 @@ const ROWS = table(`
   bookings/admin:listCalendarProperties                     $     -     -     $
   bookings/admin:listForAdmin                               NC$   -     -     N$
   bookings/admin:searchAttachableStays                      N     -     -     N
-  bookings/admin:searchBookings                             NC$   -     -     N$
   bookings/bookings:getById                                 $     -     -     $
   bookings/calendar/siteStays:today                         N     -     -     N
   bookings/guestEmailDelivery:failed                        N     -     -     N
@@ -127,7 +126,6 @@ const ROWS = table(`
   pos/customers:browseCustomers                             NC    -     -     -
   pos/customers:contactMatches                              NE    NE    -     -
   pos/customers:customerHistory                             NCW   NCW   -     -
-  pos/customers:customerMoney                               $     -     -     -
   pos/customers:customerOpenBills                           $     -     -     -
   pos/customers:customerQuickView                           NCE   -     -     -
   pos/customers:getCustomer                                 NCW   NCW   -     -
@@ -229,7 +227,6 @@ const HERE_ROWS = `
   bookings/admin:getForAdmin                                -     CW    -     -     -     -
   bookings/admin:listForAdmin                               -     C     -     -     -     -
   bookings/admin:findStays                                  -     C     -     -     -     -
-  bookings/admin:searchBookings                             -     C     -     -     -     -
   bookings/guestLinks:customerStays                         N     N     N     N     N     N
   bookings/occupantRegistration:openForEdit                 N     -     -     -     -     -
   bookings/occupantRegistration:revealDocumentNumber        W     -     -     -     -     -
@@ -254,7 +251,6 @@ const HERE_ROWS = `
   pos/customers:browseCustomers                             NCE   NC    NE    NE    NE    NE
   pos/customers:contactMatches                              NE    NE    -     -     -     -
   pos/customers:customerHistory                             NCW   NCW   -     -     -     -
-  pos/customers:customerMoney                               $     $     $     $     $     $
   pos/customers:customerOpenBills                           $     $     $     $     $     $
   pos/customers:customerQuickView                           NCE   NCE   NE    NE    NE    NE
   pos/customers:getCustomer                                 NCW   NCW   NEW   NE    NE    NE

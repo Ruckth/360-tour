@@ -121,7 +121,6 @@ export async function readSellMode(ctx: QueryCtx, branchId: Id<'branches'>) {
   return sellModeOf(await stockRead(ctx, () => readStockPolicy(ctx, branchId)));
 }
 
-export type PurchasingPolicy = ReturnType<typeof purchasingPolicy>;
 /** Over-delivery tolerance ceiling; larger overships always go to held goods. */
 export const OVER_RECEIPT_TOLERANCE_MAX_PCT = 25;
 

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EXAMPLE, packageLife, usedWorth } from "@/components/admin/checkout-rules/package-life";
+import { packageLife } from "@/components/admin/checkout-rules/package-life";
 import { PackageLifeTimeline } from "@/components/admin/checkout-rules/PackageLifeTimeline";
 import { DEFAULT_TERMS } from "@/components/admin/checkout-rules/TermsForm";
 
@@ -9,9 +9,8 @@ const at = (terms: Partial<typeof DEFAULT_TERMS> = {}) => packageLife({ ...DEFAU
 const back = (terms?: Partial<typeof DEFAULT_TERMS>) => at(terms).map(({ id, day, back: money }) => [id, day, money]);
 
 describe("a package's life under the checkout rules", () => {
-  it("gives all of it back unused, then the unused share, and what was used makes the rest of the price", () => {
+  it("gives all of it back unused, then the unused share", () => {
     expect(back()).toEqual([["sold", 0, 0], ["unused", 7, 540_000], ["used", 180, 324_000], ["ended", 180, 324_000]]);
-    expect(usedWorth() + 324_000).toBe(EXAMPLE.price);
   });
 
   it("follows each rule as it is typed", () => {

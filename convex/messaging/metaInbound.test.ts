@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { asAdmin, createHarness, createChatHarness } from '../testing/harness';
+import { finishTestReply } from '../testing/messages.test-support';
 import { adapters } from './channels';
 import { inboundContent, type InboundEvent } from './channels/adapter';
 import type { Id } from '../_generated/dataModel';
@@ -475,7 +476,7 @@ describe('P1-1 native staff echoes', () => {
     const { t, sessionId } = await guestThread('instagram');
     const admin = await asAdmin(t);
     await admin.mutation(api.messaging.adminReply.claim, { sessionId, requestId: 'b2400cdd-f2fb-44c3-8450-9c6f0aee8443', content: 'Sent from the desk' });
-    await admin.mutation(api.messaging.adminReply.complete, { requestId: 'b2400cdd-f2fb-44c3-8450-9c6f0aee8443', providerMessageIds: ['desk-mid'] });
+    await finishTestReply(admin, 'b2400cdd-f2fb-44c3-8450-9c6f0aee8443', ['desk-mid']);
     const before = await t.run(ctx => ctx.db.get(sessionId));
     later(15 * 60_000);
     await accept(t, 'instagram', [echo('desk-mid', 'Sent from the desk')]);

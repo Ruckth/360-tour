@@ -598,7 +598,3 @@ export function rewardFor(settings: ProgrammeSettings, basisAmount: number): num
   return reward.kind === 'fixed' ? reward.amount : percentageOf(basisAmount, reward.bps);
 }
 
-/** The friend's offer in one category, if the owner set one. */
-export function offerFor(settings: ProgrammeSettings, category: Category): FriendOffer | undefined {
-  return settings.invites.offers.find(offer => offer.category === category);
-}

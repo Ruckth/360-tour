@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
  * One person the way a till names them: a small photo and their first name, no border. With
  * `onClick` it is a button (who sold this, who did this); with nobody yet it shows `placeholder`.
  */
-export function StaffTag({ staff, onClick, chevron, placeholder = "Choose", suffix, muted, className, "aria-label": ariaLabel }: {
+export function StaffTag({ staff, onClick, chevron, placeholder = "Choose", suffix, muted, "aria-label": ariaLabel }: {
   staff: Pick<Doc<"staff">, "name" | "avatarUrl" | "color"> | null;
   onClick?: () => void;
   /** A small ▾ after the name: tapping changes the person. */
@@ -17,7 +17,6 @@ export function StaffTag({ staff, onClick, chevron, placeholder = "Choose", suff
   suffix?: string;
   /** The name in muted ink: a suggestion nobody chose yet. */
   muted?: boolean;
-  className?: string;
   "aria-label"?: string;
 }) {
   const inner = (
@@ -30,7 +29,7 @@ export function StaffTag({ staff, onClick, chevron, placeholder = "Choose", suff
       {chevron ? <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
     </>
   );
-  const base = cn("inline-flex min-w-0 items-center gap-1.5 text-sm font-medium", className);
+  const base = "inline-flex min-w-0 items-center gap-1.5 text-sm font-medium";
   return onClick ? (
     <button type="button" aria-label={ariaLabel} onClick={onClick} className={cn(base, "h-8 rounded-md px-1.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>
       {inner}

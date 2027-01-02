@@ -11,8 +11,6 @@ export type ChatBookingContext = {
   couponCode?: string;
 };
 
-export type ChatBookingMissingField = "villa" | "checkIn" | "checkOut";
-
 /** A villa the guest can name in chat. Pass the live (DB) list; the bundled list is the fallback. */
 export type ChatVillaRef = { slug: string; name: string };
 
@@ -381,10 +379,6 @@ export function inferChatGuestCount(text: string) {
 /** Booking words that no other subject in the same message explains. */
 const asksToBook = (text: string) => (BOOKING_WORDS.test(text) || CHECK_IN_ON.test(text)) && !ASKS_ABOUT_RULES.test(text) && !BOOKS_SOMETHING_ELSE.test(text);
 
-export function hasChatBookingIntent(text: string) {
-  return asksForStay(text) || asksToBook(text);
-}
-
 export function extractChatBookingContext({
   latestUserMessage = "",
   guestMessages = [],
@@ -411,26 +405,3 @@ export function extractChatBookingContext({
   };
 }
 
-export function getMissingChatBookingFields(
-  context: Pick<ChatBookingContext, "checkIn" | "checkOut" | "propertySlug">,
-): ChatBookingMissingField[] {
-  const missing: ChatBookingMissingField[] = [];
-  if (!context.propertySlug) missing.push("villa");
-  if (!context.checkIn) missing.push("checkIn");
-  if (!context.checkOut) missing.push("checkOut");
-  return missing;
-}
-
-export function getBookingPromptKey(
-  context: Pick<ChatBookingContext, "checkIn" | "checkOut" | "propertySlug">,
-) {
-  const missing = getMissingChatBookingFields(context);
-  const missingDates = missing.includes("checkIn") || missing.includes("checkOut");
-
-  if (!missing.length) return "bookingPromptReady";
-  if (missing.includes("villa") && missingDates) return "bookingPromptMissingVillaAndDates";
-  if (missing.includes("villa")) return "bookingPromptMissingVilla";
-  if (missing.includes("checkIn") && missing.includes("checkOut")) return "bookingPromptMissingDates";
-  if (missing.includes("checkIn")) return "bookingPromptMissingCheckIn";
-  return "bookingPromptMissingCheckOut";
-}

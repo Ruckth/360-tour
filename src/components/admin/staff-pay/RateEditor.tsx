@@ -21,12 +21,10 @@ export function RateEditor({
   rate,
   onChange,
   label,
-  disabled,
 }: {
   rate: Rate;
   onChange: (next: Rate) => void;
   label: string;
-  disabled?: boolean;
 }) {
   const lastBps = useRef(rate.kind === "percent" ? rate.bps : DEFAULT_PERCENT_BPS);
   const lastAmount = useRef(rate.kind === "fixed" ? rate.amount : DEFAULT_FIXED_SATANG);
@@ -63,7 +61,6 @@ export function RateEditor({
         sizing="fit"
         value={rate.kind}
         onValueChange={switchKind}
-        disabled={disabled}
         aria-label={`${label} as`}
       >
         <ToggleGroupItem value="percent">%</ToggleGroupItem>

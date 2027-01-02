@@ -481,7 +481,6 @@ it('keeps the Ask AI contract free of every other module, so a job never loads t
 // Manual operator commands and staged commerce endpoints each need a documented reason.
 const functionReferenceAllowlist: Record<string, string> = {
   "auth/owners:listOwners": "Deployment CLI enumerates company owner grants.",
-  "pos/customers:customerMoney": "Staged: POS spend and paid-order count for a customer; the profile strip now reads Lifetime spend from customerValue, so no screen shows this yet (owner decision: remove it or add a POS spend line).",
   "auth/owners:revokeOwner": "Deployment CLI revokes an owner while retaining another owner grant.",
   "pos/onlinePayments:closeRecovery": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen closes an online bill payment after its hold.",
   "pos/onlinePayments:issues": "Staged: W13b-1 (must exist before guestOrderPay goes on): staff recovery screen lists online bill payments and refunds that need a person.",
@@ -497,9 +496,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/stockValuation:changeMethod": "Operator command: records a cost method change the Revenue Department approved (no button by design).",
   "commerce/stockValuation:cancelMethodChange": "Operator command: takes back a waiting cost method change and its merge before it starts (no button by design).",
-  "messaging/adminReply:complete": "Compatibility for the prior frontend bundle, which sends channel replies itself while Convex deploys first. Remove it in the next release.",
-
-  "bookings/admin:searchBookings": "Compatibility for staff pages opened before the release, which expect a plain list. Remove it in the next release.",
   "bookings/calendar/ical:continueRemoveSource": "Compatibility for a calendar removal the prior version scheduled and had not finished at deploy. Remove it in the next release.",
   "pos/customerMoney:transactions": "The Money tab reads it page by page through useQueries (customer-visit/money/pieces/use-pages.ts), which this scan can't follow.",
 };

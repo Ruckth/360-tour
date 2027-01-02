@@ -39,9 +39,6 @@ export function periodEndingOn(date: string, schedule: Schedule): Period | null 
   return period.to === date ? period : null;
 }
 
-/** The period after one (a carried balance goes there). */
-export const nextPeriod = (period: Period, schedule: Schedule) => periodContaining(addDays(period.to, 1), schedule);
-
 /** Pay by: monthly, the payday of the month after the period; every two weeks, the Friday after it ends. */
 export function payByDate(periodTo: string, payouts: Pick<PayoutSettings, 'schedule' | 'payday'>): string {
   if (payouts.schedule === 'biweekly') return addDays(periodTo, 5);

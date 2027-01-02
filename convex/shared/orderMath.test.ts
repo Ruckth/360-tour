@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { percentageOf, roundMoney, roundRatio } from './money';
 import {
   LINE_KINDS, MAX_ORDER, MAX_PRICE, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, assertTenders,
-  bookingBalance, bookingChargeTotal, bookingPayable, catalogKey, includedVat, isExemptSaleContent, isLineVatExempt,
+  bookingBalance, bookingChargeTotal, catalogKey, includedVat, isExemptSaleContent, isLineVatExempt,
   orderTotals, lineBalance, lineDepositSurplus, lineExemptAmount, lineTaxableNet, lineVatBase,
 } from './orderMath';
 
@@ -77,14 +77,6 @@ describe('booking balance with refunds', () => {
     expect(bookingChargeTotal({ total: 10_000, providerRefundWaived: 4000 })).toBe(6000);
     expect(bookingChargeTotal({ total: 10_000 })).toBe(10_000);
     expect(bookingChargeTotal({ total: 1000, providerRefundWaived: 4000 })).toBe(0);
-  });
-
-  it('collects only from live bookings that still owe', () => {
-    expect(bookingPayable({ ...booking, amountPaid: 6000 })).toBe(true);
-    expect(bookingPayable({ ...booking, amountPaid: 10_000 })).toBe(false);
-    for (const change of [{ status: 'cancelled' }, { paymentStatus: 'refunded' }, { paymentStatus: 'failed' }]) {
-      expect(bookingPayable({ ...booking, amountPaid: 6000, ...change })).toBe(false);
-    }
   });
 });
 

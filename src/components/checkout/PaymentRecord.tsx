@@ -90,10 +90,10 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Refunds recorded on the stays and appointments this receipt paid for: money returned there, not here. */
-export function LinkedRefunds({ view, className }: { view: OrderView; className?: string }) {
+export function LinkedRefunds({ view }: { view: OrderView }) {
   if (!view.refunds.length) return null;
   return (
-    <div role="group" aria-label="Recorded refunds" className={cn("grid gap-1 text-sm print:hidden", className)}>
+    <div role="group" aria-label="Recorded refunds" className="grid gap-1 text-sm print:hidden">
       <p className="font-semibold">Refunds on linked bookings</p>
       <ul className="grid gap-1">
         {view.refunds.map((refund) => (

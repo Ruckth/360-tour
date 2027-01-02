@@ -41,9 +41,6 @@ export const serviceRangeFinalValidator = v.object({
 });
 
 export type ServiceRangeOffer = Infer<typeof serviceRangeOfferValidator>;
-export type ServiceRangeReview = Infer<typeof serviceRangeReviewValidator>;
-export type ServiceRangeAccepted = Infer<typeof serviceRangeAcceptedValidator>;
-export type ServiceRangeFinal = Infer<typeof serviceRangeFinalValidator>;
 
 /** Deterministic 64-bit FNV-1a pair hex fingerprint for versioned offers (pure, no runtime I/O). */
 export function serviceRangeFingerprint(input: string): string {

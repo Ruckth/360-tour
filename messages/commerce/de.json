@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "Anzahlungsüberschuss auf Beleg {receipt}",
       "depositSurplusOriginal": "Anzahlungsüberschuss auf dem ursprünglichen Anzahlungsbeleg",
       "advanceApplied": "{amount} aus der Anzahlung angerechnet",
-      "priceRange": "Preisspanne",
       "packageReference": "Pakete mit diesem Artikel benötigen einen festen Referenzpreis pro Einheit.",
       "depositAmount": "Anzahlung pro Einheit {amount}",
       "mode": "Preismodell",
@@ -553,7 +552,6 @@
       "takeBack": "Zurücknehmen",
       "backSellable": "Verkäuflich zurückgekommen",
       "backDamaged": "Beschädigt zurückgekommen (keine Belastung)",
-      "staysOnBill": "Bleibt auf der Rechnung",
       "withGuest": "Beim Gast",
       "noRoomCharges": "Keine Zimmerbelastungen",
       "payTheRoomFirst": "Zuerst das Zimmer bezahlen"
@@ -1979,11 +1977,9 @@
           "items": "Artikel im Bestand",
           "inTransit": "Unterwegs",
           "needsCost": "Artikel mit fehlenden Kosten",
-          "needsCostInfo": "Artikel mit Einheiten, deren Kosten geschätzt sind oder fehlen.",
           "belowZero": "Artikel unter null",
           "belowZeroInfo": "Artikel, von denen mehr Einheiten verkauft oder verbraucht wurden als im Bestand erfasst. Sie übernehmen ihre Kosten von der nächsten Lieferung.",
           "aboutValue": "Zum Bestandswert",
-          "aboutNeedsCost": "Zu Artikeln mit fehlenden Kosten",
           "aboutBelowZero": "Zu Artikeln unter null",
           "valueSoFar": "Bestandswert bisher"
         },

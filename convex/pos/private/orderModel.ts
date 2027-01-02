@@ -60,12 +60,6 @@ export const CURRENCY = 'THB';
 
 export const discountValidator = lineDiscountValidator;
 
-export const tenderValidator = v.object({
-	method: v.union(v.literal('cash'), v.literal('promptpay'), v.literal('card'), v.literal('transfer')),
-	amount: v.number(),
-	received: v.optional(v.number())
-});
-
 export const itemValidator = v.union(
 	v.object({ kind: v.literal('service'), serviceId: v.id('services'), durationMin: v.optional(v.number()), expectedPrice: v.optional(v.number()) }),
 	v.object({ kind: v.literal('room'), propertyId: v.id('properties') }),

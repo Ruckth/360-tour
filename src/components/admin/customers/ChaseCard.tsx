@@ -21,8 +21,8 @@ import { ProfileTabsOnly } from "./use-profile-data";
  * its one next action (Open checkout, View ledger or Log outcome) and its menu, plus Add follow-up.
  * Balances and expiries clear on their own when paid, used or ended.
  */
-export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, onViewLedger }: {
-  customerId: Id<"customers">; name: string; canAdd: boolean; className?: string; onSaved: (message: string) => void;
+export function ChaseCard({ customerId, name, canAdd, onSaved, id, onViewLedger }: {
+  customerId: Id<"customers">; name: string; canAdd: boolean; onSaved: (message: string) => void;
   id?: string;
   /** "View ledger" opens Balances on the profile tabs; without it the item links to the page's #packages. */
   onViewLedger?: (section: "unpaid" | "packages") => void;
@@ -33,7 +33,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved, id, on
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   return (
-    <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+    <section id={id} aria-labelledby={headingId} className="grid content-start gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">To chase</h3>
         {canAdd ? <Button ref={addButton} variant="ghost" className="-mr-4" onClick={() => setAdding(true)}><Plus aria-hidden className="size-4" /> Add follow-up</Button> : null}

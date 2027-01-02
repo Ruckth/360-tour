@@ -53,12 +53,11 @@ const ACTIONS: Record<Status, { title: string; save: string; done: string }> = {
  * visit still booked has no amount yet: check-out asks whether it was done, with both answers in place. One tapped
  * by mistake is taken back with a reason, so the stay can be cancelled or be a no-show again.
  */
-export function StayStatusButtons({ stay, only, size = "sm", variant = "ghost", main, className, ask, beforeTakePayment, onDone }: {
+export function StayStatusButtons({ stay, only, size = "sm", main, className, ask, beforeTakePayment, onDone }: {
   stay: StayAtDesk;
   /** Just this one, where the other makes no sense (the receipt). */
   only?: "checked_in" | "checked_out";
   size?: "sm" | "default";
-  variant?: "ghost" | "outline" | "default";
   /** The step of the day, drawn as the one filled button. */
   main?: Status;
   className?: string;
@@ -117,7 +116,7 @@ export function StayStatusButtons({ stay, only, size = "sm", variant = "ghost", 
     } else void save(next);
   };
   const button = (next: Status, label: string) => (
-    <Button size={size} variant={next === main ? "default" : variant} className={className} disabled={pending !== null} onClick={() => press(next)}>
+    <Button size={size} variant={next === main ? "default" : "ghost"} className={className} disabled={pending !== null} onClick={() => press(next)}>
       {pending === next && !asking ? <Spinner className="text-current" /> : null}
       {label}
     </Button>

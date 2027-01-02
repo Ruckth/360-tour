@@ -403,17 +403,7 @@ export const finishProviderSend = internalMutation({
   handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error, undefined, args.providerMessageIds),
 });
 
-// `complete` closes an attempt the desk sent itself, which only a frontend built before deliverChannel does; it stays
-// one release because Convex deploys before Vercel. `fail` also lets the route close an attempt whose send never began.
-// Provider ids are bounded inside recordProviderMessages.
-export const complete = adminMutation({
-  args: {requestId: v.string(), providerMessageIds: v.optional(v.array(v.string()))},
-  handler: async (ctx, args) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) refuse('not_authorized', 'Chat desk access required');
-    return finishAttempt(ctx, args.requestId, 'desk', undefined, ctx.admin.email, args.providerMessageIds);
-  },
-});
-
+/** Lets the route close an attempt whose send never began. Provider ids are bounded inside recordProviderMessages. */
 export const fail = adminMutation({
   args: {requestId: v.string(), error: v.string(), providerMessageIds: v.optional(v.array(v.string()))},
   handler: async (ctx, args) => {

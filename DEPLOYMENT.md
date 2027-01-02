@@ -274,7 +274,7 @@ Staff replies to LINE, Messenger, Instagram and WhatsApp read only the **Convex*
 
 Before merging the release that moved staff replies to Convex (#278), compare these key names (names only) between Vercel Production and Convex Production and copy any that are missing in Convex. A pinned ID or map that exists only in Vercel changes which account a reply uses, or whether it is refused.
 
-The release after #278 removes `adminReply.complete`, the mutation builds before #278 use to record a staff reply they sent. After that, an instant Vercel rollback to a build from before #278 breaks staff social replies: the channel gets the reply, but the transcript never records it and the attempt times out.
+A build from before #278 can't record a staff reply any more: `adminReply.complete`, the mutation it used, is gone. Don't roll Vercel back to one. The channel would get the reply, but the transcript never records it and the attempt times out.
 
 ### Multi-resort social account credentials (default off)
 

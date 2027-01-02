@@ -1,21 +1,16 @@
 import { useEffect, useState } from "react";
 import type { Doc } from "convex/_generated/dataModel";
 import { LATE_VISIT_MS } from "convex/shared/customerToday";
-import { STATUS_LABELS } from "@/components/admin/labels";
 import { CALENDAR_TONE_COLORS, STATUS_TONES, statusMeta } from "@/components/admin/status-tones";
 
 // Shown dates and times come from @/shared/format/dates (staffDate, staffTime, staffDateTime).
 
 export type AppointmentStatus = Doc<"appointments">["status"];
-export type PaymentStatus = Doc<"appointments">["paymentStatus"];
 
 /** Keep anonymous appointments distinct without storing a placeholder as the guest's name. */
 export function appointmentGuestLabel(appointment: Pick<Doc<"appointments">, "guestName" | "confirmationCode">) {
   return appointment.guestName.trim() || `Unnamed guest · ${appointment.confirmationCode}`;
 }
-
-const { unpaid, paid, refunded } = STATUS_LABELS.payment;
-export const PAYMENT_LABELS: Record<PaymentStatus, string> = { unpaid, paid, refunded };
 
 /** What the staff calendar shows for an appointment; labels and tones come from `labels.ts` / `status-tones.ts`. */
 export type AppointmentDisplayStatus = AppointmentStatus | "unpaid";

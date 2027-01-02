@@ -64,7 +64,7 @@ export function orderTime(at: number, now = Date.now()) {
 const scheduleDay = (date: string, now: number) => staffDate(resortMidnight(date), { weekday: true, now });
 
 /**
- * A service row's planned date and time as staff read it (lib/serviceSchedule.ts): "Not scheduled",
+ * A service row's planned date and time as staff read it (shared/serviceSchedule.ts): "Not scheduled",
  * "Thu, Nov 12 · time not set", "14:30 · date not set" or "Thu, Nov 12, 14:30". Null for a row
  * without a schedule (other kinds, and legacy rows, which keep their own start label).
  */

@@ -20,7 +20,7 @@ export function useNeedsDecision(enabled = true) {
  * `relative` holds its screen-reader label (absolutely placed) inside it: without a positioned ancestor
  * the label escapes a scrolling tab strip and widens the whole page on a phone.
  */
-export function CountBadge({ count, more = false, label = "to decide" }: { count: number; more?: boolean; label?: string }) {
+export function CountBadge({ count, more = false }: { count: number; more?: boolean }) {
   const reduce = useReducedMotion();
   const ready = useMotionReady();
   const animate = ready && !reduce;
@@ -51,7 +51,7 @@ export function CountBadge({ count, more = false, label = "to decide" }: { count
                 {text}
               </m.span>
             </AnimatePresence>
-            <span className="sr-only"> {label}</span>
+            <span className="sr-only"> to decide</span>
           </m.span>
         ) : null}
       </AnimatePresence>

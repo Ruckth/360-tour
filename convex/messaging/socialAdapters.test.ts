@@ -8,7 +8,7 @@ import { adapters } from './channels';
 import { startLineLoadingIndicator } from './channels/line';
 import { fetchLinePushQuota } from './channels/lineQuota';
 import { META_TYPING_REFRESH_MS, startMetaTypingIndicator } from './channels/metaSignals';
-import { fetchChannelProfile, profileName } from './channels/profile';
+import { fetchChannelProfile } from './channels/profile';
 import { runTurnHandler } from '../concierge/runTurn';
 import { lineReplyMessages, metaReplyMessages, splitUtf8Text, utf8ByteLength } from '../shared/richMessages';
 import type { ReplyCard } from '../shared/replyCards';
@@ -451,9 +451,9 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
     expect(multiTransport.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-A' });
 
     const profileTransport = vi.fn<typeof fetch>(async () => Response.json({ name: 'Ananda' }));
-    expect(await profileName(channel, 'guest-1', 'acct-A', profileTransport)).toBe('Ananda');
+    expect((await fetchChannelProfile(channel, 'guest-1', 'acct-A', profileTransport)).name).toBe('Ananda');
     expect(profileTransport.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-A' });
-    expect(await profileName(channel, 'guest-1', 'acct-UNKNOWN', profileTransport)).toBeUndefined();
+    expect((await fetchChannelProfile(channel, 'guest-1', 'acct-UNKNOWN', profileTransport)).name).toBeUndefined();
     expect(profileTransport).toHaveBeenCalledTimes(1);
   });
 
@@ -703,8 +703,8 @@ describe('LINE multi-resort provider routing', () => {
 
     // Unknown or empty legacy destination in multi-account mode never calls transport for send, loading, or profile.
     const unusedTransport = vi.fn<typeof fetch>();
-    expect(await profileName('line', 'U-guest-1', BOT_UNKNOWN, unusedTransport)).toBeUndefined();
-    expect(await profileName('line', 'U-guest-1', undefined, unusedTransport)).toBeUndefined();
+    expect((await fetchChannelProfile('line', 'U-guest-1', BOT_UNKNOWN, unusedTransport)).name).toBeUndefined();
+    expect((await fetchChannelProfile('line', 'U-guest-1', undefined, unusedTransport)).name).toBeUndefined();
     expect(await startLineLoadingIndicator('U-guest-1', { accountId: BOT_UNKNOWN, transport: unusedTransport })).toBe(false);
     expect(await startLineLoadingIndicator('U-guest-1', { accountId: undefined, transport: unusedTransport })).toBe(false);
 

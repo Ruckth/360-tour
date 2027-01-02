@@ -80,7 +80,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			const service = await ctx.db.get(item.serviceId);
 			if (!service || service.status !== 'active') throw new ConvexError('This service is no longer offered');
 			assertBaht(service.currency, service.name);
-			// Not scheduled until staff set a date or time (lib/serviceSchedule.ts); never "now".
+			// Not scheduled until staff set a date or time (shared/serviceSchedule.ts); never "now".
 			const option = resolveServiceOption(service, item.durationMin);
 			if (option.rangedPrice) {
 				throw new ConvexError({ code: 'RANGED_SERVICE_DIRECT_SALE', message: 'This service uses ranged pricing. Book an appointment to collect the disclosed deposit and finalize the price.' });

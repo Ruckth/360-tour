@@ -56,7 +56,7 @@ import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
 import { CustomerTransactions } from "@/components/admin/customers/CustomerTransactions";
 import type { TransactionRow } from "@/components/admin/customers/customer-transactions";
-import { balancesHint, balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
+import { eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
 import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { headerDue } from "@/components/checkout/order-due";
@@ -340,7 +340,6 @@ describe("Packages & vouchers", () => {
     expect(row).toContain("Credit");
     expect(row).toContain("฿700 recorded");
     expect(row).toContain("No end date · Not used yet · Koh Samui");
-    expect(balancesText({ voucherBalance: 120000, creditBalance: 70000, sessions: 3, instruments: 3, expiringSoon: 0, incomplete: false, creditUsable: false })).toBe("฿1,200 in vouchers · ฿700 credit · 3 sessions");
   });
 
   it("says an ended item ended rather than is valid", () => {
@@ -397,16 +396,10 @@ describe("Credit", () => {
     expect(document.body.textContent).toContain("Not every credit account could be read, so a balance shown here may be low.");
   });
 
-  it("says credit is recorded until Checkout takes it, without suggesting vouchers or sessions can't be used", () => {
+  it("says credit is recorded until Checkout takes it", () => {
     const item = ledgerItem({ kind: "credit", id: "credit:0", label: "Credit", balance: 70000, total: 0, validThrough: null, expiresAt: null });
     expect(ledgerText(item)).toMatchObject({ left: "฿700 recorded", state: "Recorded" });
     expect(ledgerText(item, true)).toMatchObject({ left: "฿700 available", state: "Available" });
-    const summary = { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false, creditUsable: false };
-    expect(balancesHint(summary)).toBe("Recorded credit. It can't be used at Checkout yet.");
-    expect(balancesHint({ ...summary, sessions: 3 })).toBe("Vouchers and package sessions can be used now. Credit can't be used at Checkout yet.");
-    expect(balancesHint({ ...summary, creditUsable: true })).toBe("Vouchers, credit and package sessions that can be used now");
-    expect(balancesHint({ ...summary, creditBalance: 0, voucherBalance: 5000 })).toBe("Vouchers and package sessions that can be used now");
-    expect(balancesHint({ ...summary, creditBalance: 0 })).toBe("No packages, vouchers or credit that can be used now");
   });
 
   it("keeps the dialog in place while a chosen branch reloads", async () => {

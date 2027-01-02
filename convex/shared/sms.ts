@@ -22,7 +22,6 @@ export type SmsConsentRecordSource = (typeof SMS_CONSENT_SOURCES)[number];
 export type SmsConsentStoredSource = SmsConsentRecordSource | 'inbound_start' | 'inbound_stop' | 'staff_opt_out';
 
 export const smsConsentStatusValidator = v.union(v.literal('opted_in'), v.literal('opted_out'));
-export type SmsConsentStatus = 'opted_in' | 'opted_out';
 
 export const smsConsentRecordSourceValidator = v.union(
   v.literal('in_person'),
@@ -66,8 +65,6 @@ export function normalizeSmsDestination(value: string | undefined): string | und
   const canonical = canonicalPhone(trimmed);
   return canonical && STRICT_E164.test(canonical) ? canonical : undefined;
 }
-
-export type SmsSenderKind = 'two_way_number' | 'one_way_alphanumeric' | 'invalid';
 
 export type ClassifiedSmsSender =
   | { kind: 'two_way_number'; normalized: string }

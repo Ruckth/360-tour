@@ -16,7 +16,6 @@ import { formatMoney } from "@/shared/format";
 import { canOpenCustomers } from "@/components/admin/admin-access";
 import { contactLabel, customerPath } from "@/components/admin/customers/customer-ui";
 import { PageLink } from "@/components/admin/customers/PageLink";
-import Link from "@/platform/link";
 import { customerPhoneError, maskContact } from "convex/shared/phone";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { errorText } from "@/shared/format/errors";
@@ -135,12 +134,12 @@ function More({ page, label }: { page: CustomerPage<unknown>; label: string }) {
 const ORDER_STATE = { unpaid: "Unpaid", paid: "Paid", void: "Void", discarded: "Discarded" } as const;
 
 /**
- * Each order is one 44px row. An order this person may open is a whole-row link (`orderHref`, the
- * standalone profile) or button (`onOpenOrder`, Checkout's dialog).
+ * Each order is one 44px row. An order this person may open is a whole-row button (`onOpenOrder`,
+ * Checkout's dialog).
  */
-function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void; orderHref?: (id: OrderId) => AppHref; headingClassName?: string }) {
+function CustomerOrders({ customerId, onOpenOrder }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void }) {
   const page = usePaginatedQuery(api.pos.customers.listCustomerOrders, { customerId }, { initialNumItems: 20 });
-  return <section aria-label="Customer orders" className="grid gap-2"><h3 className={`font-semibold ${headingClassName ?? ""}`}>Orders</h3>
+  return <section aria-label="Customer orders" className="grid gap-2"><h3 className="font-semibold">Orders</h3>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer orders" /> : null}
     {page.results.length === 0 && page.status === "Exhausted" ? <p className="text-sm text-muted-foreground">No orders linked to this profile.</p> : null}
     <ul className="divide-y divide-border">{page.results.map(order => {
@@ -150,8 +149,7 @@ function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }
       </>;
       const row = "flex min-h-11 w-full items-center justify-between gap-3 px-2 py-2 text-left text-sm";
       const open = `${row} rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring`;
-      return <li key={order._id}>{order.canOpen && orderHref ? <Link href={orderHref(order._id)} className={open}>{content}</Link>
-        : order.canOpen && onOpenOrder ? <button type="button" className={open} onClick={() => onOpenOrder(order._id)}>{content}</button>
+      return <li key={order._id}>{order.canOpen && onOpenOrder ? <button type="button" className={open} onClick={() => onOpenOrder(order._id)}>{content}</button>
         : <div className={row}>{content}</div>}</li>;
     })}</ul><More page={page} label="Load more customer orders" />
   </section>;

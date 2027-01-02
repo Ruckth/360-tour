@@ -77,11 +77,9 @@ export function useLinePushQuota(
 export function LinePushQuotaView({
   status,
   onRefresh,
-  className,
 }: {
   status: LinePushQuotaState;
   onRefresh?: () => void;
-  className?: string;
 }) {
   // Only what needs a person shows in the chat; the everyday number is in Settings › Notifications › LINE (28).
   if (status.state === "idle" || status.state === "loading") return null;
@@ -90,7 +88,7 @@ export function LinePushQuotaView({
     return (
       <div
         role="alert"
-        className={cn("mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground", className)}
+        className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
       >
         <AlertTriangle aria-hidden="true" className={cn("size-3.5 shrink-0", TONES.warning.text)} />
         <span>{status.message}</span>
@@ -115,7 +113,7 @@ export function LinePushQuotaView({
   return (
     <div
       role="alert"
-      className={cn("mt-2 flex flex-wrap items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs", tone.bg, tone.border, tone.text, className)}
+      className={cn("mt-2 flex flex-wrap items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs", tone.bg, tone.border, tone.text)}
     >
       <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       <div className="min-w-0 flex-1">

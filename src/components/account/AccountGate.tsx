@@ -84,13 +84,13 @@ function Unlinked({ account }: { account: UnlinkedAccount }) {
 }
 
 /** Opens Clerk's own profile, where the guest verifies or changes their sign-in email. */
-export function ManageSignIn({ label }: { label?: string }) {
+export function ManageSignIn() {
   const t = useTranslations("Account");
   const clerk = useClerk();
   const { isLoaded } = useAuth();
   return (
     <Button type="button" variant="outline" className="min-h-11" disabled={!isLoaded} onClick={() => clerk.openUserProfile()}>
-      {label ?? t("manageSignIn")}
+      {t("manageSignIn")}
     </Button>
   );
 }

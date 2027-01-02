@@ -4,7 +4,6 @@
       "depositSurplusReceipt": "Deposit surplus on {receipt}",
       "depositSurplusOriginal": "Deposit surplus on original deposit receipt",
       "advanceApplied": "{amount} applied from advance payment",
-      "priceRange": "Price range",
       "packageReference": "Packages that include this item need a fixed reference price per unit.",
       "depositAmount": "Deposit per unit {amount}",
       "mode": "Pricing mode",
@@ -553,7 +552,6 @@
       "takeBack": "Take back",
       "backSellable": "Came back sellable",
       "backDamaged": "Came back damaged (no charge)",
-      "staysOnBill": "Stays on the bill",
       "withGuest": "With the guest",
       "noRoomCharges": "No room charges",
       "payTheRoomFirst": "Pay the room first"
@@ -1979,11 +1977,9 @@
           "items": "Items in stock",
           "inTransit": "In transit",
           "needsCost": "Items needing a cost",
-          "needsCostInfo": "Items with units whose cost is estimated or missing.",
           "belowZero": "Items below zero",
           "belowZeroInfo": "Items with more units sold or used than recorded in stock. They take their cost from the next delivery.",
           "aboutValue": "About stock value",
-          "aboutNeedsCost": "About items needing a cost",
           "aboutBelowZero": "About items below zero",
           "valueSoFar": "Stock value so far"
         },
