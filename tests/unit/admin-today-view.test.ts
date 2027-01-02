@@ -18,7 +18,9 @@ function readMock(name: string, args: unknown) {
   if (name === "bookings/admin:listForAdmin") return mocks.failHotel ? new Error("Hotel unavailable") : { complete: mocks.complete, properties: [], villas: [{ _id: "villa1", name: "Sea Fern Villa", status: "active" }], bookings: [stay("a", today, addDaysIso(today, 2)), stay("b", today, addDaysIso(today, 1), 500), { ...stay("c", addDaysIso(today, -2), today), stayStatus: "checked_in" }, ...mocks.late] };
   if (name === "services/admin:listSchedule") {
     const start = resortMidnight(today);
-    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", staffId: "s1", staffNameSnapshot: "Ploy", start: start + 82_800_000, end: start + 86_400_000, blockedUntil: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { _id: "off", start: start + 7_200_000, end: start + 10_800_000, status: "cancelled" }, { _id: "before", start: start - 3_600_000, end: start, status: "booked" }, ...mocks.overnight] };
+    // Complete rows: a test on a set day can have any of these on its screen.
+    const other = { staffId: "s1", staffNameSnapshot: "Ploy", guestName: "Other guest", serviceNameSnapshot: "Massage" };
+    return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", staffId: "s1", staffNameSnapshot: "Ploy", start: start + 82_800_000, end: start + 86_400_000, blockedUntil: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked", ...(mocks.spaAddOns ? { serviceDurationMin: 45, addOns: mocks.spaAddOns } : {}) }, { ...other, _id: "off", start: start + 7_200_000, end: start + 10_800_000, status: "cancelled" }, { ...other, _id: "before", start: start - 3_600_000, end: start, status: "booked" }, ...mocks.overnight] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
   if (name === "bookings/transferChecks:waiting") return mocks.transfers ?? { count: 0, more: false, rows: [] };

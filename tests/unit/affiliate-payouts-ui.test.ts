@@ -190,6 +190,7 @@ describe("admin payout run", () => {
   });
 
   it("shows a paid run with who marked it, Undo while the window is open, and no hold", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2027, 1, 5, 3, 1) });
     backend.results.set(RUN, view(run([row({ status: "paid", transferRef: "KB-1", paidAt: Date.UTC(2027, 1, 5, 3) })], {
       paid: true, ready: false, paidAt: Date.UTC(2027, 1, 5, 3), paidByEmail: "finance@resort.example", undoUntil: Date.UTC(2027, 1, 5, 3, 10),
     })));

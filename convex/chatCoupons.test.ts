@@ -6,8 +6,11 @@ import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.tes
 import { expect, it, vi, afterEach } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
+import { addDays } from './shared/dates';
+import { resortTodayIso } from './shared/time';
 const modules = import.meta.glob('./**/*.ts');
-const stay = { propertySlug: 'coupon-villa', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 2, guestName: 'Guest', guestPhone: '66811112222' };
+const inDays = (days: number) => addDays(resortTodayIso(), days);
+const stay = { propertySlug: 'coupon-villa', checkIn: inDays(10), checkOut: inDays(12), guests: 2, guestName: 'Guest', guestPhone: '66811112222' };
 async function setup(channel: 'web' | 'whatsapp' = 'web') {
   const t = convexTest(schema, modules);
   const data = await t.run(async ctx => {
@@ -129,7 +132,7 @@ it('the last coupon slot cannot be held by a second reviewed quote', async () =>
   const { sessionId: secondSessionId } = await t.mutation(api.messaging.chat.createSession, { channel: 'web' });
   await recordTestGuest(t, { sessionId: secondSessionId, content: 'coupon GUEST20' });
   await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
-  await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId: secondSessionId, ...stay, checkIn: '2027-01-20', checkOut: '2027-01-22', couponCode: 'GUEST20' });
+  await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId: secondSessionId, ...stay, checkIn: inDays(20), checkOut: inDays(22), couponCode: 'GUEST20' });
   await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
   const second = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId: secondSessionId });
   expect(second).toMatchObject({ needsReview: true, quote: { total: 1700000, coupon: { status: 'invalid', problem: { code: 'sold_out' } } } });
