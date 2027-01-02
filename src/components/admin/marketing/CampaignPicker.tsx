@@ -21,10 +21,8 @@ export function CampaignPicker({
   campaigns,
   onCreate,
   defaults,
-  disabled,
   invalid,
   describedBy,
-  placeholder = "Choose a campaign",
   startCreating = false,
 }: {
   id: string;
@@ -35,10 +33,8 @@ export function CampaignPicker({
   onCreate?: MarketingActions["saveCampaign"];
   /** What a campaign made here reports as, and its suggested name. */
   defaults: { name: string; source: string; medium: string };
-  disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
-  placeholder?: string;
   startCreating?: boolean;
 }) {
   const [creating, setCreating] = useState(() => startCreating && !!onCreate);
@@ -91,10 +87,9 @@ export function CampaignPicker({
             onChange(next);
           }
         }}
-        disabled={disabled}
       >
         <SelectTrigger id={id} className="h-10 w-full" aria-invalid={invalid ? true : undefined} aria-describedby={describedBy}>
-          <SelectValue placeholder={placeholder} />
+          <SelectValue placeholder="Choose a campaign" />
         </SelectTrigger>
         <SelectContent>
           {live.map((campaign) => (

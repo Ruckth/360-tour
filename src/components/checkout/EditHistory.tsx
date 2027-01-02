@@ -167,9 +167,9 @@ export function HistoryEntries({ page, copy, audience, describe }: {
 }
 
 /** The sheet, opened from a receipt row, package card or voucher card. `showSlip`: a voucher's opens on its gift slip. */
-export default function EditHistory({ target, title, onClose, audience: initial = "staff", showSlip }: { target: AdjustTarget; title: string; onClose: () => void; audience?: HistoryAudience; showSlip?: boolean }) {
+export default function EditHistory({ target, title, onClose, showSlip }: { target: AdjustTarget; title: string; onClose: () => void; showSlip?: boolean }) {
   const copy = useCommerceCopy();
-  const [audience, setAudience] = useState<HistoryAudience>(initial);
+  const [audience, setAudience] = useState<HistoryAudience>("staff");
   const noteId = useId();
   const guest = audience === "guest";
   const voucherId = target.targetType === "voucher" ? target.targetId : null;

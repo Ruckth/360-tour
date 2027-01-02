@@ -28,13 +28,10 @@ export function StockLineEditor({
   onChange,
   showUnitCost = false,
   quantityLabel = "Quantity",
-  unitCostLabel = "Unit cost (THB)",
   lineErrors = {},
   disabled = false,
   onAddClick,
   addLabel = "Add item",
-  headerSlot,
-  allowRemove = true,
   idPrefix = "stock-line",
   renderLineBadge,
   renderLineExtra,
@@ -46,13 +43,10 @@ export function StockLineEditor({
   onChange: (next: StockLineDraft[]) => void;
   showUnitCost?: boolean;
   quantityLabel?: string;
-  unitCostLabel?: string;
   lineErrors?: StockLineFieldErrors;
   disabled?: boolean;
   onAddClick?: () => void;
   addLabel?: string;
-  headerSlot?: ReactNode;
-  allowRemove?: boolean;
   idPrefix?: string;
   renderLineBadge?: (line: StockLineDraft, index: number) => ReactNode;
   renderLineExtra?: (line: StockLineDraft, index: number) => ReactNode;
@@ -78,7 +72,6 @@ export function StockLineEditor({
           Items ({lines.length}/{maxLines})
         </h3>
         <div className="flex flex-wrap items-center gap-2">
-          {headerSlot}
           {onAddClick ? (
             <Button
               type="button"
@@ -128,19 +121,17 @@ export function StockLineEditor({
                       </p>
                     ) : null}
                   </div>
-                  {allowRemove ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={disabled}
-                      aria-label={`Remove ${line.productName} ${line.variantLabel}`}
-                      onClick={() => removeLine(index)}
-                      className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 aria-hidden className="size-4" />
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={disabled}
+                    aria-label={`Remove ${line.productName} ${line.variantLabel}`}
+                    onClick={() => removeLine(index)}
+                    className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 aria-hidden className="size-4" />
+                  </Button>
                 </div>
 
                 <div className={cn("grid gap-3", showUnitCost ? "sm:grid-cols-2" : "sm:max-w-xs")}>
@@ -161,7 +152,7 @@ export function StockLineEditor({
 
                   {showUnitCost ? (
                     <div className="grid gap-1.5">
-                      <Label htmlFor={costId}>{priceLabel(line, unitCostLabel)}</Label>
+                      <Label htmlFor={costId}>{priceLabel(line, "Unit cost (THB)")}</Label>
                       <NumberField
                         id={costId}
                         prefix="฿"

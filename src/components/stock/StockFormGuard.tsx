@@ -43,15 +43,11 @@ export function StockStaleBanner({
   description,
   actionLabel = "Review updated values",
   onReview,
-  secondaryActionLabel,
-  onSecondaryAction,
 }: {
   title: string;
   description: string;
   actionLabel?: string;
   onReview: () => void;
-  secondaryActionLabel?: string;
-  onSecondaryAction?: () => void;
 }) {
   return (
     <Callout
@@ -64,11 +60,6 @@ export function StockStaleBanner({
             <RefreshCw aria-hidden className="size-3.5" />
             {actionLabel}
           </Button>
-          {secondaryActionLabel && onSecondaryAction ? (
-            <Button type="button" size="sm" variant="ghost" onClick={onSecondaryAction}>
-              {secondaryActionLabel}
-            </Button>
-          ) : null}
         </div>
       }
     >

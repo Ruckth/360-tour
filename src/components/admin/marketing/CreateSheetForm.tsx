@@ -16,7 +16,6 @@ export function CreateSheetForm({
   saving,
   error,
   liveLabel,
-  draftLabel = "Save draft",
   liveIcon,
   children,
 }: {
@@ -27,7 +26,6 @@ export function CreateSheetForm({
   error: string;
   /** Left out when the role can only save drafts. */
   liveLabel?: string;
-  draftLabel?: string;
   liveIcon?: ReactNode;
   children: ReactNode;
 }) {
@@ -68,7 +66,7 @@ export function CreateSheetForm({
             <>
               <Button type="button" variant="ghost" disabled={saving !== null} onClick={submitDraft}>
                 {saving === "draft" ? <Spinner label="Saving" className="text-current" /> : null}
-                {draftLabel}
+                Save draft
               </Button>
               <Button type="submit" disabled={saving !== null} className="max-sm:order-first max-sm:col-span-full">
                 {saving === "live" ? <Spinner label="Saving" className="text-current" /> : liveIcon}
@@ -78,7 +76,7 @@ export function CreateSheetForm({
           ) : (
             <Button type="submit" disabled={saving !== null} className="max-sm:order-first max-sm:col-span-full">
               {saving === "draft" ? <Spinner label="Saving" className="text-current" /> : null}
-              {draftLabel}
+              Save draft
             </Button>
           )}
         </div>

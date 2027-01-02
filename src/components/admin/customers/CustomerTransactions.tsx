@@ -57,8 +57,8 @@ function paymentsId(row: Extract<TransactionRow, { kind: "stay" | "bill" | "rece
  * each money row opens its payments and refunds (read when opened). Without it the server sends no
  * amounts at all, and open bills still say what is due. Fixed pages of about 20, as the timeline.
  */
-export function CustomerTransactions({ customerId, money, className, id }: {
-  customerId: Id<"customers">; money: boolean; className?: string; id?: string;
+export function CustomerTransactions({ customerId, money, className }: {
+  customerId: Id<"customers">; money: boolean; className?: string;
 }) {
   const headingId = useId();
   const panelId = useId();
@@ -85,7 +85,7 @@ export function CustomerTransactions({ customerId, money, className, id }: {
   const columns = money ? 5 : 3;
 
   return (
-    <section id={id} aria-labelledby={headingId} className={cn("@container grid content-start gap-3", className)}>
+    <section aria-labelledby={headingId} className={cn("@container grid content-start gap-3", className)}>
       {/* The tab above already says Transactions; the heading stays for screen readers and for focus after paging. */}
       <h3 ref={heading} id={headingId} tabIndex={-1} className="sr-only">Transactions</h3>
       <SegmentedTabs variant="pill" label="Show transactions" tabs={TRANSACTION_FILTERS} value={filter} onValueChange={choose} controls={panelId} className="max-sm:flex-wrap max-sm:rounded-2xl" />

@@ -117,12 +117,12 @@ function Tile({ label, value, change, children, hint, inlineDefinitions }: { lab
 
 const Strong = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
 
-function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => void; label?: string }) {
+function AddSpendLink({ onClick }: { onClick: () => void }) {
   const { capabilities } = useMarketingAccess();
   if (!capabilities.spend) return null;
   return (
     <Button type="button" size="sm" variant="ghost" onClick={onClick} className="-ms-2 text-foreground underline underline-offset-4 hover:bg-muted">
-      {label}
+      Add spend
     </Button>
   );
 }

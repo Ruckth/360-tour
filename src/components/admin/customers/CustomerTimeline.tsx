@@ -2,7 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { BedDouble, Link2, MessageCircle, Package, Receipt, Sparkles, Ticket, TriangleAlert, UserRound, Wallet } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { orderPath } from "@/components/checkout/checkout-source";
 import { Badge } from "@/components/ui/badge";
@@ -31,10 +31,9 @@ function eventLink(event: TimelineEvent) {
  * vouchers, stay links, profile changes, linked chats, including profiles merged into this one. Fixed pages of
  * about 20 with Previous and Next; each page is its own server read below a cursor.
  * `only="activity"`: profile changes, stay links and chats only (the money rows are on Transactions).
- * `toolbar` sits beside the heading (the History card's view switch).
  */
-export function CustomerTimeline({ customerId, className, id, only, title = "Timeline", hideTitle = false, toolbar }: {
-  customerId: Id<"customers">; className?: string; id?: string; only?: "activity"; title?: string; toolbar?: ReactNode;
+export function CustomerTimeline({ customerId, className, id, only, title = "Timeline", hideTitle = false }: {
+  customerId: Id<"customers">; className?: string; id?: string; only?: "activity"; title?: string;
   /** The tab above already carries the name: keep the heading for screen readers and paging focus only. */
   hideTitle?: boolean;
 }) {
@@ -58,7 +57,6 @@ export function CustomerTimeline({ customerId, className, id, only, title = "Tim
         <h3 ref={heading} id={headingId} tabIndex={-1} className={cn("text-lg font-semibold outline-none", hideTitle && "sr-only")}>{title}</h3>
         <div className="flex flex-wrap items-center gap-3">
           {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}
-          {toolbar}
         </div>
       </div>
       {page === undefined ? <SkeletonRows label="Loading history" rows={4} />

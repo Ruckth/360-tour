@@ -41,11 +41,9 @@ const compactLocaleLabels: Record<Locale, string> = {
 export function LanguageSwitcher({
   solid = true,
   compact = false,
-  className,
 }: {
   solid?: boolean;
   compact?: boolean;
-  className?: string;
 }) {
   const hydrated = useHydrated();
   const locale = useLocale();
@@ -100,7 +98,6 @@ export function LanguageSwitcher({
           solid
             ? "border-border bg-background/90 text-foreground hover:bg-muted"
             : "border-white/20 bg-white/10 text-white shadow-white/5 backdrop-blur-md hover:bg-white/15",
-          className,
         )}
       >
         <span>{compact ? compactLocaleLabels[currentLocale] : localeLabels[currentLocale]}</span>

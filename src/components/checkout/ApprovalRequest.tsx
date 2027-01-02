@@ -33,7 +33,6 @@ export function ApprovalRequestForm({
   what,
   initialReason = "",
   onDraftChange,
-  placeholder = "e.g. Guest service recovery",
   onSend,
   onCancel,
   className,
@@ -42,7 +41,6 @@ export function ApprovalRequestForm({
   what: string;
   initialReason?: string;
   onDraftChange?: (dirty: boolean) => void;
-  placeholder?: string;
   onSend: (reason: string) => Promise<string | null>;
   onCancel: () => void;
   className?: string;
@@ -70,7 +68,7 @@ export function ApprovalRequestForm({
         <Button type="button" size="sm" variant="ghost" className="h-8" disabled={sending} onClick={onCancel}>Cancel</Button>
       </div>
       <Label htmlFor={`${id}-reason`}>Reason</Label>
-      <Textarea id={`${id}-reason`} value={reason} maxLength={500} required disabled={sending} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} className="min-h-16 bg-background text-sm" autoFocus />
+      <Textarea id={`${id}-reason`} value={reason} maxLength={500} required disabled={sending} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Guest service recovery" className="min-h-16 bg-background text-sm" autoFocus />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <Button type="button" className="w-full" disabled={!reason.trim() || sending} onClick={() => void send()}>
         {sending ? <Spinner label="Sending" className="text-current" /> : null}
@@ -120,14 +118,14 @@ export function useDecision(requestId: ApprovalId, what: string, title = "Order"
 }
 
 /** Decline and Approve, with a spinner on the one running. */
-export function ApprovalDecisionButtons({ busy, disabled = false, onDecide, size, className }: { busy: "approve" | "decline" | null; disabled?: boolean; onDecide: (choice: "approve" | "decline") => void; size?: "sm"; className?: string }) {
+export function ApprovalDecisionButtons({ busy, onDecide, size }: { busy: "approve" | "decline" | null; onDecide: (choice: "approve" | "decline") => void; size?: "sm" }) {
   return (
-    <div className={cn("flex flex-wrap justify-end gap-2", className)}>
-      <Button type="button" size={size} variant="secondary" disabled={disabled || busy !== null} onClick={() => onDecide("decline")}>
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button type="button" size={size} variant="secondary" disabled={busy !== null} onClick={() => onDecide("decline")}>
         {busy === "decline" ? <Spinner label="Declining" className="text-current" /> : null}
         Decline
       </Button>
-      <Button type="button" size={size} disabled={disabled || busy !== null} onClick={() => onDecide("approve")}>
+      <Button type="button" size={size} disabled={busy !== null} onClick={() => onDecide("approve")}>
         {busy === "approve" ? <Spinner label="Approving" className="text-current" /> : null}
         Approve
       </Button>
@@ -142,28 +140,22 @@ export function ApprovalDecisionButtons({ busy, disabled = false, onDecide, size
  *
  * - `request`: a staffApprovals.forOrder row.
  * - `lineName`: the line it is on, so a refund reads "refund ฿300 · Foot spa".
- * - `orderTitle`: "Order #1042", for the result line passed to `onDecided`.
  * - `decide`: show Decline and Approve to approvers (default true). Pass false where only the status belongs.
- * - `onDecided`: called with the result line after a decision, e.g. to show a toast.
  */
 export function ApprovalInline({
   request,
   lineName,
-  orderTitle,
   decide = true,
-  onDecided,
   className,
 }: {
   request: ApprovalRequest;
   lineName?: string;
-  orderTitle?: string;
   decide?: boolean;
-  onDecided?: (result: string) => void;
   className?: string;
 }) {
   const access = useStaffAccess();
   const actions = useCheckoutActions();
-  const decision = useApprovalDecision(request, lineName, orderTitle);
+  const decision = useApprovalDecision(request, lineName);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const pending = request.status === "pending";
@@ -201,7 +193,7 @@ export function ApprovalInline({
         <ApprovalDecisionButtons
           size="sm"
           busy={decision.busy}
-          onDecide={(choice) => void decision.decide(choice).then((result) => { if (result) onDecided?.(result); })}
+          onDecide={(choice) => void decision.decide(choice)}
         />
       ) : null}
       {error ? <span role="alert" className="w-full text-destructive">{error}</span> : null}
@@ -214,9 +206,9 @@ export function ApprovalInline({
  * cashier who asked, then its outcome for a few minutes. `decide` adds Approve and Decline for
  * approvers (off by default).
  */
-export function OrderApprovalStatus({ requests, lines, decide = false, className }: { requests: ApprovalRequest[] | undefined; lines?: { _id: string; name: string }[]; decide?: boolean; className?: string }) {
+export function OrderApprovalStatus({ requests, lines, decide = false }: { requests: ApprovalRequest[] | undefined; lines?: { _id: string; name: string }[]; decide?: boolean }) {
   const now = useNow(15_000);
   const request = shownRequest(requests, now);
   if (!request) return null;
-  return <ApprovalInline key={request._id} request={request} lineName={lines?.find((line) => line._id === request.lineId)?.name} decide={decide} className={className} />;
+  return <ApprovalInline key={request._id} request={request} lineName={lines?.find((line) => line._id === request.lineId)?.name} decide={decide} />;
 }

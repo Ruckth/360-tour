@@ -15,7 +15,6 @@ export function BranchMultiSelect({
   branches,
   selectedIds,
   disabled = false,
-  label = "Branches",
   hint = "A desk role needs at least one branch.",
   error,
   plain = false,
@@ -24,7 +23,6 @@ export function BranchMultiSelect({
   branches: readonly SelectableBranch[];
   selectedIds: readonly Id<"branches">[];
   disabled?: boolean;
-  label?: string;
   hint?: string;
   error?: string;
   /** Each branch as its tick and its name, without a box around it. */
@@ -36,7 +34,7 @@ export function BranchMultiSelect({
   return (
     <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-1.5">
       <span id={labelId} className="text-xs font-normal text-muted-foreground">
-        {label}
+        Branches
       </span>
       {branches.length === 0 ? (
         <p className="text-xs text-muted-foreground">No non-archived branches available.</p>

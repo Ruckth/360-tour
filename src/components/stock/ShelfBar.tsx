@@ -21,7 +21,7 @@ const LOOKS = {
  * What stands on the shelf against its reorder point: solid is on hand, striped is on order, dashed is this order, and the
  * upright line is the reorder point. `words` writes the same numbers under it; without them the bar says them itself.
  */
-export function ShelfBar({ line, words = false, className, ...shelf }: Shelf & { line: PackLine; words?: boolean; className?: string }) {
+export function ShelfBar({ line, words = false, ...shelf }: Shelf & { line: PackLine; words?: boolean }) {
   const t = useTranslations("Commerce.stock");
   const { onHand, onOrder = 0, thisOrder = 0, reorderPoint } = shelf, parts = shelfParts(shelf);
   const said = [
@@ -31,7 +31,7 @@ export function ShelfBar({ line, words = false, className, ...shelf }: Shelf & {
   ];
   const point = reorderPoint === undefined ? null : t("balances.row.reorderAt", { quantity: formatUnits(reorderPoint, line) });
   return (
-    <div className={cn("grid min-w-0 gap-1", className)} data-slot="shelf">
+    <div className="grid min-w-0 gap-1" data-slot="shelf">
       <div {...words ? { "aria-hidden": true } : { role: "img", "aria-label": [...said.map((one) => one.text), ...(point ? [point] : [])].join(", ") }} className="relative py-1">
         <div className="flex h-2 overflow-hidden rounded-full bg-foreground/10">
           {said.map(({ key }) => parts[key] > 0 ? <span key={key} data-part={key} className={cn("min-w-1.5", LOOKS[key])} style={{ width: `${parts[key]}%` }} /> : null)}

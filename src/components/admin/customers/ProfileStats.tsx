@@ -76,7 +76,7 @@ function fitted(count: number) {
   return "basis-[calc(50%-1px)] @[24rem]:basis-[calc(33.333%-1px)] @[54rem]:basis-0";
 }
 
-export function ProfileStats({ lens, data, compact = false, className }: { lens: CustomerLens; data: ProfileData; /** The quick view: at most four items. */ compact?: boolean; className?: string }) {
+export function ProfileStats({ lens, data, compact = false }: { lens: CustomerLens; data: ProfileData; /** The quick view: at most four items. */ compact?: boolean }) {
   const all = profileStatItems(lens, data);
   const keep = compact ? new Set([...all].sort((a, b) => COMPACT_ORDER.indexOf(a.label) - COMPACT_ORDER.indexOf(b.label)).slice(0, 4).map((item) => item.label)) : null;
   const items = keep ? all.filter((item) => keep.has(item.label)) : all;
@@ -86,7 +86,7 @@ export function ProfileStats({ lens, data, compact = false, className }: { lens:
   // `toPay` is only read on the visit page's Profile tab; elsewhere the strip stays as it was.
   const fit = !compact && data.toPay !== undefined;
   return (
-    <div className={cn("grid gap-2", fit && "@container", className)}>
+    <div className={cn("grid gap-2", fit && "@container")}>
       {/* Plain numbers on one hairline-free row (side-scrollable on phones, shared row on desktop). */}
       <dl aria-label="Customer numbers" className={cn(
         "flex gap-x-6 gap-y-2 border-y border-border/60 py-2.5",

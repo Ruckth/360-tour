@@ -35,14 +35,12 @@ export function PaySheet({
   onSelect,
   locale,
   disabled = false,
-  className,
 }: {
   choices: readonly PaySheetChoice[];
   selected: PaySheetChoice | null;
   onSelect: (choice: PaySheetChoice) => void;
   locale: string;
   disabled?: boolean;
-  className?: string;
 }) {
   const t = useTranslations("GuestPay");
   const ordered = orderPayChoices(choices, locale);
@@ -55,7 +53,7 @@ export function PaySheet({
   }
 
   return (
-    <div data-testid="pay-sheet" className={cn("space-y-4", className)}>
+    <div data-testid="pay-sheet" className="space-y-4">
       <fieldset className="space-y-2.5" disabled={disabled}>
         <legend className="text-sm font-semibold text-foreground">{t("methodsLegend")}</legend>
         <div role="radiogroup" aria-label={t("methodsLegend")} className="grid gap-2.5">

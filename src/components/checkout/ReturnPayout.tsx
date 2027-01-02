@@ -25,12 +25,12 @@ const fromLocalInput = (value: string) => {
 };
 
 /** The scrolling middle of the sheet. */
-export function SheetBody({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-4 py-4", className)}>{children}</div>;
+export function SheetBody({ children }: { children: ReactNode }) {
+  return <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-4 py-4">{children}</div>;
 }
 /** The pinned bottom of the sheet: the one next step stays above the keyboard. */
-export function SheetActions({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid gap-2 border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3", className)}>{children}</div>;
+export function SheetActions({ children }: { children: ReactNode }) {
+  return <div className="grid gap-2 border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">{children}</div>;
 }
 
 const METHODS: ExternalMethod[] = ["cash", "card", "transfer", "promptpay"];

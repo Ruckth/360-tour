@@ -38,8 +38,8 @@ export type ChipOption<T extends string> = { id: T; label: ReactNode; icon?: Rea
  * unless `minOne` is false (a set of checks that may all be off). An unavailable option shows disabled
  * with an ⓘ saying why.
  */
-export function Chips<T extends string>({ label, value, options, onChange, disabled, minOne = true }: {
-  label: string; value: readonly T[]; options: ChipOption<T>[]; onChange: (value: T[]) => void; disabled?: boolean; minOne?: boolean;
+export function Chips<T extends string>({ label, value, options, onChange, minOne = true }: {
+  label: string; value: readonly T[]; options: ChipOption<T>[]; onChange: (value: T[]) => void; minOne?: boolean;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
@@ -51,7 +51,7 @@ export function Chips<T extends string>({ label, value, options, onChange, disab
             key={option.id}
             type="button"
             aria-pressed={on}
-            disabled={disabled || last || Boolean(option.unavailable)}
+            disabled={last || Boolean(option.unavailable)}
             title={last ? "Keep at least one" : undefined}
             onClick={() => {
               const next = on ? value.filter((id) => id !== option.id) : [...value, option.id];

@@ -128,7 +128,7 @@ function SignedInShell({ locale, pathname, from, children }: { locale: string; p
   );
 }
 
-export function SignOutButton({ className }: { className?: string }) {
+export function SignOutButton() {
   const t = useTranslations("Account");
   const locale = useLocale();
   const from = useAccountFrom();
@@ -153,7 +153,7 @@ export function SignOutButton({ className }: { className?: string }) {
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
+    <span className="inline-flex items-center gap-2">
       {failed ? <span role="alert" className="text-sm text-destructive">{t("signOutFailed")}</span> : null}
       <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={pending} onClick={() => void leave()}>
         {pending ? t("signingOut") : t("signOut")}

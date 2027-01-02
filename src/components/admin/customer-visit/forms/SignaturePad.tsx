@@ -9,8 +9,8 @@ export type SignatureHandle = { toPng: () => Promise<Blob | null> };
  * A signature drawn with a finger, pen or mouse. Every form starts with an empty pad: a signature is
  * never filled in from an earlier one.
  */
-export default function SignaturePad({ label, hint, clearLabel, invalid, describedBy, onInk, ref }: {
-  label: string; hint: string; clearLabel: string; invalid: boolean; describedBy?: string;
+export default function SignaturePad({ label, hint, clearLabel, invalid, onInk, ref }: {
+  label: string; hint: string; clearLabel: string; invalid: boolean;
   /** Whether there is anything on the pad. */
   onInk: (ink: boolean) => void;
   ref: Ref<SignatureHandle>;
@@ -83,7 +83,6 @@ export default function SignaturePad({ label, hint, clearLabel, invalid, describ
           tabIndex={0}
           role="img"
           aria-label={label}
-          aria-describedby={describedBy}
           className="block h-40 w-full touch-none rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
           onPointerDown={event => {
             if (drawing.current !== null) return;

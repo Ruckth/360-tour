@@ -77,12 +77,10 @@ export function BusinessFactFormDialog({
   target,
   properties,
   onClose,
-  onSaved,
 }: {
   target: FactFormTarget | null;
   properties: readonly AdminFactProperty[];
   onClose: () => void;
-  onSaved?: () => void;
 }) {
   const [typed, setTyped] = useState(false);
   const { confirmDiscard } = useUnsavedGuard(typed && target !== null);
@@ -97,7 +95,7 @@ export function BusinessFactFormDialog({
       <DialogContent panel className="max-h-[90dvh] max-w-2xl overflow-y-auto md:w-[32rem]">
         {/* Mounted per open, so the form state starts fresh each time. */}
         {target ? (
-          <FactForm target={target} properties={properties} onTyped={setTyped} onCancel={() => void close()} onClose={onClose} onSaved={onSaved} />
+          <FactForm target={target} properties={properties} onTyped={setTyped} onCancel={() => void close()} onClose={onClose} />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -110,14 +108,12 @@ function FactForm({
   onTyped,
   onCancel,
   onClose,
-  onSaved,
 }: {
   target: FactFormTarget;
   properties: readonly AdminFactProperty[];
   onTyped: (typed: boolean) => void;
   onCancel: () => void;
   onClose: () => void;
-  onSaved?: () => void;
 }) {
   const [opened] = useState(() => initialValues(target));
   const [form, setForm] = useState<FactFormValues>(opened);
@@ -190,7 +186,6 @@ function FactForm({
         status: payload.status,
       });
       flushSync(() => onTyped(false));
-      onSaved?.();
       onClose();
     } catch (error) {
       setFormError(errorText(error, "Unable to save the fact."));

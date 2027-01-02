@@ -150,7 +150,7 @@ export function EmptyState({ children, action, compact = false }: { children: Re
 }
 
 /** Search field for list toolbars; grows to fill the space left of the filters. */
-export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy, inputRef }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string; inputRef?: Ref<HTMLInputElement> }) {
+export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, inputRef }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; inputRef?: Ref<HTMLInputElement> }) {
   return (
     <div className={`relative min-w-[min(100%,14rem)] flex-1 ${className}`}>
       <Search
@@ -165,7 +165,6 @@ export function SearchBox({ value, onChange, label, placeholder = label, classNa
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        aria-describedby={describedBy}
         className="h-9 pl-9"
       />
     </div>

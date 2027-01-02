@@ -26,11 +26,11 @@ const TOUR_CAMERA = {
 } satisfies NonNullable<React.ComponentProps<typeof Canvas>["camera"]>;
 
 /** Standalone camera for the hotspot editor's independently configured canvas. */
-export function TourCamera({ enabled = true }: { enabled?: boolean }) {
+export function TourCamera() {
   return (
     <>
       <PerspectiveCamera makeDefault {...TOUR_CAMERA} />
-      <TourControls enabled={enabled} />
+      <TourControls enabled />
     </>
   );
 }
